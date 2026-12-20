@@ -21,14 +21,13 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，公共导出与核心错误类型汇聚 |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，公共模块导出、兼容重导出（`mirror` / `sanitizer`）与核心错误类型汇聚 |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/config.rs` | 应用配置、镜像策略、代理配置、版本隔离策略与目录布局抽象 |
-| `src/auth.rs` | 账号元数据模型、`CredentialVault` trait（OS Keyring 抽象与内存测试实现）、`mc-authkit` 编排入口 |
-| `src/mirror.rs` | `MirrorProvider` 抽象、官方源与 BMCLAPI 路由重写及自动回退策略 |
-| `src/java.rs` | 跨平台 Java 探测接口与版本匹配规则 |
-| `src/launch.rs` | 版本隔离路径解析、`authlib-injector` 注入约定与启动管线契约 |
-| `src/sanitizer.rs` | 统一 `LogSanitizer` 敏感令牌与启动参数脱敏管线 |
+| `src/config/{mod,model,paths}.rs` | 应用配置模型、代理配置、版本隔离策略与跨平台目录布局（`LauncherPaths`） |
+| `src/net/{mod,mirror}.rs` | 网络域与 `MirrorProvider` 抽象、官方源/BMCLAPI 路由重写及自动回退策略 |
+| `src/auth/{mod,model,vault}.rs` | 账号元数据模型、`CredentialVault` trait（OS Keyring 抽象与 `InMemoryVault`）、`mc-authkit` 导出 |
+| `src/java/{mod,model,version}.rs` | 跨平台 Java 运行时模型、主版本解析与探测接口 |
+| `src/launch/{mod,isolation,authlib,sanitizer}.rs` | 版本隔离路径解析、`authlib-injector` 注入约定与 `LogSanitizer` 统一脱敏管线 |
 
 ### `crates/silex-app`
 
@@ -45,7 +44,8 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/main.rs` | 薄命令行调试入口，暴露 `info`、后续下载/探测/登录/启动子命令以加速核心开发 |
+| `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
+| `src/commands/{mod,info,sanitize}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证及后续扩展子命令） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

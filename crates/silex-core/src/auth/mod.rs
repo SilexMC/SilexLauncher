@@ -1,0 +1,12 @@
+//! 账号编排模型与 OS Keyring 凭据存储抽象。
+//!
+//! 认证协议全部委托给 [`mc_authkit`]；本模块负责将“非敏感账号索引”与“敏感令牌凭据”严格分层，
+//! 并通过 [`CredentialVault`] 约束 v0.1 仅使用操作系统原生凭据库（OS Keyring）。
+
+pub use mc_authkit;
+
+pub mod model;
+pub mod vault;
+
+pub use model::{AccountKind, AccountSummary, KEYRING_SERVICE_NAME, StoredSecrets};
+pub use vault::{CredentialVault, InMemoryVault};
