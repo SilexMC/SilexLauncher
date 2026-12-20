@@ -1,7 +1,7 @@
 //! `info` 子命令：输出环境路径、默认配置、镜像路由与离线认证自检信息。
 
 use silex_core::auth::mc_authkit::offline;
-use silex_core::config::{AppConfig, LauncherPaths};
+use silex_core::config::{ConfigLoadStatus, ConfigStore, LauncherPaths};
 use silex_core::mirror::{DefaultMirrorProvider, MirrorProvider, ResourceKind};
 
 /// SilexLauncher 官方默认公开 Azure App Client ID（OAuth 2.0 Public Client，非机密）。
@@ -25,7 +25,9 @@ fn resolve_microsoft_client_id() -> String {
 /// 执行 `info` 诊断输出。
 pub(crate) fn run() -> silex_core::Result<()> {
     let paths = LauncherPaths::resolve()?;
-    let config = AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir());
+    let store = ConfigStore::from_paths(&paths);
+    let outcome = store.load()?;
+    let config = outcome.config;
     let mirror = DefaultMirrorProvider::new(config.mirror.clone());
     let candidates = mirror.resolve_candidates(
         ResourceKind::VersionMetadata,
@@ -35,6 +37,23 @@ pub(crate) fn run() -> silex_core::Result<()> {
 
     println!("SilexLauncher Core CLI v{}", env!("CARGO_PKG_VERSION"));
     println!("配置目录: {}", paths.config_dir.display());
+    println!("配置文件路径: {}", store.config_path().display());
+    match &outcome.status {
+        ConfigLoadStatus::Loaded => println!("配置加载状态: 已从现有配置加载"),
+        ConfigLoadStatus::CreatedDefault => {
+            println!("配置加载状态: 配置文件不存在，使用默认配置")
+        }
+        ConfigLoadStatus::RecoveredFromCorruption {
+            backup_path,
+            reason,
+        } => {
+            println!(
+                "配置加载状态: 配置文件已损坏，已备份至 {} 并回退默认配置（原因: {}）",
+                backup_path.display(),
+                reason
+            );
+        }
+    }
     println!("数据目录: {}", paths.data_dir.display());
     println!("默认游戏目录: {}", config.minecraft_dir.display());
     println!("版本隔离策略: {:?}", config.isolation);

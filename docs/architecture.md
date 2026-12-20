@@ -23,7 +23,7 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 | --- | --- |
 | `src/lib.rs` | `#![forbid(unsafe_code)]`，公共模块导出、兼容重导出（`mirror` / `sanitizer`）与核心错误类型汇聚 |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/config/{mod,model,paths}.rs` | 应用配置模型、代理配置、版本隔离策略与跨平台目录布局（`LauncherPaths`） |
+| `src/config/{mod,model,paths,store}.rs` | 应用配置模型、代理配置、版本隔离策略、跨平台目录布局（`LauncherPaths`）与 `ConfigStore` 原子持久化/损坏自愈 |
 | `src/net/{mod,mirror}.rs` | 网络域与 `MirrorProvider` 抽象、官方源/BMCLAPI 路由重写及自动回退策略 |
 | `src/auth/{mod,model,vault}.rs` | 账号元数据模型、`CredentialVault` trait（OS Keyring 抽象与 `InMemoryVault`）、`mc-authkit` 导出 |
 | `src/java/{mod,model,version}.rs` | 跨平台 Java 运行时模型、主版本解析与探测接口 |

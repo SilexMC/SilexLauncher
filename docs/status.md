@@ -21,7 +21,7 @@
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
 | 核心引擎与 CLI 树形化目录结构 | `silex-core` / `silex-cli` | 已验证 | 已拆分为 `config/`、`net/`、`auth/`、`java/`、`launch/` 与 `commands/`，兼容原有公共导出路径 |
-| 配置持久化与版本隔离目录解析 | `silex-core` | 已建骨架 | 已定义隔离三级策略与路径解析契约，待补全 TOML 原子读写 |
+| 配置持久化与版本隔离目录解析 | `silex-core` | 已验证 | 已实现 `ConfigStore` 原子写盘（`.tmp` + `sync_all` + `rename`）、TOML 损坏 `.corrupted.bak` 自愈与实盘单测，并接入 `silex-cli info` |
 | 账号编排与 OS Keyring `CredentialVault` | `silex-core` | 已建骨架 | 已定义 `CredentialVault` trait 与内存实现，待接入 `keyring` 原生后端 |
 | `MirrorProvider`（BMCLAPI + 官方回退） | `silex-core` | 已建骨架 | 已实现基础 URL 域路由重写与单测，待接入 HTTP 重试与熔断下载器 |
 | 原版清单解析与并发 SHA1 下载器 | `silex-core` | 规划中 | 涵盖 `version_manifest_v2`、`<version>.json`、`rules`、`.part` 原子写 |
