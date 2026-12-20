@@ -1,0 +1,414 @@
+//! 多源并发 SHA1/SHA256 原子下载器集成测试（基于 `wiremock`）。
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use silex_core::config::ProxyConfig;
+use silex_core::error::{CoreError, Result};
+use silex_core::net::{
+    DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, ExpectedHash, HashAlgorithm,
+    MirrorProvider, ProgressCallback, ResourceKind, build_http_client_for_proxy, hash_bytes,
+    part_file_path,
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+/// 临时测试目录 RAII 清理守卫。
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("silex-dl-{prefix}-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).map_err(|source| CoreError::Io {
+            path: dir.clone(),
+            source,
+        })?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 测试用镜像源提供者：按固定前缀列表生成候选 URL（先镜像后官方）。
+struct StaticMirrorProvider {
+    candidates: Vec<String>,
+}
+
+impl MirrorProvider for StaticMirrorProvider {
+    fn resolve_candidates(&self, _kind: ResourceKind, official_url: &str) -> Result<Vec<String>> {
+        if self.candidates.is_empty() {
+            Ok(vec![official_url.to_owned()])
+        } else {
+            Ok(self.candidates.clone())
+        }
+    }
+}
+
+fn build_test_downloader(candidates: Vec<String>, config: DownloaderConfig) -> Result<Downloader> {
+    let client = build_http_client_for_proxy(&ProxyConfig::Direct)?;
+    let mirror: Arc<dyn MirrorProvider> = Arc::new(StaticMirrorProvider { candidates });
+    Downloader::new(client, mirror, config)
+}
+
+fn fast_config(max_concurrency: usize, max_retries: usize) -> DownloaderConfig {
+    DownloaderConfig {
+        max_concurrency,
+        max_retries,
+        initial_backoff: Duration::from_millis(10),
+        max_backoff: Duration::from_millis(50),
+        progress_min_interval: Duration::from_millis(1),
+    }
+}
+
+fn collect_events() -> (Arc<Mutex<Vec<DownloadProgressEvent>>>, ProgressCallback) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    let cb: ProgressCallback = Arc::new(move |event| {
+        if let Ok(mut guard) = sink.lock() {
+            guard.push(event);
+        }
+    });
+    (events, cb)
+}
+
+fn snapshot_events(
+    events: &Arc<Mutex<Vec<DownloadProgressEvent>>>,
+) -> Result<Vec<DownloadProgressEvent>> {
+    events
+        .lock()
+        .map(|guard| guard.clone())
+        .map_err(|_| CoreError::InvalidConfig {
+            detail: "events mutex poisoned".to_owned(),
+        })
+}
+
+#[tokio::test]
+async fn direct_download_succeeds_with_sha256_and_progress() -> Result<()> {
+    let server = MockServer::start().await;
+    let payload = b"silex-authlib-injector-payload".to_vec();
+    let expected_sha256 = hash_bytes(HashAlgorithm::Sha256, &payload);
+
+    Mock::given(method("GET"))
+        .and(path("/artifact/authlib.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(payload.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("direct")?;
+    let dest = guard.path().join("tools").join("authlib.jar");
+    let url = format!("{}/artifact/authlib.jar", server.uri());
+
+    let downloader = build_test_downloader(Vec::new(), fast_config(4, 1))?;
+    let task = DownloadTask::new(ResourceKind::AuthlibInjector, url.clone(), dest.clone())
+        .with_size(payload.len() as u64)
+        .with_hash(ExpectedHash::sha256(expected_sha256));
+
+    let (events, cb) = collect_events();
+    let outcome = downloader
+        .download_file(&task, CancellationToken::new(), Some(cb))
+        .await?;
+
+    assert!(!outcome.skipped);
+    assert_eq!(outcome.bytes, payload.len() as u64);
+    assert_eq!(outcome.source_url.as_deref(), Some(url.as_str()));
+    assert!(!part_file_path(&dest).exists());
+    let disk = tokio::fs::read(&dest)
+        .await
+        .map_err(|source| CoreError::Io { path: dest, source })?;
+    assert_eq!(disk, payload);
+
+    let recorded = snapshot_events(&events)?;
+    assert!(
+        recorded
+            .iter()
+            .any(|e| matches!(e, DownloadProgressEvent::Started { .. }))
+    );
+    assert!(
+        recorded
+            .iter()
+            .any(|e| matches!(e, DownloadProgressEvent::Completed { .. }))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mirror_500_falls_back_to_official_and_succeeds() -> Result<()> {
+    let mirror_server = MockServer::start().await;
+    let official_server = MockServer::start().await;
+    let payload = b"official-minecraft-client-jar".to_vec();
+    let expected_sha1 = hash_bytes(HashAlgorithm::Sha1, &payload);
+
+    Mock::given(method("GET"))
+        .and(path("/v1/client.jar"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&mirror_server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/client.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(payload.clone()))
+        .expect(1)
+        .mount(&official_server)
+        .await;
+
+    let mirror_url = format!("{}/v1/client.jar", mirror_server.uri());
+    let official_url = format!("{}/v1/client.jar", official_server.uri());
+    let guard = TempDirGuard::new("fallback-500")?;
+    let dest = guard.path().join("client.jar");
+
+    let downloader = build_test_downloader(
+        vec![mirror_url.clone(), official_url.clone()],
+        fast_config(4, 1),
+    )?;
+    let task = DownloadTask::new(ResourceKind::ClientData, official_url.clone(), dest.clone())
+        .with_hash(ExpectedHash::sha1(expected_sha1));
+
+    let (events, cb) = collect_events();
+    let outcome = downloader
+        .download_file(&task, CancellationToken::new(), Some(cb))
+        .await?;
+
+    assert!(!outcome.skipped);
+    assert_eq!(outcome.source_url.as_deref(), Some(official_url.as_str()));
+    assert!(!part_file_path(&dest).exists());
+
+    let recorded = snapshot_events(&events)?;
+    assert!(recorded.iter().any(|e| matches!(
+        e,
+        DownloadProgressEvent::Retrying { failed_url, .. } if failed_url == &mirror_url
+    )));
+    Ok(())
+}
+
+#[tokio::test]
+async fn sha1_mismatch_falls_back_and_removes_corrupted_part_file() -> Result<()> {
+    let mirror_server = MockServer::start().await;
+    let official_server = MockServer::start().await;
+    let valid_payload = b"authentic-library-jar-content".to_vec();
+    let expected_sha1 = hash_bytes(HashAlgorithm::Sha1, &valid_payload);
+
+    Mock::given(method("GET"))
+        .and(path("/lib.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"corrupted-mirror-bytes".to_vec()))
+        .expect(1)
+        .mount(&mirror_server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/lib.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(valid_payload.clone()))
+        .expect(1)
+        .mount(&official_server)
+        .await;
+
+    let mirror_url = format!("{}/lib.jar", mirror_server.uri());
+    let official_url = format!("{}/lib.jar", official_server.uri());
+    let guard = TempDirGuard::new("sha1-fallback")?;
+    let dest = guard.path().join("lib.jar");
+
+    let downloader =
+        build_test_downloader(vec![mirror_url, official_url.clone()], fast_config(4, 0))?;
+    let task = DownloadTask::new(ResourceKind::Library, official_url.clone(), dest.clone())
+        .with_hash(ExpectedHash::sha1(expected_sha1.clone()));
+
+    let outcome = downloader
+        .download_file(&task, CancellationToken::new(), None)
+        .await?;
+    assert_eq!(outcome.source_url.as_deref(), Some(official_url.as_str()));
+    assert!(!part_file_path(&dest).exists());
+
+    // 校验所有源均摘要不匹配时返回 HashMismatch 且不残留目标文件或 .part。
+    let bad_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/bad.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"always-corrupted".to_vec()))
+        .mount(&bad_server)
+        .await;
+
+    let bad_url = format!("{}/bad.jar", bad_server.uri());
+    let bad_dest = guard.path().join("bad.jar");
+    let bad_downloader = build_test_downloader(vec![bad_url.clone()], fast_config(4, 1))?;
+    let bad_task = DownloadTask::new(ResourceKind::Library, bad_url, bad_dest.clone())
+        .with_hash(ExpectedHash::sha1(expected_sha1));
+
+    let err = bad_downloader
+        .download_file(&bad_task, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(err, Err(CoreError::HashMismatch { .. })));
+    assert!(!bad_dest.exists());
+    assert!(!part_file_path(&bad_dest).exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn existing_verified_file_is_skipped_without_http_request() -> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/objects/aa/asset"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("skip-verified")?;
+    let dest = guard.path().join("asset.dat");
+    let payload = b"already-verified-asset-bytes";
+    tokio::fs::write(&dest, payload)
+        .await
+        .map_err(|source| CoreError::Io {
+            path: dest.clone(),
+            source,
+        })?;
+
+    let sha1 = hash_bytes(HashAlgorithm::Sha1, payload);
+    let url = format!("{}/objects/aa/asset", server.uri());
+    let downloader = build_test_downloader(Vec::new(), fast_config(4, 0))?;
+    let task = DownloadTask::new(ResourceKind::AssetObject, url, dest.clone())
+        .with_size(payload.len() as u64)
+        .with_hash(ExpectedHash::sha1(sha1));
+
+    let (events, cb) = collect_events();
+    let outcome = downloader
+        .download_file(&task, CancellationToken::new(), Some(cb))
+        .await?;
+
+    assert!(outcome.skipped);
+    assert_eq!(outcome.bytes, payload.len() as u64);
+    assert!(outcome.source_url.is_none());
+
+    let recorded = snapshot_events(&events)?;
+    assert_eq!(
+        recorded,
+        vec![DownloadProgressEvent::Skipped {
+            destination: dest,
+            bytes: payload.len() as u64,
+        }]
+    );
+    Ok(())
+}
+
+/// 统计并发请求峰值的自定义响应器。
+struct ConcurrencyTracker {
+    in_flight: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+    delay: Duration,
+}
+
+impl Respond for ConcurrencyTracker {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let current = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = self.peak.fetch_max(current, Ordering::SeqCst);
+        std::thread::sleep(self.delay);
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        ResponseTemplate::new(200).set_body_string(request.url.path().to_owned())
+    }
+}
+
+#[tokio::test]
+async fn batch_download_respects_max_concurrency_limit() -> Result<()> {
+    let server = MockServer::start().await;
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+
+    let tracker = ConcurrencyTracker {
+        in_flight: Arc::clone(&in_flight),
+        peak: Arc::clone(&peak),
+        delay: Duration::from_millis(60),
+    };
+
+    Mock::given(method("GET"))
+        .respond_with(tracker)
+        .expect(6)
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("concurrency")?;
+    let downloader = build_test_downloader(Vec::new(), fast_config(2, 0))?;
+
+    let mut tasks = Vec::new();
+    for idx in 0..6 {
+        let url = format!("{}/file-{idx}.bin", server.uri());
+        let dest = guard.path().join(format!("file-{idx}.bin"));
+        let expected_body = format!("/file-{idx}.bin");
+        let sha1 = hash_bytes(HashAlgorithm::Sha1, expected_body.as_bytes());
+        tasks.push(
+            DownloadTask::new(ResourceKind::AssetObject, url, dest)
+                .with_hash(ExpectedHash::sha1(sha1)),
+        );
+    }
+
+    let outcomes = downloader
+        .download_batch(tasks, CancellationToken::new(), None)
+        .await?;
+
+    assert_eq!(outcomes.len(), 6);
+    for (idx, outcome) in outcomes.iter().enumerate() {
+        assert!(!outcome.skipped);
+        assert!(outcome.destination.ends_with(format!("file-{idx}.bin")));
+    }
+
+    let observed_peak = peak.load(Ordering::SeqCst);
+    assert!(
+        observed_peak <= 2,
+        "peak concurrency exceeded limit 2: {observed_peak}"
+    );
+    assert!(
+        observed_peak >= 1,
+        "expected at least 1 concurrent request, got {observed_peak}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancellation_aborts_in_flight_download_and_cleans_part() -> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/slow.jar"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(3))
+                .set_body_bytes(vec![0x55; 4096]),
+        )
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("cancel")?;
+    let dest = guard.path().join("slow.jar");
+    let url = format!("{}/slow.jar", server.uri());
+    let downloader = build_test_downloader(Vec::new(), fast_config(4, 2))?;
+    let task = DownloadTask::new(ResourceKind::ClientData, url, dest.clone());
+
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        trigger.cancel();
+    });
+
+    let started = Instant::now();
+    let result = downloader.download_file(&task, cancel, None).await;
+    let elapsed = started.elapsed();
+
+    assert!(matches!(result, Err(CoreError::Cancelled)));
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "cancellation took too long: {elapsed:?}"
+    );
+    assert!(!dest.exists());
+    assert!(!part_file_path(&dest).exists());
+    Ok(())
+}

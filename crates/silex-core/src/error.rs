@@ -68,4 +68,30 @@ pub enum CoreError {
         /// 失败原因。
         detail: String,
     },
+
+    /// 文件摘要校验不匹配。
+    #[error("checksum mismatch for {path}: expected {expected}, actual {actual}")]
+    HashMismatch {
+        /// 发生校验失败的目标路径。
+        path: PathBuf,
+        /// 预期小写十六进制摘要。
+        expected: String,
+        /// 实际计算出的小写十六进制摘要。
+        actual: String,
+    },
+
+    /// 文件下载在耗尽候选源与重试后仍失败。
+    #[error("download failed for {url} (target {path}): {detail}")]
+    DownloadFailed {
+        /// 原始或最后尝试的下载地址。
+        url: String,
+        /// 目标落盘路径。
+        path: PathBuf,
+        /// 失败诊断摘要。
+        detail: String,
+    },
+
+    /// 异步操作被主动取消。
+    #[error("operation cancelled")]
+    Cancelled,
 }

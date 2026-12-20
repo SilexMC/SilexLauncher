@@ -28,8 +28,8 @@
 
 ## 完整性校验、原子落盘与网络礼仪
 
-1. **跳过已校验文件**：落盘前先检查目标路径是否存在且长度与 SHA1（`authlib-injector` 为 SHA256）匹配，命中直接跳过。
-2. **原子写入**：先下载到 `<target>.part` 临时文件，流式计算摘要，校验通过后原子 `rename` 到最终路径；校验失败立即删除 `.part` 并触发回退重试。
-3. **自动回退条件**：连接/读取超时、HTTP 404 / 429 / 5xx、或摘要校验失败，自动切换下一候选源重试（最多 3 次，带指数退避）。
-4. **并发与请求头**：可配置最大并发数（默认 32），使用受控 `Semaphore` 限流；所有 HTTP 请求统一携带规范 `User-Agent: SilexLauncher/<version>`；代理配置（HTTP / SOCKS5）统一注入 `reqwest::Client` 并与 `mc-authkit` 共享。
-5. **取消与进度**：所有下载任务接收 `CancellationToken`，进度事件经节流通道向上层汇报。
+1. **跳过已校验文件**：落盘前先通过 `net::hash::verify_file` 检查目标路径是否存在且长度与 SHA-1（`authlib-injector` 为 SHA-256）匹配，命中直接跳过并发送 `DownloadProgressEvent::Skipped`；若未提供大小与摘要则不跳过。
+2. **原子写入**：先流式下载到 `<target>.part` 临时文件并同步增量计算 `StreamingHasher`，`flush` + `sync_data` 并关闭文件句柄后校验大小与摘要，校验通过再原子 `rename` 到最终路径；任何错误或取消立即删除 `.part` 并触发回退重试。
+3. **自动回退条件**：连接/读取超时或传输错误、HTTP 404 / 408 / 429 / 5xx、大小不匹配或摘要校验失败，单轮内立即切换下一候选源；若整轮全部候选源均失败且存在可重试错误，则按指数退避（默认初始 200 ms、上限 5 s，默认最多 3 轮）继续重试。
+4. **并发与请求头**：`DownloaderConfig` 支持配置最大并发数（默认 32），使用受控 `tokio::sync::Semaphore` 限流；所有 HTTP 请求统一携带规范 `User-Agent: SilexLauncher/<version>`；代理配置（HTTP / SOCKS5）统一注入 `reqwest::Client` 并与 `mc-authkit` 共享。
+5. **取消与进度**：单文件与批量下载均接收 `CancellationToken`，取消时立即中止在途请求与流式写盘并清理 `.part`；字节进度通过 `DownloadProgressEvent` 按最小间隔（默认 50 ms）节流回调向上层汇报。
