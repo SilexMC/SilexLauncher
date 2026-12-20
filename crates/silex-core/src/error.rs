@@ -1,0 +1,71 @@
+//! `silex-core` 强类型错误定义。
+//!
+//! 核心层不直接生成面向终端用户的多语言文案，由上层 `silex-app` 根据错误变体与字段完成本地化渲染。
+
+use std::path::PathBuf;
+
+use thiserror::Error;
+
+/// 核心引擎统一结果类型。
+pub type Result<T> = std::result::Result<T, CoreError>;
+
+/// `silex-core` 分层强类型错误。
+#[derive(Debug, Error)]
+pub enum CoreError {
+    /// 认证协议层错误（来自 `mc-authkit`）。
+    #[error("authentication error: {0}")]
+    Auth(#[from] mc_authkit::AuthError),
+
+    /// 系统凭据管理器（OS Keyring）不可用，拒绝明文落盘。
+    #[error("os keyring unavailable: {detail}")]
+    KeyringUnavailable {
+        /// 底层错误诊断摘要（已避免包含敏感令牌）。
+        detail: String,
+    },
+
+    /// 凭据库读写失败。
+    #[error("credential vault operation failed: {detail}")]
+    Vault {
+        /// 操作失败说明。
+        detail: String,
+    },
+
+    /// 配置或 URL 格式非法。
+    #[error("invalid configuration: {detail}")]
+    InvalidConfig {
+        /// 非法配置说明。
+        detail: String,
+    },
+
+    /// 无法定位当前平台的标准应用目录。
+    #[error("failed to resolve standard application directories")]
+    DirectoriesUnavailable,
+
+    /// 目标路径或文件读写 I/O 错误。
+    #[error("io error at {path}: {source}")]
+    Io {
+        /// 发生错误的路径。
+        path: PathBuf,
+        /// 底层 I/O 错误。
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// 检测到 Java 主版本低于目标 Minecraft 版本要求。
+    #[error("java major version mismatch: required >= {required}, found {found}")]
+    JavaVersionMismatch {
+        /// 目标 Minecraft 版本要求的最低 Java 主版本号。
+        required: u32,
+        /// 当前选定 Java 的主版本号。
+        found: u32,
+    },
+
+    /// 下载或网络镜像源请求失败。
+    #[error("mirror request failed for {url}: {detail}")]
+    Mirror {
+        /// 请求目标地址。
+        url: String,
+        /// 失败原因。
+        detail: String,
+    },
+}

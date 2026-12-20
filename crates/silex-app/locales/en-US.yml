@@ -1,0 +1,8 @@
+_version: 2
+app:
+  title: "SilexLauncher"
+  subtitle: "Pure Rust Minecraft Launcher"
+  stage_badge: "v0.1 Foundation"
+  description: "Core engine and GPUI desktop shell are ready: default version isolation, BMCLAPI mirror fallback, OS Keyring credential storage, and log sanitization."
+  switch_language: "Switch to 简体中文"
+  current_locale: "Current locale: English"

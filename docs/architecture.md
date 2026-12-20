@@ -1,0 +1,62 @@
+# 架构设计
+
+## 总体分层
+
+`SilexLauncher` 采用 3-Crate Cargo Workspace，将核心启动器引擎与桌面 UI 运行时严格解耦：
+
+```text
+crates/silex-app  (GPUI + gpui-kit 1.0 + rust-i18n v4 + TokioRuntime 2A 桥接)
+        |
+        v
+crates/silex-core (纯 Rust 核心引擎：零 GPUI 依赖，#![forbid(unsafe_code)])
+        |
+        +---> mc-authkit (本地路径 ../MC-AuthKit)
+        |
+crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI 快速联调)
+```
+
+## Crate 与模块职责
+
+### `crates/silex-core`
+
+| 模块路径 | 当前职责与边界 |
+| --- | --- |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，公共导出与核心错误类型汇聚 |
+| `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
+| `src/config.rs` | 应用配置、镜像策略、代理配置、版本隔离策略与目录布局抽象 |
+| `src/auth.rs` | 账号元数据模型、`CredentialVault` trait（OS Keyring 抽象与内存测试实现）、`mc-authkit` 编排入口 |
+| `src/mirror.rs` | `MirrorProvider` 抽象、官方源与 BMCLAPI 路由重写及自动回退策略 |
+| `src/java.rs` | 跨平台 Java 探测接口与版本匹配规则 |
+| `src/launch.rs` | 版本隔离路径解析、`authlib-injector` 注入约定与启动管线契约 |
+| `src/sanitizer.rs` | 统一 `LogSanitizer` 敏感令牌与启动参数脱敏管线 |
+
+### `crates/silex-app`
+
+| 模块路径 | 当前职责与边界 |
+| --- | --- |
+| `src/main.rs` | 应用入口、`rust-i18n` 初始化、`gpui-kit` 应用启动与主窗口创建 |
+| `src/config.rs` | 官方默认公开 Azure `client_id` 定义及 `SILEX_MS_CLIENT_ID` 覆写读取 |
+| `src/i18n.rs` | 系统 Locale 探测与运行时语言切换（联动 `rust-i18n`） |
+| `src/runtime.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + Drop 自动 `abort` + 事件节流约定） |
+| `src/ui/mod.rs` | 主壳层视图与基础导航骨架（基于 `gpui-kit`） |
+| `locales/` | 编译期嵌入的 `zh-CN.yml` 与 `en-US.yml` 双语资源 |
+
+### `crates/silex-cli`
+
+| 模块路径 | 当前职责与边界 |
+| --- | --- |
+| `src/main.rs` | 薄命令行调试入口，暴露 `info`、后续下载/探测/登录/启动子命令以加速核心开发 |
+
+## GPUI <-> Tokio 桥接契约（方案 2A）
+
+1. 应用初始化时创建多线程 `tokio::runtime::Runtime`，封装为 `TokioRuntime` 注册进 GPUI `Global`。
+2. **单次异步调用**：`TokioRuntime::spawn(cx, future)` 将 Future 派发到 Tokio 线程池，并在 GPUI `background_spawn` 中 `.await` 其 `JoinHandle`；利用 Drop Guard 保证 GPUI `Task` 被取消或丢弃时立即调用 `JoinHandle::abort()`。
+3. **高频事件流**（下载进度、游戏实时日志）：`silex-core` 通过有界异步通道推送结构化事件，`silex-app` 按时间片（50–100 ms）批量聚合后再调用 `cx.notify()`，防止 120 FPS 渲染风暴。
+4. 退出应用时显式调用带超时的 `shutdown_timeout`，防止残留后台任务阻塞进程关闭。
+
+## 核心架构不变量
+
+1. `silex-core` 永远不引入任何 GPUI 或 UI 相关依赖，且必须保持 Windows / macOS / Linux 三平台可编译。
+2. `silex-core` 永远不硬编码 Azure `client_id`，所有认证配置由调用方显式传入。
+3. 所有令牌凭据严格经由 `CredentialVault` 存入 OS Keyring；任何日志、错误回显与启动命令预览必须经过 `LogSanitizer`。
+4. 全仓遵循 `unwrap_used = "deny"`、`expect_used = "deny"`、`panic = "deny"`。

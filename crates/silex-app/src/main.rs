@@ -1,0 +1,59 @@
+//! `silex-app`：SilexLauncher 桌面应用入口（基于 GPUI + `gpui-kit`）。
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod i18n;
+mod runtime;
+mod ui;
+
+use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use rust_i18n::t;
+use silex_core::config::LauncherPaths;
+
+rust_i18n::i18n!("locales", fallback = "zh-CN");
+
+fn main() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init();
+
+    if let Ok(paths) = LauncherPaths::resolve() {
+        tracing::info!(
+            config_dir = %paths.config_dir.display(),
+            "resolved launcher directories"
+        );
+    }
+
+    let initial_locale = i18n::detect_initial_locale();
+    i18n::apply_locale(initial_locale);
+
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            if let Err(err) = runtime::TokioRuntime::init(cx) {
+                tracing::error!(%err, "failed to initialize Tokio runtime bridge");
+                cx.quit();
+                return;
+            }
+
+            let window_options = WindowOptions {
+                window_bounds: Some(WindowBounds::centered(
+                    None,
+                    size(px(1024.0), px(680.0)),
+                    cx,
+                )),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(t!("app.title").to_string().into()),
+                    ..TitlebarOptions::default()
+                }),
+                ..WindowOptions::default()
+            };
+
+            gpui_kit::open_window(window_options, cx, move |_window, cx| {
+                cx.new(|_cx| ui::LauncherShell::new(initial_locale))
+            })
+            .detach_and_log_err(cx);
+        });
+}

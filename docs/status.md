@@ -1,0 +1,39 @@
+# 实现与验证状态看板
+
+本文件实时追踪 `SilexLauncher` v0.1 各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
+
+状态图例：`规划中`（仅设计约定） | `已建骨架`（类型/trait/模块已落位且编译通过） | `已实现`（核心运行逻辑完成） | `已验证`（通过自动化测试或端到端联调）
+
+## 阶段 0：工程骨架与基础闭环
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 3-Crate Cargo Workspace 与 Lint 红线 | Workspace | 已验证 | `silex-core` / `silex-app` / `silex-cli` 联编、格式与 Clippy 门禁就绪 |
+| 动态 `AGENTS.md` 与 `docs/` 文档体系 | Repo | 已验证 | 简体中文、零 Emoji、变更触发矩阵与 ADR 就绪 |
+| `mc-authkit` 本地路径依赖接入 | `silex-core` | 已验证 | 已通过 `../MC-AuthKit` 接入并启用全特性 + `loopback-server` |
+| GPUI + `gpui-kit 1.0` 空壳窗口 | `silex-app` | 已验证 | 最小主界面骨架、亮/暗主题基础与中文标题就绪 |
+| GPUI <-> Tokio 桥接（方案 2A） | `silex-app` | 已验证 | `TokioRuntime` Global、Drop 自动 `abort` 与单测验证 |
+| `rust-i18n` v4 双语骨架（`zh-CN` / `en-US`） | `silex-app` | 已验证 | 编译期 YAML 语言包加载与系统 Locale 探测就绪 |
+| `silex-cli` 调试壳 | `silex-cli` | 已验证 | 已可独立运行输出环境与默认配置诊断信息 |
+
+## 阶段 1：核心引擎地基（`silex-core` + `silex-cli`）
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 配置持久化与版本隔离目录解析 | `silex-core` | 已建骨架 | 已定义隔离三级策略与路径解析契约，待补全 TOML 原子读写 |
+| 账号编排与 OS Keyring `CredentialVault` | `silex-core` | 已建骨架 | 已定义 `CredentialVault` trait 与内存实现，待接入 `keyring` 原生后端 |
+| `MirrorProvider`（BMCLAPI + 官方回退） | `silex-core` | 已建骨架 | 已实现基础 URL 域路由重写与单测，待接入 HTTP 重试与熔断下载器 |
+| 原版清单解析与并发 SHA1 下载器 | `silex-core` | 规划中 | 涵盖 `version_manifest_v2`、`<version>.json`、`rules`、`.part` 原子写 |
+| Java 自动探测与版本匹配校验 | `silex-core` | 已建骨架 | 已定义模型与接口，待实现 Windows 注册表/`release` 文件扫描 |
+| `authlib-injector` 自动下载与注入 | `silex-core` | 规划中 | 结合 `mc-authkit` `prefetched` Base64 与 SHA256 校验 |
+| 子进程托管（`CREATE_NO_WINDOW`）与实时日志 | `silex-core` | 规划中 | 含 natives 解压、UTF-8/GBK 容错与强杀 |
+| `LogSanitizer` 统一脱敏管线 | `silex-core` | 已实现 | 已实现精确凭据替换与 `--accessToken` / `Bearer` / JWT 兜底脱敏及单测 |
+
+## 阶段 2：桌面 UI 闭环（`silex-app`）
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 侧边栏导航与主页一键启动视图 | `silex-app` | 规划中 | 阶段 1 核心打通后接入 |
+| 账号管理页（微软 / Yggdrasil / 离线） | `silex-app` | 规划中 | 含 Device Code 展示、PKCE 回调与多角色选择 |
+| 版本列表与下载任务中心 | `silex-app` | 规划中 | 含镜像切换、节流进度条与取消控制 |
+| 独立实时脱敏日志面板与设置页 | `silex-app` | 规划中 | 含语言热切换、代理、Java 与隔离策略配置 |

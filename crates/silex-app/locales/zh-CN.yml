@@ -1,0 +1,8 @@
+_version: 2
+app:
+  title: "SilexLauncher"
+  subtitle: "纯 Rust Minecraft 启动器"
+  stage_badge: "v0.1 地基阶段"
+  description: "核心引擎与 GPUI 桌面骨架已就绪：支持默认版本隔离、BMCLAPI 自动回退、OS Keyring 安全凭据存储与实时脱敏日志。"
+  switch_language: "切换到 English"
+  current_locale: "当前语言：简体中文"

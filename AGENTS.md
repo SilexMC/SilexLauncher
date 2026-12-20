@@ -1,0 +1,90 @@
+# AGENTS.md
+
+本文件是 `SilexLauncher` 仓库的最高工程契约与 AI 协作入口。所有人类开发者与 AI 会话在修改本仓库前，必须先遵循本文件及 [docs/README.md](docs/README.md) 中的动态文档治理规范。
+
+## 语言与格式红线
+
+- **语言策略**：本仓库面向中国玩家与中文社区。所有仓库文档（`README.md`、`docs/`、`AGENTS.md`）、代码注释（`///`、`//!`、`//`）以及 Git Commit Message 统一使用**简体中文**；Rust 代码标识符、模块名、类型与错误枚举遵循英文惯例。
+- **格式卫生**：代码、注释、文档与提交信息中**严禁使用任何 Emoji**。
+- **用户界面文案**：`silex-core` 严禁硬编码面向终端用户的自然语言提示，必须返回强类型错误或结构化事件；`silex-app` 统一通过 `rust-i18n`（v4）渲染本地化文案（首批内置 `zh-CN` 与 `en-US`）。
+
+## 项目架构与当前阶段
+
+`SilexLauncher` 是 SilexMC 组织的 100% 纯 Rust Minecraft 桌面启动器，前端采用 GPUI + `gpui-kit`，后端采用纯 Rust，认证协议统一消费独立库 `mc-authkit`（研发期通过本地路径 `../MC-AuthKit` 依赖）。
+
+### Cargo Workspace 分层
+
+| Crate 路径 | 定位与职责 | 硬性依赖边界 |
+| --- | --- | --- |
+| `crates/silex-core` | 纯 Rust 核心引擎：配置与目录隔离、账号编排与 `CredentialVault`、版本清单与多源下载校验、Java 探测、`authlib-injector` 注入、进程托管与日志脱敏 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id` |
+| `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、状态视图、主题、i18n、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
+| `crates/silex-cli` | 极薄内部调试壳：用于跳过 GPUI 编译快速联调与回归 `silex-core` 端到端流程 | 仅依赖 `silex-core` 与轻量 CLI 工具，不承载核心业务逻辑 |
+
+### 范围边界（v0.1 MVP vs v0.2+）
+
+- **v0.1（当前地基阶段）**：微软正版 / Yggdrasil（ALI） / 离线账号接入、严格 OS Keyring 凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + 官方回退）、Java 自动探测、版本隔离、`authlib-injector` 注入、一键启动与实时脱敏日志、基础 GPUI 桌面闭环。
+- **v0.2+（暂缓实现，仅预留扩展口）**：Mod Loader 安装器（Fabric / NeoForge / Forge / Quilt）、Modrinth / CurseForge 资源站、整合包导入导出、自动 Java 运行时下载、3D 皮肤渲染、便携模式加密保险库、启动器自更新。
+
+## 工程与安全红线
+
+- **Rust 内存与健壮性**：
+  - 工具链基线：Rust `edition = "2024"`，因 `gpui-kit 1.0` 使用 `str::trim_prefix`，稳定版工具链要求 `>= 1.100`（见 `rust-toolchain.toml` 与 `docs/pitfalls.md`）。
+  - `silex-core` 全 crate 强制 `#![forbid(unsafe_code)]`。
+  - Workspace 全局禁止 `unwrap()`、`expect()`、`panic!()`（`clippy::unwrap_used` / `expect_used` / `panic` 均为 `deny`；测试代码仅在明确测试目标内允许必要断言）。
+  - 所有公开 API 必须补齐简体中文文档注释（`missing_docs = "warn"`）。
+  - 单文件保持职责单一、精炼可读（尽量控制在 300 行以内）。
+- **凭据与日志安全**：
+  - v0.1 **严格仅使用 OS Keyring**（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保存令牌，严禁将任何 `access_token`、`refresh_token`、`client_token` 明文写入配置文件或日志。
+  - 若运行环境 Keyring 不可用，仅允许本次会话内存态运行并明确提示用户，严禁静默降级为明文文件存储。
+  - 微软正版登录属于 OAuth 2.0 Public Client，仅由 `silex-app` / `silex-cli` 注入官方默认公开 `client_id`（支持 `SILEX_MS_CLIENT_ID` 覆写），严禁引入任何 `client_secret`。
+  - 启动器日志、游戏子进程输出、命令预览与诊断导出必须经过统一 `LogSanitizer` 脱敏管线。
+- **治理纪律**：
+  - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy 或 rustfmt 规则。
+  - 严禁从上游参考仓（`../Cache/`）直接复制源码；所有借鉴须按本仓边界以地道 Rust 重新实现并遵守 MIT 协议。
+
+## 动态文档与 AGENTS.md 同步协议
+
+**代码即真理**：任何结构性代码变更，必须在同一提交中同步更新对应的动态文档，不允许留待后续补写。
+
+### 变更触发映射表
+
+| 代码或工程变更范围 | 必须同步更新的文档 |
+| --- | --- |
+| 新增/删除/拆分 crate、修改依赖边界、调整 `TokioRuntime` 桥接 | `docs/architecture.md`（若涉及边界或命令变化，同步更新 `AGENTS.md`） |
+| 任意功能完成骨架、实现或通过测试 | `docs/status.md` |
+| 新增或推翻重要技术选型与架构约束 | `docs/decisions.md` |
+| 修改账号编排、`CredentialVault`、`client_id` 策略 | `docs/specs/auth-and-keyring.md` |
+| 修改清单解析、`MirrorProvider`、下载校验或代理策略 | `docs/specs/download-and-mirrors.md` |
+| 修改版本隔离、Java 探测、`authlib-injector`、进程启动或 `LogSanitizer` | `docs/specs/launch-and-isolation.md` |
+| 踩到或解决非显而易见的平台、协议或 GPUI 坑点 | `docs/pitfalls.md` |
+| 变更验证门禁命令、语言策略、范围边界或工具链基线 | `AGENTS.md` |
+
+### AI 会话标准工作流
+
+1. **读状态**：会话开始时按 `AGENTS.md` -> [docs/README.md](docs/README.md) -> [docs/status.md](docs/status.md) -> 目标规范文档的顺序快速定位上下文。
+2. **小步实现**：优先在 `silex-core` + `silex-cli` 跑通核心逻辑与单测，再接入 `silex-app` UI。
+3. **跑门禁**：完成代码后执行下方验证命令，确保零警告、全测试通过。
+4. **同提交更新文档**：按上表刷新 `docs/`（尤其是 `docs/status.md`）及必要时的 `AGENTS.md`，再统一提交。
+
+## 本地验证门禁命令
+
+日常迭代核心引擎时可优先跑单 crate 命令提速，提交前必须执行全量门禁：
+
+- **格式检查**：
+  - `cargo fmt --all -- --check`
+- **快速核心验证（跳过 GPUI 重编）**：
+  - `cargo clippy -q -p silex-core -p silex-cli --all-targets -- -D warnings`
+  - `cargo test -q -p silex-core -p silex-cli`
+- **全量 Workspace 门禁（提交前必跑）**：
+  - `cargo clippy -q --workspace --all-targets -- -D warnings`
+  - `cargo test -q --workspace`
+
+## Git 与工作区纪律
+
+- **仓库边界**：本仓库根目录为 `SilexLauncher/`，严禁在上级非 Git 目录 `SilexMC/` 执行任何 Git 操作，严禁将 `../Debug/` 或真实账号令牌提交进仓库。
+- **提交信息规范**：使用**简体中文 Conventional Commits**，零 Emoji。示例：
+  - `feat(core): 实现版本清单解析与镜像源自动回退`
+  - `feat(app): 接入账号管理页与双语切换`
+  - `fix(launch): 修复 Windows 控制台日志 GBK 编码乱码`
+  - `docs: 同步 v0.1 下载引擎实现状态 [skip ci]`
+- **纯文档提交**：仅修改 Markdown 文档或非功能性配置时，在提交标题末尾附加 `[skip ci]`。
