@@ -6464,11 +6464,13 @@ name = "silex-cli"
 version = "0.1.0-alpha.0"
 dependencies = [
  "clap",
+ "reqwest",
  "silex-core",
  "tokio",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

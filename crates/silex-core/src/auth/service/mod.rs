@@ -1,9 +1,14 @@
 //! 统一账号编排服务（`AccountService`）。
 //!
-//! 负责协调非敏感账号索引（[`AccountStore`]）与敏感令牌存储（[`CredentialVault`]）：
+//! 负责协调非敏感账号索引（[`AccountStore`]）、敏感令牌存储（[`CredentialVault`]）
+//! 以及各类认证协议流（离线 UUIDv3、微软正版 OAuth2/XBL/XSTS/MC 等）：
 //! - 常规持久化模式下，索引原子落盘至 `accounts.toml`，令牌仅写入 OS Keyring；
 //! - 当 OS Keyring 不可用时，支持调用方显式切换为内存临时会话（[`VaultMode::InMemorySession`]），
 //!   全量状态与凭据均仅驻留内存、退出即毁、绝不落盘。
+
+mod microsoft;
+
+pub use microsoft::DEFAULT_TOKEN_REFRESH_LEEWAY;
 
 use std::sync::Arc;
 
@@ -130,6 +135,35 @@ impl AccountService {
     /// 从凭据库读取指定账号的敏感令牌。
     pub fn load_secrets(&self, record_id: Uuid) -> Result<Option<StoredSecrets>> {
         self.vault.load(record_id)
+    }
+
+    /// 使用 Mojang `OfflinePlayer:<username>` UUIDv3 规范创建并登记离线账号。
+    ///
+    /// 若已存在相同 UUID 的离线账号，则复用原 `record_id` 更新记录，避免重复条目。
+    pub fn add_offline_account(
+        &mut self,
+        username: impl Into<String>,
+        set_active: bool,
+    ) -> Result<AccountSummary> {
+        let offline = mc_authkit::offline::authenticate(username)?;
+        let index = self.load_index()?.index;
+        let record_id = index
+            .accounts
+            .iter()
+            .find(|item| {
+                matches!(item.kind, AccountKind::Offline) && item.profile_uuid == offline.uuid
+            })
+            .map_or_else(Uuid::new_v4, |item| item.record_id);
+
+        let summary = AccountSummary {
+            record_id,
+            username: offline.username,
+            profile_uuid: offline.uuid,
+            kind: AccountKind::Offline,
+            skin_url: None,
+            token_expires_at: None,
+        };
+        self.upsert_account(summary, None, set_active)
     }
 
     /// 新增或更新一个账号记录及其敏感令牌。
@@ -283,16 +317,17 @@ mod tests {
         let vault = Arc::new(InMemoryVault::new());
         let mut service = AccountService::with_vault(store, vault.clone());
 
-        let offline_id = Uuid::new_v4();
-        let offline = AccountSummary {
-            record_id: offline_id,
-            username: "Steve".to_owned(),
-            profile_uuid: Uuid::new_v4(),
-            kind: AccountKind::Offline,
-            skin_url: None,
-            token_expires_at: None,
-        };
-        service.upsert_account(offline.clone(), None, true)?;
+        let offline = service.add_offline_account("Steve", true)?;
+        let offline_id = offline.record_id;
+        assert_eq!(
+            offline.profile_uuid.to_string(),
+            "5627dd98-e6be-3c21-b8a8-e92344183641"
+        );
+
+        // 重复添加同名离线账号应复用 record_id 而非产生重复记录
+        let offline_again = service.add_offline_account("Steve", true)?;
+        assert_eq!(offline_again.record_id, offline_id);
+        assert_eq!(service.list_accounts()?.len(), 1);
 
         let ms_id = Uuid::new_v4();
         let ms = AccountSummary {
@@ -308,7 +343,7 @@ mod tests {
             refresh_token: Some(SecretToken::new("ms-refresh-secret")),
             client_token: None,
         };
-        service.upsert_account(ms.clone(), Some(&secrets), false)?;
+        service.upsert_account(ms, Some(&secrets), false)?;
 
         // 验证 accounts.toml 不包含任何敏感令牌原文
         let raw_toml =

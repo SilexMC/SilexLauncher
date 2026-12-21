@@ -1,0 +1,363 @@
+//! `AccountService` 离线与微软正版编排集成测试（基于 `wiremock` 与 `InMemoryVault`）。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use silex_core::auth::mc_authkit::microsoft::{Endpoints, MicrosoftAuthConfig, MicrosoftAuthStep};
+use silex_core::auth::{AccountKind, AccountService, AccountStore, InMemoryVault};
+use silex_core::config::LauncherPaths;
+use silex_core::{CoreError, Result};
+use tokio::sync::oneshot;
+use url::Url;
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).map_err(|source| CoreError::Io {
+            path: dir.clone(),
+            source,
+        })?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn mock_endpoints(base_url: &str) -> Endpoints {
+    Endpoints {
+        device_code_url: format!("{base_url}/devicecode"),
+        authorize_url: format!("{base_url}/authorize"),
+        token_url: format!("{base_url}/token"),
+        xbl_auth_url: format!("{base_url}/xbl"),
+        xsts_auth_url: format!("{base_url}/xsts"),
+        minecraft_services_base_url: base_url.to_owned(),
+    }
+}
+
+async fn mount_xbox_and_mc_chain(
+    server: &MockServer,
+    mc_access_token: &str,
+    expires_in: u64,
+    profile_name: &str,
+) {
+    Mock::given(method("POST"))
+        .and(path("/xbl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "Token": "xbl-token-demo",
+            "DisplayClaims": { "xui": [{ "uhs": "uhs-123" }] }
+        })))
+        .mount(server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/xsts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "Token": "xsts-token-demo",
+            "DisplayClaims": { "xui": [{ "uhs": "uhs-123", "xid": "2535412345" }] }
+        })))
+        .mount(server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/authentication/login_with_xbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": mc_access_token,
+            "expires_in": expires_in
+        })))
+        .mount(server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/minecraft/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "069a79f444e94726a5befca90e38aaf5",
+            "name": profile_name,
+            "skins": [{
+                "id": "skin-1",
+                "state": "ACTIVE",
+                "url": "https://textures.minecraft.net/texture/demo-skin",
+                "variant": "CLASSIC"
+            }]
+        })))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn microsoft_device_code_flow_stores_index_and_vault_separately() -> Result<()> {
+    let server = MockServer::start().await;
+    let base_url = server.uri();
+
+    Mock::given(method("POST"))
+        .and(path("/devicecode"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "user_code": "ABCD-EFGH",
+            "device_code": "dev-code-123",
+            "verification_uri": "https://microsoft.com/link",
+            "expires_in": 900,
+            "interval": 1,
+            "message": "Enter code ABCD-EFGH"
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "token_type": "Bearer",
+            "scope": "XboxLive.signin offline_access",
+            "expires_in": 3600,
+            "access_token": "ms-oauth-access-1",
+            "refresh_token": "ms-oauth-refresh-1"
+        })))
+        .mount(&server)
+        .await;
+
+    mount_xbox_and_mc_chain(&server, "mc-jwt-access-1", 86_400, "SilexPlayer").await;
+
+    let guard = TempDirGuard::new("ms-device-flow")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let vault = Arc::new(InMemoryVault::new());
+    let mut service = AccountService::with_vault(AccountStore::from_paths(&paths), vault.clone());
+
+    let client = reqwest::Client::new();
+    let config =
+        MicrosoftAuthConfig::new("test-public-client-id").with_endpoints(mock_endpoints(&base_url));
+
+    let mut seen_code = None;
+    let mut seen_steps = Vec::new();
+    let summary = service
+        .login_microsoft_device_code(
+            client,
+            config,
+            true,
+            |prompt| {
+                seen_code = Some((prompt.user_code.clone(), prompt.verification_uri.clone()));
+            },
+            |step| seen_steps.push(step),
+        )
+        .await?;
+
+    assert_eq!(
+        seen_code,
+        Some((
+            "ABCD-EFGH".to_owned(),
+            "https://microsoft.com/link".to_owned()
+        ))
+    );
+    assert!(seen_steps.contains(&MicrosoftAuthStep::ExchangingOAuthToken));
+    assert!(seen_steps.contains(&MicrosoftAuthStep::FetchingProfile));
+    assert_eq!(summary.username, "SilexPlayer");
+    assert_eq!(summary.kind, AccountKind::Microsoft);
+    assert!(summary.token_expires_at.is_some());
+
+    // 磁盘 accounts.toml 严禁出现任何敏感令牌
+    let disk_toml = fs::read_to_string(paths.accounts_file()).map_err(|source| CoreError::Io {
+        path: paths.accounts_file(),
+        source,
+    })?;
+    assert!(!disk_toml.contains("mc-jwt-access-1"));
+    assert!(!disk_toml.contains("ms-oauth-refresh-1"));
+
+    // 凭据库完整保存 access_token 与 refresh_token
+    let stored = service
+        .load_secrets(summary.record_id)?
+        .ok_or_else(|| CoreError::Vault {
+            detail: "expected stored secrets".to_owned(),
+        })?;
+    assert_eq!(
+        stored
+            .access_token
+            .as_ref()
+            .map(|token| token.expose_secret()),
+        Some("mc-jwt-access-1")
+    );
+    assert_eq!(
+        stored
+            .refresh_token
+            .as_ref()
+            .map(|token| token.expose_secret()),
+        Some("ms-oauth-refresh-1")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<()> {
+    let server = MockServer::start().await;
+    let base_url = server.uri();
+
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "token_type": "Bearer",
+            "scope": "XboxLive.signin offline_access",
+            "expires_in": 3600,
+            "access_token": "ms-oauth-pkce-access",
+            "refresh_token": "ms-oauth-pkce-refresh-v1"
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    mount_xbox_and_mc_chain(&server, "mc-jwt-short-lived", 60, "PkcePlayer").await;
+
+    let guard = TempDirGuard::new("ms-pkce-flow")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let mut service = AccountService::with_vault(
+        AccountStore::from_paths(&paths),
+        Arc::new(InMemoryVault::new()),
+    );
+
+    let client = reqwest::Client::new();
+    let config =
+        MicrosoftAuthConfig::new("test-public-client-id").with_endpoints(mock_endpoints(&base_url));
+
+    let (tx, rx) = oneshot::channel::<String>();
+    let mut tx_opt = Some(tx);
+
+    // 后台模拟浏览器访问本地回环回调地址
+    let browser_sim = tokio::spawn(async move {
+        if let Ok(authorize_url) = rx.await
+            && let Ok(parsed) = Url::parse(&authorize_url)
+        {
+            let mut redirect_uri = None;
+            let mut state = None;
+            for (k, v) in parsed.query_pairs() {
+                if k == "redirect_uri" {
+                    redirect_uri = Some(v.into_owned());
+                } else if k == "state" {
+                    state = Some(v.into_owned());
+                }
+            }
+            if let (Some(redirect), Some(csrf_state)) = (redirect_uri, state) {
+                let callback_url = format!("{redirect}?code=mock-auth-code&state={csrf_state}");
+                let _ = reqwest::Client::new().get(callback_url).send().await;
+            }
+        }
+    });
+
+    let summary = service
+        .login_microsoft_pkce_loopback(
+            client.clone(),
+            config.clone(),
+            0,
+            "/callback",
+            Duration::from_secs(10),
+            true,
+            |url| {
+                if let Some(sender) = tx_opt.take() {
+                    let _ = sender.send(url.to_owned());
+                }
+            },
+            |_| {},
+        )
+        .await?;
+    let _ = browser_sim.await;
+
+    assert_eq!(summary.username, "PkcePlayer");
+
+    // 令牌剩余 60 秒，使用 10 秒提前量不应触发刷新
+    assert!(!AccountService::microsoft_token_needs_refresh(
+        &summary,
+        Duration::from_secs(10)
+    ));
+    let untouched = service
+        .ensure_microsoft_session_fresh(
+            summary.record_id,
+            client.clone(),
+            config.clone(),
+            Duration::from_secs(10),
+            |_| {},
+        )
+        .await?;
+    assert_eq!(untouched, summary);
+
+    // 挂载刷新阶段返回的新令牌，并使用 300 秒提前量触发静默续期
+    server.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "token_type": "Bearer",
+            "scope": "XboxLive.signin offline_access",
+            "expires_in": 3600,
+            "access_token": "ms-oauth-refreshed-access",
+            "refresh_token": "ms-oauth-pkce-refresh-v2"
+        })))
+        .mount(&server)
+        .await;
+    mount_xbox_and_mc_chain(&server, "mc-jwt-refreshed", 86_400, "PkcePlayer").await;
+
+    let refreshed = service
+        .ensure_microsoft_session_fresh(
+            summary.record_id,
+            client,
+            config,
+            Duration::from_secs(300),
+            |_| {},
+        )
+        .await?;
+    assert!(
+        refreshed.token_expires_at.unwrap_or_default()
+            > summary.token_expires_at.unwrap_or_default()
+    );
+
+    let updated_secrets =
+        service
+            .load_secrets(summary.record_id)?
+            .ok_or_else(|| CoreError::Vault {
+                detail: "expected refreshed secrets".to_owned(),
+            })?;
+    assert_eq!(
+        updated_secrets
+            .access_token
+            .as_ref()
+            .map(|token| token.expose_secret()),
+        Some("mc-jwt-refreshed")
+    );
+    assert_eq!(
+        updated_secrets
+            .refresh_token
+            .as_ref()
+            .map(|token| token.expose_secret()),
+        Some("ms-oauth-pkce-refresh-v2")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn blank_microsoft_client_id_is_rejected_without_hardcoded_fallback() -> Result<()> {
+    let guard = TempDirGuard::new("ms-blank-client-id")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let mut service = AccountService::with_vault(
+        AccountStore::from_paths(&paths),
+        Arc::new(InMemoryVault::new()),
+    );
+
+    let err = service
+        .login_microsoft_device_code(
+            reqwest::Client::new(),
+            MicrosoftAuthConfig::new("   "),
+            true,
+            |_| {},
+            |_| {},
+        )
+        .await;
+    assert!(matches!(err, Err(CoreError::InvalidConfig { .. })));
+    Ok(())
+}

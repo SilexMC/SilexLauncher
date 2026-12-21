@@ -1,11 +1,13 @@
 //! `silex-cli` 子命令定义与分发入口。
 
+mod auth;
 mod download;
 mod info;
 mod sanitize;
 
 use clap::Subcommand;
 
+use auth::AuthAction;
 use download::DownloadAction;
 
 /// 支持的调试子命令。
@@ -17,6 +19,12 @@ pub(crate) enum Commands {
     Sanitize {
         /// 待脱敏的原始日志文本。
         text: String,
+    },
+    /// 账号管理与认证流程调试（离线 / 微软正版）。
+    Auth {
+        /// 具体账号操作。
+        #[command(subcommand)]
+        action: AuthAction,
     },
     /// Minecraft 原版版本清单查询与下载安装调试。
     Download {
@@ -31,6 +39,7 @@ pub(crate) async fn dispatch(command: Commands) -> silex_core::Result<()> {
     match command {
         Commands::Info => info::run(),
         Commands::Sanitize { text } => sanitize::run(&text),
+        Commands::Auth { action } => auth::run(action).await,
         Commands::Download { action } => download::run(action).await,
     }
 }
