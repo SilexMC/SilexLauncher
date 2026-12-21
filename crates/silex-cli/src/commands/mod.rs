@@ -4,6 +4,7 @@ mod auth;
 mod download;
 mod info;
 mod java;
+mod launch;
 mod sanitize;
 
 use clap::Subcommand;
@@ -11,6 +12,7 @@ use clap::Subcommand;
 use auth::AuthAction;
 use download::DownloadAction;
 use java::JavaAction;
+use launch::LaunchArgs;
 
 /// 支持的调试子命令。
 #[derive(Debug, Subcommand)]
@@ -40,6 +42,8 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: JavaAction,
     },
+    /// 组装启动命令、准备原生库并托管启动指定 Minecraft 版本。
+    Launch(LaunchArgs),
 }
 
 /// 根据解析到的子命令分发执行对应的调试操作。
@@ -50,5 +54,6 @@ pub(crate) async fn dispatch(command: Commands) -> silex_core::Result<()> {
         Commands::Auth { action } => auth::run(action).await,
         Commands::Download { action } => download::run(action).await,
         Commands::Java { action } => java::run(action),
+        Commands::Launch(args) => launch::run(args).await,
     }
 }

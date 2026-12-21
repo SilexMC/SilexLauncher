@@ -6492,6 +6492,7 @@ name = "silex-core"
 version = "0.1.0-alpha.0"
 dependencies = [
  "directories",
+ "encoding_rs",
  "keyring",
  "mc-authkit",
  "reqwest",
