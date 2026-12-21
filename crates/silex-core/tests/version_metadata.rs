@@ -1,0 +1,200 @@
+//! 单版本元数据（1.8.9 老格式与 1.21.4 新格式）解析与 `rules` 规则引擎测试。
+
+use silex_core::error::Result;
+use silex_core::minecraft::{
+    OsArch, OsName, RuleContext, VersionMetadata, VersionType, evaluate_rules,
+};
+
+/// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives` 映射与缺失可选 `sha1`/`size`）。
+const FIXTURE_1_8_9: &str = r#"{
+    "id": "1.8.9",
+    "type": "release",
+    "mainClass": "net.minecraft.client.main.Main",
+    "minecraftArguments": "--username ${auth_player_name} --version ${version_name} --gameDir ${game_directory}",
+    "assets": "1.8",
+    "assetIndex": {
+        "id": "1.8",
+        "sha1": "f6ad102bcaa53b1a58358f16e376d548d44933ec",
+        "size": 78494,
+        "totalSize": 114885064,
+        "url": "https://launchermeta.mojang.com/v1/packages/f6ad102bcaa53b1a58358f16e376d548d44933ec/1.8.json"
+    },
+    "downloads": {
+        "client": {
+            "sha1": "3870888a6c3d349d3771a3e9d16c9bf5e076b908",
+            "size": 8461484,
+            "url": "https://launcher.mojang.com/v1/objects/3870888a6c3d349d3771a3e9d16c9bf5e076b908/client.jar"
+        }
+    },
+    "libraries": [
+        {
+            "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+            "downloads": {
+                "artifact": {
+                    "path": "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar",
+                    "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar"
+                }
+            },
+            "rules": [
+                { "action": "allow" },
+                { "action": "disallow", "os": { "name": "osx" } }
+            ]
+        },
+        {
+            "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209",
+            "natives": {
+                "linux": "natives-linux",
+                "osx": "natives-osx",
+                "windows": "natives-windows-${arch}"
+            },
+            "extract": {
+                "exclude": ["META-INF/"]
+            }
+        }
+    ]
+}"#;
+
+/// 脱敏精简版 1.21.4 元数据夹具（新版 `arguments.{jvm,game}`、`javaVersion: 21`、独立 `natives-windows` 库与 `features` 规则）。
+const FIXTURE_1_21_4: &str = r#"{
+    "id": "1.21.4",
+    "type": "release",
+    "mainClass": "net.minecraft.client.main.Main",
+    "javaVersion": {
+        "component": "java-runtime-delta",
+        "majorVersion": 21
+    },
+    "arguments": {
+        "game": [
+            "--username",
+            "${auth_player_name}",
+            {
+                "rules": [
+                    { "action": "allow", "features": { "is_demo_user": true } }
+                ],
+                "value": "--demo"
+            },
+            {
+                "rules": [
+                    { "action": "allow", "features": { "has_custom_resolution": true } }
+                ],
+                "value": ["--width", "${resolution_width}", "--height", "${resolution_height}"]
+            }
+        ],
+        "jvm": [
+            {
+                "rules": [
+                    { "action": "allow", "os": { "name": "osx" } }
+                ],
+                "value": ["-XstartOnFirstThread"]
+            },
+            {
+                "rules": [
+                    { "action": "allow", "os": { "name": "windows" } }
+                ],
+                "value": "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"
+            },
+            {
+                "rules": [
+                    { "action": "allow", "os": { "arch": "x86" } }
+                ],
+                "value": "-Xss1M"
+            },
+            "-Djava.library.path=${natives_directory}",
+            "-cp",
+            "${classpath}"
+        ]
+    },
+    "libraries": [
+        {
+            "name": "org.lwjgl:lwjgl:3.3.3:natives-windows",
+            "downloads": {
+                "artifact": {
+                    "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar",
+                    "sha1": "1111111111111111111111111111111111111111",
+                    "size": 123456,
+                    "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"
+                }
+            },
+            "rules": [
+                { "action": "allow", "os": { "name": "windows" } }
+            ]
+        }
+    ]
+}"#;
+
+#[test]
+fn parses_legacy_1_8_9_metadata_with_optional_fields() -> Result<()> {
+    let meta = VersionMetadata::from_json_str(FIXTURE_1_8_9)?;
+    assert_eq!(meta.id, "1.8.9");
+    assert_eq!(meta.version_type, Some(VersionType::Release));
+    assert_eq!(meta.required_java_major_version(), 8);
+    assert_eq!(meta.libraries.len(), 2);
+
+    // 确认缺失 sha1 与 size 的依赖工件不会导致反序列化失败。
+    let first_artifact = meta.libraries[0]
+        .downloads
+        .as_ref()
+        .and_then(|d| d.artifact.as_ref());
+    assert!(first_artifact.is_some());
+    if let Some(artifact) = first_artifact {
+        assert_eq!(artifact.sha1, None);
+        assert_eq!(artifact.size, None);
+    }
+
+    let win_ctx = RuleContext::for_platform(OsName::Windows, OsArch::X64);
+    let osx_ctx = RuleContext::for_platform(OsName::Osx, OsArch::Arm64);
+    assert!(evaluate_rules(&meta.libraries[0].rules, &win_ctx));
+    assert!(!evaluate_rules(&meta.libraries[0].rules, &osx_ctx));
+
+    let game_args = meta.resolved_game_arguments(&win_ctx);
+    assert_eq!(
+        game_args,
+        vec![
+            "--username",
+            "${auth_player_name}",
+            "--version",
+            "${version_name}",
+            "--gameDir",
+            "${game_directory}",
+        ]
+    );
+    assert!(meta.resolved_jvm_arguments(&win_ctx).is_empty());
+    Ok(())
+}
+
+#[test]
+fn parses_modern_1_21_4_metadata_and_evaluates_jvm_and_game_rules() -> Result<()> {
+    let meta = VersionMetadata::from_json_str(FIXTURE_1_21_4)?;
+    assert_eq!(meta.id, "1.21.4");
+    assert_eq!(meta.required_java_major_version(), 21);
+
+    let win_x64 = RuleContext::for_platform(OsName::Windows, OsArch::X64)
+        .with_feature("has_custom_resolution", true);
+    let game_args = meta.resolved_game_arguments(&win_x64);
+    assert_eq!(
+        game_args,
+        vec![
+            "--username",
+            "${auth_player_name}",
+            "--width",
+            "${resolution_width}",
+            "--height",
+            "${resolution_height}",
+        ]
+    );
+
+    let win_jvm = meta.resolved_jvm_arguments(&win_x64);
+    assert!(win_jvm.iter().any(|arg| arg.contains("HeapDumpPath")));
+    assert!(!win_jvm.iter().any(|arg| arg == "-XstartOnFirstThread"));
+    assert!(!win_jvm.iter().any(|arg| arg == "-Xss1M"));
+
+    let osx_arm = RuleContext::for_platform(OsName::Osx, OsArch::Arm64);
+    let osx_jvm = meta.resolved_jvm_arguments(&osx_arm);
+    assert!(osx_jvm.iter().any(|arg| arg == "-XstartOnFirstThread"));
+    assert!(!osx_jvm.iter().any(|arg| arg.contains("HeapDumpPath")));
+
+    let win_x86 = RuleContext::for_platform(OsName::Windows, OsArch::X86);
+    let x86_jvm = meta.resolved_jvm_arguments(&win_x86);
+    assert!(x86_jvm.iter().any(|arg| arg == "-Xss1M"));
+    Ok(())
+}
