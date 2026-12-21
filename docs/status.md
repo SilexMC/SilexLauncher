@@ -37,8 +37,8 @@
 
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
-| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 前端交互原型冻结，规范见 `docs/specs/ui-design.md` |
-| 侧边栏导航与主页一键启动视图 | `silex-app` | 规划中 | 待进入 Step 23–27 按 `docs/specs/ui-design.md` 实现 |
-| 账号管理页（微软 / Yggdrasil / 离线） | `silex-app` | 规划中 | 含 Device Code 展示、PKCE 回调与多角色选择 |
-| 版本列表与下载任务中心 | `silex-app` | 规划中 | 含镜像切换、节流进度条与取消控制 |
-| 独立实时脱敏日志窗口与设置页 | `silex-app` | 规划中 | 含 `gpui_kit::open_window` 跨窗共享 `Entity<LogStore>`、语言热切换、代理、Java 与隔离策略配置 |
+| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/specs/ui-design.md` |
+| 顶栏胶囊导航、首页双岛启动台与灵动状态岛 | `silex-app` | 规划中 | 待进入 Step 23–27 按冻结原型与 `docs/specs/ui-design.md` 1:1 实现 |
+| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 规划中 | 无独立账号全屏页；右上角头像浮层（含 `⇄` 原地切号、UUID 一键复制、刷新/移除）与微软/Yggdrasil/离线弹窗 |
+| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 规划中 | 实例正方形磁贴 + 内容/世界/设置/导出四标签；PCL 风格 `192px` 左栏下载中心 |
+| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 规划中 | 含 `gpui_kit::open_window` 跨窗共享 `Entity<LogStore>` 与通用/下载/语言/性能/Java/主题/关于 7 项设置 |
