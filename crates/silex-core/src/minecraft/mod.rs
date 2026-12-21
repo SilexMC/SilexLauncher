@@ -1,9 +1,15 @@
 //! Minecraft 原版元数据、规则评估、依赖库与资源清单域。
 
+pub mod assets;
 pub mod libraries;
 pub mod manifest;
 pub mod rules;
 pub mod version;
+
+pub use assets::{
+    AssetIndex, AssetObject, MOJANG_RESOURCES_BASE_URL, ResolvedAssetObject, asset_index_file_path,
+    asset_object_official_url, asset_object_path, build_asset_index_download_task,
+};
 
 pub use libraries::{
     LibraryKind, MOJANG_LIBRARIES_BASE_URL, MavenCoordinate, ResolvedLibrary,
