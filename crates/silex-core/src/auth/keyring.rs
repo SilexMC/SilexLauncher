@@ -205,19 +205,6 @@ impl OsKeyringVault {
         &self.service_name
     }
 
-    #[cfg(test)]
-    fn with_backend(
-        service_name: impl Into<String>,
-        max_chunk_bytes: usize,
-        backend: Arc<dyn KeyringBackend>,
-    ) -> Self {
-        Self {
-            service_name: service_name.into(),
-            max_chunk_bytes: max_chunk_bytes.max(1),
-            backend,
-        }
-    }
-
     /// 写入或清空单个令牌字段，并自动清理不再使用的历史分片。
     fn store_field(
         &self,
@@ -413,6 +400,20 @@ mod tests {
     use std::sync::RwLock;
 
     use super::*;
+
+    impl OsKeyringVault {
+        fn with_backend(
+            service_name: impl Into<String>,
+            max_chunk_bytes: usize,
+            backend: Arc<dyn KeyringBackend>,
+        ) -> Self {
+            Self {
+                service_name: service_name.into(),
+                max_chunk_bytes: max_chunk_bytes.max(1),
+                backend,
+            }
+        }
+    }
 
     /// 模拟具备单条字节上限与不可用开关的 Keyring 后端。
     struct MockKeyringBackend {

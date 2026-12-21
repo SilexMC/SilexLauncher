@@ -58,10 +58,10 @@ pub enum CoreError {
         source: std::io::Error,
     },
 
-    /// 检测到 Java 主版本低于目标 Minecraft 版本要求。
-    #[error("java major version mismatch: required >= {required}, found {found}")]
+    /// 检测到 Java 主版本不满足目标 Minecraft 版本要求（Java 8 需精确匹配，现代版本需满足最低主版本）。
+    #[error("java major version mismatch: required {required}, found {found}")]
     JavaVersionMismatch {
-        /// 目标 Minecraft 版本要求的最低 Java 主版本号。
+        /// 目标 Minecraft 版本要求的 Java 主版本号（Java 8 需精确匹配，现代版本为最低主版本）。
         required: u32,
         /// 当前选定 Java 的主版本号。
         found: u32,

@@ -402,3 +402,142 @@ fn modern_1_21_4_yggdrasil_prepends_authlib_injector_and_requires_spec() -> Resu
 
     Ok(())
 }
+
+#[test]
+fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
+    let version = VersionMetadata::from_json_str(FIXTURE_1_21_4)?;
+    let ms_account = AccountSummary {
+        record_id: Uuid::new_v4(),
+        username: "AlexPro".to_owned(),
+        profile_uuid: Uuid::new_v4(),
+        kind: AccountKind::Microsoft,
+        skin_url: None,
+        token_expires_at: None,
+    };
+
+    let mut ms_options = LaunchOptions {
+        mc_root: PathBuf::from("/mc"),
+        version: version.clone(),
+        instance: sample_instance("/mc/versions/1.21.4"),
+        java: sample_java(21, "/usr/bin/java"),
+        auth: LaunchAuthContext {
+            account: ms_account,
+            access_token: None,
+            authlib_injector: None,
+        },
+        natives_dir: PathBuf::from("/mc/versions/1.21.4/natives"),
+        rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+        launcher_version: "0.1.0".to_owned(),
+    };
+    assert!(matches!(
+        build_launch_command(&ms_options),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+
+    ms_options.auth.access_token = Some(SecretToken::new("   \t "));
+    assert!(matches!(
+        build_launch_command(&ms_options),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+
+    let ygg_account = AccountSummary {
+        record_id: Uuid::new_v4(),
+        username: "SkinPlayer".to_owned(),
+        profile_uuid: Uuid::new_v4(),
+        kind: AccountKind::Yggdrasil {
+            api_root: "https://littleskin.cn/api/yggdrasil/".to_owned(),
+            prefetched_base64: None,
+        },
+        skin_url: None,
+        token_expires_at: None,
+    };
+    let injector =
+        AuthlibInjectorSpec::from_account(&ygg_account, PathBuf::from("/cache/authlib.jar"));
+    let ygg_options = LaunchOptions {
+        mc_root: PathBuf::from("/mc"),
+        version,
+        instance: sample_instance("/mc/versions/1.21.4"),
+        java: sample_java(21, "/usr/bin/java"),
+        auth: LaunchAuthContext {
+            account: ygg_account,
+            access_token: None,
+            authlib_injector: injector,
+        },
+        natives_dir: PathBuf::from("/mc/versions/1.21.4/natives"),
+        rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+        launcher_version: "0.1.0".to_owned(),
+    };
+    assert!(matches!(
+        build_launch_command(&ygg_options),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+
+    Ok(())
+}
+
+#[test]
+fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Result<()> {
+    let mut version = VersionMetadata::from_json_str(FIXTURE_1_8_9)?;
+    let account = AccountSummary {
+        record_id: Uuid::new_v4(),
+        username: "OfflineSteve".to_owned(),
+        profile_uuid: Uuid::nil(),
+        kind: AccountKind::Offline,
+        skin_url: None,
+        token_expires_at: None,
+    };
+
+    for bad_id in ["../evil", "1.8.9/sub", r"1.8.9\sub", "", ".", "bad\0id"] {
+        version.id = bad_id.to_owned();
+        let options = LaunchOptions {
+            mc_root: PathBuf::from("/mc"),
+            version: version.clone(),
+            instance: sample_instance("/mc/versions/1.8.9"),
+            java: sample_java(8, "/usr/bin/java"),
+            auth: LaunchAuthContext {
+                account: account.clone(),
+                access_token: None,
+                authlib_injector: None,
+            },
+            natives_dir: PathBuf::from("/mc/versions/1.8.9/natives"),
+            rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+            launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+            launcher_version: "0.1.0".to_owned(),
+        };
+        assert!(
+            matches!(
+                build_launch_command(&options),
+                Err(CoreError::InvalidMetadata { .. })
+            ),
+            "expected InvalidMetadata for version id '{bad_id}'"
+        );
+    }
+
+    // 窗口宽高为 0 时，兜底逻辑不应追加 --width / --height
+    version.id = "1.8.9".to_owned();
+    let mut instance = sample_instance("/mc/versions/1.8.9");
+    instance.window_width = 0;
+    instance.window_height = 0;
+    let options = LaunchOptions {
+        mc_root: PathBuf::from("/mc"),
+        version,
+        instance,
+        java: sample_java(8, "/usr/bin/java"),
+        auth: LaunchAuthContext {
+            account,
+            access_token: None,
+            authlib_injector: None,
+        },
+        natives_dir: PathBuf::from("/mc/versions/1.8.9/natives"),
+        rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+        launcher_version: "0.1.0".to_owned(),
+    };
+    let cmd = build_launch_command(&options)?;
+    assert!(!cmd.raw_args().iter().any(|a| a == "--width"));
+    assert!(!cmd.raw_args().iter().any(|a| a == "--height"));
+
+    Ok(())
+}

@@ -13,15 +13,14 @@
 1. 桌面启动器属于 OAuth 2.0 Public Client，仅使用公开 `client_id`，**严禁存在任何 `client_secret`**。
 2. `silex-core` 不硬编码 `client_id`，由调用方通过配置结构显式传入。
 3. `silex-app` 与 `silex-cli` 的读取优先级：
-   - 运行时环境变量 `SILEX_MS_CLIENT_ID`（便于本地调试与测试覆盖）；
-   - 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")`（便于社区 Fork 自定义打包）；
-   - 默认官方公开 ID：`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`。
+   - `silex-cli`：`--client-id` 命令行参数 > 运行时环境变量 `SILEX_MS_CLIENT_ID` > 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")` / 默认官方公开 ID（`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`）；
+   - `silex-app`：运行时环境变量 `SILEX_MS_CLIENT_ID` > 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")` > 默认官方公开 ID（`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`）。
 
 ## 凭据分层与 OS Keyring 约束
 
 | 数据类别 | 存储位置 | 安全要求 |
 | --- | --- | --- |
-| 账号索引（ID、类型、用户名、UUID、皮肤 URL、Yggdrasil API 根、选中态） | 本地配置目录 `accounts.toml` / `accounts.json` | 允许明文存储，禁止包含任何令牌字段 |
+| 账号索引（ID、类型、用户名、UUID、皮肤 URL、Yggdrasil API 根、选中态） | 本地配置目录 `accounts.toml` | 允许明文存储，禁止包含任何令牌字段（读写双端执行敏感键黑名单校验） |
 | 敏感令牌（`access_token`、`refresh_token`、`client_token`） | 仅写入 OS Keyring（`CredentialVault`） | Windows 凭据管理器 / macOS Keychain / Linux Secret Service；服务名固定 `org.silexmc.SilexLauncher` |
 
 - **抽象隔离**：`silex-core` 通过 `CredentialVault` trait 隔离存储实现；单测使用 `InMemoryVault`，生产默认使用 `OsKeyringVault`（基于 `keyring = "4.2"` 原生后端）。

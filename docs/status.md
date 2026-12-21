@@ -27,10 +27,11 @@
 | `MirrorProvider`（BMCLAPI + 官方回退） | `silex-core` | 已验证 | 已实现域级路由重写并与 `Downloader` 串联自动回退与指数退避重试 |
 | 多源并发 SHA1/SHA256 原子下载器 | `silex-core` | 已验证 | 已实现 `hash` 流式校验与 `Downloader`（`Semaphore` 并发限流、已校验秒跳过、`.part` 原子写盘、取消清理与 6 项 `wiremock` 集成测试） |
 | 原版清单、版本元数据解析与完整下载编排 | `silex-core` / `silex-cli` | 已验证 | 已实现 `version_manifest_v2` 缓存拉取、`<version>.json` + `rules` 引擎、`libraries`/natives 路径安全解析、`assetIndex` 去重任务、`VanillaInstaller` 编排与 `silex-cli download list/install`（全量 `wiremock` 端到端闭环 + 真实清单联调通过） |
-| Java 自动探测与版本匹配校验 | `silex-core` | 已建骨架 | 已定义模型与接口，待实现 Windows 注册表/`release` 文件扫描 |
-| `authlib-injector` 自动下载与注入 | `silex-core` | 已验证 | 已实现经 `MirrorProvider` 拉取 `latest.json`、强制 SHA-256 校验缓存至 `<data_dir>/tools/authlib-injector/` 与 `AuthlibInjectorSpec`（`-javaagent` + `prefetched` Base64）JVM 参数构造，通过 `wiremock` 镜像回退与篡改拒绝测试 |
-| 子进程托管（`CREATE_NO_WINDOW`）与实时日志 | `silex-core` | 规划中 | 含 natives 解压、UTF-8/GBK 容错与强杀 |
-| `LogSanitizer` 统一脱敏管线 | `silex-core` | 已实现 | 已实现精确凭据替换与 `--accessToken` / `Bearer` / JWT 兜底脱敏及单测 |
+| Java 自动探测与版本匹配校验 | `silex-core` / `silex-cli` | 已验证 | 已实现 Windows 注册表/常见路径 + Unix 目录扫描、`release`/`java -version` 解析、Java 8 精确匹配与现代版本最小兼容高版本匹配，并接入 `silex-cli java` |
+| 本地实例扫描与单版本覆写配置（`instance/`） | `silex-core` | 已验证 | 已实现本地版本目录扫描（兼容 PCL2/HMCL 目录与损坏目录容错）、`silex-instance.toml` 原子持久化及全局/单版本合并解析 |
+| `authlib-injector` 自动下载与注入 | `silex-core` | 已验证 | 已实现经 `MirrorProvider` 拉取 `latest.json`、强制 SHA-256 校验缓存至 `<cache_dir>/authlib-injector.jar` 与 `AuthlibInjectorSpec`（`-javaagent` + `prefetched` Base64）JVM 参数构造，通过 `wiremock` 镜像回退与篡改拒绝测试 |
+| 子进程托管（`CREATE_NO_WINDOW`）与实时日志 | `silex-core` / `silex-cli` | 已验证 | 已实现 `natives.rs` 防 Zip Slip 解压、`args.rs` 新旧版模板参数引擎、`encoding.rs` UTF-8/GB18030 解码、`runner.rs` 托管与强杀，并接入 `silex-cli launch` |
+| `LogSanitizer` 统一脱敏管线 | `silex-core` | 已验证 | 已实现精确凭据替换与 `--accessToken` / `Bearer` / JWT 兜底脱敏，并全链路接入 `LaunchCommand` 脱敏预览/`Debug` 与 `runner.rs` 双流实时脱敏 |
 
 ## 阶段 2：桌面 UI 闭环（`silex-app`）
 

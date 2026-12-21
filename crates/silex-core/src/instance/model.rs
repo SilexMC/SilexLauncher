@@ -10,9 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::config::IsolationPolicy;
+use crate::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
 use crate::error::{CoreError, Result};
-use crate::launch::isolation::{InstanceIsolationOverride, resolve_game_dir};
 use crate::minecraft::VersionType;
 
 /// 单版本覆写配置文件名（存放于 `<mc_root>/versions/<id>/` 目录下）。

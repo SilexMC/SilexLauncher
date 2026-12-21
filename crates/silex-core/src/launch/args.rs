@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use mc_authkit::SecretToken;
 
@@ -119,6 +119,7 @@ impl LaunchCommand {
 /// 根据 [`LaunchOptions`] 校验前置条件并构建完整的 [`LaunchCommand`]。
 pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
     let (ver, inst, auth) = (&options.version, &options.instance, &options.auth);
+    validate_version_id(&ver.id)?;
     options
         .java
         .ensure_compatible_with(ver.required_java_major_version())?;
@@ -128,6 +129,7 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
             detail: "yggdrasil account requires authlib_injector specification".to_owned(),
         });
     }
+    let access_token = resolve_access_token(auth)?;
 
     let mut ctx = options.rule_context.clone();
     if inst.window_width > 0 && inst.window_height > 0 {
@@ -141,12 +143,6 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         OsName::Osx | OsName::Linux => ":",
     };
     let classpath = build_classpath(options, &ctx, &libraries_dir, cp_sep)?;
-    let access_token = auth
-        .access_token
-        .as_ref()
-        .map(SecretToken::expose_secret)
-        .filter(|t| !t.is_empty())
-        .unwrap_or("0");
     let vars = build_placeholders(options, &libraries_dir, &classpath, cp_sep, access_token);
 
     let mut raw_jvm: Vec<String> = auth
@@ -179,7 +175,11 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         .iter()
         .map(|a| expand_template(a, &vars))
         .collect();
-    if !game_args.iter().any(|a| a == "--width") && !game_args.iter().any(|a| a == "--height") {
+    if inst.window_width > 0
+        && inst.window_height > 0
+        && !game_args.iter().any(|a| a == "--width")
+        && !game_args.iter().any(|a| a == "--height")
+    {
         game_args.extend([
             "--width".to_owned(),
             inst.window_width.to_string(),
@@ -198,6 +198,46 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         args,
         sanitizer,
     })
+}
+
+/// 校验版本 ID 为单一安全路径段，防止路径穿越或分隔符注入。
+fn validate_version_id(version_id: &str) -> Result<()> {
+    if version_id.is_empty()
+        || version_id.contains("..")
+        || version_id.contains('/')
+        || version_id.contains('\\')
+        || version_id.contains('\0')
+    {
+        return Err(CoreError::InvalidMetadata {
+            detail: format!("unsafe version id: '{version_id}'"),
+        });
+    }
+    let mut components = Path::new(version_id).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(CoreError::InvalidMetadata {
+            detail: format!("version id must be a single normal path segment: '{version_id}'"),
+        }),
+    }
+}
+
+/// 按账号类型解析并校验访问令牌：在线账号严禁为空或纯空白，离线账号允许回退为 `"0"`。
+fn resolve_access_token(auth: &LaunchAuthContext) -> Result<&str> {
+    let token = auth
+        .access_token
+        .as_ref()
+        .map(SecretToken::expose_secret)
+        .filter(|t| !t.trim().is_empty());
+
+    match (&auth.account.kind, token) {
+        (_, Some(valid)) => Ok(valid),
+        (AccountKind::Offline, None) => Ok("0"),
+        (AccountKind::Microsoft | AccountKind::Yggdrasil { .. }, None) => {
+            Err(CoreError::InvalidConfig {
+                detail: "online account requires a non-empty access_token".to_owned(),
+            })
+        }
+    }
 }
 
 /// 收集去重保序的 Classpath 依赖库并在末尾追加客户端主 JAR，按平台分隔符拼接。

@@ -33,3 +33,11 @@ BMCLAPI 对缺失或伪造 `User-Agent` 及极端高并发请求会触发限流�
 ## 8. `gpui-kit 1.0` 要求 Rust 1.100+ 稳定版
 
 `gpui-macros 0.3.0` 与 `gpui-pre-macros 0.3.16` 使用了在 Rust `1.100` 稳定的 `str::trim_prefix`（`trim_prefix_suffix`）。若使用低于 `1.100` 的工具链（如 `1.99.0`）编译 `silex-app` 会报 `E0658`；开发环境与 CI 需保持 `rustup update stable`（`>= 1.100`）。
+
+## 9. Windows 凭据管理器单条 2560 字节硬上限
+
+Windows Credential Manager 的单条 `CredentialBlob` 存在 2560 字节硬上限，而微软 OAuth2 的 `access_token` / `refresh_token` 合并存储或单条超长 JWT 极易超限导致写入失败。`OsKeyringVault` 通过将 `access_token`、`refresh_token`、`client_token` 独立分键，并按 1024 字节定长分片（`<record_id>:<field>:meta` + `<record_id>:<field>:<index>`）彻底规避该限制；覆写与删除时必须联动清理全部历史分片，防止孤儿凭据残留。
+
+## 10. MC 1.8.9 等老版本严禁向上回退至 Java 17/21
+
+MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强依赖 Java 8 的 `URLClassLoader` 内部实现与反射行为，在 Java 9+ 模块化运行时（如 Java 17/21）下会直接崩溃。因此 Java 版本匹配必须对 Java 8 执行严格精确匹配，禁止向上回退至高版本；仅对 Java > 8 的现代版本允许在无精确匹配时受控回退至最小兼容高版本。
