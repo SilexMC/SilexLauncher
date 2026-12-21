@@ -22,13 +22,13 @@
 | --- | --- | --- | --- |
 | 核心引擎与 CLI 树形化目录结构 | `silex-core` / `silex-cli` | 已验证 | 已拆分为 `config/`、`net/`、`minecraft/`（含 `installer/`）、`auth/`、`java/`、`launch/` 与 `commands/`，完成防腐体检站 #1 且消除 `config` <-> `net` 循环依赖 |
 | 配置持久化与版本隔离目录解析 | `silex-core` | 已验证 | 已实现 `ConfigStore` 原子写盘（`.tmp` + `sync_all` + `rename`）、TOML 损坏 `.corrupted.bak` 自愈与实盘单测，并接入 `silex-cli info` |
-| 账号编排与 OS Keyring `CredentialVault` | `silex-core` | 已建骨架 | 已定义 `CredentialVault` trait 与内存实现，待接入 `keyring` 原生后端 |
+| 账号编排与 OS Keyring `CredentialVault` | `silex-core` / `silex-cli` | 已验证 | 已实现 `OsKeyringVault`（`keyring 4.2` 分键 1024B 分片规避 Windows 2560B 上限）、`AccountStore` 原子存储与 `AccountService`（离线 / 微软 Device Code & PKCE & 静默续期 / Yggdrasil ALI 探测、多角色选择与 `validate`/`refresh`），接入 `silex-cli auth` 并通过 `wiremock` 全量集成测试 |
 | 共享 HTTP 客户端构建器（UA / 代理 / 超时） | `silex-core` | 已验证 | 已实现 `HttpClientOptions`、`validate_proxy_url` 与 `build_http_client`（支持 System / Direct / HTTP / HTTPS / SOCKS5 代理），可共享注入 `mc-authkit` 与下载器 |
 | `MirrorProvider`（BMCLAPI + 官方回退） | `silex-core` | 已验证 | 已实现域级路由重写并与 `Downloader` 串联自动回退与指数退避重试 |
 | 多源并发 SHA1/SHA256 原子下载器 | `silex-core` | 已验证 | 已实现 `hash` 流式校验与 `Downloader`（`Semaphore` 并发限流、已校验秒跳过、`.part` 原子写盘、取消清理与 6 项 `wiremock` 集成测试） |
 | 原版清单、版本元数据解析与完整下载编排 | `silex-core` / `silex-cli` | 已验证 | 已实现 `version_manifest_v2` 缓存拉取、`<version>.json` + `rules` 引擎、`libraries`/natives 路径安全解析、`assetIndex` 去重任务、`VanillaInstaller` 编排与 `silex-cli download list/install`（全量 `wiremock` 端到端闭环 + 真实清单联调通过） |
 | Java 自动探测与版本匹配校验 | `silex-core` | 已建骨架 | 已定义模型与接口，待实现 Windows 注册表/`release` 文件扫描 |
-| `authlib-injector` 自动下载与注入 | `silex-core` | 规划中 | 结合 `mc-authkit` `prefetched` Base64 与 SHA256 校验 |
+| `authlib-injector` 自动下载与注入 | `silex-core` | 已验证 | 已实现经 `MirrorProvider` 拉取 `latest.json`、强制 SHA-256 校验缓存至 `<data_dir>/tools/authlib-injector/` 与 `AuthlibInjectorSpec`（`-javaagent` + `prefetched` Base64）JVM 参数构造，通过 `wiremock` 镜像回退与篡改拒绝测试 |
 | 子进程托管（`CREATE_NO_WINDOW`）与实时日志 | `silex-core` | 规划中 | 含 natives 解压、UTF-8/GBK 容错与强杀 |
 | `LogSanitizer` 统一脱敏管线 | `silex-core` | 已实现 | 已实现精确凭据替换与 `--accessToken` / `Bearer` / JWT 兜底脱敏及单测 |
 
