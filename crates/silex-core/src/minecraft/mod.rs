@@ -4,6 +4,7 @@ pub mod assets;
 pub mod installer;
 pub mod libraries;
 pub mod manifest;
+pub mod natives;
 pub mod rules;
 pub mod version;
 
@@ -22,6 +23,10 @@ pub use libraries::{
 pub use manifest::{
     LatestVersions, VERSION_MANIFEST_V2_URL, VersionEntry, VersionManifest, VersionType,
     fetch_version_manifest, fetch_version_manifest_from_url, fetch_version_manifest_with_cache,
+};
+pub use natives::{
+    NativesExtractOptions, NativesExtractReport, extract_native_reader, extract_native_zip,
+    natives_dir, prepare_natives,
 };
 pub use rules::{OsArch, OsName, Rule, RuleAction, RuleContext, RuleOs, evaluate_rules};
 pub use version::{
