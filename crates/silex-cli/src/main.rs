@@ -32,7 +32,7 @@ async fn main() -> ExitCode {
         .try_init();
 
     let cli = Cli::parse();
-    match commands::dispatch(cli.command) {
+    match commands::dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("silex-cli error: {err}");
