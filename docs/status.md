@@ -37,7 +37,7 @@
 
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
-| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 设计定型与 IME / 虚拟滚动 / 文件选择器 / 多窗同步探针，规范已落盘 `docs/specs/ui-design.md` |
+| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 前端交互原型冻结，规范见 `docs/specs/ui-design.md` |
 | 侧边栏导航与主页一键启动视图 | `silex-app` | 规划中 | 待进入 Step 23–27 按 `docs/specs/ui-design.md` 实现 |
 | 账号管理页（微软 / Yggdrasil / 离线） | `silex-app` | 规划中 | 含 Device Code 展示、PKCE 回调与多角色选择 |
 | 版本列表与下载任务中心 | `silex-app` | 规划中 | 含镜像切换、节流进度条与取消控制 |
