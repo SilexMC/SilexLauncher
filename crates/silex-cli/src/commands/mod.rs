@@ -3,12 +3,14 @@
 mod auth;
 mod download;
 mod info;
+mod java;
 mod sanitize;
 
 use clap::Subcommand;
 
 use auth::AuthAction;
 use download::DownloadAction;
+use java::JavaAction;
 
 /// 支持的调试子命令。
 #[derive(Debug, Subcommand)]
@@ -32,6 +34,12 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: DownloadAction,
     },
+    /// 本机 Java 运行时自动探测与版本匹配调试。
+    Java {
+        /// 具体 Java 操作。
+        #[command(subcommand)]
+        action: JavaAction,
+    },
 }
 
 /// 根据解析到的子命令分发执行对应的调试操作。
@@ -41,5 +49,6 @@ pub(crate) async fn dispatch(command: Commands) -> silex_core::Result<()> {
         Commands::Sanitize { text } => sanitize::run(&text),
         Commands::Auth { action } => auth::run(action).await,
         Commands::Download { action } => download::run(action).await,
+        Commands::Java { action } => java::run(action),
     }
 }

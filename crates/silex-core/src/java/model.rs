@@ -1,5 +1,6 @@
 //! Java 运行时信息模型与跨平台探测器接口。
 
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,34 @@ pub enum JavaArch {
     X86,
     /// 未知或未识别架构。
     Unknown,
+}
+
+impl JavaArch {
+    /// 返回当前宿主操作系统的目标架构。
+    pub fn current_host() -> Self {
+        match std::env::consts::ARCH {
+            "x86_64" => Self::X64,
+            "aarch64" => Self::Arm64,
+            "x86" => Self::X86,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// 返回架构的简短标识字符串。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X64 => "x64",
+            Self::Arm64 => "arm64",
+            Self::X86 => "x86",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+impl fmt::Display for JavaArch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// 已探测到的单个 Java 运行时记录。
@@ -46,6 +75,30 @@ impl JavaInstallation {
         }
         Ok(())
     }
+
+    /// 判断当前 Java 是否与目标 Minecraft 所需的 Java 主版本兼容。
+    ///
+    /// - 当要求 Java 8 时，仅允许主版本精确为 8（禁止使用 Java 17/21 启动 1.8.9 导致崩溃）；
+    /// - 当要求高于 Java 8 时，允许主版本大于或等于目标要求。
+    pub const fn is_compatible_with(&self, required_major: u32) -> bool {
+        if required_major == 8 {
+            self.major_version == 8
+        } else {
+            self.major_version >= required_major
+        }
+    }
+
+    /// 校验当前 Java 是否与目标 Minecraft 所需的 Java 主版本兼容。
+    pub fn ensure_compatible_with(&self, required_major: u32) -> Result<()> {
+        if self.is_compatible_with(required_major) {
+            Ok(())
+        } else {
+            Err(CoreError::JavaVersionMismatch {
+                required: required_major,
+                found: self.major_version,
+            })
+        }
+    }
 }
 
 /// 跨平台 Java 探测器接口。
@@ -58,15 +111,19 @@ pub trait JavaDetector: Send + Sync {
 mod tests {
     use super::*;
 
-    #[test]
-    fn validates_minimum_major_version() {
-        let java17 = JavaInstallation {
+    fn sample_java(major: u32, raw: &str) -> JavaInstallation {
+        JavaInstallation {
             executable: PathBuf::from("java"),
-            raw_version: "17.0.12".to_owned(),
-            major_version: 17,
+            raw_version: raw.to_owned(),
+            major_version: major,
             vendor: Some("Eclipse Adoptium".to_owned()),
             arch: JavaArch::X64,
-        };
+        }
+    }
+
+    #[test]
+    fn validates_minimum_major_version() {
+        let java17 = sample_java(17, "17.0.12");
         assert!(java17.ensure_meets_minimum(17).is_ok());
         assert!(matches!(
             java17.ensure_meets_minimum(21),
@@ -75,5 +132,30 @@ mod tests {
                 found: 17
             })
         ));
+    }
+
+    #[test]
+    fn validates_strict_java8_and_forward_modern_compatibility() {
+        let java8 = sample_java(8, "1.8.0_402");
+        let java17 = sample_java(17, "17.0.12");
+        let java21 = sample_java(21, "21.0.4");
+
+        assert!(java8.is_compatible_with(8));
+        assert!(java8.ensure_compatible_with(8).is_ok());
+        assert!(!java17.is_compatible_with(8));
+        assert!(!java21.is_compatible_with(8));
+        assert!(matches!(
+            java21.ensure_compatible_with(8),
+            Err(CoreError::JavaVersionMismatch {
+                required: 8,
+                found: 21
+            })
+        ));
+
+        assert!(!java8.is_compatible_with(17));
+        assert!(java17.is_compatible_with(17));
+        assert!(java21.is_compatible_with(17));
+        assert!(!java17.is_compatible_with(21));
+        assert!(java21.is_compatible_with(21));
     }
 }
