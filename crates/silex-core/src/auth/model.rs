@@ -40,7 +40,7 @@ pub struct AccountSummary {
 /// 存入 OS Keyring 的敏感令牌载荷。
 ///
 /// 所有字段统一包装在 [`SecretToken`] 中：`Debug` 输出恒为 `[REDACTED]`，释放时自动清零内存。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoredSecrets {
     /// 游戏会话访问令牌（离线账号可为空）。
     pub access_token: Option<SecretToken>,
@@ -48,4 +48,12 @@ pub struct StoredSecrets {
     pub refresh_token: Option<SecretToken>,
     /// Yggdrasil 客户端标识令牌。
     pub client_token: Option<SecretToken>,
+}
+
+impl StoredSecrets {
+    /// 当所有敏感令牌字段均为空时返回 `true`。
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.access_token.is_none() && self.refresh_token.is_none() && self.client_token.is_none()
+    }
 }

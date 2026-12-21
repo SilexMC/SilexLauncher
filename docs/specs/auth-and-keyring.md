@@ -24,6 +24,7 @@
 | 账号索引（ID、类型、用户名、UUID、皮肤 URL、Yggdrasil API 根、选中态） | 本地配置目录 `accounts.toml` / `accounts.json` | 允许明文存储，禁止包含任何令牌字段 |
 | 敏感令牌（`access_token`、`refresh_token`、`client_token`） | 仅写入 OS Keyring（`CredentialVault`） | Windows 凭据管理器 / macOS Keychain / Linux Secret Service；服务名固定 `org.silexmc.SilexLauncher` |
 
-- **抽象隔离**：`silex-core` 通过 `CredentialVault` trait 隔离存储实现；单测使用 `InMemoryVault`，生产默认使用 OS Keyring 后端。
+- **抽象隔离**：`silex-core` 通过 `CredentialVault` trait 隔离存储实现；单测使用 `InMemoryVault`，生产默认使用 `OsKeyringVault`（基于 `keyring = "4.2"` 原生后端）。
+- **Windows 2560 字节上限分键分片**：针对 Windows 凭据管理器单条 `CredentialBlob` 的 2560 字节硬上限，`OsKeyringVault` 将 `access_token`、`refresh_token`、`client_token` 独立分键，并按 1024 字节定长分片（`<record_id>:<field>:meta` + `<record_id>:<field>:<index>`）；覆写或删除账号时自动联动清理全部历史分片。
 - **不可用降级红线**：v0.1 **绝不允许回退到明文磁盘文件**。若系统 Keyring 不可用，返回 `CoreError::KeyringUnavailable`，UI 明确提示用户检查系统凭据服务，并仅允许本次内存会话登录（退出即销毁）。
 - **脱敏要求**：所有令牌载体沿用 `mc-authkit::SecretToken`（`Debug` 恒输出 `[REDACTED]`，释放时 `ZeroizeOnDrop`）。

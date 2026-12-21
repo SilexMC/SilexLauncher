@@ -5,8 +5,10 @@
 
 pub use mc_authkit;
 
+pub mod keyring;
 pub mod model;
 pub mod vault;
 
+pub use keyring::{DEFAULT_MAX_CHUNK_BYTES, OsKeyringVault};
 pub use model::{AccountKind, AccountSummary, KEYRING_SERVICE_NAME, StoredSecrets};
 pub use vault::{CredentialVault, InMemoryVault};
