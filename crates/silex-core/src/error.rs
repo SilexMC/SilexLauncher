@@ -37,6 +37,13 @@ pub enum CoreError {
         detail: String,
     },
 
+    /// Minecraft 元数据（清单、版本 JSON、依赖坐标或资源索引）解析失败。
+    #[error("invalid minecraft metadata: {detail}")]
+    InvalidMetadata {
+        /// 解析失败说明。
+        detail: String,
+    },
+
     /// 无法定位当前平台的标准应用目录。
     #[error("failed to resolve standard application directories")]
     DirectoriesUnavailable,
