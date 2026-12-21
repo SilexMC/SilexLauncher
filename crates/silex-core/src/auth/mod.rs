@@ -13,6 +13,9 @@ pub mod vault;
 
 pub use keyring::{DEFAULT_MAX_CHUNK_BYTES, OsKeyringVault};
 pub use model::{AccountKind, AccountSummary, KEYRING_SERVICE_NAME, StoredSecrets};
-pub use service::{AccountService, DEFAULT_TOKEN_REFRESH_LEEWAY, VaultMode};
+pub use service::{
+    AccountService, DEFAULT_TOKEN_REFRESH_LEEWAY, PendingYggdrasilSelection, VaultMode,
+    YggdrasilLoginOutcome,
+};
 pub use store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
 pub use vault::{CredentialVault, InMemoryVault};

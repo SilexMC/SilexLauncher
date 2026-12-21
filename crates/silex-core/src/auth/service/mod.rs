@@ -7,8 +7,10 @@
 //!   全量状态与凭据均仅驻留内存、退出即毁、绝不落盘。
 
 mod microsoft;
+mod yggdrasil;
 
 pub use microsoft::DEFAULT_TOKEN_REFRESH_LEEWAY;
+pub use yggdrasil::{PendingYggdrasilSelection, YggdrasilLoginOutcome};
 
 use std::sync::Arc;
 

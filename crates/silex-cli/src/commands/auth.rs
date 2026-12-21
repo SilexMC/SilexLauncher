@@ -1,10 +1,14 @@
-//! `auth` 子命令：离线账号与微软正版登录调试入口。
+//! `auth` 子命令：离线、微软正版与 Yggdrasil 外置登录调试入口。
 
+use std::io::{self, Write};
 use std::time::Duration;
 
 use clap::Subcommand;
 use silex_core::auth::mc_authkit::microsoft::MicrosoftAuthConfig;
-use silex_core::auth::{AccountKind, AccountService, AccountStore, AccountSummary};
+use silex_core::auth::{
+    AccountKind, AccountService, AccountStore, AccountSummary, PendingYggdrasilSelection,
+    YggdrasilLoginOutcome,
+};
 use silex_core::config::{ConfigStore, LauncherPaths};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use silex_core::{CoreError, Result};
@@ -53,6 +57,21 @@ pub(crate) enum AuthAction {
         /// 等待浏览器回调的超时时间（秒）。
         #[arg(long, default_value_t = 180)]
         timeout_secs: u64,
+    },
+    /// 通过 Yggdrasil / authlib-injector（ALI）外置认证服务器登录并存入 OS Keyring。
+    Yggdrasil {
+        /// 认证服务器地址（支持根域名自动 ALI 探测或完整 API 根地址）。
+        #[arg(long)]
+        server: String,
+        /// 外置账号用户名或邮箱。
+        #[arg(long)]
+        username: String,
+        /// 外置账号密码（可选；未传入时依次读取 `SILEX_YGGDRASIL_PASSWORD` 或从标准输入读取）。
+        #[arg(long)]
+        password: Option<String>,
+        /// 多角色账号预选的角色名称或 UUID（未传入时在终端交互选择）。
+        #[arg(long)]
+        profile: Option<String>,
     },
 }
 
@@ -140,6 +159,12 @@ pub(crate) async fn run(action: AuthAction) -> Result<()> {
             print_summary(&summary, true);
             Ok(())
         }
+        AuthAction::Yggdrasil {
+            server,
+            username,
+            password,
+            profile,
+        } => run_yggdrasil(&mut service, &paths, &server, &username, password, profile).await,
     }
 }
 
@@ -204,4 +229,121 @@ fn resolve_microsoft_client_id(cli_override: Option<String>) -> String {
         return compile_id.to_owned();
     }
     DEFAULT_MICROSOFT_CLIENT_ID.to_owned()
+}
+
+async fn run_yggdrasil(
+    service: &mut AccountService,
+    paths: &LauncherPaths,
+    server: &str,
+    username: &str,
+    password: Option<String>,
+    preferred_profile: Option<String>,
+) -> Result<()> {
+    let client = build_configured_client(paths)?;
+    let resolved_password = resolve_yggdrasil_password(password)?;
+    let outcome = service
+        .login_yggdrasil(client.clone(), server, username, &resolved_password, true)
+        .await?;
+
+    let summary = match outcome {
+        YggdrasilLoginOutcome::Authenticated(summary) => summary,
+        YggdrasilLoginOutcome::NeedsProfileSelection(selection) => {
+            let profile_id = select_yggdrasil_profile(&selection, preferred_profile.as_deref())?;
+            service
+                .complete_yggdrasil_profile_selection(&client, selection, profile_id, true)
+                .await?
+        }
+    };
+
+    println!("Yggdrasil 外置登录成功（凭据已写入 OS Keyring）：");
+    print_summary(&summary, true);
+    Ok(())
+}
+
+fn resolve_yggdrasil_password(cli_override: Option<String>) -> Result<String> {
+    if let Some(pwd) = cli_override
+        && !pwd.is_empty()
+    {
+        return Ok(pwd);
+    }
+    if let Ok(env_pwd) = std::env::var("SILEX_YGGDRASIL_PASSWORD")
+        && !env_pwd.is_empty()
+    {
+        return Ok(env_pwd);
+    }
+    print!("请输入 Yggdrasil 账号密码: ");
+    io::stdout().flush().map_err(|source| CoreError::Io {
+        path: "stdout".into(),
+        source,
+    })?;
+    let mut input = String::new();
+    io::stdin()
+        .read_line(&mut input)
+        .map_err(|source| CoreError::Io {
+            path: "stdin".into(),
+            source,
+        })?;
+    let password = input.trim_end_matches(['\r', '\n']).to_owned();
+    if password.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: "Yggdrasil password must not be empty".to_owned(),
+        });
+    }
+    Ok(password)
+}
+
+fn select_yggdrasil_profile(
+    selection: &PendingYggdrasilSelection,
+    preferred: Option<&str>,
+) -> Result<Uuid> {
+    let profiles = selection.available_profiles();
+    if let Some(target) = preferred {
+        let trimmed = target.trim();
+        if let Ok(uuid) = Uuid::parse_str(trimmed)
+            && profiles.iter().any(|p| p.id == uuid)
+        {
+            return Ok(uuid);
+        }
+        if let Some(found) = profiles
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(trimmed))
+        {
+            return Ok(found.id);
+        }
+        return Err(CoreError::InvalidConfig {
+            detail: format!("未在可选角色列表中找到匹配角色 '{trimmed}'"),
+        });
+    }
+
+    println!("检测到多个可选角色（API: {}）：", selection.api_url());
+    for (idx, profile) in profiles.iter().enumerate() {
+        println!("  [{}] {} (uuid={})", idx + 1, profile.name, profile.id);
+    }
+    print!("请输入角色序号（1-{}）或角色 UUID: ", profiles.len());
+    io::stdout().flush().map_err(|source| CoreError::Io {
+        path: "stdout".into(),
+        source,
+    })?;
+
+    let mut line = String::new();
+    io::stdin()
+        .read_line(&mut line)
+        .map_err(|source| CoreError::Io {
+            path: "stdin".into(),
+            source,
+        })?;
+    let choice = line.trim();
+    if let Ok(index) = choice.parse::<usize>()
+        && let Some(profile) = index.checked_sub(1).and_then(|i| profiles.get(i))
+    {
+        return Ok(profile.id);
+    }
+    if let Ok(uuid) = Uuid::parse_str(choice)
+        && profiles.iter().any(|p| p.id == uuid)
+    {
+        return Ok(uuid);
+    }
+    Err(CoreError::InvalidConfig {
+        detail: format!("无效的角色选择输入 '{choice}'"),
+    })
 }
