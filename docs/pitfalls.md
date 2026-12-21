@@ -41,3 +41,9 @@ Windows Credential Manager 的单条 `CredentialBlob` 存在 2560 字节硬上�
 ## 10. MC 1.8.9 等老版本严禁向上回退至 Java 17/21
 
 MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强依赖 Java 8 的 `URLClassLoader` 内部实现与反射行为，在 Java 9+ 模块化运行时（如 Java 17/21）下会直接崩溃。因此 Java 版本匹配必须对 Java 8 执行严格精确匹配，禁止向上回退至高版本；仅对 Java > 8 的现代版本允许在无精确匹配时受控回退至最小兼容高版本。
+
+## 11. `gpui-kit 1.0` 桌面交互关键避坑（IME / 文件选择器 / 多窗口同步）
+
+- **Windows 中文 IME**：`gpui-base` 与 `gpui_platform_windows` 已原生实现 `EntityInputHandler` 与 `WM_IME_COMPOSITION`，但仅在使用 `gpui_kit::component::input::Input`（或正确注册 `window.handle_input`）时才会启用系统 IME；严禁手写裸 `div` 监听键盘事件模拟输入框。
+- **原生文件选择器局限**：GPUI 的 `cx.prompt_for_paths` 在 Windows 上通过独立 STA 线程调用 COM `IFileOpenDialog`（不阻塞主线程），但不支持扩展名过滤、不支持文件与文件夹混选，也不支持打开对话框预设初始目录；需配合后置路径/扩展名校验或在强需求场景按需引入 `rfd`。
+- **多窗口主题与语言同步**：修改主题必须走 `Theme::change` / `Theme::update`（自动同步 `gpui-base` 并调用 `cx.refresh_windows()`），切勿直接修改 `Theme::global_mut` 导致样式漂移；切换 `rust-i18n` 语言时必须显式调用 `cx.refresh_windows()` 才能同步刷新独立日志窗口。

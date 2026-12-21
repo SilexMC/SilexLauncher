@@ -12,6 +12,7 @@
 | [specs/auth-and-keyring.md](specs/auth-and-keyring.md) | `mc-authkit` 集成、OS Keyring 凭据存储、`client_id` 注入规则 | 修改账号编排、凭据抽象或认证配置时 |
 | [specs/download-and-mirrors.md](specs/download-and-mirrors.md) | 版本清单、`MirrorProvider`（BMCLAPI + 官方回退）、SHA1 校验与并发下载 | 修改下载管线、镜像路由规则或代理配置时 |
 | [specs/launch-and-isolation.md](specs/launch-and-isolation.md) | 版本隔离、Java 探测、`authlib-injector` 注入、进程托管与 `LogSanitizer` | 修改实例目录规则、Java 匹配、启动参数或日志脱敏时 |
+| [specs/ui-design.md](specs/ui-design.md) | v0.1 视觉体系、双轨布局骨架、独立日志窗口契约与 `gpui-kit` 探针结论 | 调整主题 Token、导航壳层、多窗口策略或 UI 分层边界时 |
 | [pitfalls.md](pitfalls.md) | GPUI / Windows / 协议 / 安全已知坑点与避坑基线 | 踩坑定位或修复非显而易见的运行时、平台或生态问题时 |
 
 ## 按角色推荐阅读路径
@@ -19,7 +20,7 @@
 - **新协作者 / 新 AI 会话**：[AGENTS.md](../AGENTS.md) -> [architecture.md](architecture.md) -> [status.md](status.md) -> 目标规范文档。
 - **推进核心下载与启动引擎**：[architecture.md](architecture.md) -> [specs/download-and-mirrors.md](specs/download-and-mirrors.md) -> [specs/launch-and-isolation.md](specs/launch-and-isolation.md) -> [pitfalls.md](pitfalls.md)。
 - **推进账号与安全存储**：[specs/auth-and-keyring.md](specs/auth-and-keyring.md) -> [pitfalls.md](pitfalls.md)。
-- **推进 GPUI 桌面端界面**：[architecture.md](architecture.md) -> [decisions.md](decisions.md) -> [pitfalls.md](pitfalls.md)。
+- **推进 GPUI 桌面端界面**：[architecture.md](architecture.md) -> [specs/ui-design.md](specs/ui-design.md) -> [decisions.md](decisions.md) -> [pitfalls.md](pitfalls.md)。
 
 ## 动态文档治理六条铁律
 
