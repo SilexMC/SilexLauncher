@@ -49,71 +49,91 @@ pub(crate) async fn run(action: DownloadAction) -> silex_core::Result<()> {
 
     match action {
         DownloadAction::List { all, limit } => {
-            let options =
-                InstallOptions::new(&config.minecraft_dir).with_manifest_cache_path(cache_path);
-            let manifest = installer.fetch_manifest(&options).await?;
-            println!(
-                "最新正式版: {} | 最新快照: {}",
-                manifest.latest.release, manifest.latest.snapshot
-            );
-
-            let entries: Vec<_> = if all {
-                manifest.versions.iter().collect()
-            } else {
-                manifest.filter_by_type(VersionType::Release)
-            };
-
-            println!("共匹配 {} 个版本，展示前 {} 条：", entries.len(), limit);
-            for entry in entries.into_iter().take(limit) {
-                println!(
-                    "  {:<16} {:<10} {}",
-                    entry.id,
-                    format_version_type(entry.version_type),
-                    entry.release_time
-                );
-            }
-            Ok(())
+            run_list(&installer, &config.minecraft_dir, cache_path, all, limit).await
         }
         DownloadAction::Install { version, mc_dir } => {
             let target_dir = mc_dir.unwrap_or(config.minecraft_dir);
-            let options = InstallOptions::new(&target_dir).with_manifest_cache_path(cache_path);
-            let progress = Arc::new(|event: InstallEvent| match event {
-                InstallEvent::FetchingManifest => println!("[1/4] 正在拉取版本总清单..."),
-                InstallEvent::DownloadingVersionMetadata { version_id } => {
-                    println!("[2/4] 正在下载版本元数据 {version_id}.json...")
-                }
-                InstallEvent::DownloadingAssetIndex { index_id } => {
-                    println!("[3/4] 正在下载资源索引 {index_id}.json...")
-                }
-                InstallEvent::DownloadingFiles { total_files } => {
-                    println!("[4/4] 正在并发下载与校验 {total_files} 个文件...")
-                }
-                InstallEvent::DownloadProgress(_) => {}
-                InstallEvent::Completed {
-                    total_files,
-                    downloaded_files,
-                    skipped_files,
-                } => {
-                    println!(
-                        "安装完成：总计 {total_files} 个文件（新下载 {downloaded_files}，跳过 {skipped_files}）"
-                    );
-                }
-            });
-
-            let report = installer
-                .install_version(&version, &options, CancellationToken::new(), Some(progress))
-                .await?;
-            println!("版本元数据路径: {}", report.version_json_path.display());
-            if let Some(jar_path) = &report.client_jar_path {
-                println!("客户端本体路径: {}", jar_path.display());
-            }
-            println!(
-                "传输统计: 新下载 {} 字节，跳过校验命中 {} 字节",
-                report.downloaded_bytes, report.skipped_bytes
-            );
-            Ok(())
+            run_install(&installer, &version, target_dir, cache_path).await
         }
     }
+}
+
+/// 执行 `download list`：拉取并展示版本总清单。
+async fn run_list(
+    installer: &VanillaInstaller,
+    minecraft_dir: &std::path::Path,
+    cache_path: PathBuf,
+    all: bool,
+    limit: usize,
+) -> silex_core::Result<()> {
+    let options = InstallOptions::new(minecraft_dir).with_manifest_cache_path(cache_path);
+    let manifest = installer.fetch_manifest(&options).await?;
+    println!(
+        "最新正式版: {} | 最新快照: {}",
+        manifest.latest.release, manifest.latest.snapshot
+    );
+
+    let entries: Vec<_> = if all {
+        manifest.versions.iter().collect()
+    } else {
+        manifest.filter_by_type(VersionType::Release)
+    };
+
+    println!("共匹配 {} 个版本，展示前 {} 条：", entries.len(), limit);
+    for entry in entries.into_iter().take(limit) {
+        println!(
+            "  {:<16} {:<10} {}",
+            entry.id,
+            format_version_type(entry.version_type),
+            entry.release_time
+        );
+    }
+    Ok(())
+}
+
+/// 执行 `download install`：下载并安装指定原版版本。
+async fn run_install(
+    installer: &VanillaInstaller,
+    version: &str,
+    target_dir: PathBuf,
+    cache_path: PathBuf,
+) -> silex_core::Result<()> {
+    let options = InstallOptions::new(&target_dir).with_manifest_cache_path(cache_path);
+    let progress = Arc::new(|event: InstallEvent| match event {
+        InstallEvent::FetchingManifest => println!("[1/4] 正在拉取版本总清单..."),
+        InstallEvent::DownloadingVersionMetadata { version_id } => {
+            println!("[2/4] 正在下载版本元数据 {version_id}.json...")
+        }
+        InstallEvent::DownloadingAssetIndex { index_id } => {
+            println!("[3/4] 正在下载资源索引 {index_id}.json...")
+        }
+        InstallEvent::DownloadingFiles { total_files } => {
+            println!("[4/4] 正在并发下载与校验 {total_files} 个文件...")
+        }
+        InstallEvent::DownloadProgress(_) => {}
+        InstallEvent::Completed {
+            total_files,
+            downloaded_files,
+            skipped_files,
+        } => {
+            println!(
+                "安装完成：总计 {total_files} 个文件（新下载 {downloaded_files}，跳过 {skipped_files}）"
+            );
+        }
+    });
+
+    let report = installer
+        .install_version(version, &options, CancellationToken::new(), Some(progress))
+        .await?;
+    println!("版本元数据路径: {}", report.version_json_path.display());
+    if let Some(jar_path) = &report.client_jar_path {
+        println!("客户端本体路径: {}", jar_path.display());
+    }
+    println!(
+        "传输统计: 新下载 {} 字节，跳过校验命中 {} 字节",
+        report.downloaded_bytes, report.skipped_bytes
+    );
+    Ok(())
 }
 
 /// 加载持久化配置，文件缺失时使用默认配置。

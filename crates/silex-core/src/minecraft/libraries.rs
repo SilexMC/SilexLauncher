@@ -1,5 +1,6 @@
 //! Minecraft 依赖库（`libraries`）Maven 坐标解析、平台筛选与下载任务映射。
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, Result};
@@ -167,12 +168,13 @@ pub fn resolve_libraries(
                     LibraryKind::Classpath,
                     Vec::new(),
                     libraries_root,
-                ));
+                )?);
             }
 
             if let Some(raw_classifier) = lib.natives.get(ctx.os_name.as_mojang_str()) {
                 let classifier =
                     raw_classifier.replace("${arch}", ctx.os_arch.natives_arch_token());
+                validate_path_segment(&classifier, "native classifier")?;
                 let native_coord = coord.with_classifier(&classifier);
                 let classifier_artifact = lib
                     .downloads
@@ -186,7 +188,7 @@ pub fn resolve_libraries(
                     LibraryKind::Native,
                     extract_exclude,
                     libraries_root,
-                ));
+                )?);
             }
             continue;
         }
@@ -210,18 +212,24 @@ pub fn resolve_libraries(
             kind,
             exclude,
             libraries_root,
-        ));
+        )?);
     }
 
     Ok(resolved)
 }
 
-/// 从已解析依赖库列表中提取所有可执行的下载任务。
+/// 从已解析依赖库列表中提取去重后的可执行下载任务（按目标路径去重防并发 `.part` 竞争）。
 pub fn extract_library_download_tasks(resolved: &[ResolvedLibrary]) -> Vec<DownloadTask> {
-    resolved
-        .iter()
-        .filter_map(|item| item.download_task.clone())
-        .collect()
+    let mut seen_destinations = BTreeSet::new();
+    let mut tasks = Vec::new();
+    for item in resolved {
+        if let Some(task) = &item.download_task
+            && seen_destinations.insert(task.destination.clone())
+        {
+            tasks.push(task.clone());
+        }
+    }
+    tasks
 }
 
 /// 构造单条 [`ResolvedLibrary`] 及对应的可选 [`DownloadTask`]。
@@ -232,14 +240,14 @@ fn build_resolved_entry(
     kind: LibraryKind,
     extract_exclude: Vec<String>,
     libraries_root: &Path,
-) -> ResolvedLibrary {
+) -> Result<ResolvedLibrary> {
     let relative_path = artifact
         .and_then(|a| a.path.as_deref())
         .filter(|p| !p.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| coord.relative_path());
 
-    let local_path = join_relative_posix_path(libraries_root, &relative_path);
+    let local_path = join_relative_posix_path(libraries_root, &relative_path)?;
     let download_url = resolve_download_url(lib, artifact, &relative_path);
 
     let download_task = download_url.map(|url| {
@@ -256,14 +264,14 @@ fn build_resolved_entry(
         task
     });
 
-    ResolvedLibrary {
+    Ok(ResolvedLibrary {
         name: lib.name.clone(),
         relative_path,
         local_path,
         kind,
         extract_exclude,
         download_task,
-    }
+    })
 }
 
 /// 推导依赖库工件的官方下载地址。
@@ -288,11 +296,39 @@ fn resolve_download_url(
     }
 }
 
-/// 将 POSIX 风格的相对路径安全拼接到本地根目录。
-fn join_relative_posix_path(root: &Path, relative_posix: &str) -> PathBuf {
+/// 校验单个路径段不包含路径穿越、分隔符、盘符冒号或控制字符。
+fn validate_path_segment(segment: &str, label: &str) -> Result<()> {
+    if segment.is_empty()
+        || segment == "."
+        || segment == ".."
+        || segment.contains('/')
+        || segment.contains('\\')
+        || segment.contains(':')
+        || segment.contains('\0')
+    {
+        return Err(CoreError::InvalidMetadata {
+            detail: format!("unsafe {label} '{segment}'"),
+        });
+    }
+    Ok(())
+}
+
+/// 将 POSIX 风格的相对路径安全校验后拼接到本地根目录，严格拦截路径穿越与绝对路径。
+fn join_relative_posix_path(root: &Path, relative_posix: &str) -> Result<PathBuf> {
+    if relative_posix.is_empty()
+        || relative_posix.starts_with('/')
+        || relative_posix.ends_with('/')
+        || relative_posix.contains('\\')
+        || relative_posix.contains('\0')
+    {
+        return Err(CoreError::InvalidMetadata {
+            detail: format!("unsafe library relative path '{relative_posix}'"),
+        });
+    }
     let mut path = root.to_path_buf();
-    for segment in relative_posix.split('/').filter(|s| !s.is_empty()) {
+    for segment in relative_posix.split('/') {
+        validate_path_segment(segment, "library path segment")?;
         path.push(segment);
     }
-    path
+    Ok(path)
 }

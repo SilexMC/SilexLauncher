@@ -4,6 +4,6 @@ pub mod model;
 pub mod paths;
 pub mod store;
 
-pub use model::{AppConfig, IsolationPolicy, ProxyConfig};
+pub use model::{AppConfig, IsolationPolicy, MirrorPolicy, ProxyConfig};
 pub use paths::LauncherPaths;
 pub use store::{ConfigLoadOutcome, ConfigLoadStatus, ConfigStore};

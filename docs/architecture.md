@@ -23,8 +23,9 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 | --- | --- |
 | `src/lib.rs` | `#![forbid(unsafe_code)]`，公共模块导出、兼容重导出（`mirror` / `sanitizer`）与核心错误类型汇聚 |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/config/{mod,model,paths,store}.rs` | 应用配置模型、代理配置、版本隔离策略、跨平台目录布局（`LauncherPaths`）与 `ConfigStore` 原子持久化/损坏自愈 |
+| `src/config/{mod,model,paths,store}.rs` | 应用配置模型（含 `MirrorPolicy` / `ProxyConfig` / `IsolationPolicy`）、跨平台目录布局（`LauncherPaths`）与 `ConfigStore` 原子持久化/损坏自愈 |
 | `src/net/{mod,client,mirror,hash,download_types,downloader}.rs` | 共享 `reqwest::Client` 构建器、`MirrorProvider` 域级镜像路由、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
+| `src/minecraft/{mod,manifest,version,rules,libraries,assets}.rs` + `installer/{mod,types}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `rules` 引擎、依赖库/natives 坐标与路径安全校验、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
 | `src/auth/{mod,model,vault}.rs` | 账号元数据模型、`CredentialVault` trait（OS Keyring 抽象与 `InMemoryVault`）、`mc-authkit` 导出 |
 | `src/java/{mod,model,version}.rs` | 跨平台 Java 运行时模型、主版本解析与探测接口 |
 | `src/launch/{mod,isolation,authlib,sanitizer}.rs` | 版本隔离路径解析、`authlib-injector` 注入约定与 `LogSanitizer` 统一脱敏管线 |
@@ -45,7 +46,7 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证及后续扩展子命令） |
+| `src/commands/{mod,info,sanitize,download}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download list/install` 原版清单与下载安装调试） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

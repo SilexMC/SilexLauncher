@@ -13,10 +13,10 @@
 
 | 资源类型 | 官方主机 | BMCLAPI 镜像路由 |
 | --- | --- | --- |
-| 版本清单与元数据 | `piston-meta.mojang.com` / `launchermeta.mojang.com` | `bmclapi2.bangbang93.com` |
-| 游戏本体与资源索引 | `piston-data.mojang.com` | `bmclapi2.bangbang93.com` |
-| 资源文件（Assets） | `resources.download.minecraft.net` | `bmclapi2.bangbang93.com/assets` |
-| 依赖库（Libraries） | `libraries.minecraft.net` | `bmclapi2.bangbang93.com/maven` |
+| 版本总清单、单版本元数据与资源索引（`assetIndex`） | `piston-meta.mojang.com` / `launchermeta.mojang.com` | `bmclapi2.bangbang93.com` |
+| 游戏客户端本体（`client.jar`） | `piston-data.mojang.com` / `launcher.mojang.com` | `bmclapi2.bangbang93.com` |
+| 资源文件（Assets Objects） | `resources.download.minecraft.net` | `bmclapi2.bangbang93.com/assets` |
+| 依赖库（Libraries & Natives） | `libraries.minecraft.net` | `bmclapi2.bangbang93.com/maven` |
 | authlib-injector | `authlib-injector.yushi.moe` | `bmclapi2.bangbang93.com/mirrors/authlib-injector` |
 
 ### 内置镜像策略（`MirrorPolicy`）
@@ -33,3 +33,9 @@
 3. **自动回退条件**：连接/读取超时或传输错误、HTTP 404 / 408 / 429 / 5xx、大小不匹配或摘要校验失败，单轮内立即切换下一候选源；若整轮全部候选源均失败且存在可重试错误，则按指数退避（默认初始 200 ms、上限 5 s，默认最多 3 轮）继续重试。
 4. **并发与请求头**：`DownloaderConfig` 支持配置最大并发数（默认 32），使用受控 `tokio::sync::Semaphore` 限流；所有 HTTP 请求统一携带规范 `User-Agent: SilexLauncher/<version>`；代理配置（HTTP / SOCKS5）统一注入 `reqwest::Client` 并与 `mc-authkit` 共享。
 5. **取消与进度**：单文件与批量下载均接收 `CancellationToken`，取消时立即中止在途请求与流式写盘并清理 `.part`；字节进度通过 `DownloadProgressEvent` 按最小间隔（默认 50 ms）节流回调向上层汇报。
+
+## 原版下载安装编排（`VanillaInstaller`）与安全约束
+
+1. **编排管线**：`VanillaInstaller::install_version` 依次串联 `version_manifest_v2.json`（支持本地缓存与离线回退）-> `<version>.json`（SHA-1 校验落盘）-> `assetIndex` JSON 下载与去重 -> `client.jar` + 当前平台 `libraries`/`natives` + `assets/objects` 批量并发下载，通过 `InstallEvent` 上报阶段与单文件进度，并返回 `InstallReport` 统计。
+2. **元数据路径安全防线**：严禁无校验拼接来自远程 JSON 的路径标识。版本 ID、资源索引 ID、Maven 坐标、旧版 `natives` classifier 以及 `downloads.artifact.path` 均强制拒绝空段、`.`、`..`、`/`、`\`、`:`（Windows 盘符/ADS）与 `\0`；`client.jar` 落盘路径固定使用已校验的入参 `version_id` 而非远程 `metadata.id`。
+3. **并发落盘去重**：`AssetIndex::build_download_tasks` 按 SHA-1 去重、`extract_library_download_tasks` 按目标落盘路径去重，杜绝多任务并发写入同一 `.part` 临时文件。

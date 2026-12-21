@@ -130,9 +130,13 @@ impl AssetIndex {
 pub fn asset_index_file_path(assets_root: &Path, index_id: &str) -> Result<PathBuf> {
     let trimmed = index_id.trim();
     if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
         || trimmed.contains('/')
         || trimmed.contains('\\')
         || trimmed.contains("..")
+        || trimmed.contains(':')
+        || trimmed.contains('\0')
     {
         return Err(CoreError::InvalidMetadata {
             detail: format!("unsafe asset index id '{index_id}'"),

@@ -213,3 +213,70 @@ fn resolves_libraries_across_windows_x64_x86_arm64_macos_and_linux() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn rejects_path_traversal_in_artifact_path_and_native_classifier() -> Result<()> {
+    let ctx = RuleContext::for_platform(OsName::Windows, OsArch::X64);
+    let root = Path::new("/mc/libraries");
+
+    let evil_artifact_path = r#"{
+        "id": "evil-1",
+        "mainClass": "net.minecraft.client.main.Main",
+        "libraries": [
+            {
+                "name": "com.example:safe:1.0",
+                "downloads": {
+                    "artifact": {
+                        "path": "../../evil.jar",
+                        "url": "https://libraries.minecraft.net/evil.jar"
+                    }
+                }
+            }
+        ]
+    }"#;
+    let meta1 = VersionMetadata::from_json_str(evil_artifact_path)?;
+    assert!(matches!(
+        resolve_libraries(&meta1.libraries, &ctx, root),
+        Err(CoreError::InvalidMetadata { .. })
+    ));
+
+    let evil_drive_path = r#"{
+        "id": "evil-2",
+        "mainClass": "net.minecraft.client.main.Main",
+        "libraries": [
+            {
+                "name": "com.example:safe:1.0",
+                "downloads": {
+                    "artifact": {
+                        "path": "C:/Windows/System32/evil.dll",
+                        "url": "https://libraries.minecraft.net/evil.dll"
+                    }
+                }
+            }
+        ]
+    }"#;
+    let meta2 = VersionMetadata::from_json_str(evil_drive_path)?;
+    assert!(matches!(
+        resolve_libraries(&meta2.libraries, &ctx, root),
+        Err(CoreError::InvalidMetadata { .. })
+    ));
+
+    let evil_native_classifier = r#"{
+        "id": "evil-3",
+        "mainClass": "net.minecraft.client.main.Main",
+        "libraries": [
+            {
+                "name": "org.lwjgl:lwjgl:2.9.4",
+                "natives": {
+                    "windows": "../evil-native"
+                }
+            }
+        ]
+    }"#;
+    let meta3 = VersionMetadata::from_json_str(evil_native_classifier)?;
+    assert!(matches!(
+        resolve_libraries(&meta3.libraries, &ctx, root),
+        Err(CoreError::InvalidMetadata { .. })
+    ));
+    Ok(())
+}

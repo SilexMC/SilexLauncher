@@ -6415,6 +6415,7 @@ dependencies = [
  "clap",
  "silex-core",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
 ]
