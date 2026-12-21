@@ -35,6 +35,12 @@ pub struct AccountSummary {
     pub profile_uuid: Uuid,
     /// 账号认证类型及公开元信息。
     pub kind: AccountKind,
+    /// 可选皮肤纹理公开地址（非敏感）。
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    /// 访问令牌的预计过期 Unix 秒级时间戳（仅用于启动前静默续期判定，非敏感）。
+    #[serde(default)]
+    pub token_expires_at: Option<i64>,
 }
 
 /// 存入 OS Keyring 的敏感令牌载荷。

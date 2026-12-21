@@ -47,6 +47,11 @@ impl LauncherPaths {
         self.config_dir.join("config.toml")
     }
 
+    /// 返回非敏感账号索引文件路径（`<config_dir>/accounts.toml`）。
+    pub fn accounts_file(&self) -> PathBuf {
+        self.config_dir.join("accounts.toml")
+    }
+
     /// 返回给定 `.minecraft` 根目录下的 `authlib-injector` 缓存目录。
     pub fn authlib_injector_dir(&self) -> PathBuf {
         self.data_dir.join("tools").join("authlib-injector")
