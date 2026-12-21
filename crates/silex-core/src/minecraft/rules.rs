@@ -28,16 +28,11 @@ pub enum OsName {
 impl OsName {
     /// 返回当前编译目标对应的操作系统枚举。
     pub fn current() -> Self {
-        #[cfg(target_os = "windows")]
-        {
+        if cfg!(target_os = "windows") {
             Self::Windows
-        }
-        #[cfg(target_os = "macos")]
-        {
+        } else if cfg!(target_os = "macos") {
             Self::Osx
-        }
-        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-        {
+        } else {
             Self::Linux
         }
     }
@@ -75,16 +70,11 @@ pub enum OsArch {
 impl OsArch {
     /// 返回当前编译目标对应的 CPU 架构枚举。
     pub fn current() -> Self {
-        #[cfg(target_arch = "x86")]
-        {
+        if cfg!(target_arch = "x86") {
             Self::X86
-        }
-        #[cfg(target_arch = "aarch64")]
-        {
+        } else if cfg!(target_arch = "aarch64") {
             Self::Arm64
-        }
-        #[cfg(all(not(target_arch = "x86"), not(target_arch = "aarch64")))]
-        {
+        } else {
             Self::X64
         }
     }
@@ -188,34 +178,33 @@ impl Rule {
     /// 判断单条规则是否命中给定上下文。
     pub fn matches(&self, ctx: &RuleContext) -> bool {
         if let Some(os) = &self.os {
-            if let Some(name) = &os.name
-                && !ctx.os_name.matches_str(name)
+            if os
+                .name
+                .as_deref()
+                .is_some_and(|n| !ctx.os_name.matches_str(n))
             {
                 return false;
             }
-            if let Some(arch) = &os.arch
-                && !ctx.os_arch.matches_str(arch)
+            if os
+                .arch
+                .as_deref()
+                .is_some_and(|a| !ctx.os_arch.matches_str(a))
             {
                 return false;
             }
             if let Some(pattern) = &os.version {
-                let Some(actual_version) = ctx.os_version.as_deref() else {
+                let Some(actual) = ctx.os_version.as_deref() else {
                     return false;
                 };
-                if !matches_os_version_pattern(actual_version, pattern) {
+                if !matches_os_version_pattern(actual, pattern) {
                     return false;
                 }
             }
         }
 
-        for (feature, expected) in &self.features {
-            let actual = ctx.features.get(feature).copied().unwrap_or(false);
-            if actual != *expected {
-                return false;
-            }
-        }
-
-        true
+        self.features.iter().all(|(feature, expected)| {
+            ctx.features.get(feature).copied().unwrap_or(false) == *expected
+        })
     }
 }
 
@@ -280,102 +269,15 @@ fn parse_pattern_tokens(raw: &str) -> Vec<PatternToken> {
 
 fn match_tokens_at(bytes: &[u8], start: usize, tokens: &[PatternToken], require_end: bool) -> bool {
     let end = start + tokens.len();
-    if end > bytes.len() {
+    if end > bytes.len() || (require_end && end != bytes.len()) {
         return false;
     }
-    if require_end && end != bytes.len() {
-        return false;
-    }
-    for (idx, token) in tokens.iter().enumerate() {
+    tokens.iter().enumerate().all(|(idx, token)| {
         let ch = bytes[start + idx];
-        let ok = match token {
+        match token {
             PatternToken::Literal(expected) => ch == *expected,
             PatternToken::Digit => ch.is_ascii_digit(),
             PatternToken::Any => true,
-        };
-        if !ok {
-            return false;
         }
-    }
-    true
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_rules_allow_by_default() {
-        let ctx = RuleContext::for_platform(OsName::Windows, OsArch::X64);
-        assert!(evaluate_rules(&[], &ctx));
-    }
-
-    #[test]
-    fn allow_all_then_disallow_osx_works_across_platforms() {
-        let rules = vec![
-            Rule {
-                action: RuleAction::Allow,
-                os: None,
-                features: BTreeMap::new(),
-            },
-            Rule {
-                action: RuleAction::Disallow,
-                os: Some(RuleOs {
-                    name: Some("osx".to_owned()),
-                    version: None,
-                    arch: None,
-                }),
-                features: BTreeMap::new(),
-            },
-        ];
-
-        assert!(evaluate_rules(
-            &rules,
-            &RuleContext::for_platform(OsName::Windows, OsArch::X64)
-        ));
-        assert!(evaluate_rules(
-            &rules,
-            &RuleContext::for_platform(OsName::Linux, OsArch::X64)
-        ));
-        assert!(!evaluate_rules(
-            &rules,
-            &RuleContext::for_platform(OsName::Osx, OsArch::Arm64)
-        ));
-    }
-
-    #[test]
-    fn matches_arch_os_version_and_features() {
-        let win10_rule = vec![Rule {
-            action: RuleAction::Allow,
-            os: Some(RuleOs {
-                name: Some("windows".to_owned()),
-                version: Some(r"^10\.".to_owned()),
-                arch: Some("x64".to_owned()),
-            }),
-            features: BTreeMap::new(),
-        }];
-
-        let win10_x64 =
-            RuleContext::for_platform(OsName::Windows, OsArch::X64).with_os_version("10.0.22631");
-        let win10_arm =
-            RuleContext::for_platform(OsName::Windows, OsArch::Arm64).with_os_version("10.0.22631");
-        let win_no_ver = RuleContext::for_platform(OsName::Windows, OsArch::X64);
-
-        assert!(evaluate_rules(&win10_rule, &win10_x64));
-        assert!(!evaluate_rules(&win10_rule, &win10_arm));
-        assert!(!evaluate_rules(&win10_rule, &win_no_ver));
-
-        let mut features = BTreeMap::new();
-        features.insert("has_custom_resolution".to_owned(), true);
-        let feature_rule = vec![Rule {
-            action: RuleAction::Allow,
-            os: None,
-            features,
-        }];
-        assert!(!evaluate_rules(&feature_rule, &win10_x64));
-        assert!(evaluate_rules(
-            &feature_rule,
-            &win10_x64.with_feature("has_custom_resolution", true)
-        ));
-    }
+    })
 }

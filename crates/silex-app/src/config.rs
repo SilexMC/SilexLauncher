@@ -18,14 +18,3 @@ pub(crate) fn resolve_microsoft_client_id() -> String {
     }
     DEFAULT_MICROSOFT_CLIENT_ID.to_owned()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_client_id_is_non_empty() {
-        assert!(!DEFAULT_MICROSOFT_CLIENT_ID.is_empty());
-        assert!(!resolve_microsoft_client_id().is_empty());
-    }
-}

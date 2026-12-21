@@ -182,7 +182,6 @@ pub fn spawn_managed_process(
     log_channel_capacity: usize,
 ) -> Result<SpawnedGameProcess> {
     fs::create_dir_all(working_dir).map_err(|source| io_err(working_dir, source))?;
-
     let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(working_dir)
@@ -204,15 +203,14 @@ pub fn spawn_managed_process(
         .ok_or_else(|| io_err(program, io::Error::other("child stderr pipe unavailable")))?;
 
     let (tx, rx) = mpsc::channel(log_channel_capacity.max(1));
-    let sanitizer = Arc::new(sanitizer);
-    let stdout_task = tokio::spawn(pump_log_stream(
+    let san = Arc::new(sanitizer);
+    let out_task = tokio::spawn(pump_log_stream(
         stdout,
         LogStream::Stdout,
-        Arc::clone(&sanitizer),
+        Arc::clone(&san),
         tx.clone(),
     ));
-    let stderr_task = tokio::spawn(pump_log_stream(stderr, LogStream::Stderr, sanitizer, tx));
-
+    let err_task = tokio::spawn(pump_log_stream(stderr, LogStream::Stderr, san, tx));
     let control = Arc::new(ControlState {
         running: AtomicBool::new(true),
         kill_requested: AtomicBool::new(false),
@@ -221,7 +219,7 @@ pub fn spawn_managed_process(
     let wait_task = tokio::spawn(supervise_child(
         child,
         program.to_path_buf(),
-        (stdout_task, stderr_task),
+        (out_task, err_task),
         Arc::clone(&control),
     ));
 
@@ -287,15 +285,12 @@ async fn pump_log_stream<R: AsyncRead + Unpin>(
             Ok(_) => {
                 let message = sanitizer.sanitize(&decode_log_line(&line_bytes));
                 let level = infer_log_level(stream, &message);
-                if tx
-                    .send(GameLogEvent {
-                        stream,
-                        level,
-                        message,
-                    })
-                    .await
-                    .is_err()
-                {
+                let event = GameLogEvent {
+                    stream,
+                    level,
+                    message,
+                };
+                if tx.send(event).await.is_err() {
                     break;
                 }
             }
@@ -308,44 +303,5 @@ fn io_err(path: &Path, source: io::Error) -> CoreError {
     CoreError::Io {
         path: path.to_path_buf(),
         source,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn infers_minecraft_and_generic_log_levels() {
-        assert_eq!(
-            infer_log_level(
-                LogStream::Stdout,
-                "[12:00:00] [main/INFO]: Setting user: Steve"
-            ),
-            GameLogLevel::Info
-        );
-        assert_eq!(
-            infer_log_level(
-                LogStream::Stdout,
-                "[12:00:01] [Render thread/WARN]: Missing sound"
-            ),
-            GameLogLevel::Warn
-        );
-        assert_eq!(
-            infer_log_level(LogStream::Stdout, "[12:00:02] [main/ERROR]: Crash report"),
-            GameLogLevel::Error
-        );
-        assert_eq!(
-            infer_log_level(LogStream::Stdout, "[DEBUG] texture atlas stitched"),
-            GameLogLevel::Debug
-        );
-        assert_eq!(
-            infer_log_level(LogStream::Stdout, "plain output line"),
-            GameLogLevel::Unknown
-        );
-        assert_eq!(
-            infer_log_level(LogStream::Stderr, "plain stderr output"),
-            GameLogLevel::Error
-        );
     }
 }

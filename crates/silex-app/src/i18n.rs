@@ -47,16 +47,3 @@ pub(crate) fn detect_initial_locale() -> AppLocale {
 pub(crate) fn apply_locale(locale: AppLocale) {
     rust_i18n::set_locale(locale.code());
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn locale_toggle_switches_between_zh_and_en() {
-        assert_eq!(AppLocale::ZhCn.code(), "zh-CN");
-        assert_eq!(AppLocale::EnUs.code(), "en-US");
-        assert_eq!(AppLocale::ZhCn.toggled(), AppLocale::EnUs);
-        assert_eq!(AppLocale::EnUs.toggled(), AppLocale::ZhCn);
-    }
-}

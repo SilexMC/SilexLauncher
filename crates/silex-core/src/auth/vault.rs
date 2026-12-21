@@ -61,33 +61,3 @@ impl CredentialVault for InMemoryVault {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use mc_authkit::SecretToken;
-
-    use super::*;
-
-    #[test]
-    fn in_memory_vault_roundtrip_and_redaction() -> Result<()> {
-        let vault = InMemoryVault::new();
-        let id = Uuid::new_v4();
-        let secrets = StoredSecrets {
-            access_token: Some(SecretToken::new("super-secret-access-token")),
-            refresh_token: Some(SecretToken::new("super-secret-refresh-token")),
-            client_token: None,
-        };
-
-        let debug_text = format!("{secrets:?}");
-        assert!(!debug_text.contains("super-secret-access-token"));
-        assert!(!debug_text.contains("super-secret-refresh-token"));
-
-        vault.store(id, &secrets)?;
-        let loaded = vault.load(id)?;
-        assert!(loaded.is_some());
-
-        vault.delete(id)?;
-        assert!(vault.load(id)?.is_none());
-        Ok(())
-    }
-}

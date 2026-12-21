@@ -3,6 +3,7 @@
 //! 串联版本总清单、单版本元数据 `<version>.json`、客户端本体 `client.jar`、
 //! 平台依赖库/natives 与资源索引 `assets/objects`，通过 [`Downloader`] 并发落盘与校验。
 
+mod plan;
 pub mod types;
 
 use std::path::{Path, PathBuf};
@@ -14,16 +15,17 @@ pub use types::{InstallEvent, InstallOptions, InstallProgressCallback, InstallRe
 
 use crate::error::{CoreError, Result};
 use crate::minecraft::assets::{AssetIndex, build_asset_index_download_task};
+use crate::minecraft::installer::plan::{
+    PreparedInstallMeta, build_client_jar_task, build_install_report, build_version_metadata_task,
+    emit_install_event, validate_version_id, wrap_download_progress,
+};
 use crate::minecraft::libraries::{extract_library_download_tasks, resolve_libraries};
 use crate::minecraft::manifest::{
     VersionEntry, VersionManifest, fetch_version_manifest_from_url,
     fetch_version_manifest_with_cache,
 };
 use crate::minecraft::version::VersionMetadata;
-use crate::net::{
-    DownloadOutcome, DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig,
-    ExpectedHash, MirrorProvider, ProgressCallback, ResourceKind,
-};
+use crate::net::{DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback};
 
 /// Minecraft 原版完整下载安装编排器。
 #[derive(Clone)]
@@ -155,20 +157,7 @@ impl VanillaInstaller {
             },
         );
 
-        let version_json_path = minecraft_dir
-            .join("versions")
-            .join(&entry.id)
-            .join(format!("{}.json", entry.id));
-
-        let mut task = DownloadTask::new(
-            ResourceKind::VersionMetadata,
-            entry.url.clone(),
-            version_json_path.clone(),
-        );
-        if let Some(sha1) = entry.sha1.as_deref().filter(|s| !s.is_empty()) {
-            task = task.with_hash(ExpectedHash::sha1(sha1));
-        }
-
+        let (version_json_path, task) = build_version_metadata_task(entry, minecraft_dir);
         self.downloader
             .download_file(&task, cancel, download_cb)
             .await?;
@@ -189,23 +178,9 @@ impl VanillaInstaller {
         let mut tasks = Vec::new();
         let mut client_jar_path = None;
 
-        // 始终使用经 validate_version_id 校验的 version_id 构造落盘路径，避免远程 metadata.id 注入路径穿越。
-        if let Some(client_artifact) = metadata.downloads.as_ref().and_then(|d| d.client.as_ref())
-            && let Some(url) = client_artifact.url.as_deref().filter(|u| !u.is_empty())
+        if let Some((jar_path, task)) =
+            build_client_jar_task(version_id, metadata, &options.minecraft_dir)
         {
-            let jar_path = options
-                .minecraft_dir
-                .join("versions")
-                .join(version_id)
-                .join(format!("{version_id}.jar"));
-            let mut task =
-                DownloadTask::new(ResourceKind::ClientData, url.to_owned(), jar_path.clone());
-            if let Some(size) = client_artifact.size {
-                task = task.with_size(size);
-            }
-            if let Some(sha1) = client_artifact.sha1.as_deref().filter(|s| !s.is_empty()) {
-                task = task.with_hash(ExpectedHash::sha1(sha1));
-            }
             client_jar_path = Some(jar_path);
             tasks.push(task);
         }
@@ -250,86 +225,4 @@ impl VanillaInstaller {
             },
         ))
     }
-}
-
-/// 内部聚合结构：待执行的安装元数据摘录。
-struct PreparedInstallMeta {
-    client_jar_path: Option<PathBuf>,
-    asset_index_id: Option<String>,
-    is_virtual_assets: bool,
-    map_to_resources: bool,
-}
-
-/// 校验版本 ID 不含路径穿越、盘符冒号或控制字符。
-fn validate_version_id(version_id: &str) -> Result<()> {
-    let trimmed = version_id.trim();
-    if trimmed.is_empty()
-        || trimmed != version_id
-        || trimmed == "."
-        || trimmed == ".."
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
-        || trimmed.contains(':')
-        || trimmed.contains('\0')
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe minecraft version id '{version_id}'"),
-        });
-    }
-    Ok(())
-}
-
-/// 汇总批量下载结果生成 [`InstallReport`]。
-fn build_install_report(
-    version_id: String,
-    version_json_path: PathBuf,
-    prepared: PreparedInstallMeta,
-    outcomes: &[DownloadOutcome],
-) -> InstallReport {
-    let mut downloaded_files = 0usize;
-    let mut skipped_files = 0usize;
-    let mut downloaded_bytes = 0u64;
-    let mut skipped_bytes = 0u64;
-
-    for outcome in outcomes {
-        if outcome.skipped {
-            skipped_files += 1;
-            skipped_bytes = skipped_bytes.saturating_add(outcome.bytes);
-        } else {
-            downloaded_files += 1;
-            downloaded_bytes = downloaded_bytes.saturating_add(outcome.bytes);
-        }
-    }
-
-    InstallReport {
-        version_id,
-        version_json_path,
-        client_jar_path: prepared.client_jar_path,
-        total_files: outcomes.len(),
-        downloaded_files,
-        skipped_files,
-        downloaded_bytes,
-        skipped_bytes,
-        asset_index_id: prepared.asset_index_id,
-        is_virtual_assets: prepared.is_virtual_assets,
-        map_to_resources: prepared.map_to_resources,
-    }
-}
-
-/// 安全派发安装阶段事件。
-fn emit_install_event(callback: Option<&InstallProgressCallback>, event: InstallEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-/// 将 [`InstallProgressCallback`] 适配为底层 [`ProgressCallback`]。
-fn wrap_download_progress(callback: Option<&InstallProgressCallback>) -> Option<ProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: DownloadProgressEvent| {
-            cb(InstallEvent::DownloadProgress(event));
-        }) as ProgressCallback
-    })
 }

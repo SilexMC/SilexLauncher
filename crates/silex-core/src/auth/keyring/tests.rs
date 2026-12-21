@@ -1,0 +1,258 @@
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+use super::*;
+
+impl OsKeyringVault {
+    fn with_backend(
+        service_name: impl Into<String>,
+        max_chunk_bytes: usize,
+        backend: Arc<dyn KeyringBackend>,
+    ) -> Self {
+        Self {
+            service_name: service_name.into(),
+            max_chunk_bytes: max_chunk_bytes.max(1),
+            backend,
+        }
+    }
+}
+
+/// 模拟具备单条字节上限与不可用开关的 Keyring 后端。
+struct MockKeyringBackend {
+    max_blob_bytes: usize,
+    unavailable: bool,
+    entries: RwLock<HashMap<(String, String), Vec<u8>>>,
+}
+
+impl MockKeyringBackend {
+    fn new(max_blob_bytes: usize) -> Self {
+        Self {
+            max_blob_bytes,
+            unavailable: false,
+            entries: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn unavailable() -> Self {
+        Self {
+            max_blob_bytes: 2560,
+            unavailable: true,
+            entries: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn entry_count(&self) -> usize {
+        self.entries.read().map(|guard| guard.len()).unwrap_or(0)
+    }
+
+    fn remove_raw_key(&self, service: &str, key: &str) {
+        if let Ok(mut guard) = self.entries.write() {
+            guard.remove(&(service.to_owned(), key.to_owned()));
+        }
+    }
+}
+
+impl KeyringBackend for MockKeyringBackend {
+    fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()> {
+        if self.unavailable {
+            return Err(CoreError::KeyringUnavailable {
+                detail: "mock keyring service offline".to_owned(),
+            });
+        }
+        if secret.len() > self.max_blob_bytes {
+            return Err(CoreError::Vault {
+                detail: format!(
+                    "blob size {} exceeds mock platform limit {}",
+                    secret.len(),
+                    self.max_blob_bytes
+                ),
+            });
+        }
+        let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            detail: "mock keyring lock poisoned".to_owned(),
+        })?;
+        guard.insert((service.to_owned(), key.to_owned()), secret.to_vec());
+        Ok(())
+    }
+
+    fn get_secret(&self, service: &str, key: &str) -> Result<Option<Vec<u8>>> {
+        if self.unavailable {
+            return Err(CoreError::KeyringUnavailable {
+                detail: "mock keyring service offline".to_owned(),
+            });
+        }
+        let guard = self.entries.read().map_err(|_| CoreError::Vault {
+            detail: "mock keyring lock poisoned".to_owned(),
+        })?;
+        Ok(guard.get(&(service.to_owned(), key.to_owned())).cloned())
+    }
+
+    fn delete_secret(&self, service: &str, key: &str) -> Result<()> {
+        if self.unavailable {
+            return Err(CoreError::KeyringUnavailable {
+                detail: "mock keyring service offline".to_owned(),
+            });
+        }
+        let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            detail: "mock keyring lock poisoned".to_owned(),
+        })?;
+        guard.remove(&(service.to_owned(), key.to_owned()));
+        Ok(())
+    }
+}
+
+#[test]
+fn chunked_roundtrip_handles_tokens_above_windows_2560_byte_limit() -> Result<()> {
+    let backend = Arc::new(MockKeyringBackend::new(2560));
+    let vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        DEFAULT_MAX_CHUNK_BYTES,
+        backend.clone(),
+    );
+    let record_id = Uuid::new_v4();
+
+    // 构造远超 2560 字节上限的长令牌（包含多字节 UTF-8 字符验证跨分片拼接）
+    let long_access = format!("eyJ{}.{}", "A".repeat(3100), "中".repeat(400));
+    let long_refresh = format!("M.R3_BAY.{}", "B".repeat(2900));
+    let client_token = "client-token-short";
+
+    let secrets = StoredSecrets {
+        access_token: Some(SecretToken::new(long_access.clone())),
+        refresh_token: Some(SecretToken::new(long_refresh.clone())),
+        client_token: Some(SecretToken::new(client_token)),
+    };
+
+    vault.store(record_id, &secrets)?;
+    assert!(backend.entry_count() > 6);
+
+    let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected stored secrets".to_owned(),
+    })?;
+    assert_eq!(
+        loaded.access_token.as_ref().map(SecretToken::expose_secret),
+        Some(long_access.as_str())
+    );
+    assert_eq!(
+        loaded
+            .refresh_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some(long_refresh.as_str())
+    );
+    assert_eq!(
+        loaded.client_token.as_ref().map(SecretToken::expose_secret),
+        Some(client_token)
+    );
+
+    // 覆写为更短的令牌并移除 refresh_token，验证历史多余分片被彻底清理
+    let updated = StoredSecrets {
+        access_token: Some(SecretToken::new("short-access")),
+        refresh_token: None,
+        client_token: None,
+    };
+    vault.store(record_id, &updated)?;
+    // 仅剩 access_token 的 meta + 1 个 chunk = 2 条记录
+    assert_eq!(backend.entry_count(), 2);
+
+    let reloaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected updated secrets".to_owned(),
+    })?;
+    assert_eq!(
+        reloaded
+            .access_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some("short-access")
+    );
+    assert!(reloaded.refresh_token.is_none());
+    assert!(reloaded.client_token.is_none());
+
+    // 删除账号后底层 Keyring 零残留
+    vault.delete(record_id)?;
+    assert_eq!(backend.entry_count(), 0);
+    assert!(vault.load(record_id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn load_missing_returns_none_and_unavailable_propagates_error() -> Result<()> {
+    let missing_vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        DEFAULT_MAX_CHUNK_BYTES,
+        Arc::new(MockKeyringBackend::new(2560)),
+    );
+    assert!(missing_vault.load(Uuid::new_v4())?.is_none());
+
+    let unavailable_vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        DEFAULT_MAX_CHUNK_BYTES,
+        Arc::new(MockKeyringBackend::unavailable()),
+    );
+    let err = unavailable_vault.load(Uuid::new_v4());
+    assert!(matches!(err, Err(CoreError::KeyringUnavailable { .. })));
+    Ok(())
+}
+
+#[test]
+fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
+    let backend = Arc::new(MockKeyringBackend::new(2560));
+    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let record_id = Uuid::new_v4();
+    let secret_marker = "TOP_SECRET_TOKEN_VALUE_1234567890_ABCDEF";
+
+    vault.store(
+        record_id,
+        &StoredSecrets {
+            access_token: Some(SecretToken::new(secret_marker)),
+            refresh_token: None,
+            client_token: None,
+        },
+    )?;
+
+    backend.remove_raw_key(
+        KEYRING_SERVICE_NAME,
+        &SecretField::Access.chunk_key(record_id, 1),
+    );
+
+    let err = vault.load(record_id);
+    match err {
+        Err(CoreError::Vault { detail }) => {
+            assert!(!detail.contains(secret_marker));
+            assert!(detail.contains("missing chunk 1"));
+        }
+        other => {
+            return Err(CoreError::Vault {
+                detail: format!("expected Vault error, got {other:?}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "需要访问本机真实操作系统凭据库（手工联调运行）"]
+fn real_os_keyring_roundtrip_and_cleanup() -> Result<()> {
+    let vault = OsKeyringVault::new();
+    vault.check_availability()?;
+
+    let record_id = Uuid::new_v4();
+    let long_token = format!("silex-test-{}", "X".repeat(3000));
+    let secrets = StoredSecrets {
+        access_token: Some(SecretToken::new(long_token.clone())),
+        refresh_token: Some(SecretToken::new("silex-refresh-test")),
+        client_token: None,
+    };
+
+    vault.store(record_id, &secrets)?;
+    let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected real os keyring secrets".to_owned(),
+    })?;
+    assert_eq!(
+        loaded.access_token.as_ref().map(SecretToken::expose_secret),
+        Some(long_token.as_str())
+    );
+
+    vault.delete(record_id)?;
+    assert!(vault.load(record_id)?.is_none());
+    Ok(())
+}

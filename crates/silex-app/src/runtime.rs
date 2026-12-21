@@ -21,7 +21,7 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// 托管在 GPUI 全局上下文中的多线程 Tokio 运行时。
 pub(crate) struct TokioRuntime {
     runtime: Option<Runtime>,
-    handle: Handle,
+    pub(crate) handle: Handle,
 }
 
 impl Global for TokioRuntime {}
@@ -80,12 +80,12 @@ impl Drop for TokioRuntime {
 }
 
 /// 包装 [`JoinHandle`]：若上层 Future 在完成前被丢弃，则自动取消对应的 Tokio 任务。
-struct AbortOnDrop<T> {
+pub(crate) struct AbortOnDrop<T> {
     handle: Option<JoinHandle<T>>,
 }
 
 impl<T> AbortOnDrop<T> {
-    fn new(handle: JoinHandle<T>) -> Self {
+    pub(crate) fn new(handle: JoinHandle<T>) -> Self {
         Self {
             handle: Some(handle),
         }
@@ -114,43 +114,5 @@ impl<T> Drop for AbortOnDrop<T> {
         if let Some(handle) = self.handle.take() {
             handle.abort();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use super::*;
-
-    #[test]
-    fn tokio_runtime_executes_async_work() -> std::io::Result<()> {
-        let rt = TokioRuntime::new()?;
-        let value = rt.handle.block_on(async {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-            42_u32
-        });
-        assert_eq!(value, 42);
-        Ok(())
-    }
-
-    #[test]
-    fn abort_on_drop_cancels_pending_tokio_task() -> std::io::Result<()> {
-        let rt = TokioRuntime::new()?;
-        let completed = Arc::new(AtomicBool::new(false));
-        let completed_flag = Arc::clone(&completed);
-
-        let guard = AbortOnDrop::new(rt.handle.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(30)).await;
-            completed_flag.store(true, Ordering::SeqCst);
-        }));
-        drop(guard);
-
-        rt.handle.block_on(async {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        });
-        assert!(!completed.load(Ordering::SeqCst));
-        Ok(())
     }
 }

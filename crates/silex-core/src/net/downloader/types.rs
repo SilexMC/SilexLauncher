@@ -1,15 +1,15 @@
-//! 下载器任务模型、配置选项、进度事件与内部重试辅助工具。
+//! 下载器任务模型、配置选项与内部重试错误分类。
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use reqwest::StatusCode;
-use tokio::io::AsyncWriteExt as _;
-use tokio_util::sync::CancellationToken;
 
 use crate::error::CoreError;
-use crate::net::hash::{ExpectedHash, StreamingHasher};
+pub use crate::net::downloader::progress::{
+    DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback,
+};
+use crate::net::hash::ExpectedHash;
 use crate::net::mirror::ResourceKind;
 
 /// 默认最大并发下载任务数。
@@ -23,12 +23,6 @@ pub const DEFAULT_INITIAL_BACKOFF: Duration = Duration::from_millis(200);
 
 /// 默认指数退避最大等待时长。
 pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(5);
-
-/// 默认字节进度事件最小上报间隔。
-pub const DEFAULT_PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
-
-/// 下载进度回调函数类型。
-pub type ProgressCallback = Arc<dyn Fn(DownloadProgressEvent) + Send + Sync>;
 
 /// 下载器运行配置。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,56 +106,6 @@ pub struct DownloadOutcome {
     pub skipped: bool,
     /// 实际成功下载的源 URL；跳过下载时为 `None`。
     pub source_url: Option<String>,
-}
-
-/// 下载过程中的结构化进度事件。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DownloadProgressEvent {
-    /// 目标文件已存在且校验通过，直接跳过。
-    Skipped {
-        /// 目标落盘路径。
-        destination: PathBuf,
-        /// 已存在文件大小。
-        bytes: u64,
-    },
-    /// 开始向指定候选源发起下载请求。
-    Started {
-        /// 目标落盘路径。
-        destination: PathBuf,
-        /// 当前尝试的候选源 URL。
-        url: String,
-        /// 已知总字节数（优先取任务预期大小，其次取响应头 `Content-Length`）。
-        total_bytes: Option<u64>,
-    },
-    /// 流式写盘过程中的节流进度更新。
-    Progress {
-        /// 目标落盘路径。
-        destination: PathBuf,
-        /// 当前已写入字节数。
-        downloaded_bytes: u64,
-        /// 已知总字节数。
-        total_bytes: Option<u64>,
-    },
-    /// 单次尝试失败，准备切换候选源或退避重试。
-    Retrying {
-        /// 目标落盘路径。
-        destination: PathBuf,
-        /// 失败的候选源 URL。
-        failed_url: String,
-        /// 累计尝试次数（从 1 开始）。
-        attempt: usize,
-        /// 失败原因诊断摘要。
-        reason: String,
-    },
-    /// 单文件下载并校验原子落盘完成。
-    Completed {
-        /// 目标落盘路径。
-        destination: PathBuf,
-        /// 最终文件字节数。
-        bytes: u64,
-        /// 实际下载成功的源 URL。
-        source_url: String,
-    },
 }
 
 /// 生成目标文件对应的 `.part` 临时落盘路径。
@@ -250,100 +194,10 @@ pub(super) fn backoff_duration(initial: Duration, max: Duration, round: usize) -
     initial.saturating_mul(factor).min(max)
 }
 
-/// 安全触发可选进度回调。
-pub(super) fn emit_progress(progress: Option<&ProgressCallback>, event: DownloadProgressEvent) {
-    if let Some(cb) = progress {
-        cb(event);
-    }
-}
-
 /// 包装路径相关的标准 I/O 错误。
 pub(super) fn io_err(path: &Path, source: std::io::Error) -> CoreError {
     CoreError::Io {
         path: path.to_path_buf(),
         source,
     }
-}
-
-/// 将 HTTP 响应流式写入 `.part` 临时文件并同步计算摘要与节流进度。
-pub(super) async fn stream_response_to_part(
-    task: &DownloadTask,
-    mut response: reqwest::Response,
-    part_path: &Path,
-    total_bytes: Option<u64>,
-    progress_min_interval: Duration,
-    cancel: &CancellationToken,
-    progress: Option<&ProgressCallback>,
-) -> std::result::Result<(u64, Option<String>), AttemptError> {
-    if let Some(parent) = task.destination.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|source| AttemptError::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
-    }
-
-    let mut file = tokio::fs::File::create(part_path)
-        .await
-        .map_err(|source| AttemptError::Io {
-            path: part_path.to_path_buf(),
-            source,
-        })?;
-    let mut hasher = task
-        .expected_hash
-        .as_ref()
-        .map(|expected| StreamingHasher::new(expected.algorithm));
-    let mut downloaded_bytes = 0u64;
-    let mut last_emit = Instant::now();
-
-    loop {
-        let chunk = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(AttemptError::Cancelled),
-            next = response.chunk() => {
-                next.map_err(|err| AttemptError::Transport(err.to_string()))?
-            }
-        };
-        let Some(bytes) = chunk else {
-            break;
-        };
-        file.write_all(&bytes)
-            .await
-            .map_err(|source| AttemptError::Io {
-                path: part_path.to_path_buf(),
-                source,
-            })?;
-        if let Some(ref mut state) = hasher {
-            state.update(&bytes);
-        }
-        downloaded_bytes = downloaded_bytes.saturating_add(bytes.len() as u64);
-
-        if last_emit.elapsed() >= progress_min_interval {
-            emit_progress(
-                progress,
-                DownloadProgressEvent::Progress {
-                    destination: task.destination.clone(),
-                    downloaded_bytes,
-                    total_bytes,
-                },
-            );
-            last_emit = Instant::now();
-        }
-    }
-
-    file.flush().await.map_err(|source| AttemptError::Io {
-        path: part_path.to_path_buf(),
-        source,
-    })?;
-    file.sync_data().await.map_err(|source| AttemptError::Io {
-        path: part_path.to_path_buf(),
-        source,
-    })?;
-    // 显式关闭文件句柄，避免 Windows 下重命名或清理 `.part` 文件时触发占用冲突。
-    drop(file);
-
-    Ok((downloaded_bytes, hasher.map(StreamingHasher::finalize_hex)))
 }

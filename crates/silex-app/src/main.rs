@@ -57,3 +57,6 @@ fn main() {
             .detach_and_log_err(cx);
         });
 }
+
+#[cfg(test)]
+mod tests;

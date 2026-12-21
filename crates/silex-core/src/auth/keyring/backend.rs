@@ -1,0 +1,99 @@
+//! 操作系统原生 Keyring 底层读写抽象与错误脱敏映射。
+
+use crate::error::{CoreError, Result};
+
+/// 底层 Keyring 读写抽象，用于隔离原生 OS 后端与确定性单元测试替身。
+pub(super) trait KeyringBackend: Send + Sync {
+    /// 写入原始字节凭据。
+    fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()>;
+
+    /// 读取原始字节凭据；条目不存在时返回 `Ok(None)`。
+    fn get_secret(&self, service: &str, key: &str) -> Result<Option<Vec<u8>>>;
+
+    /// 删除指定键对应的凭据；条目不存在时应视为幂等成功。
+    fn delete_secret(&self, service: &str, key: &str) -> Result<()>;
+}
+
+/// 基于 `keyring` crate 的操作系统原生凭据库后端。
+#[derive(Debug, Default)]
+pub(super) struct NativeKeyringBackend;
+
+impl KeyringBackend for NativeKeyringBackend {
+    fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()> {
+        let entry = open_native_entry(service, key)?;
+        entry.set_secret(secret).map_err(map_keyring_error)
+    }
+
+    fn get_secret(&self, service: &str, key: &str) -> Result<Option<Vec<u8>>> {
+        let entry = open_native_entry(service, key)?;
+        match entry.get_secret() {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(map_keyring_error(err)),
+        }
+    }
+
+    fn delete_secret(&self, service: &str, key: &str) -> Result<()> {
+        let entry = open_native_entry(service, key)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(map_keyring_error(err)),
+        }
+    }
+}
+
+/// 创建原生 Keyring 条目句柄，并将初始化失败统一映射为 [`CoreError::KeyringUnavailable`]。
+fn open_native_entry(service: &str, key: &str) -> Result<keyring::Entry> {
+    if let Err(init_err) = keyring::Entry::store_status() {
+        return Err(CoreError::KeyringUnavailable {
+            detail: sanitize_keyring_error(init_err),
+        });
+    }
+    keyring::Entry::new(service, key).map_err(map_keyring_error)
+}
+
+/// 将 `keyring::Error` 精确映射为 `CoreError`，严格避免暴露任何敏感凭据字节。
+fn map_keyring_error(err: keyring::Error) -> CoreError {
+    match err {
+        keyring::Error::NoStorageAccess(_)
+        | keyring::Error::NoDefaultStore
+        | keyring::Error::PlatformFailure(_)
+        | keyring::Error::NotSupportedByStore(_) => CoreError::KeyringUnavailable {
+            detail: sanitize_keyring_error(&err),
+        },
+        keyring::Error::BadEncoding(_) => CoreError::Vault {
+            detail: "keyring entry payload has invalid encoding".to_owned(),
+        },
+        keyring::Error::BadDataFormat(_, _) => CoreError::Vault {
+            detail: "keyring entry payload has invalid format".to_owned(),
+        },
+        keyring::Error::TooLong(attr, limit) => CoreError::Vault {
+            detail: format!("keyring attribute '{attr}' exceeded platform limit of {limit}"),
+        },
+        keyring::Error::Invalid(attr, reason) => CoreError::Vault {
+            detail: format!("invalid keyring attribute '{attr}': {reason}"),
+        },
+        keyring::Error::Ambiguous(items) => CoreError::Vault {
+            detail: format!("ambiguous keyring lookup matched {} entries", items.len()),
+        },
+        keyring::Error::BadStoreFormat(reason) => CoreError::Vault {
+            detail: format!("keyring store format error: {reason}"),
+        },
+        keyring::Error::NoEntry => CoreError::Vault {
+            detail: "unexpected missing keyring entry".to_owned(),
+        },
+        other => CoreError::Vault {
+            detail: sanitize_keyring_error(&other),
+        },
+    }
+}
+
+/// 提取安全的错误摘要，避免在错误消息中打印原始凭据内容。
+pub(super) fn sanitize_keyring_error(err: &keyring::Error) -> String {
+    match err {
+        keyring::Error::BadEncoding(_) | keyring::Error::BadDataFormat(_, _) => {
+            "malformed keyring payload".to_owned()
+        }
+        other => other.to_string(),
+    }
+}

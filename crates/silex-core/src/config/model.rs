@@ -94,25 +94,3 @@ impl AppConfig {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::LauncherPaths;
-
-    #[test]
-    fn default_config_enables_isolation_and_auto_mirror() -> Result<()> {
-        let paths = LauncherPaths::from_root("sandbox");
-        let cfg = AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir());
-        assert_eq!(cfg.isolation, IsolationPolicy::Isolated);
-        assert_eq!(cfg.mirror, MirrorPolicy::Auto);
-        assert_eq!(cfg.max_concurrent_downloads, 32);
-        assert_eq!(cfg.proxy, ProxyConfig::System);
-        assert!(cfg.minecraft_dir.ends_with(".minecraft"));
-
-        let encoded = cfg.to_toml_string()?;
-        let decoded = AppConfig::from_toml_str(&encoded)?;
-        assert_eq!(decoded, cfg);
-        Ok(())
-    }
-}

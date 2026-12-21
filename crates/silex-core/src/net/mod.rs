@@ -1,10 +1,11 @@
 //! 网络请求、镜像源路由与下载基础能力。
 
 pub mod client;
-mod download_types;
 pub mod downloader;
 pub mod hash;
 pub mod mirror;
+
+pub use downloader::types as download_types;
 
 pub use client::{
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT, HttpClientOptions, build_http_client,

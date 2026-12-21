@@ -32,7 +32,8 @@
   - `silex-core` 全 crate 强制 `#![forbid(unsafe_code)]`。
   - Workspace 全局禁止 `unwrap()`、`expect()`、`panic!()`（`clippy::unwrap_used` / `expect_used` / `panic` 均为 `deny`；测试代码仅在明确测试目标内允许必要断言）。
   - 所有公开 API 必须补齐简体中文文档注释（`missing_docs = "warn"`）。
-  - 单文件保持职责单一、精炼可读（尽量控制在 300 行以内）。
+  - 单文件保持职责单一、精炼可读（软警戒 280 行，硬红线 400 行，按文件总行数统计）。
+  - **生产与测试物理分离**：生产 `.rs` 文件严禁内联 `#[cfg(test)] mod tests { ... }` 测试代码块；公开 API 测试统一置于 `crates/<crate>/tests/`，确需访问私有项的测试必须外置为独立 `tests.rs`（生产文件至多保留 `#[cfg(test)] mod tests;` 一行声明）。
 - **凭据与日志安全**：
   - v0.1 **严格仅使用 OS Keyring**（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保存令牌，严禁将任何 `access_token`、`refresh_token`、`client_token` 明文写入配置文件或日志。
   - 若运行环境 Keyring 不可用，仅允许本次会话内存态运行并明确提示用户，严禁静默降级为明文文件存储。
@@ -78,6 +79,8 @@
 - **全量 Workspace 门禁（提交前必跑）**：
   - `cargo clippy -q --workspace --all-targets -- -D warnings`
   - `cargo test -q --workspace`
+- **防腐静态门禁（提交前必跑：零内联测试块 + 生产文件总行数 <= 400 + 任意 src/tests 目录平铺 <= 8 个 .rs 文件）**：
+  - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | Where-Object { $_.Name -ne 'tests.rs' } | ForEach-Object { $c = Get-Content $_.FullName; if ($c.Count -gt 400 -or ($c -match '#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
 
 ## Git 与工作区纪律
 
