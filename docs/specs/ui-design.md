@@ -45,8 +45,9 @@ v0.1 采用 `gpui_kit::open_window` 实现独立实时脱敏日志窗口，遵�
 | **3. 原生文件/文件夹选择器** | 原生开箱可用（`cx.prompt_for_paths` / `cx.prompt_for_new_path`，独立 STA 线程调用 Windows COM 对话框，不阻塞主线程） | v0.1 优先零额外依赖使用原生 API + 后置扩展名校验（如选择 Java 时校验文件名）；若后续强需求对话框内扩展名过滤或预设初始目录，再按需局部引入 `rfd` |
 | **4. 多窗口状态同步** | 原生支持（`Entity<T>` 归属 `App` 支持跨窗 `cx.observe`；`Global` 支持 `cx.observe_global`） | 按第 3 节单例守卫、主窗联动退出与 `cx.refresh_windows()` 契约落地独立日志窗口 |
 
-## 5. `silex-app` 实现分层约束
+## 5. `silex-app` 实现分层与原型基线约束
 
+- **视觉基线原型（Visual Golden Reference）**：在进入 `silex-app` 编码前，于工作区外 `../DesignPrototype/`（Vite + TypeScript + 模块化 CSS，目录 1:1 镜像 `silex-app/src/`）完成全套可交互假页面并冻结视觉规范；原型仅使用 GPUI 1:1 可还原的 CSS 子集（Flexbox、RGBA 层叠、`1px` 边框、柔和阴影与像素最近邻渲染），Step 23–32 严格对照冻结原型 1:1 复刻。
 - `theme/{mod,tokens,palettes}.rs`：对接 `Theme::update(cx, ...)`，集中定义亮/暗双主题语义 Token 与强调色预设。
 - `state/{mod,app,accounts,versions,downloads,logs}.rs`：纯状态与 `TokioRuntime::spawn` 动作编排，内置 50–100 ms 节流聚合器与 5,000 行日志环缓冲。
 - `components/`：零业务耦合的可复用积木（浮岛菜单容器、卡片容器、三段内存条、进度条、状态徽章、内联提示条）。
