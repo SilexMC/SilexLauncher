@@ -257,16 +257,9 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
     });
 }
 
-/// 使用系统默认浏览器打开指定 URL（非阻塞）。
-pub(crate) fn open_url(url: &str) {
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+/// 使用 GPUI 原生平台接口打开外部 URL（绕过 Windows `cmd /C start`，避免 `&` 查询参数被截断或注入）。
+pub(crate) fn open_url(cx: &mut App, url: &str) {
+    cx.open_url(url);
 }
 
 /// 将认证相关的 [`CoreError`]（含 `XstsErrorCode` 与 `KeyringUnavailable`）映射为友好本地化文案。

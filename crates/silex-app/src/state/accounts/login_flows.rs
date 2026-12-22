@@ -108,7 +108,6 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
                 Duration::from_secs(300),
                 true,
                 |authorize_url| {
-                    open_url(authorize_url);
                     let _ = url_tx.send(authorize_url.to_owned());
                 },
                 |_| {},
@@ -126,6 +125,7 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
                 let pump = cx.spawn(async move |cx: &mut AsyncApp| {
                     while let Some(url) = url_rx.recv().await {
                         let _ = pump_weak.update(cx, |s, cx| {
+                            open_url(cx, &url);
                             s.pkce_authorize_url = Some(url);
                             cx.notify();
                         });

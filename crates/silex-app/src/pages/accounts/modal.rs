@@ -350,7 +350,7 @@ fn render_device_code_card(
                         .label(t!("accounts.ms_copy_open").to_string())
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy_code.clone()));
-                            account_actions::open_url(&open_uri);
+                            account_actions::open_url(cx, &open_uri);
                             AppState::push_toast(
                                 cx,
                                 ToastKind::Success,
@@ -388,6 +388,6 @@ fn render_pkce_waiting_card(url: String, tokens: crate::theme::ThemeTokens) -> i
         .child(
             Button::new("acct-ms-reopen-pkce")
                 .label(t!("accounts.ms_open_browser").to_string())
-                .on_click(move |_, _, _| account_actions::open_url(&url)),
+                .on_click(move |_, _, cx| account_actions::open_url(cx, &url)),
         )
 }
