@@ -7,6 +7,7 @@ pub(crate) mod app;
 pub(crate) mod downloads;
 pub(crate) mod launch;
 pub(crate) mod logs;
+pub(crate) mod settings;
 pub(crate) mod throttle;
 pub(crate) mod versions;
 

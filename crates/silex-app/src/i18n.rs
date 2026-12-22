@@ -19,6 +19,7 @@ impl AppLocale {
     }
 
     /// 在简体中文与英文之间切换。
+    #[allow(dead_code)]
     pub(crate) const fn toggled(self) -> Self {
         match self {
             Self::ZhCn => Self::EnUs,

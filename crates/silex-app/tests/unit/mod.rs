@@ -434,3 +434,24 @@ fn format_speed_scales_bytes_kilobytes_and_megabytes() {
     assert_eq!(format_speed(2048), "2 KB/s");
     assert_eq!(format_speed(5 * 1024 * 1024), "5.0 MB/s");
 }
+
+#[test]
+fn settings_validators_clamp_concurrency_and_validate_mirror_urls() {
+    use crate::state::settings::{
+        MAX_CONCURRENCY, MIN_CONCURRENCY, clamp_concurrency, validate_mirror_base_url,
+    };
+
+    assert_eq!(clamp_concurrency(0), MIN_CONCURRENCY);
+    assert_eq!(clamp_concurrency(32), 32);
+    assert_eq!(clamp_concurrency(999), MAX_CONCURRENCY);
+
+    assert_eq!(
+        validate_mirror_base_url("  https://bmclapi2.bangbang93.com/  ")
+            .ok()
+            .as_deref(),
+        Some("https://bmclapi2.bangbang93.com")
+    );
+    assert!(validate_mirror_base_url("ftp://example.com").is_err());
+    assert!(validate_mirror_base_url("https://").is_err());
+    assert!(validate_mirror_base_url("https://bad host.com").is_err());
+}
