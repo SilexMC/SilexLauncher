@@ -14,6 +14,7 @@ use rust_i18n::t;
 use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::home::render_home_page;
+use crate::pages::versions::VersionsPage;
 use crate::state::{AppState, NavRoute, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 use crate::ui::header::render_top_header;
@@ -22,6 +23,7 @@ use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
     add_account_modal: Entity<AddAccountModal>,
+    versions_page: Entity<VersionsPage>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -39,6 +41,7 @@ impl LauncherShell {
         };
 
         let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
+        let versions_page = cx.new(|cx| VersionsPage::new(window, cx));
         let subscriptions = vec![
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&versions, |_, _, cx| cx.notify()),
@@ -48,6 +51,7 @@ impl LauncherShell {
 
         Self {
             add_account_modal,
+            versions_page,
             _subscriptions: subscriptions,
         }
     }
@@ -57,13 +61,11 @@ impl LauncherShell {
         if route == NavRoute::Home {
             return render_home_page(cx).into_any_element();
         }
+        if route == NavRoute::Versions {
+            return self.versions_page.clone().into_any_element();
+        }
         let (icon, title, subtitle) = match route {
-            NavRoute::Home => unreachable!(),
-            NavRoute::Versions => (
-                IconName::Box,
-                t!("versions.title").to_string(),
-                t!("versions.empty_desc").to_string(),
-            ),
+            NavRoute::Home | NavRoute::Versions => unreachable!(),
             NavRoute::Downloads => (
                 IconName::Download,
                 t!("downloads.title").to_string(),

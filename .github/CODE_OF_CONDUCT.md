@@ -1,6 +1,6 @@
 # 贡献者公约行为准则
 
-> [ 跳转到英文版（English Version）](#english-version)
+> [ English Version ](#english-version)
 
 ## 我们的承诺
 

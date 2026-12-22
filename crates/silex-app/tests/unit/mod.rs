@@ -350,3 +350,88 @@ fn localize_auth_error_maps_xsts_and_keyring_variants() {
     });
     assert!(keyring.contains("凭据库"));
 }
+
+#[test]
+fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(), String> {
+    use silex_core::config::InstanceIsolationOverride;
+
+    use crate::state::versions::actions::parse_instance_config_form;
+
+    let cfg = parse_instance_config_form(
+        InstanceIsolationOverride::ForceIsolated,
+        Some(PathBuf::from("C:\\Java\\bin\\java.exe")),
+        "1024",
+        "4096",
+        "1280",
+        "720",
+        " -XX:+UseG1GC   -Dfile.encoding=UTF-8 ",
+    )?;
+    assert_eq!(cfg.isolation, InstanceIsolationOverride::ForceIsolated);
+    assert_eq!(cfg.min_memory_mb, Some(1024));
+    assert_eq!(cfg.max_memory_mb, Some(4096));
+    assert_eq!(cfg.window_width, Some(1280));
+    assert_eq!(cfg.window_height, Some(720));
+    assert_eq!(
+        cfg.custom_jvm_args,
+        vec![
+            "-XX:+UseG1GC".to_owned(),
+            "-Dfile.encoding=UTF-8".to_owned()
+        ]
+    );
+
+    let bad_range = parse_instance_config_form(
+        InstanceIsolationOverride::Inherit,
+        None,
+        "4096",
+        "1024",
+        "",
+        "",
+        "",
+    );
+    assert!(bad_range.is_err());
+
+    let bad_zero = parse_instance_config_form(
+        InstanceIsolationOverride::Inherit,
+        None,
+        "0",
+        "",
+        "",
+        "",
+        "",
+    );
+    assert!(bad_zero.is_err());
+    Ok(())
+}
+
+#[test]
+fn scan_instance_contents_and_worlds_detects_disabled_suffix_and_saves() -> std::io::Result<()> {
+    use crate::state::versions::InstanceContentFilter;
+    use crate::state::versions::actions::{scan_instance_contents, scan_instance_worlds};
+
+    let tmp = std::env::temp_dir().join(format!("silex-inst-scan-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(tmp.join("mods"))?;
+    std::fs::create_dir_all(tmp.join("resourcepacks"))?;
+    std::fs::create_dir_all(tmp.join("saves").join("MyWorld"))?;
+    std::fs::write(tmp.join("mods").join("sodium.jar"), b"jar")?;
+    std::fs::write(tmp.join("mods").join("iris.jar.disabled"), b"jar")?;
+    std::fs::write(tmp.join("resourcepacks").join("faithful.zip"), b"zip")?;
+
+    let contents = scan_instance_contents(&tmp);
+    assert_eq!(contents.len(), 3);
+    assert!(contents.iter().any(|c| {
+        c.kind == InstanceContentFilter::Mod && c.display_name == "sodium.jar" && c.enabled
+    }));
+    assert!(contents.iter().any(|c| {
+        c.kind == InstanceContentFilter::Mod && c.display_name == "iris.jar" && !c.enabled
+    }));
+    assert!(contents.iter().any(|c| {
+        c.kind == InstanceContentFilter::ResourcePack && c.display_name == "faithful.zip"
+    }));
+
+    let worlds = scan_instance_worlds(&tmp);
+    assert_eq!(worlds.len(), 1);
+    assert_eq!(worlds[0].name, "MyWorld");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}

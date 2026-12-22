@@ -1,4 +1,6 @@
-//! 本地实例/版本列表、Java 探测缓存与启动阶段状态实体。
+//! 本地实例/版本列表、详情资源扫描、Java 探测缓存与启动阶段状态实体。
+
+pub(crate) mod actions;
 
 use std::path::PathBuf;
 
@@ -12,9 +14,8 @@ use crate::runtime::TokioRuntime;
 
 /// 实例库排序方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum InstanceSort {
-    /// 按最后游玩时间排序（默认）。
+    /// 按最后游玩时间/发布顺序排序（默认）。
     #[default]
     LastPlayed,
     /// 按实例名称字母序排序。
@@ -23,7 +24,6 @@ pub(crate) enum InstanceSort {
 
 /// 实例详情页四个子标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum InstanceDetailTab {
     /// 内容（模组 / 资源包 / 光影）。
     #[default]
@@ -36,9 +36,46 @@ pub(crate) enum InstanceDetailTab {
     Export,
 }
 
+/// 实例内容筛选分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum InstanceContentFilter {
+    /// 全部类型。
+    #[default]
+    All,
+    /// 模组（`mods/`）。
+    Mod,
+    /// 资源包（`resourcepacks/`）。
+    ResourcePack,
+    /// 光影包（`shaderpacks/`）。
+    ShaderPack,
+}
+
+/// 单个本地实例内容条目（模组 / 资源包 / 光影包）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstanceContentItem {
+    /// 条目所属分类。
+    pub(crate) kind: InstanceContentFilter,
+    /// 去除 `.disabled` 后的展示名称。
+    pub(crate) display_name: String,
+    /// 实际磁盘文件名。
+    pub(crate) file_name: String,
+    /// 完整磁盘路径。
+    pub(crate) path: PathBuf,
+    /// 当前是否处于启用状态。
+    pub(crate) enabled: bool,
+}
+
+/// 单个本地单人世界存档条目。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WorldEntry {
+    /// 存档文件夹名。
+    pub(crate) name: String,
+    /// 存档目录完整路径。
+    pub(crate) path: PathBuf,
+}
+
 /// 主页一键启动当前所处阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum LaunchPhase {
     /// 空闲待命。
     #[default]
@@ -54,7 +91,6 @@ pub(crate) enum LaunchPhase {
 }
 
 /// 本地实例与启动状态实体。
-#[allow(dead_code)]
 pub(crate) struct VersionStoreState {
     /// 已扫描到的本地实例列表。
     pub(crate) instances: Vec<InstanceSummary>,
@@ -64,10 +100,18 @@ pub(crate) struct VersionStoreState {
     pub(crate) editing_instance_id: Option<String>,
     /// 实例详情页当前激活标签。
     pub(crate) detail_tab: InstanceDetailTab,
+    /// 当前详情实例已扫描的内容条目。
+    pub(crate) detail_contents: Vec<InstanceContentItem>,
+    /// 当前详情实例已扫描的世界存档列表。
+    pub(crate) detail_worlds: Vec<WorldEntry>,
+    /// 详情页内容筛选分类。
+    pub(crate) content_filter: InstanceContentFilter,
     /// 实例列表搜索关键词。
     pub(crate) search_query: String,
     /// 实例列表排序方式。
     pub(crate) sort: InstanceSort,
+    /// 待二次确认删除的实例 ID。
+    pub(crate) confirm_delete_id: Option<String>,
     /// 当前启动阶段。
     pub(crate) launch_phase: LaunchPhase,
     /// 当前启动准备进度（0.0–1.0）。
@@ -85,7 +129,6 @@ pub(crate) struct VersionStoreState {
     _launch_task: Option<Task<()>>,
 }
 
-#[allow(dead_code)]
 impl VersionStoreState {
     /// 构造默认实例状态。
     pub(crate) fn new() -> Self {
@@ -94,8 +137,12 @@ impl VersionStoreState {
             active_instance_id: None,
             editing_instance_id: None,
             detail_tab: InstanceDetailTab::Content,
+            detail_contents: Vec::new(),
+            detail_worlds: Vec::new(),
+            content_filter: InstanceContentFilter::All,
             search_query: String::new(),
             sort: InstanceSort::LastPlayed,
+            confirm_delete_id: None,
             launch_phase: LaunchPhase::Idle,
             launch_progress: 0.0,
             javas: Vec::new(),
@@ -116,6 +163,12 @@ impl VersionStoreState {
             return Some(found);
         }
         self.instances.first()
+    }
+
+    /// 返回当前正在详情页查看的实例。
+    pub(crate) fn editing_instance(&self) -> Option<&InstanceSummary> {
+        let id = self.editing_instance_id.as_deref()?;
+        self.instances.iter().find(|i| i.id == id)
     }
 
     /// 返回按当前搜索词与排序方式过滤后的实例列表。
@@ -142,6 +195,10 @@ impl VersionStoreState {
     pub(crate) fn open_detail(&mut self, id: impl Into<String>, cx: &mut Context<Self>) {
         self.editing_instance_id = Some(id.into());
         self.detail_tab = InstanceDetailTab::Content;
+        self.content_filter = InstanceContentFilter::All;
+        self.confirm_delete_id = None;
+        self.detail_contents.clear();
+        self.detail_worlds.clear();
         cx.notify();
     }
 
@@ -149,6 +206,7 @@ impl VersionStoreState {
     pub(crate) fn close_detail(&mut self, cx: &mut Context<Self>) {
         if self.editing_instance_id.is_some() {
             self.editing_instance_id = None;
+            self.confirm_delete_id = None;
             cx.notify();
         }
     }
@@ -157,6 +215,19 @@ impl VersionStoreState {
     pub(crate) fn set_detail_tab(&mut self, tab: InstanceDetailTab, cx: &mut Context<Self>) {
         if self.detail_tab != tab {
             self.detail_tab = tab;
+            self.confirm_delete_id = None;
+            cx.notify();
+        }
+    }
+
+    /// 切换内容页类型筛选胶囊。
+    pub(crate) fn set_content_filter(
+        &mut self,
+        filter: InstanceContentFilter,
+        cx: &mut Context<Self>,
+    ) {
+        if self.content_filter != filter {
+            self.content_filter = filter;
             cx.notify();
         }
     }
@@ -242,9 +313,18 @@ impl VersionStoreState {
                     match outcome {
                         Ok(Ok(Ok(report))) => {
                             state.instances = report.instances;
-                            if state.active_instance_id.is_none() {
+                            if state
+                                .active_instance_id
+                                .as_deref()
+                                .is_none_or(|id| !state.instances.iter().any(|i| i.id == id))
+                            {
                                 state.active_instance_id =
                                     state.instances.first().map(|inst| inst.id.clone());
+                            }
+                            if let Some(edit_id) = state.editing_instance_id.as_deref()
+                                && !state.instances.iter().any(|i| i.id == edit_id)
+                            {
+                                state.editing_instance_id = None;
                             }
                         }
                         Ok(Ok(Err(err))) => state.last_error = Some(err.to_string()),
