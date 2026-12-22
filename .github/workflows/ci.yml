@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+
+name: CI Gate
+
+# 仅手动触发，避免日常 push / PR 自动消耗 GitHub Actions 配额。
+# 需要开启自动门禁时，取消下方 push / pull_request 注释即可。
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  # pull_request:
+  #   branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate-windows:
+    name: Gate (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: SilexLauncher
+
+    steps:
+      - name: Checkout SilexLauncher
+        uses: actions/checkout@v4
+        with:
+          path: SilexLauncher
+
+      - name: Checkout MC-AuthKit
+        uses: actions/checkout@v4
+        with:
+          repository: SilexMC/MC-AuthKit
+          path: MC-AuthKit
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: SilexLauncher
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace

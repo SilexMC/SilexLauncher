@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+
+# 自动分诊流水线（默认仅保留手动触发以节省 GitHub Actions 配额）。
+# 需要启用自动分诊与路径打标时，取消下方 issues / pull_request_target 注释即可。
+
+name: Triage
+
+on:
+  workflow_dispatch:
+  # issues:
+  #   types: [opened]
+  # pull_request_target:
+  #   types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  triage-issue:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: 自动指派并标记待分诊
+        run: |
+          gh issue edit "$ISSUE_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --add-assignee "Oppenheymu" \
+            --add-label "needs triage"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+
+  assign-pr:
+    if: github.event_name == 'pull_request_target' && github.event.action == 'opened' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: 自动指派维护者
+        run: |
+          gh pr edit "$PR_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --add-assignee "Oppenheymu"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  label-pr:
+    if: github.event_name == 'pull_request_target' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: 按路径自动打标
+        uses: actions/labeler@v5
+        with:
+          configuration-path: .github/labeler.yml
+          sync-labels: false

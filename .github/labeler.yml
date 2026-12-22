@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+
+# PR 自动打标配置（actions/labeler，由 triage workflow 消费）。
+#
+# 仅覆盖「crate 范围」「国际化」「文档 / CI」维度；类型 label（bug / enhancement）
+# 与状态 label 由维护者手动维护。sync-labels 关闭，只增不减。
+
+"crate: core":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-core/**"
+
+"crate: app":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-app/**"
+
+"crate: cli":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-cli/**"
+
+"i18n":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-app/locales/**"
+
+"docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "**/*.md"
+
+"ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - "/Cargo.toml"
+          - "/Cargo.lock"
+          - "/rust-toolchain.toml"
+          - "/.editorconfig"
+          - "/.gitattributes"

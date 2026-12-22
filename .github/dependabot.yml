@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+
+# Dependabot 配置：
+# - cargo：每周检查一次，patch / minor 合并分组，避免 PR 泛滥；major 单独 PR 便于人工审查。
+# - github-actions：每月检查一次工作流 Action 版本更新。
+#
+# 注意：当前 silex-core 通过本地路径 ../MC-AuthKit 引用 mc-authkit，已忽略。
+# 若后续仓库开启了自动 CI，请留意 Dependabot PR 会触发相应检查。
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    groups:
+      dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - patch
+          - minor
+    ignore:
+      # 本地路径依赖（../MC-AuthKit），不走 crates.io 升版
+      - dependency-name: "mc-authkit"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Shanghai
+    groups:
+      github-actions:
+        patterns:
+          - "*"
