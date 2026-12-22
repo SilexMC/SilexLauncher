@@ -5,12 +5,14 @@
 mod config;
 mod i18n;
 mod runtime;
+mod state;
 mod theme;
 mod ui;
 
 use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use rust_i18n::t;
 use silex_core::config::LauncherPaths;
+use state::AppState;
 use theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
 
 rust_i18n::i18n!("locales", fallback = "zh-CN");
@@ -40,6 +42,7 @@ fn main() {
                 cx.quit();
                 return;
             }
+            AppState::init(cx, initial_locale);
 
             let window_options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(

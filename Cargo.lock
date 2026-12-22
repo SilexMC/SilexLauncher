@@ -6469,8 +6469,10 @@ dependencies = [
  "rust-i18n",
  "silex-core",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

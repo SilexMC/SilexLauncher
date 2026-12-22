@@ -1,12 +1,22 @@
 //! `silex-app` 桌面应用层集中单元测试。
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream};
+use silex_core::minecraft::InstallEvent;
+use silex_core::net::DownloadProgressEvent;
+use tokio_util::sync::CancellationToken;
+
 use crate::config::{DEFAULT_MICROSOFT_CLIENT_ID, resolve_microsoft_client_id};
 use crate::i18n::AppLocale;
 use crate::runtime::{AbortOnDrop, TokioRuntime};
+use crate::state::{
+    DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, LogFilter, LogRingBuffer,
+    MAX_LOG_LINES, throttled_channel,
+};
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens};
 
 #[test]
@@ -82,4 +92,117 @@ fn theme_tokens_distinguish_dark_and_light_modes() {
     assert_eq!(theme.mode.toggled(), SilexThemeMode::Light);
     assert_eq!(theme.accent, AccentId::Sky);
     assert_eq!(theme.tokens.accent, AccentId::Sky.palette().main);
+}
+
+#[test]
+fn throttled_channel_coalesces_burst_and_respects_max_batch() -> std::io::Result<()> {
+    let rt = TokioRuntime::new()?;
+    rt.handle.block_on(async {
+        let (tx, mut rx) = throttled_channel::<u32>(256);
+        for i in 0..120_u32 {
+            assert!(tx.try_send(i));
+        }
+        drop(tx);
+
+        let first = rx.recv_batch(Duration::from_millis(60), 100).await;
+        assert_eq!(first.as_ref().map(Vec::len), Some(100));
+
+        let second = rx.recv_batch(Duration::from_millis(60), 100).await;
+        assert_eq!(second.as_ref().map(Vec::len), Some(20));
+
+        let end = rx.recv_batch(Duration::from_millis(10), 100).await;
+        assert!(end.is_none());
+    });
+    Ok(())
+}
+
+#[test]
+fn throttled_channel_try_send_does_not_block_when_full() {
+    let (tx, mut rx) = throttled_channel::<u32>(2);
+    assert!(tx.try_send(1));
+    assert!(tx.try_send(2));
+    assert!(!tx.try_send(3));
+
+    let drained = rx.try_drain_batch(10);
+    assert_eq!(drained, vec![1, 2]);
+}
+
+#[test]
+fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
+    let mut ring = LogRingBuffer::with_capacity(MAX_LOG_LINES);
+    for idx in 0..(MAX_LOG_LINES + 200) {
+        let level = if idx % 10 == 0 {
+            GameLogLevel::Error
+        } else {
+            GameLogLevel::Info
+        };
+        ring.push(GameLogEvent {
+            stream: LogStream::Stdout,
+            level,
+            message: format!("line-{idx}"),
+        });
+    }
+
+    assert_eq!(ring.capacity(), 5_000);
+    assert_eq!(ring.len(), 5_000);
+    assert_eq!(ring.dropped_count(), 200);
+
+    let filter = LogFilter {
+        level: Some(GameLogLevel::Error),
+        keyword: "line-519".to_owned(),
+        auto_scroll: true,
+    };
+    let matched = ring.filtered(&filter);
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].message, "line-5190");
+
+    let exported = ring.export_plain_text();
+    assert!(exported.contains("[ERROR] line-5190\n"));
+    assert!(!exported.contains("line-0\n"));
+}
+
+#[test]
+fn download_task_aggregates_install_events_into_progress() {
+    let mut task = DownloadTaskItem {
+        id: "task-1".to_owned(),
+        version: "1.21.4".to_owned(),
+        stage: DownloadTaskStage::FetchingManifest,
+        completed_files: 0,
+        total_files: 0,
+        downloaded_bytes: 0,
+        status: DownloadTaskStatus::Running,
+        error: None,
+        cancel_token: CancellationToken::new(),
+    };
+
+    task.apply_event(&InstallEvent::DownloadingFiles { total_files: 4 });
+    assert_eq!(task.stage, DownloadTaskStage::DownloadingFiles);
+    assert_eq!(task.remaining_files(), 4);
+
+    task.apply_event(&InstallEvent::DownloadProgress(
+        DownloadProgressEvent::Completed {
+            destination: PathBuf::from("a.jar"),
+            bytes: 1024,
+            source_url: "https://example.invalid/a.jar".to_owned(),
+        },
+    ));
+    task.apply_event(&InstallEvent::DownloadProgress(
+        DownloadProgressEvent::Skipped {
+            destination: PathBuf::from("b.jar"),
+            bytes: 2048,
+        },
+    ));
+
+    assert_eq!(task.completed_files, 2);
+    assert_eq!(task.remaining_files(), 2);
+    assert_eq!(task.downloaded_bytes, 3072);
+    assert!((task.progress_ratio() - 0.5).abs() < f32::EPSILON);
+
+    task.apply_event(&InstallEvent::Completed {
+        total_files: 4,
+        downloaded_files: 3,
+        skipped_files: 1,
+    });
+    assert_eq!(task.status, DownloadTaskStatus::Completed);
+    assert!((task.progress_ratio() - 1.0).abs() < f32::EPSILON);
 }

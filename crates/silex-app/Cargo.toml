@@ -12,8 +12,10 @@ gpui-kit.workspace = true
 rust-i18n.workspace = true
 silex-core.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

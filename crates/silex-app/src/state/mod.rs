@@ -1,0 +1,28 @@
+//! `silex-app` 纯状态层与 60 ms 节流桥接器。
+//!
+//! 本模块封装全部与 `silex-core` 交互的异步动作与高频事件合流，严禁包含任何视图渲染代码。
+
+pub(crate) mod accounts;
+pub(crate) mod app;
+pub(crate) mod downloads;
+pub(crate) mod logs;
+pub(crate) mod throttle;
+pub(crate) mod versions;
+
+#[allow(unused_imports)]
+pub(crate) use accounts::{AccountMenuView, AccountStoreState};
+#[allow(unused_imports)]
+pub(crate) use app::{AppState, NavRoute, ToastItem, ToastKind};
+#[allow(unused_imports)]
+pub(crate) use downloads::{
+    DownloadCategory, DownloadStoreState, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
+};
+#[allow(unused_imports)]
+pub(crate) use logs::{LogEntry, LogFilter, LogRingBuffer, LogStore, MAX_LOG_LINES};
+#[allow(unused_imports)]
+pub(crate) use throttle::{
+    DEFAULT_CHANNEL_CAPACITY, DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver,
+    ThrottledSender, throttled_channel,
+};
+#[allow(unused_imports)]
+pub(crate) use versions::{InstanceDetailTab, InstanceSort, LaunchPhase, VersionStoreState};

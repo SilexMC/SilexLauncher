@@ -1,0 +1,183 @@
+//! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
+
+use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
+use silex_core::config::{AppConfig, ConfigStore, LauncherPaths};
+
+use crate::i18n::{self, AppLocale};
+use crate::state::accounts::AccountStoreState;
+use crate::state::downloads::DownloadStoreState;
+use crate::state::logs::LogStore;
+use crate::state::versions::VersionStoreState;
+use crate::theme::{AccentId, SilexTheme, SilexThemeMode};
+
+/// 顶栏 4 项纯净二字主路由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(dead_code)]
+pub(crate) enum NavRoute {
+    /// 主页（双岛启动台）。
+    #[default]
+    Home,
+    /// 实例库与详情页。
+    Versions,
+    /// 原版与社区下载中心。
+    Downloads,
+    /// 7 项全局设置页。
+    Settings,
+}
+
+/// 轻量级 Toast 提示严重级别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(crate) enum ToastKind {
+    /// 常规信息。
+    Info,
+    /// 成功反馈。
+    Success,
+    /// 警告提示。
+    Warning,
+    /// 错误提示。
+    Error,
+}
+
+/// 单条界面 Toast 通知。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(crate) struct ToastItem {
+    /// 递增唯一标识。
+    pub(crate) id: u64,
+    /// 提示级别。
+    pub(crate) kind: ToastKind,
+    /// 本地化展示文案。
+    pub(crate) message: String,
+}
+
+/// 注册在 GPUI `Global` 中的应用根状态协调器。
+#[allow(dead_code)]
+pub(crate) struct AppState {
+    /// 当前顶栏激活路由。
+    pub(crate) route: NavRoute,
+    /// 当前界面语言。
+    pub(crate) locale: AppLocale,
+    /// 当前已加载的应用持久化配置。
+    pub(crate) config: AppConfig,
+    /// 启动器标准跨平台目录布局。
+    pub(crate) paths: Option<LauncherPaths>,
+    /// 独立日志窗口单例句柄守卫（防止重复弹出多个日志窗）。
+    pub(crate) log_window: Option<AnyWindowHandle>,
+    /// 主页右下角灵动状态岛当前轮替索引。
+    pub(crate) home_activity_index: usize,
+    /// 活跃 Toast 队列。
+    pub(crate) toasts: Vec<ToastItem>,
+    next_toast_id: u64,
+
+    /// 账号状态实体。
+    pub(crate) accounts: Entity<AccountStoreState>,
+    /// 实例与启动状态实体。
+    pub(crate) versions: Entity<VersionStoreState>,
+    /// 下载中心状态实体。
+    pub(crate) downloads: Entity<DownloadStoreState>,
+    /// 跨窗口共享的实时脱敏日志实体。
+    pub(crate) logs: Entity<LogStore>,
+}
+
+impl Global for AppState {}
+
+#[allow(dead_code)]
+impl AppState {
+    /// 初始化全局状态、加载 `config.toml` 并创建各业务域实体。
+    pub(crate) fn init(cx: &mut App, initial_locale: AppLocale) {
+        let paths = LauncherPaths::resolve().ok();
+        let config = paths
+            .as_ref()
+            .and_then(|p| {
+                ConfigStore::new(p.config_file(), p.default_minecraft_dir())
+                    .load()
+                    .ok()
+            })
+            .map(|outcome| outcome.config)
+            .unwrap_or_else(|| {
+                let fallback_mc = paths
+                    .as_ref()
+                    .map(|p| p.default_minecraft_dir())
+                    .unwrap_or_else(|| std::path::PathBuf::from(".minecraft"));
+                AppConfig::with_default_minecraft_dir(fallback_mc)
+            });
+
+        let accounts = cx.new(|_| AccountStoreState::new());
+        let versions = cx.new(|_| VersionStoreState::new());
+        let downloads = cx.new(|_| DownloadStoreState::new());
+        let logs = cx.new(|_| LogStore::new());
+
+        cx.set_global(Self {
+            route: NavRoute::Home,
+            locale: initial_locale,
+            config,
+            paths,
+            log_window: None,
+            home_activity_index: 0,
+            toasts: Vec::new(),
+            next_toast_id: 1,
+            accounts,
+            versions,
+            downloads,
+            logs,
+        });
+    }
+
+    /// 切换顶栏主路由并刷新窗口。
+    pub(crate) fn set_route(cx: &mut App, route: NavRoute) {
+        let changed = {
+            let state = cx.global_mut::<Self>();
+            if state.route != route {
+                state.route = route;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            cx.refresh_windows();
+        }
+    }
+
+    /// 热切换界面语言并显式刷新全部窗口（同步更新独立日志窗）。
+    pub(crate) fn set_locale(cx: &mut App, locale: AppLocale) {
+        cx.global_mut::<Self>().locale = locale;
+        i18n::apply_locale(locale);
+        cx.refresh_windows();
+    }
+
+    /// 热切换明暗主题与强调色，并刷新全部窗口。
+    pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
+        SilexTheme::apply(cx, mode, accent);
+    }
+
+    /// 记录或清理独立日志窗口句柄。
+    pub(crate) fn set_log_window(cx: &mut App, handle: Option<AnyWindowHandle>) {
+        cx.global_mut::<Self>().log_window = handle;
+    }
+
+    /// 推入一条 Toast 通知。
+    pub(crate) fn push_toast(cx: &mut App, kind: ToastKind, message: impl Into<String>) -> u64 {
+        let state = cx.global_mut::<Self>();
+        let id = state.next_toast_id;
+        state.next_toast_id = state.next_toast_id.saturating_add(1);
+        state.toasts.push(ToastItem {
+            id,
+            kind,
+            message: message.into(),
+        });
+        cx.refresh_windows();
+        id
+    }
+
+    /// 关闭指定 ID 的 Toast 通知。
+    pub(crate) fn dismiss_toast(cx: &mut App, id: u64) {
+        let state = cx.global_mut::<Self>();
+        let before = state.toasts.len();
+        state.toasts.retain(|item| item.id != id);
+        if state.toasts.len() != before {
+            cx.refresh_windows();
+        }
+    }
+}
