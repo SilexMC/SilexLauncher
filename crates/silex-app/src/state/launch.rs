@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
 use rust_i18n::t;
 use silex_core::CoreError;
-use silex_core::auth::{AccountKind, AccountService, AccountStore, AccountSummary};
+use silex_core::auth::{AccountKind, AccountService, AccountSummary};
 use silex_core::config::{AppConfig, LauncherPaths};
 use silex_core::instance::{InstanceSummary, ResolvedInstanceSettings};
 use silex_core::java::{
@@ -25,16 +25,18 @@ use silex_core::minecraft::{
 use silex_core::net::{
     DefaultMirrorProvider, DownloaderConfig, HttpClientOptions, MirrorProvider, build_http_client,
 };
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
+use crate::state::accounts::AddAccountTab;
 use crate::state::app::{AppState, ToastKind};
 use crate::state::logs::LogStore;
 use crate::state::versions::{LaunchPhase, VersionStoreState};
 
 /// 触发当前活跃实例的一键启动流程。
 pub(crate) fn start_launch(cx: &mut App) {
-    let (versions, logs, accounts, config, paths) = {
+    let (versions, logs, accounts, config, paths, account_service) = {
         let app = cx.global::<AppState>();
         (
             app.versions.clone(),
@@ -42,6 +44,7 @@ pub(crate) fn start_launch(cx: &mut App) {
             app.accounts.clone(),
             app.config.clone(),
             app.paths.clone(),
+            app.account_service.clone(),
         )
     };
 
@@ -59,12 +62,12 @@ pub(crate) fn start_launch(cx: &mut App) {
     let Some(account) = accounts.read(cx).active_account().cloned() else {
         AppState::push_toast(cx, ToastKind::Warning, t!("home.need_account").to_string());
         accounts.update(cx, |state, cx| {
-            state.open_add_modal(AccountKind::Offline, cx);
+            state.open_add_modal(AddAccountTab::Offline, cx);
         });
         return;
     };
 
-    let Some(paths) = paths else {
+    let (Some(paths), Some(account_service)) = (paths, account_service) else {
         AppState::push_toast(
             cx,
             ToastKind::Error,
@@ -89,6 +92,7 @@ pub(crate) fn start_launch(cx: &mut App) {
                     account,
                     config,
                     paths,
+                    account_service,
                     cancel_for_pipeline,
                     cx,
                 )
@@ -141,6 +145,7 @@ async fn run_launch_pipeline(
     account: AccountSummary,
     config: AppConfig,
     paths: LauncherPaths,
+    account_service: Arc<Mutex<AccountService>>,
     cancel: CancellationToken,
     cx: &mut AsyncApp,
 ) {
@@ -149,7 +154,7 @@ async fn run_launch_pipeline(
     let auth_cfg = config.clone();
     let auth_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
-            prepare_auth(&paths, &auth_cfg, account, auth_cancel).await
+            prepare_auth(&paths, &auth_cfg, account_service, account, auth_cancel).await
         })
     });
     let Some(auth) = await_core_task(auth_task, &weak_versions, cx).await else {
@@ -249,6 +254,7 @@ async fn await_core_task<T: 'static>(
 async fn prepare_auth(
     paths: &LauncherPaths,
     config: &AppConfig,
+    account_service: Arc<Mutex<AccountService>>,
     account: AccountSummary,
     cancel: CancellationToken,
 ) -> silex_core::Result<LaunchAuthContext> {
@@ -263,9 +269,10 @@ async fn prepare_auth(
         });
     }
 
-    let store = AccountStore::from_paths(paths);
-    let service = AccountService::with_os_keyring(store);
-    let secrets = service.load_secrets(account.record_id)?;
+    let secrets = {
+        let service = account_service.lock().await;
+        service.load_secrets(account.record_id)?
+    };
     let access_token = secrets.and_then(|s| s.access_token);
 
     let authlib_injector = if matches!(account.kind, AccountKind::Yggdrasil { .. }) {

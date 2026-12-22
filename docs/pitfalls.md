@@ -47,3 +47,7 @@ MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强�
 - **Windows 中文 IME**：`gpui-base` 与 `gpui_platform_windows` 已原生实现 `EntityInputHandler` 与 `WM_IME_COMPOSITION`，但仅在使用 `gpui_kit::component::input::Input`（或正确注册 `window.handle_input`）时才会启用系统 IME；严禁手写裸 `div` 监听键盘事件模拟输入框。
 - **原生文件选择器局限**：GPUI 的 `cx.prompt_for_paths` 在 Windows 上通过独立 STA 线程调用 COM `IFileOpenDialog`（不阻塞主线程），但不支持扩展名过滤、不支持文件与文件夹混选，也不支持打开对话框预设初始目录；需配合后置路径/扩展名校验或在强需求场景按需引入 `rfd`。
 - **多窗口主题与语言同步**：修改主题必须走 `Theme::change` / `Theme::update`（自动同步 `gpui-base` 并调用 `cx.refresh_windows()`），切勿直接修改 `Theme::global_mut` 导致样式漂移；切换 `rust-i18n` 语言时必须显式调用 `cx.refresh_windows()` 才能同步刷新独立日志窗口。
+
+## 12. `rust-i18n` v4 单语言 YAML 文件必须使用 `_version: 1`
+
+`rust-i18n-support 4.x` 在解析 `locales/zh-CN.yml` / `locales/en-US.yml` 时，若文件顶部标注 `_version: 2`，会按“单文件多语言”格式（`key: { zh-CN: "...", en-US: "..." }`）解析，导致按语言拆分的嵌套字典全部被误解析为语言码，`t!("...")` 在运行期回落为原始键名。按语言分文件存放时必须使用 `_version: 1`（或省略 `_version`），并通过单元测试校验 `t!(...)` 实际译文输出。

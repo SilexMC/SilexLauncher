@@ -11,7 +11,7 @@ pub(crate) mod throttle;
 pub(crate) mod versions;
 
 #[allow(unused_imports)]
-pub(crate) use accounts::{AccountMenuView, AccountStoreState};
+pub(crate) use accounts::{AccountMenuView, AccountStoreState, AddAccountTab, DeviceCodeState};
 #[allow(unused_imports)]
 pub(crate) use app::{AppState, NavRoute, ToastItem, ToastKind};
 #[allow(unused_imports)]

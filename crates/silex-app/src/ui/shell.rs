@@ -6,11 +6,13 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div, px,
+    AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled,
+    Subscription, Window, div, px,
 };
 use rust_i18n::t;
 
 use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
+use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::home::render_home_page;
 use crate::state::{AppState, NavRoute, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -19,12 +21,13 @@ use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack
 
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
+    add_account_modal: Entity<AddAccountModal>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LauncherShell {
     /// 构造根视图并建立对各业务域状态实体的自动重绘订阅。
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (accounts, versions, downloads, logs) = {
             let app = cx.global::<AppState>();
             (
@@ -35,6 +38,7 @@ impl LauncherShell {
             )
         };
 
+        let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
         let subscriptions = vec![
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&versions, |_, _, cx| cx.notify()),
@@ -43,6 +47,7 @@ impl LauncherShell {
         ];
 
         Self {
+            add_account_modal,
             _subscriptions: subscriptions,
         }
     }
@@ -171,6 +176,8 @@ impl Render for LauncherShell {
                     .child(self.render_active_route(cx)),
             )
             .child(render_download_activity_indicator(cx))
+            .child(render_account_popover(cx))
+            .child(self.add_account_modal.clone())
             .child(render_toast_stack(cx))
     }
 }

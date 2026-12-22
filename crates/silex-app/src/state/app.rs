@@ -1,10 +1,14 @@
 //! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
 
+use std::sync::Arc;
+
 use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
+use silex_core::auth::{AccountService, AccountStore};
 use silex_core::config::{AppConfig, ConfigStore, LauncherPaths};
+use tokio::sync::Mutex;
 
 use crate::i18n::{self, AppLocale};
-use crate::state::accounts::AccountStoreState;
+use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::logs::LogStore;
 use crate::state::versions::VersionStoreState;
@@ -78,6 +82,8 @@ pub(crate) struct AppState {
     pub(crate) downloads: Entity<DownloadStoreState>,
     /// 跨窗口共享的实时脱敏日志实体。
     pub(crate) logs: Entity<LogStore>,
+    /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
+    pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
 }
 
 impl Global for AppState {}
@@ -111,6 +117,12 @@ impl AppState {
         let initial_mc_dir = config.minecraft_dir.clone();
         let initial_isolation = config.isolation;
 
+        let account_service = paths.as_ref().map(|p| {
+            Arc::new(Mutex::new(AccountService::with_os_keyring(
+                AccountStore::from_paths(p),
+            )))
+        });
+
         cx.set_global(Self {
             route: NavRoute::Home,
             locale: initial_locale,
@@ -124,8 +136,10 @@ impl AppState {
             versions: versions.clone(),
             downloads,
             logs,
+            account_service,
         });
 
+        account_actions::load_accounts(cx);
         versions.update(cx, |state, cx| {
             state.refresh_instances(initial_mc_dir, initial_isolation, cx);
             state.refresh_javas(cx);

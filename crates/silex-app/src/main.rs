@@ -60,8 +60,8 @@ fn main() {
                 ..WindowOptions::default()
             };
 
-            gpui_kit::open_window(window_options, cx, move |_window, cx| {
-                cx.new(ui::LauncherShell::new)
+            gpui_kit::open_window(window_options, cx, move |window, cx| {
+                cx.new(|cx| ui::LauncherShell::new(window, cx))
             })
             .detach_and_log_err(cx);
         });

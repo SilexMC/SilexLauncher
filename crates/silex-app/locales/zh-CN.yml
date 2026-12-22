@@ -1,4 +1,4 @@
-_version: 2
+_version: 1
 
 app:
   title: "SilexLauncher"
@@ -93,8 +93,24 @@ accounts:
   keyring_unavailable: "系统凭据库不可用，当前仅在本次会话中暂存登录态。"
   ms_device_code: "设备码登录"
   ms_pkce: "浏览器登录"
-  yggdrasil_server: "认证服务器地址"
+  yggdrasil_server: "认证服务器地址（支持 ALI 自动探测）"
+  yggdrasil_user: "邮箱或用户名"
+  yggdrasil_pass: "密码（仅用于换取令牌，绝不落盘）"
+  yggdrasil_incomplete: "请完整填写认证服务器地址、用户名与密码。"
+  yggdrasil_select_profile: "该账号包含多个角色，请选择要绑定的游戏角色："
   offline_username: "玩家名称"
+  offline_placeholder: "输入玩家名称（例如 Alex_CN）"
+  offline_hint: "离线模式按 Mojang 规范生成确定性 UUIDv3，仅限单人或离线验证服务器。"
+  offline_empty_error: "请输入有效的玩家名称。"
+  ms_hint: "支持设备码与本地回环浏览器登录，令牌自动分片存入系统凭据管理器。"
+  ms_copy_open: "复制并打开"
+  ms_waiting_verify: "等待浏览器完成验证..."
+  ms_pkce_waiting: "已在浏览器打开微软授权页，等待回调..."
+  ms_open_browser: "重新打开浏览器"
+  ms_step_oauth: "正在交换 OAuth 令牌..."
+  ms_step_xbox: "正在验证 Xbox Live 授权..."
+  ms_step_profile: "正在获取 Minecraft 角色档案..."
+  use_memory_session: "切换为临时内存会话（不落盘）"
 
 versions:
   title: "实例"
@@ -180,3 +196,5 @@ errors:
   xsts_no_xbox: "该微软账号尚未创建 Xbox 档案，请先登录 Xbox 完成初始化。"
   xsts_underage: "该账号受家庭安全限制，需由家长在微软家庭组中授权。"
   xsts_region_blocked: "当前账号所在地区暂不支持 Xbox Live 服务。"
+  xsts_adult_verify: "该账号需要在 Xbox Live 完成成人身份核验后方可登录。"
+  no_game_ownership: "该微软账号尚未拥有 Minecraft: Java Edition 或未创建游戏档案。"

@@ -1,4 +1,4 @@
-_version: 2
+_version: 1
 
 app:
   title: "SilexLauncher"
@@ -93,8 +93,24 @@ accounts:
   keyring_unavailable: "System keyring unavailable. Session is kept in memory only."
   ms_device_code: "Device Code"
   ms_pkce: "Browser Sign-In"
-  yggdrasil_server: "Auth Server URL"
+  yggdrasil_server: "Auth Server URL (ALI supported)"
+  yggdrasil_user: "Email or Username"
+  yggdrasil_pass: "Password (never saved to disk)"
+  yggdrasil_incomplete: "Please fill in server URL, username, and password."
+  yggdrasil_select_profile: "Multiple profiles found. Choose a game profile to bind:"
   offline_username: "Player Name"
+  offline_placeholder: "Enter player name (e.g. Alex)"
+  offline_hint: "Offline mode generates a deterministic Mojang UUIDv3 for singleplayer or offline servers."
+  offline_empty_error: "Please enter a valid player name."
+  ms_hint: "Supports Device Code and loopback browser sign-in. Tokens are stored securely in OS Keyring."
+  ms_copy_open: "Copy & Open"
+  ms_waiting_verify: "Waiting for browser verification..."
+  ms_pkce_waiting: "Browser authorization opened, waiting for callback..."
+  ms_open_browser: "Reopen Browser"
+  ms_step_oauth: "Exchanging OAuth token..."
+  ms_step_xbox: "Authorizing Xbox Live..."
+  ms_step_profile: "Fetching Minecraft profile..."
+  use_memory_session: "Use Memory-Only Session"
 
 versions:
   title: "Instances"
@@ -180,3 +196,5 @@ errors:
   xsts_no_xbox: "This Microsoft account has no Xbox profile yet. Sign in to Xbox first."
   xsts_underage: "This account requires parental consent in Microsoft Family settings."
   xsts_region_blocked: "Xbox Live is not available in your account region."
+  xsts_adult_verify: "Adult verification on Xbox Live is required for this account."
+  no_game_ownership: "This Microsoft account does not own Minecraft: Java Edition or has no profile."
