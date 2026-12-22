@@ -17,6 +17,13 @@ use crate::components::{PillNavItem, PixelAvatar, TopNavTrack};
 use crate::state::{AppState, LaunchPhase, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
+fn drag_spacer() -> gpui_kit::Div {
+    div()
+        .flex_1()
+        .h_full()
+        .window_control_area(WindowControlArea::Drag)
+}
+
 /// 渲染 56px 顶部一体化胶囊标题导航栏。
 pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -47,19 +54,38 @@ pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
         .flex()
         .flex_row()
         .items_center()
-        .justify_between()
         .gap(px(12.0))
-        .window_control_area(WindowControlArea::Drag)
-        .child(render_brand_area(cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .child(render_brand_area(cx))
+                .child(drag_spacer()),
+        )
         .child(render_center_nav(active_route))
-        .child(render_right_controls(
-            cx,
-            log_open,
-            game_running,
-            account_menu_open,
-            account_seed,
-            account_name,
-        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_end()
+                .child(drag_spacer())
+                .child(render_right_controls(
+                    cx,
+                    log_open,
+                    game_running,
+                    account_menu_open,
+                    account_seed,
+                    account_name,
+                )),
+        )
 }
 
 fn render_brand_area(cx: &App) -> impl IntoElement {
@@ -315,7 +341,6 @@ fn render_window_controls(cx: &App) -> impl IntoElement {
             "win-minimize",
             IconName::Minus,
             13.0,
-            WindowControlArea::Min,
             false,
             tokens,
             |window, _| window.minimize_window(),
@@ -324,7 +349,6 @@ fn render_window_controls(cx: &App) -> impl IntoElement {
             "win-maximize",
             IconName::Square,
             11.0,
-            WindowControlArea::Max,
             false,
             tokens,
             |window, _| window.zoom_window(),
@@ -333,7 +357,6 @@ fn render_window_controls(cx: &App) -> impl IntoElement {
             "win-close",
             IconName::X,
             13.0,
-            WindowControlArea::Close,
             true,
             tokens,
             |_, cx| cx.quit(),
@@ -344,20 +367,14 @@ fn render_win_btn(
     id: &'static str,
     icon: IconName,
     icon_px: f32,
-    area: WindowControlArea,
     is_close: bool,
     tokens: crate::theme::ThemeTokens,
     on_click: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let hover_bg = if is_close {
-        tokens.status_danger_solid
+    let (hover_bg, hover_fg): (gpui_kit::Hsla, gpui_kit::Hsla) = if is_close {
+        (tokens.status_danger_solid, gpui_kit::rgb(0xFFFFFF).into())
     } else {
-        tokens.surface_item_hover
-    };
-    let hover_fg: gpui_kit::Hsla = if is_close {
-        gpui_kit::rgb(0xFFFFFF).into()
-    } else {
-        tokens.text_strong
+        (tokens.surface_item_hover, tokens.text_strong)
     };
 
     div()
@@ -370,7 +387,6 @@ fn render_win_btn(
         .justify_center()
         .rounded(LayoutTokens::radius_xs())
         .cursor_pointer()
-        .window_control_area(area)
         .hover(move |s| s.bg(hover_bg))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();

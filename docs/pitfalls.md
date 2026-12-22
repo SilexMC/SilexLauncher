@@ -53,3 +53,7 @@ MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强�
 ## 12. `rust-i18n` v4 单语言 YAML 文件必须使用 `_version: 1`
 
 `rust-i18n-support 4.x` 在解析 `locales/zh-CN.yml` / `locales/en-US.yml` 时，若文件顶部标注 `_version: 2`，会按“单文件多语言”格式（`key: { zh-CN: "...", en-US: "..." }`）解析，导致按语言拆分的嵌套字典全部被误解析为语言码，`t!("...")` 在运行期回落为原始键名。按语言分文件存放时必须使用 `_version: 1`（或省略 `_version`），并通过单元测试校验 `t!(...)` 实际译文输出。
+
+## 13. Windows 自定义标题栏严禁将交互控件包在 `WindowControlArea::Drag` 内
+
+在 Windows 平台上，GPUI 会将标注了 `.window_control_area(WindowControlArea::Drag)` 的区域通过 `WM_NCHITTEST` 上报为 `HTCAPTION`。若把该属性直接挂在整个顶栏外层容器上，Windows 会直接把顶栏内所有鼠标点击吞掉转为非客户区拖拽（`WM_NCLBUTTONDOWN`），导致顶栏导航胶囊、日志按钮、账号浮层与窗口控制按钮全部无法触发 `on_click`。必须仅把 `WindowControlArea::Drag` 放在空白拖拽占位块（`flex_1().h_full()`）上，确保所有可点击按钮完全位于 `Drag` 区域之外，且窗口三键直接通过 GPUI `on_click` 响应而非嵌套在 `Drag` 下。

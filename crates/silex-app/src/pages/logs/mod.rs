@@ -125,13 +125,15 @@ impl LogWindow {
             .items_center()
             .justify_between()
             .gap(px(10.0))
-            .window_control_area(WindowControlArea::Drag)
             .child(
                 div()
+                    .flex_1()
+                    .h_full()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(8.0))
+                    .window_control_area(WindowControlArea::Drag)
                     .child(
                         Icon::new(IconName::Terminal)
                             .size(px(15.0))
