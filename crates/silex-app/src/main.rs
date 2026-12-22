@@ -10,8 +10,8 @@ mod state;
 mod theme;
 mod ui;
 
-use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use rust_i18n::t;
+use gpui_kit::component::TitleBar;
+use gpui_kit::{AppContext, TaskExt, WindowBounds, WindowOptions, px, size};
 use silex_core::config::LauncherPaths;
 use state::AppState;
 use theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
@@ -51,15 +51,16 @@ fn main() {
                     size(px(LayoutTokens::WINDOW_W), px(LayoutTokens::WINDOW_H)),
                     cx,
                 )),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(t!("app.title").to_string().into()),
-                    ..TitlebarOptions::default()
-                }),
+                window_min_size: Some(size(
+                    px(LayoutTokens::WINDOW_MIN_W),
+                    px(LayoutTokens::WINDOW_MIN_H),
+                )),
+                titlebar: Some(TitleBar::title_bar_options()),
                 ..WindowOptions::default()
             };
 
             gpui_kit::open_window(window_options, cx, move |_window, cx| {
-                cx.new(|_cx| ui::LauncherShell::new(initial_locale))
+                cx.new(ui::LauncherShell::new)
             })
             .detach_and_log_err(cx);
         });

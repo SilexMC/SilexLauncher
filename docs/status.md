@@ -38,7 +38,9 @@
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
 | UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/specs/ui-design.md` |
-| 顶栏胶囊导航、首页双岛启动台与灵动状态岛 | `silex-app` | 规划中 | 待进入 Step 23–27 按冻结原型与 `docs/specs/ui-design.md` 1:1 实现 |
-| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 规划中 | 无独立账号全屏页；右上角头像浮层（含 `⇄` 原地切号、UUID 一键复制、刷新/移除）与微软/Yggdrasil/离线弹窗 |
-| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 规划中 | 实例正方形磁贴 + 内容/世界/设置/导出四标签；PCL 风格 `192px` 左栏下载中心 |
-| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 规划中 | 含 `gpui_kit::open_window` 跨窗共享 `Entity<LogStore>` 与通用/下载/语言/性能/Java/主题/关于 7 项设置 |
+| 主题 Design Token、状态层与 60ms 节流桥接 | `silex-app` | 已验证 | 已实现 `theme/`（亮暗双模 + 8 强调色）、`state/`（子域实体 + 5,000 行日志环缓冲 + 60 ms 节流合流）并通过单测 |
+| 通用 UI 积木库、主壳层路由与双语字典体系 | `silex-app` | 已验证 | 已实现 `components/`（零业务耦合积木）、`ui/`（56px 一体化胶囊顶栏、Toast 栈、全局下载活动指示器与 4 路由主壳层）及 `zh-CN`/`en-US` 双语键集一致性校验 |
+| 首页双岛启动台与灵动状态岛 | `silex-app` | 规划中 | 待进入 Step 27 接入 `pages/home/` |
+| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 规划中 | 待进入 Step 28 接入 `pages/accounts/`；无独立账号全屏页，含 `⇄` 原地切号、UUID 一键复制与微软/Yggdrasil/离线弹窗 |
+| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 规划中 | 待进入 Step 29–30 接入 `pages/versions/` 与 `pages/downloads/` |
+| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 规划中 | 待进入 Step 31–32 接入 `pages/settings/` 与 `pages/logs/` |
