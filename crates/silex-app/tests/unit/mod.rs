@@ -165,17 +165,7 @@ fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
 
 #[test]
 fn download_task_aggregates_install_events_into_progress() {
-    let mut task = DownloadTaskItem {
-        id: "task-1".to_owned(),
-        version: "1.21.4".to_owned(),
-        stage: DownloadTaskStage::FetchingManifest,
-        completed_files: 0,
-        total_files: 0,
-        downloaded_bytes: 0,
-        status: DownloadTaskStatus::Running,
-        error: None,
-        cancel_token: CancellationToken::new(),
-    };
+    let mut task = DownloadTaskItem::new_running("task-1", "1.21.4", CancellationToken::new());
 
     task.apply_event(&InstallEvent::DownloadingFiles { total_files: 4 });
     assert_eq!(task.stage, DownloadTaskStage::DownloadingFiles);
@@ -434,4 +424,13 @@ fn scan_instance_contents_and_worlds_detects_disabled_suffix_and_saves() -> std:
 
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
+}
+
+#[test]
+fn format_speed_scales_bytes_kilobytes_and_megabytes() {
+    use crate::state::downloads::actions::format_speed;
+
+    assert_eq!(format_speed(512), "512 B/s");
+    assert_eq!(format_speed(2048), "2 KB/s");
+    assert_eq!(format_speed(5 * 1024 * 1024), "5.0 MB/s");
 }

@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
+use crate::pages::downloads::DownloadsPage;
 use crate::pages::home::render_home_page;
 use crate::pages::versions::VersionsPage;
 use crate::state::{AppState, NavRoute, ToastKind};
@@ -24,6 +25,7 @@ use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack
 pub(crate) struct LauncherShell {
     add_account_modal: Entity<AddAccountModal>,
     versions_page: Entity<VersionsPage>,
+    downloads_page: Entity<DownloadsPage>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -42,6 +44,7 @@ impl LauncherShell {
 
         let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
         let versions_page = cx.new(|cx| VersionsPage::new(window, cx));
+        let downloads_page = cx.new(|cx| DownloadsPage::new(window, cx));
         let subscriptions = vec![
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&versions, |_, _, cx| cx.notify()),
@@ -52,6 +55,7 @@ impl LauncherShell {
         Self {
             add_account_modal,
             versions_page,
+            downloads_page,
             _subscriptions: subscriptions,
         }
     }
@@ -64,13 +68,11 @@ impl LauncherShell {
         if route == NavRoute::Versions {
             return self.versions_page.clone().into_any_element();
         }
+        if route == NavRoute::Downloads {
+            return self.downloads_page.clone().into_any_element();
+        }
         let (icon, title, subtitle) = match route {
-            NavRoute::Home | NavRoute::Versions => unreachable!(),
-            NavRoute::Downloads => (
-                IconName::Download,
-                t!("downloads.title").to_string(),
-                t!("downloads.no_tasks").to_string(),
-            ),
+            NavRoute::Home | NavRoute::Versions | NavRoute::Downloads => unreachable!(),
             NavRoute::Settings => (
                 IconName::Settings,
                 t!("settings.title").to_string(),

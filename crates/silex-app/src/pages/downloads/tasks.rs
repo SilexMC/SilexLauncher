@@ -1,0 +1,223 @@
+//! 并发下载任务队列与节流进度面板视图（总进度 / 速率 / 剩余文件 / 取消 / 失败重试）。
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
+use rust_i18n::t;
+
+use crate::components::{EmptyState, InlineHint, ProgressBar, ProgressTone, StatusBadge, Tone};
+use crate::pages::downloads::DownloadsPage;
+use crate::state::downloads::{
+    DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, actions as download_actions,
+};
+use crate::state::{AppState, DownloadCategory};
+use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+
+/// 渲染下载任务队列面板。
+pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let tasks = cx.global::<AppState>().downloads.read(cx).tasks.clone();
+    let has_finished = tasks
+        .iter()
+        .any(|t| t.status != DownloadTaskStatus::Running);
+
+    div()
+        .id("dl-tasks-scroll")
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_y_scroll()
+        .p(px(LayoutTokens::PAGE_PADDING))
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .child(t!("downloads.active_tasks").to_string()),
+                )
+                .when(has_finished, |row| {
+                    row.child(
+                        Button::new("dl-tasks-clear-finished")
+                            .label(t!("downloads.clear_finished").to_string())
+                            .on_click(|_, _, cx| {
+                                let dl = cx.global::<AppState>().downloads.clone();
+                                dl.update(cx, |s, cx| s.clear_finished_tasks(cx));
+                            }),
+                    )
+                }),
+        )
+        .child(if tasks.is_empty() {
+            div()
+                .w_full()
+                .py(px(48.0))
+                .rounded(LayoutTokens::radius_card())
+                .bg(tokens.surface_card)
+                .border_1()
+                .border_color(tokens.border_card)
+                .child(
+                    EmptyState::new(IconName::Download, t!("downloads.no_tasks").to_string())
+                        .action(
+                            Button::new("dl-tasks-browse-mc")
+                                .primary()
+                                .label(t!("downloads.cat_minecraft").to_string())
+                                .on_click(|_, _, cx| {
+                                    let dl = cx.global::<AppState>().downloads.clone();
+                                    dl.update(cx, |s, cx| {
+                                        s.set_category(DownloadCategory::Minecraft, cx);
+                                    });
+                                }),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .children(
+                    tasks
+                        .into_iter()
+                        .enumerate()
+                        .map(|(idx, task)| render_task_card(idx, task, tokens)),
+                )
+                .into_any_element()
+        })
+}
+
+fn render_task_card(
+    idx: usize,
+    task: DownloadTaskItem,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let ratio = task.progress_ratio();
+    let pct = (ratio * 100.0).round() as u32;
+    let remaining = task.remaining_files();
+    let stage_text = match task.stage {
+        DownloadTaskStage::FetchingManifest => t!("downloads.stage_manifest").to_string(),
+        DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
+        DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
+        DownloadTaskStage::DownloadingFiles => t!("downloads.stage_files").to_string(),
+        DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
+    };
+
+    let (status_label, badge_tone, bar_tone) = match task.status {
+        DownloadTaskStatus::Running => (
+            format!(
+                "{pct}% · {}",
+                download_actions::format_speed(task.speed_bytes_per_sec)
+            ),
+            Tone::Accent,
+            ProgressTone::Accent,
+        ),
+        DownloadTaskStatus::Completed => (
+            t!("downloads.stage_done").to_string(),
+            Tone::Success,
+            ProgressTone::Success,
+        ),
+        DownloadTaskStatus::Cancelled => (
+            t!("downloads.status_cancelled").to_string(),
+            Tone::Warning,
+            ProgressTone::Warning,
+        ),
+        DownloadTaskStatus::Failed => (
+            t!("downloads.status_failed").to_string(),
+            Tone::Danger,
+            ProgressTone::Warning,
+        ),
+    };
+
+    let cancel_id = task.id.clone();
+    let retry_ver = task.version.clone();
+
+    div()
+        .id(("dl-task-card", idx))
+        .w_full()
+        .p(px(16.0))
+        .rounded(LayoutTokens::radius_card())
+        .bg(tokens.surface_card)
+        .border_1()
+        .border_color(tokens.border_card)
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens.text_strong)
+                                .child(format!("Minecraft {}", task.version)),
+                        )
+                        .child(StatusBadge::new(status_label).tone(badge_tone)),
+                )
+                .child(match task.status {
+                    DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
+                        .label(t!("downloads.cancel_task").to_string())
+                        .on_click(move |_, _, cx| {
+                            let dl = cx.global::<AppState>().downloads.clone();
+                            dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
+                        })
+                        .into_any_element(),
+                    DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled => {
+                        Button::new(("dl-task-retry", idx))
+                            .primary()
+                            .label(t!("common.retry").to_string())
+                            .on_click(move |_, _, cx| {
+                                download_actions::start_vanilla_install(cx, retry_ver.clone());
+                            })
+                            .into_any_element()
+                    }
+                    DownloadTaskStatus::Completed => div().into_any_element(),
+                }),
+        )
+        .child(ProgressBar::new(ratio).tone(bar_tone).height(6.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .text_size(px(11.5))
+                .text_color(tokens.text_muted)
+                .child(stage_text)
+                .child(if task.total_files > 0 {
+                    format!(
+                        "{}/{} · {}: {}",
+                        task.completed_files,
+                        task.total_files,
+                        t!("downloads.remaining_files"),
+                        remaining
+                    )
+                } else {
+                    String::new()
+                }),
+        )
+        .when_some(task.error, |col, err| {
+            col.child(InlineHint::new(Tone::Danger, err))
+        })
+}

@@ -1,0 +1,182 @@
+//! 原版下载中心、社区资源占位页与并发任务队列视图。
+//!
+//! 左侧固定 `192px` 极简窄栏严格对照 `docs/specs/ui-design.md` 与冻结原型实现。
+
+mod minecraft;
+mod tasks;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
+    div, px,
+};
+use rust_i18n::t;
+
+use crate::components::{EmptyState, SectionCard, SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::state::downloads::actions as download_actions;
+use crate::state::{AppState, DownloadCategory};
+use crate::theme::LayoutTokens;
+
+/// 持有原生搜索输入状态的下载中心主视图实体。
+pub(crate) struct DownloadsPage {
+    pub(crate) search_input: Entity<InputState>,
+    manifest_requested: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DownloadsPage {
+    /// 构造下载中心视图实体并订阅下载与实例状态更新。
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t!("downloads.search").to_string()));
+
+        let (downloads, versions) = {
+            let app = cx.global::<AppState>();
+            (app.downloads.clone(), app.versions.clone())
+        };
+        let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
+        let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
+        let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = input.read(cx).value().to_string();
+                let dl = cx.global::<AppState>().downloads.clone();
+                dl.update(cx, |s, cx| s.set_search(query, cx));
+            }
+        });
+
+        Self {
+            search_input,
+            manifest_requested: false,
+            _subscriptions: vec![dl_sub, ver_sub, search_sub],
+        }
+    }
+
+    fn build_sidebar(&self, cx: &mut Context<Self>) -> SidebarNav {
+        let dl_state = cx.global::<AppState>().downloads.read(cx);
+        let active = dl_state.category;
+        let running = dl_state.running_count();
+        let tasks_label = if running > 0 {
+            format!("{} ({running})", t!("downloads.cat_tasks"))
+        } else {
+            t!("downloads.cat_tasks").to_string()
+        };
+
+        let make_item = |id: &'static str, label: String, cat: DownloadCategory| {
+            SidebarNavItem::new(id, label)
+                .active(active == cat)
+                .on_click(move |_, _, cx| {
+                    let dl = cx.global::<AppState>().downloads.clone();
+                    dl.update(cx, |s, cx| s.set_category(cat, cx));
+                })
+        };
+
+        SidebarNav::new(vec![
+            SidebarNavGroup::unlabelled(vec![
+                make_item(
+                    "dl-nav-mc",
+                    t!("downloads.cat_minecraft").to_string(),
+                    DownloadCategory::Minecraft,
+                ),
+                make_item("dl-nav-tasks", tasks_label, DownloadCategory::Tasks),
+            ]),
+            SidebarNavGroup::labelled(
+                t!("downloads.cat_community").to_string(),
+                vec![
+                    make_item(
+                        "dl-nav-mods",
+                        t!("downloads.cat_mods").to_string(),
+                        DownloadCategory::Mods,
+                    ),
+                    make_item(
+                        "dl-nav-modpacks",
+                        t!("downloads.cat_modpacks").to_string(),
+                        DownloadCategory::Modpacks,
+                    ),
+                    make_item(
+                        "dl-nav-datapacks",
+                        t!("downloads.cat_datapacks").to_string(),
+                        DownloadCategory::Datapacks,
+                    ),
+                    make_item(
+                        "dl-nav-resourcepacks",
+                        t!("downloads.cat_resourcepacks").to_string(),
+                        DownloadCategory::Resourcepacks,
+                    ),
+                    make_item(
+                        "dl-nav-shaders",
+                        t!("downloads.cat_shaders").to_string(),
+                        DownloadCategory::Shaders,
+                    ),
+                ],
+            ),
+        ])
+    }
+
+    fn render_community_placeholder(&self, category: DownloadCategory) -> impl IntoElement {
+        let title = match category {
+            DownloadCategory::Mods => t!("downloads.cat_mods").to_string(),
+            DownloadCategory::Modpacks => t!("downloads.cat_modpacks").to_string(),
+            DownloadCategory::Datapacks => t!("downloads.cat_datapacks").to_string(),
+            DownloadCategory::Resourcepacks => t!("downloads.cat_resourcepacks").to_string(),
+            DownloadCategory::Shaders => t!("downloads.cat_shaders").to_string(),
+            _ => t!("downloads.cat_community").to_string(),
+        };
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p(px(LayoutTokens::PAGE_PADDING))
+            .child(
+                SectionCard::new().title(title.clone()).child(
+                    EmptyState::new(IconName::Globe, title)
+                        .description(t!("downloads.community_v02_desc").to_string()),
+                ),
+            )
+    }
+}
+
+impl Render for DownloadsPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.manifest_requested {
+            let needs_fetch = {
+                let dl = cx.global::<AppState>().downloads.read(cx);
+                dl.manifest.is_none() && !dl.manifest_loading
+            };
+            self.manifest_requested = true;
+            if needs_fetch {
+                download_actions::fetch_manifest(cx);
+            }
+        }
+
+        let category = cx.global::<AppState>().downloads.read(cx).category;
+        let content = match category {
+            DownloadCategory::Minecraft => {
+                minecraft::render_minecraft_view(self, cx).into_any_element()
+            }
+            DownloadCategory::Tasks => tasks::render_tasks_view(cx).into_any_element(),
+            other => self.render_community_placeholder(other).into_any_element(),
+        };
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_row()
+            .overflow_hidden()
+            .child(self.build_sidebar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(content),
+            )
+    }
+}
