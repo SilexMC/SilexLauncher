@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod components;
 mod config;
 mod i18n;
 mod runtime;
