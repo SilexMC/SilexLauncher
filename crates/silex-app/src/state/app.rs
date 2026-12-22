@@ -108,6 +108,9 @@ impl AppState {
         let downloads = cx.new(|_| DownloadStoreState::new());
         let logs = cx.new(|_| LogStore::new());
 
+        let initial_mc_dir = config.minecraft_dir.clone();
+        let initial_isolation = config.isolation;
+
         cx.set_global(Self {
             route: NavRoute::Home,
             locale: initial_locale,
@@ -118,9 +121,14 @@ impl AppState {
             toasts: Vec::new(),
             next_toast_id: 1,
             accounts,
-            versions,
+            versions: versions.clone(),
             downloads,
             logs,
+        });
+
+        versions.update(cx, |state, cx| {
+            state.refresh_instances(initial_mc_dir, initial_isolation, cx);
+            state.refresh_javas(cx);
         });
     }
 
@@ -169,6 +177,37 @@ impl AppState {
         });
         cx.refresh_windows();
         id
+    }
+
+    /// 切换主页右下角灵动状态岛的当前卡片索引。
+    pub(crate) fn set_home_activity_index(cx: &mut App, index: usize) {
+        let state = cx.global_mut::<Self>();
+        if state.home_activity_index != index {
+            state.home_activity_index = index;
+            cx.refresh_windows();
+        }
+    }
+
+    /// 按滚轮偏移循环切换主页右下角灵动状态岛卡片。
+    pub(crate) fn cycle_home_activity(cx: &mut App, delta: isize, total: usize) {
+        if total <= 1 {
+            return;
+        }
+        let state = cx.global_mut::<Self>();
+        let cur = state.home_activity_index % total;
+        let next = (cur as isize + delta).rem_euclid(total as isize) as usize;
+        state.home_activity_index = next;
+        cx.refresh_windows();
+    }
+
+    /// 在系统文件管理器中打开指定目录（非阻塞后台启动）。
+    pub(crate) fn open_folder(path: &std::path::Path) {
+        #[cfg(target_os = "windows")]
+        let _ = std::process::Command::new("explorer").arg(path).spawn();
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg(path).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
     }
 
     /// 关闭指定 ID 的 Toast 通知。

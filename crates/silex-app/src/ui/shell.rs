@@ -6,11 +6,12 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{
-    Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div, px,
+    AnyElement, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div, px,
 };
 use rust_i18n::t;
 
 use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
+use crate::pages::home::render_home_page;
 use crate::state::{AppState, NavRoute, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 use crate::ui::header::render_top_header;
@@ -24,12 +25,13 @@ pub(crate) struct LauncherShell {
 impl LauncherShell {
     /// 构造根视图并建立对各业务域状态实体的自动重绘订阅。
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let (accounts, versions, downloads) = {
+        let (accounts, versions, downloads, logs) = {
             let app = cx.global::<AppState>();
             (
                 app.accounts.clone(),
                 app.versions.clone(),
                 app.downloads.clone(),
+                app.logs.clone(),
             )
         };
 
@@ -37,6 +39,7 @@ impl LauncherShell {
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&versions, |_, _, cx| cx.notify()),
             cx.observe(&downloads, |_, _, cx| cx.notify()),
+            cx.observe(&logs, |_, _, cx| cx.notify()),
         ];
 
         Self {
@@ -44,14 +47,13 @@ impl LauncherShell {
         }
     }
 
-    fn render_active_route(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_active_route(&self, cx: &mut Context<Self>) -> AnyElement {
         let route = cx.global::<AppState>().route;
+        if route == NavRoute::Home {
+            return render_home_page(cx).into_any_element();
+        }
         let (icon, title, subtitle) = match route {
-            NavRoute::Home => (
-                IconName::Play,
-                t!("nav.home").to_string(),
-                t!("home.no_instance_desc").to_string(),
-            ),
+            NavRoute::Home => unreachable!(),
             NavRoute::Versions => (
                 IconName::Box,
                 t!("versions.title").to_string(),
@@ -140,6 +142,7 @@ impl LauncherShell {
                             ),
                     ),
             )
+            .into_any_element()
     }
 }
 

@@ -1,0 +1,266 @@
+//! 主页左侧 62% 纯净启动岛台（`hero-stage-card`）。
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::{
+    App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
+};
+use rust_i18n::t;
+use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceSummary};
+
+use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::state::launch::{focus_log_window_or_toast, start_launch};
+use crate::state::{AppState, LaunchPhase, NavRoute};
+use crate::theme::{LayoutTokens, SilexTheme};
+
+/// 渲染左侧 62% 纯净启动舞台大卡。
+pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let versions = cx.global::<AppState>().versions.read(cx);
+    let active_instance = versions.active_instance().cloned();
+    let launch_phase = versions.launch_phase;
+
+    let card = div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .px(px(28.0))
+        .py(px(26.0))
+        .bg(tokens.surface_card)
+        .border_1()
+        .border_color(tokens.border_card)
+        .rounded(LayoutTokens::radius_hero())
+        .flex()
+        .flex_col()
+        .justify_between()
+        .gap(px(20.0));
+
+    let Some(inst) = active_instance else {
+        return card.justify_center().child(
+            EmptyState::new(IconName::Box, t!("home.no_instance").to_string())
+                .description(t!("home.no_instance_desc").to_string())
+                .action(
+                    Button::new("home-empty-install")
+                        .primary()
+                        .label(t!("home.install_new").to_string())
+                        .on_click(|_, _, cx| {
+                            AppState::set_route(cx, NavRoute::Downloads);
+                        }),
+                ),
+        );
+    };
+
+    card.child(render_hero_top_bar(cx, &inst))
+        .child(render_hero_center(cx, &inst))
+        .child(render_launch_dock(cx, launch_phase))
+}
+
+fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let inst_id = inst.id.clone();
+    let game_dir = inst.game_dir.clone();
+    let iso_label = if inst.isolated {
+        t!("home.isolated_badge").to_string()
+    } else {
+        t!("home.shared_badge").to_string()
+    };
+
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(StatusBadge::new(inst.id.clone()).tone(Tone::Accent))
+                .child(StatusBadge::new(iso_label).tone(Tone::Neutral)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .id("home-open-game-dir")
+                        .size(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(LayoutTokens::radius_sm())
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .bg(tokens.surface_item)
+                        .cursor_pointer()
+                        .hover(move |s| {
+                            s.bg(tokens.surface_item_hover)
+                                .border_color(tokens.border_strong)
+                        })
+                        .on_click(move |_, _, _| {
+                            AppState::open_folder(&game_dir);
+                        })
+                        .child(
+                            Icon::new(IconName::FolderOpen)
+                                .size(px(15.0))
+                                .text_color(tokens.text_secondary),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("home-instance-settings")
+                        .size(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(LayoutTokens::radius_sm())
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .bg(tokens.surface_item)
+                        .cursor_pointer()
+                        .hover(move |s| {
+                            s.bg(tokens.surface_item_hover)
+                                .border_color(tokens.border_strong)
+                        })
+                        .on_click(move |_, _, cx| {
+                            let versions = cx.global::<AppState>().versions.clone();
+                            versions.update(cx, |state, cx| {
+                                state.open_detail(inst_id.clone(), cx);
+                            });
+                            AppState::set_route(cx, NavRoute::Versions);
+                        })
+                        .child(
+                            Icon::new(IconName::Settings)
+                                .size(px(15.0))
+                                .text_color(tokens.text_secondary),
+                        ),
+                ),
+        )
+}
+
+fn render_hero_center(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let mem_mb = inst.config.max_memory_mb.unwrap_or(DEFAULT_MAX_MEMORY_MB);
+    let mem_gb = mem_mb as f32 / 1024.0;
+    let subtitle = format!("Java {} · {:.1} GB", inst.required_java_major, mem_gb);
+
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(12.0))
+        .py(px(12.0))
+        .child(
+            div()
+                .size(px(76.0))
+                .rounded(px(16.0))
+                .bg(tokens.accent_soft)
+                .border_1()
+                .border_color(tokens.border_card)
+                .flex()
+                .items_center()
+                .justify_center()
+                .mb(px(4.0))
+                .child(
+                    Icon::new(IconName::Box)
+                        .size(px(36.0))
+                        .text_color(tokens.accent),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(28.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(tokens.text_strong)
+                .child(inst.id.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(tokens.text_secondary)
+                .child(subtitle),
+        )
+}
+
+fn render_launch_dock(cx: &App, phase: LaunchPhase) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let is_idle = phase == LaunchPhase::Idle;
+    let is_running = phase == LaunchPhase::Running;
+
+    let (bg, hover_bg, border, fg, icon, label) = if is_running {
+        (
+            tokens.status_success_bg,
+            tokens.status_success_bg,
+            tokens.status_success,
+            tokens.status_success,
+            IconName::Check,
+            t!("home.running").to_string(),
+        )
+    } else if is_idle {
+        (
+            tokens.accent,
+            tokens.accent_hover,
+            tokens.accent,
+            tokens.accent_fg,
+            IconName::Play,
+            t!("home.launch").to_string(),
+        )
+    } else {
+        (
+            tokens.accent_hover,
+            tokens.accent_hover,
+            tokens.accent,
+            tokens.accent_fg,
+            IconName::Play,
+            t!("home.launching").to_string(),
+        )
+    };
+
+    div()
+        .w_full()
+        .pt(px(8.0))
+        .pb(px(14.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .id("home-launch-btn")
+                .min_w(px(248.0))
+                .h(px(50.0))
+                .px(px(28.0))
+                .rounded(px(10.0))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .text_color(fg)
+                .text_size(px(16.0))
+                .font_weight(FontWeight::BOLD)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(9.0))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .on_click(move |_, _, cx| {
+                    if is_idle {
+                        start_launch(cx);
+                    } else {
+                        focus_log_window_or_toast(cx);
+                    }
+                })
+                .child(Icon::new(icon).size(px(18.0)).text_color(fg))
+                .child(label),
+        )
+}

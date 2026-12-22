@@ -1,0 +1,3 @@
+//! 业务页面模块集合（严格仅消费 `state/`、`components/`、`theme/` 与 `t!`）。
+
+pub(crate) mod home;

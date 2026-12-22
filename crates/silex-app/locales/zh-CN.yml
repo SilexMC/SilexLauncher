@@ -65,6 +65,17 @@ home:
   stage_natives: "正在准备运行环境..."
   activity_memory: "内存分配"
   activity_download: "正在下载"
+  all_instances: "全部"
+  view_detail: "查看详情"
+  mem_system: "系统"
+  mem_game: "游戏"
+  mem_free: "剩余"
+  isolated_badge: "版本隔离"
+  shared_badge: "共享目录"
+  launch_failed: "启动失败"
+  exited_abnormal: "游戏异常退出"
+  need_account: "请先在右上角添加或选择账号"
+  stop_short: "结束"
 
 accounts:
   guest: "未登录"

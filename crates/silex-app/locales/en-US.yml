@@ -65,6 +65,17 @@ home:
   stage_natives: "Preparing runtime..."
   activity_memory: "Memory"
   activity_download: "Downloading"
+  all_instances: "All"
+  view_detail: "Details"
+  mem_system: "System"
+  mem_game: "Game"
+  mem_free: "Free"
+  isolated_badge: "Isolated"
+  shared_badge: "Shared"
+  launch_failed: "Launch failed"
+  exited_abnormal: "Game exited abnormally"
+  need_account: "Add or select an account first"
+  stop_short: "Stop"
 
 accounts:
   guest: "Sign In"

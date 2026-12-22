@@ -6,6 +6,7 @@ use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use silex_core::config::IsolationPolicy;
 use silex_core::instance::{InstanceSummary, scan_instances};
 use silex_core::java::{JavaDetector, JavaInstallation, SystemJavaDetector};
+use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
 
@@ -77,8 +78,11 @@ pub(crate) struct VersionStoreState {
     pub(crate) loading: bool,
     /// 最近一次扫描或启动错误信息。
     pub(crate) last_error: Option<String>,
+    /// 当前启动准备流程的取消令牌。
+    pub(crate) launch_cancel: Option<CancellationToken>,
     _scan_task: Option<Task<()>>,
     _java_task: Option<Task<()>>,
+    _launch_task: Option<Task<()>>,
 }
 
 #[allow(dead_code)]
@@ -97,8 +101,10 @@ impl VersionStoreState {
             javas: Vec::new(),
             loading: false,
             last_error: None,
+            launch_cancel: None,
             _scan_task: None,
             _java_task: None,
+            _launch_task: None,
         }
     }
 
@@ -182,6 +188,32 @@ impl VersionStoreState {
     ) {
         self.launch_phase = phase;
         self.launch_progress = progress.clamp(0.0, 1.0);
+        if matches!(phase, LaunchPhase::Idle) {
+            self.launch_cancel = None;
+        }
+        cx.notify();
+    }
+
+    /// 绑定当前启动异步任务与取消令牌。
+    pub(crate) fn bind_launch_task(
+        &mut self,
+        cancel: CancellationToken,
+        task: Task<()>,
+        cx: &mut Context<Self>,
+    ) {
+        self.launch_cancel = Some(cancel);
+        self._launch_task = Some(task);
+        cx.notify();
+    }
+
+    /// 取消正在进行中的启动准备流程。
+    pub(crate) fn cancel_launch_preparation(&mut self, cx: &mut Context<Self>) {
+        if let Some(token) = self.launch_cancel.take() {
+            token.cancel();
+        }
+        self._launch_task = None;
+        self.launch_phase = LaunchPhase::Idle;
+        self.launch_progress = 0.0;
         cx.notify();
     }
 

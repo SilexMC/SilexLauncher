@@ -5,6 +5,7 @@
 mod components;
 mod config;
 mod i18n;
+mod pages;
 mod runtime;
 mod state;
 mod theme;

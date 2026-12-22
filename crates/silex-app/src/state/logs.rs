@@ -4,10 +4,9 @@
 //! 内置 5,000 行有界环形缓冲区与 60 ms 批量节流合流，供主窗口与独立日志窗口共享。
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
-use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessHandle};
+use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessExitStatus, ProcessHandle};
 use tokio::sync::mpsc;
 
 use crate::runtime::TokioRuntime;
@@ -185,7 +184,7 @@ pub(crate) struct LogStore {
     pub(crate) running_pid: Option<u32>,
     /// 最近一次游戏进程退出码。
     pub(crate) last_exit_code: Option<i32>,
-    active_handle: Option<Arc<ProcessHandle>>,
+    active_handle: Option<ProcessHandle>,
     _pump_task: Option<Task<()>>,
 }
 
@@ -246,32 +245,43 @@ impl LogStore {
     /// 是否存在运行中的托管游戏进程。
     pub(crate) fn is_process_running(&self) -> bool {
         self.active_handle
-            .as_deref()
+            .as_ref()
             .is_some_and(ProcessHandle::is_running)
     }
 
     /// 强杀当前运行中的游戏进程（幂等，派发至 Tokio 异步执行）。
     pub(crate) fn kill_running_process(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = self.active_handle.as_ref().map(Arc::clone)
-            && let Some(rt) = TokioRuntime::handle(cx)
-        {
-            rt.spawn(async move {
-                let _ = handle.kill().await;
-            });
+        if let Some(handle) = self.active_handle.take() {
+            self.running_pid = None;
+            if let Some(rt) = TokioRuntime::handle(cx) {
+                rt.spawn(async move {
+                    let _ = handle.kill().await;
+                    let _ = handle.wait().await;
+                });
+            }
             cx.notify();
         }
     }
 
-    /// 挂载运行中的游戏进程句柄与脱敏日志流，启动 60 ms 节流合流泵。
+    /// 记录进程已退出并清理活跃句柄。
+    pub(crate) fn mark_process_exited(&mut self, exit_code: Option<i32>, cx: &mut Context<Self>) {
+        self.running_pid = None;
+        self.last_exit_code = exit_code;
+        self.active_handle = None;
+        cx.notify();
+    }
+
+    /// 挂载运行中的游戏进程句柄与脱敏日志流，启动 60 ms 节流合流泵并在退出时回调。
     pub(crate) fn attach_process(
         &mut self,
         handle: ProcessHandle,
         mut source_rx: mpsc::Receiver<GameLogEvent>,
+        on_exit: impl FnOnce(Option<ProcessExitStatus>, &mut AsyncApp) + 'static,
         cx: &mut Context<Self>,
     ) {
         self.running_pid = handle.pid();
         self.last_exit_code = None;
-        self.active_handle = Some(Arc::new(handle));
+        self.active_handle = Some(handle);
 
         let (tx, rx) = throttled_channel::<GameLogEvent>(2048);
         if let Some(tokio_handle) = TokioRuntime::handle(cx) {
@@ -286,7 +296,26 @@ impl LogStore {
 
         self._pump_task = Some(
             cx.spawn(async move |weak: WeakEntity<Self>, cx: &mut AsyncApp| {
-                pump_log_batches(weak, rx, cx).await;
+                pump_log_batches(weak.clone(), rx, cx).await;
+                let pending_handle = weak
+                    .update(cx, |store, _| store.active_handle.take())
+                    .ok()
+                    .flatten();
+                let exit_status = if let Some(handle) = pending_handle {
+                    let wait_task =
+                        cx.update(|cx| TokioRuntime::spawn(cx, async move { handle.wait().await }));
+                    if let Some(task) = wait_task {
+                        task.await.ok().and_then(Result::ok)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let _ = weak.update(cx, |store, cx| {
+                    store.mark_process_exited(exit_status.as_ref().and_then(|s| s.exit_code), cx);
+                });
+                on_exit(exit_status, cx);
             }),
         );
         cx.notify();
