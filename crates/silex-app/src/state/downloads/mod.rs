@@ -298,6 +298,7 @@ impl DownloadStoreState {
     }
 
     /// 统计当前运行中的下载任务数量。
+    #[allow(dead_code)]
     pub(crate) fn running_count(&self) -> usize {
         self.tasks
             .iter()

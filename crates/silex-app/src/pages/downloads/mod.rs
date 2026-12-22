@@ -33,10 +33,12 @@ pub(crate) struct ManifestAccordions {
     pub(crate) april_fools: bool,
 }
 
-/// 持有原生搜索输入状态与手风琴展开态的下载中心主视图实体。
+/// 持有原生搜索输入状态、安装实例名输入与手风琴展开态的下载中心主视图实体。
 pub(crate) struct DownloadsPage {
     pub(crate) search_input: Entity<InputState>,
+    pub(crate) instance_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
+    last_selected_version: Option<String>,
     manifest_requested: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -46,6 +48,9 @@ impl DownloadsPage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t!("downloads.search").to_string()));
+        let instance_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("downloads.instance_name").to_string())
+        });
 
         let (downloads, versions) = {
             let app = cx.global::<AppState>();
@@ -63,21 +68,16 @@ impl DownloadsPage {
 
         Self {
             search_input,
+            instance_name_input,
             accordions: ManifestAccordions::default(),
+            last_selected_version: None,
             manifest_requested: false,
             _subscriptions: vec![dl_sub, ver_sub, search_sub],
         }
     }
 
     fn build_sidebar(&self, cx: &mut Context<Self>) -> SidebarNav {
-        let dl_state = cx.global::<AppState>().downloads.read(cx);
-        let active = dl_state.category;
-        let running = dl_state.running_count();
-        let tasks_label = if running > 0 {
-            format!("{} ({running})", t!("downloads.cat_tasks"))
-        } else {
-            t!("downloads.cat_tasks").to_string()
-        };
+        let active = cx.global::<AppState>().downloads.read(cx).category;
 
         let make_item = |id: &'static str, label: String, icon: IconName, cat: DownloadCategory| {
             SidebarNavItem::new(id, label)
@@ -90,20 +90,12 @@ impl DownloadsPage {
         };
 
         SidebarNav::new(vec![
-            SidebarNavGroup::unlabelled(vec![
-                make_item(
-                    "dl-nav-mc",
-                    t!("downloads.cat_minecraft").to_string(),
-                    IconName::Box,
-                    DownloadCategory::Minecraft,
-                ),
-                make_item(
-                    "dl-nav-tasks",
-                    tasks_label,
-                    IconName::Download,
-                    DownloadCategory::Tasks,
-                ),
-            ]),
+            SidebarNavGroup::unlabelled(vec![make_item(
+                "dl-nav-mc",
+                t!("downloads.cat_minecraft").to_string(),
+                IconName::Box,
+                DownloadCategory::Minecraft,
+            )]),
             SidebarNavGroup::labelled(
                 t!("downloads.cat_community").to_string(),
                 vec![
@@ -167,7 +159,7 @@ impl DownloadsPage {
 }
 
 impl Render for DownloadsPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.manifest_requested {
             let needs_fetch = {
                 let dl = cx.global::<AppState>().downloads.read(cx);
@@ -177,6 +169,21 @@ impl Render for DownloadsPage {
             if needs_fetch {
                 download_actions::fetch_manifest(cx);
             }
+        }
+
+        let selected_version = cx
+            .global::<AppState>()
+            .downloads
+            .read(cx)
+            .selected_version_id
+            .clone();
+        if selected_version != self.last_selected_version {
+            if let Some(ref ver) = selected_version {
+                let ver_text = ver.clone();
+                self.instance_name_input
+                    .update(cx, |inp, cx| inp.set_value(ver_text, window, cx));
+            }
+            self.last_selected_version = selected_version;
         }
 
         let category = cx.global::<AppState>().downloads.read(cx).category;

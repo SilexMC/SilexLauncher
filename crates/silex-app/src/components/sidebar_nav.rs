@@ -150,6 +150,12 @@ impl RenderOnce for SidebarNav {
                             .items_center()
                             .gap(px(8.0))
                             .rounded(LayoutTokens::radius_sm())
+                            .border_1()
+                            .border_color(if active {
+                                tokens.accent
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
                             .bg(if active {
                                 tokens.accent_soft
                             } else {

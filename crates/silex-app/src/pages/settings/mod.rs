@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px,
@@ -56,6 +57,10 @@ pub(crate) struct SettingsPage {
     pub(crate) memory_max_mb: u32,
     /// 性能页自定义最小内存（MiB）。
     pub(crate) memory_min_mb: u32,
+    /// 性能页 `-Xmx` 滑块状态（单位 GiB）。
+    pub(crate) xmx_slider: Entity<SliderState>,
+    /// 性能页 `-Xms` 滑块状态（单位 GiB）。
+    pub(crate) xms_slider: Entity<SliderState>,
     /// 性能页「高级启动选项」折叠卡展开态。
     pub(crate) advanced_launch_open: bool,
     /// Java 页是否采用自动选择模式。
@@ -102,6 +107,40 @@ impl SettingsPage {
             state
         });
 
+        let xmx_slider = cx.new(|_| {
+            SliderState::new()
+                .min(1.0)
+                .max(12.0)
+                .step(0.5)
+                .default_value(4.0)
+        });
+        let xms_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.25)
+                .max(8.0)
+                .step(0.25)
+                .default_value(0.5)
+        });
+
+        let xmx_sub = cx.subscribe(&xmx_slider, |this, _, event: &SliderEvent, cx| {
+            let val = match event {
+                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+            };
+            let mb = (val * 1024.0).round().max(1024.0) as u32;
+            this.memory_max_mb = mb;
+            if this.memory_min_mb > mb {
+                this.memory_min_mb = mb;
+            }
+            cx.notify();
+        });
+        let xms_sub = cx.subscribe(&xms_slider, |this, _, event: &SliderEvent, cx| {
+            let val = match event {
+                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+            };
+            let mb = (val * 1024.0).round().max(256.0) as u32;
+            this.memory_min_mb = mb.min(this.memory_max_mb);
+            cx.notify();
+        });
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
 
         Self {
@@ -112,10 +151,12 @@ impl SettingsPage {
             memory_auto: true,
             memory_max_mb: 4096,
             memory_min_mb: 512,
+            xmx_slider,
+            xms_slider,
             advanced_launch_open: false,
             java_auto: true,
             selected_java_path: None,
-            _subscriptions: vec![ver_sub],
+            _subscriptions: vec![ver_sub, xmx_sub, xms_sub],
         }
     }
 

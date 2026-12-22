@@ -38,7 +38,7 @@ pub(crate) fn render_minecraft_view(
         .selected_version_id
         .clone();
     if let Some(version_id) = selected {
-        return render_install_confirm(&version_id, cx).into_any_element();
+        return render_install_confirm(page, &version_id, cx).into_any_element();
     }
 
     let tokens = SilexTheme::tokens(cx);

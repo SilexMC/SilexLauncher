@@ -107,10 +107,7 @@ impl LogWindow {
 
     fn render_titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
-        let (running_pid, total_lines) = {
-            let store = cx.global::<AppState>().logs.read(cx);
-            (store.running_pid, store.buffer.len())
-        };
+        let running_pid = cx.global::<AppState>().logs.read(cx).running_pid;
 
         div()
             .h(px(42.0))
@@ -152,8 +149,7 @@ impl LogWindow {
                                 .tone(Tone::Success)
                                 .with_dot(),
                         )
-                    })
-                    .child(StatusBadge::new(format!("{total_lines}")).tone(Tone::Neutral)),
+                    }),
             )
             .child(
                 div().flex().flex_row().items_center().gap(px(4.0)).child(
@@ -196,6 +192,7 @@ impl LogWindow {
                 .flex_1()
                 .min_h_0()
                 .w_full()
+                .bg(tokens.surface_log_body)
                 .flex()
                 .items_center()
                 .justify_center()

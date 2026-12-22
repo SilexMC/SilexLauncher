@@ -209,10 +209,6 @@ impl RenderOnce for EmptyState {
             .items_center()
             .justify_center()
             .gap(px(10.0))
-            .rounded(LayoutTokens::radius_card())
-            .bg(tokens.surface_card)
-            .border_1()
-            .border_color(tokens.border_subtle)
             .child(
                 div()
                     .size(px(40.0))

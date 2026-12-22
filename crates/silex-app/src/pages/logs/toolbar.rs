@@ -18,16 +18,15 @@ use crate::state::logs::export_sanitized_logs_to_path;
 use crate::state::{AppState, LaunchPhase, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染日志窗口顶部过滤与操作工具栏。
+/// 渲染日志窗口顶部过滤与操作工具栏（1:1 对齐冻结原型）。
 pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let (active_level, auto_scroll, is_running) = {
+    let (active_level, is_running) = {
         let app = cx.global::<AppState>();
         let store = app.logs.read(cx);
         let phase = app.versions.read(cx).launch_phase;
         (
             store.filter.level,
-            store.filter.auto_scroll,
             store.is_process_running() || phase == LaunchPhase::Running,
         )
     };
@@ -43,19 +42,15 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
         .flex()
         .flex_row()
         .items_center()
-        .flex_wrap()
         .gap(px(8.0))
         .child(render_level_filters(active_level, tokens))
         .child(
-            div().flex_1().min_w(px(140.0)).child(
-                Input::new(&win.search_input).prefix(
-                    Icon::new(IconName::Search)
-                        .size(px(14.0))
-                        .text_color(tokens.text_muted),
-                ),
-            ),
+            div()
+                .flex_1()
+                .min_w(px(140.0))
+                .child(Input::new(&win.search_input)),
         )
-        .child(render_toolbar_actions(auto_scroll, is_running, tokens))
+        .child(render_toolbar_actions(is_running, tokens))
 }
 
 fn render_level_filters(
@@ -63,22 +58,10 @@ fn render_level_filters(
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let levels = [
-        ("log-lvl-all", None, t!("logs.level_all").to_string()),
-        (
-            "log-lvl-info",
-            Some(GameLogLevel::Info),
-            t!("logs.level_info").to_string(),
-        ),
-        (
-            "log-lvl-warn",
-            Some(GameLogLevel::Warn),
-            t!("logs.level_warn").to_string(),
-        ),
-        (
-            "log-lvl-error",
-            Some(GameLogLevel::Error),
-            t!("logs.level_error").to_string(),
-        ),
+        ("log-lvl-all", None, "ALL"),
+        ("log-lvl-info", Some(GameLogLevel::Info), "INFO"),
+        ("log-lvl-warn", Some(GameLogLevel::Warn), "WARN"),
+        ("log-lvl-error", Some(GameLogLevel::Error), "ERROR"),
     ];
 
     div()
@@ -90,13 +73,13 @@ fn render_level_filters(
             let active = active_level == lvl;
             div()
                 .id(id)
-                .h(px(28.0))
-                .px(px(10.0))
+                .h(px(30.0))
+                .px(px(12.0))
                 .rounded(LayoutTokens::radius_sm())
                 .bg(if active {
-                    tokens.accent_soft
+                    tokens.accent
                 } else {
-                    tokens.surface_card
+                    tokens.surface_item
                 })
                 .border_1()
                 .border_color(if active {
@@ -107,17 +90,20 @@ fn render_level_filters(
                 .flex()
                 .items_center()
                 .text_size(px(12.0))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
+                .font_weight(FontWeight::BOLD)
                 .text_color(if active {
-                    tokens.accent
+                    tokens.accent_fg
                 } else {
                     tokens.text_primary
                 })
                 .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(if active {
+                        tokens.accent_hover
+                    } else {
+                        tokens.surface_item_hover
+                    })
+                })
                 .on_click(move |_, _, cx| {
                     let logs = cx.global::<AppState>().logs.clone();
                     logs.update(cx, |s, cx| s.set_level_filter(lvl, cx));
@@ -126,79 +112,51 @@ fn render_level_filters(
         }))
 }
 
-fn render_toolbar_actions(
-    auto_scroll: bool,
-    is_running: bool,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
+fn render_toolbar_actions(is_running: bool, tokens: ThemeTokens) -> impl IntoElement {
     div()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .child(
             div()
-                .id("log-auto-scroll")
-                .h(px(28.0))
-                .px(px(10.0))
+                .id("log-copy-btn")
+                .size(px(30.0))
                 .rounded(LayoutTokens::radius_sm())
-                .bg(if auto_scroll {
-                    tokens.accent_soft
-                } else {
-                    tokens.surface_card
-                })
+                .bg(tokens.surface_item)
                 .border_1()
-                .border_color(if auto_scroll {
-                    tokens.accent
-                } else {
-                    tokens.border_card
-                })
+                .border_color(tokens.border_card)
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap(px(5.0))
-                .text_size(px(12.0))
-                .text_color(if auto_scroll {
-                    tokens.accent
-                } else {
-                    tokens.text_secondary
-                })
+                .justify_center()
                 .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    let logs = cx.global::<AppState>().logs.clone();
-                    logs.update(cx, |s, cx| s.set_auto_scroll(!auto_scroll, cx));
-                })
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(|_, _, cx| copy_sanitized_logs(cx))
                 .child(
-                    Icon::new(IconName::ArrowDownToLine)
-                        .size(px(13.0))
-                        .text_color(if auto_scroll {
-                            tokens.accent
-                        } else {
-                            tokens.text_secondary
-                        }),
-                )
-                .child(t!("logs.auto_scroll").to_string()),
+                    Icon::new(IconName::Copy)
+                        .size(px(14.0))
+                        .text_color(tokens.text_secondary),
+                ),
         )
         .child(
-            Button::new("log-copy-btn")
-                .icon(IconName::Copy)
-                .label(t!("logs.copy").to_string())
-                .on_click(|_, _, cx| copy_sanitized_logs(cx)),
-        )
-        .child(
-            Button::new("log-export-btn")
-                .icon(IconName::Download)
-                .label(t!("logs.export").to_string())
-                .on_click(|_, _, cx| export_sanitized_logs(cx)),
-        )
-        .child(
-            Button::new("log-clear-btn")
-                .icon(IconName::Trash)
-                .label(t!("logs.clear").to_string())
-                .on_click(|_, _, cx| {
-                    let logs = cx.global::<AppState>().logs.clone();
-                    logs.update(cx, |s, cx| s.clear(cx));
-                }),
+            div()
+                .id("log-export-btn")
+                .size(px(30.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_card)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(|_, _, cx| export_sanitized_logs(cx))
+                .child(
+                    Icon::new(IconName::Download)
+                        .size(px(14.0))
+                        .text_color(tokens.text_secondary),
+                ),
         )
         .when(is_running, |row| {
             row.child(

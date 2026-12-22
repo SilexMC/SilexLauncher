@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
@@ -11,7 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceSummary};
 
-use crate::components::{EmptyState, PixelBlock, PixelBlockKind, StatusBadge, Tone};
+use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::launch::{focus_log_window_or_toast, start_launch};
 use crate::state::{AppState, LaunchPhase, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -41,18 +40,89 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
         .gap(px(20.0));
 
     let Some(inst) = active_instance else {
-        return card.justify_center().child(
-            EmptyState::new(IconName::Box, t!("home.no_instance").to_string())
-                .description(t!("home.no_instance_desc").to_string())
-                .action(
-                    Button::new("home-empty-install")
-                        .primary()
-                        .label(t!("home.install_new").to_string())
-                        .on_click(|_, _, cx| {
-                            AppState::set_route(cx, NavRoute::Downloads);
-                        }),
-                ),
-        );
+        return card
+            .child(div().h(px(32.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(12.0))
+                    .py(px(12.0))
+                    .child(
+                        div()
+                            .mb(px(4.0))
+                            .size(px(76.0))
+                            .rounded(px(10.0))
+                            .bg(tokens.surface_item)
+                            .border_1()
+                            .border_color(tokens.border_subtle)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Box)
+                                    .size(px(34.0))
+                                    .text_color(tokens.text_muted),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(tokens.text_strong)
+                            .child(t!("home.no_instance").to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(tokens.text_secondary)
+                            .child(t!("home.no_instance_desc").to_string()),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .pt(px(8.0))
+                    .pb(px(18.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("home-empty-install")
+                            .min_w(px(248.0))
+                            .h(px(50.0))
+                            .px(px(28.0))
+                            .rounded(px(10.0))
+                            .bg(tokens.accent)
+                            .border_1()
+                            .border_color(tokens.accent)
+                            .shadow(tokens.shadow_button_glow())
+                            .text_color(tokens.accent_fg)
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::BOLD)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(9.0))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(tokens.accent_hover))
+                            .on_click(|_, _, cx| {
+                                AppState::set_route(cx, NavRoute::Downloads);
+                            })
+                            .child(
+                                Icon::new(IconName::Download)
+                                    .size(px(18.0))
+                                    .text_color(tokens.accent_fg),
+                            )
+                            .child(t!("home.install_new").to_string()),
+                    ),
+            );
     };
 
     card.child(render_hero_top_bar(cx, &inst))
