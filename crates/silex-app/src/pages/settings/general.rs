@@ -1,5 +1,6 @@
 //! 设置页「通用」分区视图及设置页共用小积木。
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,7 +39,7 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
             t!("settings.cat_general").to_string(),
             tokens,
         ))
-        .child(
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.mc_dir").to_string())
                 .subtitle(t!("settings.mc_dir_desc").to_string())
@@ -49,6 +50,7 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                         .gap(px(8.0))
                         .child(
                             Button::new("set-open-mc-dir")
+                                .icon(IconName::FolderOpen)
                                 .label(t!("common.open_folder").to_string())
                                 .on_click(move |_, _, _| {
                                     AppState::open_folder(&mc_dir_open);
@@ -57,6 +59,7 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                         .child(
                             Button::new("set-switch-mc-dir")
                                 .primary()
+                                .icon(IconName::FolderOpen)
                                 .label(t!("settings.switch_dir").to_string())
                                 .on_click(|_, _, cx| {
                                     let receiver = cx.prompt_for_paths(PathPromptOptions {
@@ -79,8 +82,9 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                         ),
                 )
                 .child(readonly_path_box(mc_dir.display().to_string(), tokens)),
-        )
-        .child(
+            tokens,
+        ))
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.isolation_title").to_string())
                 .subtitle(t!("settings.isolation_desc").to_string())
@@ -104,8 +108,9 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                             |_, _, cx| set_global_isolation(cx, IsolationPolicy::Shared),
                         )),
                 ),
-        )
-        .child(
+            tokens,
+        ))
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.logs_dir").to_string())
                 .header_right(
@@ -116,12 +121,14 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                         .when_some(data_dir.clone(), |row, dir| {
                             row.child(
                                 Button::new("set-open-data-dir")
+                                    .icon(IconName::FolderOpen)
                                     .label(t!("common.open_folder").to_string())
                                     .on_click(move |_, _, _| AppState::open_folder(&dir)),
                             )
                         })
                         .child(
                             Button::new("set-open-logs")
+                                .icon(IconName::Terminal)
                                 .label(t!("settings.open_logs_window").to_string())
                                 .on_click(|_, _, cx| focus_log_window_or_toast(cx)),
                         ),
@@ -132,7 +139,16 @@ pub(crate) fn render_general_section(cx: &mut Context<SettingsPage>) -> impl Int
                         .unwrap_or_else(|| t!("common.empty").to_string()),
                     tokens,
                 )),
-        )
+            tokens,
+        ))
+}
+
+/// 为设置卡片包裹统一卡片投影容器。
+pub(crate) fn shadowed_card(card: impl IntoElement, tokens: ThemeTokens) -> impl IntoElement {
+    div()
+        .rounded(LayoutTokens::radius_card())
+        .shadow(tokens.shadow_card())
+        .child(card)
 }
 
 /// 分区页顶部一级标题。

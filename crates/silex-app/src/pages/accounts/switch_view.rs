@@ -10,7 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::auth::{AccountKind, AccountSummary};
 
-use crate::components::{StatusBadge, Tone};
+use crate::components::{PixelAvatar, StatusBadge, Tone};
 use crate::state::accounts::actions as account_actions;
 use crate::state::{AccountMenuView, AddAccountTab, AppState};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -28,7 +28,7 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
     div()
         .flex()
         .flex_col()
-        .gap(px(8.0))
+        .gap(px(10.0))
         .child(
             div()
                 .flex()
@@ -86,7 +86,7 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
                     render_switch_account_row(cx, idx, acc, active_id == Some(acc.record_id))
                 })),
         )
-        .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+        .child(div().h(px(1.0)).mx(px(-12.0)).bg(tokens.border_subtle))
         .child(render_menu_item(
             cx,
             "acct-switch-add",
@@ -142,7 +142,7 @@ fn render_switch_account_row(
                 });
             }
         })
-        .child(render_avatar(cx, 28.0))
+        .child(render_avatar(&acc.username, 30.0, 6.0))
         .child(
             div()
                 .flex_1()
@@ -169,24 +169,9 @@ fn render_switch_account_row(
         })
 }
 
-/// 渲染方形圆角玩家头像占位容器。
-pub(crate) fn render_avatar(cx: &App, size: f32) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    div()
-        .size(px(size))
-        .flex_shrink_0()
-        .rounded(LayoutTokens::radius_xs())
-        .bg(tokens.accent_soft)
-        .border_1()
-        .border_color(tokens.border_subtle)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            Icon::new(IconName::User)
-                .size(px(size * 0.5))
-                .text_color(tokens.accent),
-        )
+/// 渲染方形圆角玩家像素头像（基于玩家名确定性生成 8x8 像素画）。
+pub(crate) fn render_avatar(seed: &str, size: f32, radius: f32) -> impl IntoElement {
+    PixelAvatar::new(seed.to_owned(), size).rounded(px(radius))
 }
 
 /// 渲染账号身份副标题徽章（微软正版 / 外置皮肤站域名 / 离线模式）。

@@ -5,6 +5,7 @@
 
 pub(crate) mod card;
 pub(crate) mod modal;
+pub(crate) mod pixel_art;
 pub(crate) mod progress;
 pub(crate) mod sidebar_nav;
 pub(crate) mod status;
@@ -15,10 +16,12 @@ pub(crate) use card::SectionCard;
 #[allow(unused_imports)]
 pub(crate) use modal::ModalDialog;
 #[allow(unused_imports)]
+pub(crate) use pixel_art::{PixelAvatar, PixelBlock, PixelBlockKind};
+#[allow(unused_imports)]
 pub(crate) use progress::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 #[allow(unused_imports)]
 pub(crate) use sidebar_nav::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 #[allow(unused_imports)]
 pub(crate) use status::{EmptyState, InlineHint, StatusBadge, Tone};
 #[allow(unused_imports)]
-pub(crate) use top_nav::{PillNavItem, SubTabBar, SubTabItem, TopNavTrack};
+pub(crate) use top_nav::{PillNavItem, SubTabBar, SubTabItem, SubTabStyle, TopNavTrack};

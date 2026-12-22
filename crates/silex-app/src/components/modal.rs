@@ -100,6 +100,7 @@ impl RenderOnce for ModalDialog {
                     .border_1()
                     .border_color(tokens.border_strong)
                     .rounded(LayoutTokens::radius_hero())
+                    .shadow(tokens.shadow_window())
                     .overflow_hidden()
                     // 阻断点击穿透至遮罩层。
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -109,13 +110,12 @@ impl RenderOnce for ModalDialog {
                             .flex_row()
                             .items_center()
                             .justify_between()
-                            .px(px(18.0))
-                            .py(px(14.0))
-                            .border_b_1()
-                            .border_color(tokens.border_subtle)
+                            .px(px(20.0))
+                            .pt(px(18.0))
+                            .pb(px(8.0))
                             .child(
                                 div()
-                                    .text_size(px(14.5))
+                                    .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(tokens.text_strong)
                                     .child(self.title),
@@ -148,8 +148,9 @@ impl RenderOnce for ModalDialog {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .px(px(18.0))
-                            .py(px(16.0))
+                            .px(px(20.0))
+                            .py(px(10.0))
+                            .when(!has_footer, |el| el.pb(px(18.0)))
                             .children(self.body),
                     )
                     .when(has_footer, |dialog| {
@@ -160,10 +161,9 @@ impl RenderOnce for ModalDialog {
                                 .items_center()
                                 .justify_end()
                                 .gap(px(8.0))
-                                .px(px(18.0))
-                                .py(px(12.0))
-                                .border_t_1()
-                                .border_color(tokens.border_subtle)
+                                .px(px(20.0))
+                                .pt(px(8.0))
+                                .pb(px(18.0))
                                 .children(self.footer),
                         )
                     }),

@@ -158,10 +158,12 @@ impl RenderOnce for MemoryBar {
             .child(
                 div()
                     .w_full()
-                    .h(px(8.0))
+                    .h(px(7.0))
                     .flex()
                     .flex_row()
                     .rounded(LayoutTokens::radius_pill())
+                    .border_1()
+                    .border_color(tokens.border_subtle)
                     .bg(free_color)
                     .overflow_hidden()
                     .child(
@@ -183,7 +185,8 @@ impl RenderOnce for MemoryBar {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(14.0))
+                    .gap_x(px(12.0))
+                    .gap_y(px(4.0))
                     .child(legend_item(
                         system_color,
                         self.system_label,
@@ -212,13 +215,15 @@ fn legend_item(
     div()
         .flex()
         .flex_row()
+        .flex_shrink_0()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(5.0))
         .text_size(px(11.5))
         .text_color(text_color)
         .child(
             div()
-                .size(px(8.0))
+                .size(px(7.0))
+                .flex_shrink_0()
                 .rounded(LayoutTokens::radius_pill())
                 .bg(dot_color),
         )

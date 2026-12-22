@@ -2,7 +2,7 @@
 //!
 //! 1:1 映射自冻结原型 `DesignPrototype/src/theme/tokens.css`，严格使用 GPUI 原生纯色与 RGBA。
 
-use gpui_kit::{Hsla, Pixels, px};
+use gpui_kit::{BoxShadow, Hsla, Pixels, point, px};
 
 use crate::theme::palettes::{AccentPalette, SilexThemeMode, hex, rgba_u8};
 
@@ -30,8 +30,10 @@ impl LayoutTokens {
     pub(crate) const PAGE_PADDING: f32 = 24.0;
     /// 紧凑表单控件标准高度（px）。
     pub(crate) const CONTROL_H: f32 = 34.0;
-    /// 设置页内容流最大宽度（px）。
+    /// 内容流最大宽度（px）。
     pub(crate) const CONTENT_MAX_W: f32 = 840.0;
+    /// 设置页内容流最大宽度（px）。
+    pub(crate) const SETTINGS_MAX_W: f32 = 840.0;
 
     /// 小元件与像素图标圆角（6px）。
     pub(crate) const RADIUS_XS: f32 = 6.0;
@@ -79,6 +81,8 @@ impl LayoutTokens {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[allow(dead_code)]
 pub(crate) struct ThemeTokens {
+    /// 当前明暗模式（用于暗/亮双模投影与对比度计算）。
+    pub(crate) mode: SilexThemeMode,
     /// 桌面外围基底色。
     pub(crate) bg_desktop: Hsla,
     /// 主窗口基底色。
@@ -183,6 +187,7 @@ impl ThemeTokens {
     /// 构造暗色主题（深黑曜石板岩）Token。
     fn dark(palette: AccentPalette) -> Self {
         Self {
+            mode: SilexThemeMode::Dark,
             bg_desktop: hex(0x080A0E),
             bg_window: hex(0x0F1117),
             bg_canvas: hex(0x13161F),
@@ -237,6 +242,7 @@ impl ThemeTokens {
     /// 构造亮色主题 Token（校准边框与状态色高对比度）。
     fn light(palette: AccentPalette) -> Self {
         Self {
+            mode: SilexThemeMode::Light,
             bg_desktop: hex(0xDDE2EA),
             bg_window: hex(0xF1F4F8),
             bg_canvas: hex(0xF6F8FB),
@@ -286,5 +292,69 @@ impl ThemeTokens {
             accent_glow: palette.glow,
             accent_fg: palette.fg,
         }
+    }
+
+    /// 通用卡片投影（1:1 对齐原型 `--shadow-card`）。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_card(&self) -> Vec<BoxShadow> {
+        let (offset_y, blur, color) = match self.mode {
+            SilexThemeMode::Dark => (4.0, 18.0, rgba_u8(0, 0, 0, 0.22)),
+            SilexThemeMode::Light => (2.0, 10.0, rgba_u8(15, 23, 42, 0.045)),
+        };
+        vec![BoxShadow {
+            color,
+            offset: point(px(0.0), px(offset_y)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        }]
+    }
+
+    /// 窗口与模态弹窗投影（1:1 对齐原型 `--shadow-window`）。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_window(&self) -> Vec<BoxShadow> {
+        let (offset_y, blur, color) = match self.mode {
+            SilexThemeMode::Dark => (28.0, 70.0, rgba_u8(0, 0, 0, 0.62)),
+            SilexThemeMode::Light => (22.0, 58.0, rgba_u8(15, 23, 42, 0.16)),
+        };
+        vec![BoxShadow {
+            color,
+            offset: point(px(0.0), px(offset_y)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        }]
+    }
+
+    /// 浮层与下拉菜单投影（对齐原型浮层抬升层次）。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_popover(&self) -> Vec<BoxShadow> {
+        let (offset_y, blur, color) = match self.mode {
+            SilexThemeMode::Dark => (12.0, 32.0, rgba_u8(0, 0, 0, 0.45)),
+            SilexThemeMode::Light => (10.0, 28.0, rgba_u8(15, 23, 42, 0.14)),
+        };
+        vec![BoxShadow {
+            color,
+            offset: point(px(0.0), px(offset_y)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        }]
+    }
+
+    /// 主启动按钮微光投影（消费当前主题强调色 `accent_glow`）。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_button_glow(&self) -> Vec<BoxShadow> {
+        let blur = match self.mode {
+            SilexThemeMode::Dark => 20.0,
+            SilexThemeMode::Light => 16.0,
+        };
+        vec![BoxShadow {
+            color: self.accent_glow,
+            offset: point(px(0.0), px(6.0)),
+            blur_radius: px(blur),
+            spread_radius: px(0.0),
+            inset: false,
+        }]
     }
 }

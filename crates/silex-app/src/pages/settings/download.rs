@@ -3,6 +3,7 @@
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
@@ -10,7 +11,7 @@ use silex_core::config::{MirrorPolicy, ProxyConfig};
 
 use crate::components::SectionCard;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{choice_pill, section_heading};
+use crate::pages::settings::general::{choice_pill, section_heading, shadowed_card};
 use crate::state::settings::{
     MAX_CONCURRENCY, MIN_CONCURRENCY, set_max_concurrency, set_mirror_policy, set_proxy_config,
     validate_mirror_base_url,
@@ -43,15 +44,18 @@ pub(crate) fn render_download_section(
             t!("settings.cat_download").to_string(),
             tokens,
         ))
-        .child(render_mirror_card(
-            page,
-            &mirror,
-            is_custom_mirror,
+        .child(shadowed_card(
+            render_mirror_card(page, &mirror, is_custom_mirror, tokens, cx),
             tokens,
-            cx,
         ))
-        .child(render_concurrency_card(concurrency, tokens))
-        .child(render_proxy_card(page, &proxy, is_custom_proxy, tokens, cx))
+        .child(shadowed_card(
+            render_concurrency_card(concurrency, tokens),
+            tokens,
+        ))
+        .child(shadowed_card(
+            render_proxy_card(page, &proxy, is_custom_proxy, tokens, cx),
+            tokens,
+        ))
 }
 
 fn render_mirror_card(
@@ -148,26 +152,41 @@ fn render_mirror_card(
                                     })),
                             ),
                     )
-                    .child(choice_pill(
-                        "set-mirror-fallback-toggle",
-                        t!("settings.mirror_fallback_official").to_string(),
-                        fallback_on,
-                        tokens,
-                        cx.listener(|this, _, _, cx| {
-                            this.mirror_fallback_official = !this.mirror_fallback_official;
-                            let raw = this.mirror_url_input.read(cx).value().to_string();
-                            if let Ok(base_url) = validate_mirror_base_url(&raw) {
-                                set_mirror_policy(
-                                    cx,
-                                    MirrorPolicy::Custom {
-                                        base_url,
-                                        fallback_official: this.mirror_fallback_official,
-                                    },
-                                );
-                            }
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        div()
+                            .pt(px(2.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(tokens.text_primary)
+                                    .child(t!("settings.mirror_fallback_official").to_string()),
+                            )
+                            .child(
+                                Switch::new("set-mirror-fallback-switch")
+                                    .checked(fallback_on)
+                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.mirror_fallback_official = *checked;
+                                        let raw =
+                                            this.mirror_url_input.read(cx).value().to_string();
+                                        if let Ok(base_url) = validate_mirror_base_url(&raw) {
+                                            set_mirror_policy(
+                                                cx,
+                                                MirrorPolicy::Custom {
+                                                    base_url,
+                                                    fallback_official: this
+                                                        .mirror_fallback_official,
+                                                },
+                                            );
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             )
         })
 }

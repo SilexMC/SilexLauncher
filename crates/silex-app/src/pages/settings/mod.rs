@@ -6,8 +6,12 @@
 mod appearance_about;
 mod download;
 mod general;
+mod performance;
 mod runtime_sections;
 
+use std::path::PathBuf;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
@@ -40,12 +44,24 @@ pub(crate) enum SettingsSection {
     About,
 }
 
-/// 持有自定义镜像与代理输入状态的全局设置页视图实体。
+/// 持有自定义镜像、代理与运行时预览状态的全局设置页视图实体。
 pub(crate) struct SettingsPage {
     pub(crate) section: SettingsSection,
     pub(crate) mirror_url_input: Entity<InputState>,
     pub(crate) mirror_fallback_official: bool,
     pub(crate) proxy_url_input: Entity<InputState>,
+    /// 性能页是否采用自动内存分配模式。
+    pub(crate) memory_auto: bool,
+    /// 性能页自定义最大内存（MiB）。
+    pub(crate) memory_max_mb: u32,
+    /// 性能页自定义最小内存（MiB）。
+    pub(crate) memory_min_mb: u32,
+    /// 性能页「高级启动选项」折叠卡展开态。
+    pub(crate) advanced_launch_open: bool,
+    /// Java 页是否采用自动选择模式。
+    pub(crate) java_auto: bool,
+    /// Java 页手动模式下当前选中的可执行文件路径。
+    pub(crate) selected_java_path: Option<PathBuf>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,6 +109,12 @@ impl SettingsPage {
             mirror_url_input,
             mirror_fallback_official: initial_fallback,
             proxy_url_input,
+            memory_auto: true,
+            memory_max_mb: 4096,
+            memory_min_mb: 512,
+            advanced_launch_open: false,
+            java_auto: true,
+            selected_java_path: None,
             _subscriptions: vec![ver_sub],
         }
     }
@@ -103,45 +125,53 @@ impl SettingsPage {
             (
                 "set-nav-general",
                 t!("settings.cat_general").to_string(),
+                IconName::SlidersHorizontal,
                 SettingsSection::General,
             ),
             (
                 "set-nav-download",
                 t!("settings.cat_download").to_string(),
+                IconName::Download,
                 SettingsSection::Download,
             ),
             (
                 "set-nav-language",
                 t!("settings.cat_language").to_string(),
+                IconName::Languages,
                 SettingsSection::Language,
             ),
             (
                 "set-nav-performance",
                 t!("settings.cat_performance").to_string(),
+                IconName::Gauge,
                 SettingsSection::Performance,
             ),
             (
                 "set-nav-java",
                 t!("settings.cat_java").to_string(),
+                IconName::Coffee,
                 SettingsSection::Java,
             ),
             (
                 "set-nav-theme",
                 t!("settings.cat_theme").to_string(),
+                IconName::Palette,
                 SettingsSection::Theme,
             ),
             (
                 "set-nav-about",
                 t!("settings.cat_about").to_string(),
+                IconName::Info,
                 SettingsSection::About,
             ),
         ];
 
         let nav_items = items
             .into_iter()
-            .map(|(id, label, sec)| {
+            .map(|(id, label, icon, sec)| {
                 let entity = cx.entity().clone();
                 SidebarNavItem::new(id, label)
+                    .icon(icon)
                     .active(active == sec)
                     .on_click(move |_, _, cx| {
                         entity.update(cx, |this, cx| {
@@ -169,9 +199,11 @@ impl Render for SettingsPage {
                 runtime_sections::render_language_section(cx).into_any_element()
             }
             SettingsSection::Performance => {
-                runtime_sections::render_performance_section(cx).into_any_element()
+                performance::render_performance_section(self, cx).into_any_element()
             }
-            SettingsSection::Java => runtime_sections::render_java_section(cx).into_any_element(),
+            SettingsSection::Java => {
+                runtime_sections::render_java_section(self, cx).into_any_element()
+            }
             SettingsSection::Theme => appearance_about::render_theme_section(cx).into_any_element(),
             SettingsSection::About => appearance_about::render_about_section(cx).into_any_element(),
         };
@@ -193,7 +225,13 @@ impl Render for SettingsPage {
                     .h_full()
                     .overflow_y_scroll()
                     .p(px(LayoutTokens::PAGE_PADDING))
-                    .child(div().max_w(px(720.0)).flex().flex_col().child(body)),
+                    .child(
+                        div()
+                            .max_w(px(LayoutTokens::SETTINGS_MAX_W))
+                            .flex()
+                            .flex_col()
+                            .child(body),
+                    ),
             )
     }
 }

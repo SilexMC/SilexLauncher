@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
@@ -10,7 +10,9 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceSummary;
 
-use crate::components::{InlineHint, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone};
+use crate::components::{
+    InlineHint, PixelBlock, PixelBlockKind, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone,
+};
 use crate::pages::versions::{VersionsPage, content_tab, settings_tab, worlds_tab};
 use crate::state::launch as launch_actions;
 use crate::state::{AppState, InstanceDetailTab, NavRoute};
@@ -26,18 +28,21 @@ pub(crate) fn render_instance_detail(
 
     let tabs = SubTabBar::new(vec![
         SubTabItem::new("inst-tab-content", t!("versions.tab_content").to_string())
+            .icon(IconName::Boxes)
             .active(tab == InstanceDetailTab::Content)
             .on_click(|_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Content, cx));
             }),
         SubTabItem::new("inst-tab-worlds", t!("versions.tab_worlds").to_string())
+            .icon(IconName::Globe)
             .active(tab == InstanceDetailTab::Worlds)
             .on_click(|_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Worlds, cx));
             }),
         SubTabItem::new("inst-tab-settings", t!("versions.tab_settings").to_string())
+            .icon(IconName::Settings)
             .active(tab == InstanceDetailTab::Settings)
             .on_click(|_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
@@ -46,12 +51,14 @@ pub(crate) fn render_instance_detail(
                 });
             }),
         SubTabItem::new("inst-tab-export", t!("versions.tab_export").to_string())
+            .icon(IconName::Upload)
             .active(tab == InstanceDetailTab::Export)
             .on_click(|_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Export, cx));
             }),
-    ]);
+    ])
+    .pill_track();
 
     let body = match tab {
         InstanceDetailTab::Content => content_tab::render_content_tab(inst, cx).into_any_element(),
@@ -89,6 +96,7 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
         .bg(tokens.surface_card)
         .border_1()
         .border_color(tokens.border_card)
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_row()
         .items_center()
@@ -100,16 +108,30 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(10.0))
                 .child(
                     Button::new("inst-detail-open-dir")
+                        .icon(IconName::FolderOpen)
                         .label(t!("versions.open_game_dir").to_string())
                         .on_click(move |_, _, _| AppState::open_folder(&game_dir)),
                 )
                 .child(
-                    Button::new("inst-detail-play")
-                        .primary()
-                        .label(t!("versions.play_now").to_string())
+                    div()
+                        .id("inst-detail-play")
+                        .h(px(36.0))
+                        .px(px(18.0))
+                        .rounded_full()
+                        .bg(tokens.accent)
+                        .shadow(tokens.shadow_button_glow())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.accent_fg)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(tokens.accent_hover))
                         .on_click(move |_, _, cx| {
                             let v = cx.global::<AppState>().versions.clone();
                             v.update(cx, |s, cx| {
@@ -118,7 +140,13 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
                             });
                             AppState::set_route(cx, NavRoute::Home);
                             launch_actions::start_launch(cx);
-                        }),
+                        })
+                        .child(
+                            Icon::new(IconName::Play)
+                                .size(px(14.0))
+                                .text_color(tokens.accent_fg),
+                        )
+                        .child(t!("versions.play_now").to_string()),
                 ),
         )
 }
@@ -161,22 +189,7 @@ fn render_detail_hero_identity(
                         .text_color(tokens.text_primary),
                 ),
         )
-        .child(
-            div()
-                .size(px(44.0))
-                .rounded(LayoutTokens::radius_sm())
-                .bg(tokens.accent_soft)
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::Box)
-                        .size(px(22.0))
-                        .text_color(tokens.accent),
-                ),
-        )
+        .child(PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 56.0).rounded(px(10.0)))
         .child(
             div()
                 .flex()

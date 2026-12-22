@@ -37,12 +37,13 @@ crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI �
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 应用入口、`rust-i18n` 初始化、`gpui-kit` 应用启动、主窗口创建与外置单测入口（`tests/unit/mod.rs`） |
+| `src/assets.rs` | 自定义 `SilexAssets` 资源源：内嵌原创燧石晶体 Logo SVG，并委托 `gpui_kit::assets::AllAssets` 提供全量 Lucide 图标 |
 | `src/config.rs` | 官方默认公开 Azure `client_id` 定义及 `SILEX_MS_CLIENT_ID` 覆写读取 |
 | `src/i18n.rs` | 系统 Locale 探测与运行时双语热切换（联动 `rust-i18n`） |
 | `src/runtime.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + `AbortOnDrop` 自动 `abort`） |
-| `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色与 `gpui-kit` 主题桥接 |
+| `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色、阴影投影、平台字体与 `gpui-kit` 主题桥接 |
 | `src/state/{mod,app,launch,logs,settings,throttle}.rs` + `{accounts,downloads,versions}/` | 纯状态 Entity/Global、与 `silex-core` 交互的统一异步动作编排、5,000 行环形脱敏日志缓冲区与 60 ms 节流合流通道 |
-| `src/components/{mod,badge,card,empty_state,memory_bar,modal,nav,progress}.rs` | 零业务耦合的可复用 UI 积木库（严禁依赖 `silex-core` 或 `crate::state`） |
+| `src/components/{mod,card,modal,pixel_art,progress,sidebar_nav,status,top_nav}.rs` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、胶囊子标签、三段内存条与统一模态框，严禁依赖 `silex-core` 或 `crate::state`） |
 | `src/ui/{mod,shell,header,overlays}.rs` | 应用主壳层、56px 视觉居中一体化胶囊顶栏、4 项顶层路由、全局 Toast 栈与下载活动指示器 |
 | `src/pages/{home,accounts,versions,downloads,settings,logs}/` | 按领域拆分的业务页面与独立实时脱敏日志窗口，仅消费 `state/`、`components/`、`theme/` 与 `t!()` |
 | `locales/` | 编译期嵌入的 `zh-CN.yml` 与 `en-US.yml` 双语资源（`_version: 1`，键集一致性由单测强校验） |

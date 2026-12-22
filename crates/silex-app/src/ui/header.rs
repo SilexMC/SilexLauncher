@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{PillNavItem, TopNavTrack};
+use crate::components::{PillNavItem, PixelAvatar, TopNavTrack};
 use crate::state::{AppState, LaunchPhase, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
@@ -29,11 +29,12 @@ pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
     );
     let account_state = app_state.accounts.read(cx);
     let account_menu_open = account_state.menu_open;
-    let account_name: SharedString = account_state
+    let account_seed: Option<SharedString> = account_state
         .active_account()
-        .map(|a| a.username.clone())
-        .unwrap_or_else(|| t!("accounts.guest").to_string())
-        .into();
+        .map(|a| a.username.clone().into());
+    let account_name: SharedString = account_seed
+        .clone()
+        .unwrap_or_else(|| t!("accounts.guest").to_string().into());
 
     div()
         .h(px(LayoutTokens::HEADER_H))
@@ -56,6 +57,7 @@ pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
             log_open,
             game_running,
             account_menu_open,
+            account_seed,
             account_name,
         ))
 }
@@ -71,11 +73,14 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         .gap(px(8.0))
         .cursor_pointer()
         .on_click(|_, _, cx| {
+            let versions = cx.global::<AppState>().versions.clone();
+            versions.update(cx, |state, cx| state.close_detail(cx));
             AppState::set_route(cx, NavRoute::Home);
         })
         .child(
-            Icon::new(IconName::Hexagon)
-                .size(px(19.0))
+            gpui_kit::svg()
+                .path(crate::assets::SILEX_LOGO_PATH)
+                .size(px(20.0))
                 .text_color(tokens.accent),
         )
         .child(
@@ -124,6 +129,10 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
             PillNavItem::new(id, label)
                 .active(active_route == route)
                 .on_click(move |_, _, cx| {
+                    if route != NavRoute::Versions {
+                        let versions = cx.global::<AppState>().versions.clone();
+                        versions.update(cx, |state, cx| state.close_detail(cx));
+                    }
                     AppState::set_route(cx, route);
                 })
         })
@@ -137,6 +146,7 @@ fn render_right_controls(
     log_open: bool,
     game_running: bool,
     account_menu_open: bool,
+    account_seed: Option<SharedString>,
     account_name: SharedString,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -148,7 +158,12 @@ fn render_right_controls(
         .justify_end()
         .gap(px(6.0))
         .child(render_log_button(cx, log_open, game_running))
-        .child(render_account_pill(cx, account_menu_open, account_name))
+        .child(render_account_pill(
+            cx,
+            account_menu_open,
+            account_seed,
+            account_name,
+        ))
         .child(
             div()
                 .w(px(1.0))
@@ -161,6 +176,21 @@ fn render_right_controls(
 
 fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let (border, bg, hover_bg, fg) = if log_open {
+        (
+            tokens.accent,
+            tokens.accent_soft,
+            tokens.accent_soft,
+            tokens.accent,
+        )
+    } else {
+        (
+            gpui_kit::transparent_black(),
+            gpui_kit::transparent_black(),
+            tokens.surface_item_hover,
+            tokens.text_secondary,
+        )
+    };
 
     div()
         .id("header-log-btn")
@@ -171,36 +201,12 @@ fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoE
         .justify_center()
         .rounded(LayoutTokens::radius_sm())
         .border_1()
-        .border_color(if log_open {
-            tokens.accent
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .bg(if log_open {
-            tokens.accent_soft
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .border_color(border)
+        .bg(bg)
         .cursor_pointer()
-        .hover(move |s| {
-            s.bg(if log_open {
-                tokens.accent_soft
-            } else {
-                tokens.surface_item_hover
-            })
-        })
-        .on_click(|_, _, cx| {
-            crate::pages::logs::open_or_focus_log_window(cx);
-        })
-        .child(
-            Icon::new(IconName::Terminal)
-                .size(px(15.0))
-                .text_color(if log_open {
-                    tokens.accent
-                } else {
-                    tokens.text_secondary
-                }),
-        )
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(|_, _, cx| crate::pages::logs::open_or_focus_log_window(cx))
+        .child(Icon::new(IconName::Terminal).size(px(16.0)).text_color(fg))
         .when(game_running, |el| {
             el.child(
                 div()
@@ -214,8 +220,52 @@ fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoE
         })
 }
 
-fn render_account_pill(cx: &App, menu_open: bool, account_name: SharedString) -> impl IntoElement {
+fn render_account_pill(
+    cx: &App,
+    menu_open: bool,
+    account_seed: Option<SharedString>,
+    account_name: SharedString,
+) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let (border, bg, hover_bg, hover_border, name_fg, chevron_fg, chevron_icon) = if menu_open {
+        (
+            tokens.accent,
+            tokens.accent_soft,
+            tokens.accent_soft,
+            tokens.accent,
+            tokens.text_strong,
+            tokens.accent,
+            IconName::ChevronUp,
+        )
+    } else {
+        (
+            tokens.border_subtle,
+            tokens.surface_item,
+            tokens.surface_item_hover,
+            tokens.border_strong,
+            tokens.text_primary,
+            tokens.text_muted,
+            IconName::ChevronDown,
+        )
+    };
+    let avatar = match account_seed {
+        Some(seed) => PixelAvatar::new(seed, 20.0)
+            .rounded(px(5.0))
+            .into_any_element(),
+        None => div()
+            .size(px(20.0))
+            .rounded(px(5.0))
+            .bg(tokens.accent_soft)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                Icon::new(IconName::User)
+                    .size(px(12.0))
+                    .text_color(tokens.accent),
+            )
+            .into_any_element(),
+    };
 
     div()
         .id("header-account-pill")
@@ -228,143 +278,109 @@ fn render_account_pill(cx: &App, menu_open: bool, account_name: SharedString) ->
         .gap(px(6.0))
         .rounded(LayoutTokens::radius_pill())
         .border_1()
-        .border_color(if menu_open {
-            tokens.accent
-        } else {
-            tokens.border_subtle
-        })
-        .bg(if menu_open {
-            tokens.accent_soft
-        } else {
-            tokens.surface_item
-        })
+        .border_color(border)
+        .bg(bg)
         .cursor_pointer()
-        .hover(move |s| {
-            s.bg(if menu_open {
-                tokens.accent_soft
-            } else {
-                tokens.surface_item_hover
-            })
-            .border_color(if menu_open {
-                tokens.accent
-            } else {
-                tokens.border_strong
-            })
-        })
+        .hover(move |s| s.bg(hover_bg).border_color(hover_border))
         .on_click(|_, _, cx| {
             let accounts = cx.global::<AppState>().accounts.clone();
             accounts.update(cx, |state, cx| state.toggle_menu(cx));
         })
-        .child(
-            div()
-                .size(px(20.0))
-                .rounded(px(5.0))
-                .bg(tokens.accent_soft)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::User)
-                        .size(px(12.0))
-                        .text_color(tokens.accent),
-                ),
-        )
+        .child(avatar)
         .child(
             div()
                 .max_w(px(96.0))
                 .overflow_hidden()
+                .truncate()
                 .text_size(px(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if menu_open {
-                    tokens.text_strong
-                } else {
-                    tokens.text_primary
-                })
+                .text_color(name_fg)
                 .child(account_name),
         )
         .child(
-            Icon::new(IconName::ChevronDown)
+            Icon::new(chevron_icon)
                 .size(px(12.0))
-                .text_color(if menu_open {
-                    tokens.accent
-                } else {
-                    tokens.text_muted
-                }),
+                .text_color(chevron_fg),
         )
 }
 
 fn render_window_controls(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-
     div()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(2.0))
+        .child(render_win_btn(
+            "win-minimize",
+            IconName::Minus,
+            13.0,
+            WindowControlArea::Min,
+            false,
+            tokens,
+            |window, _| window.minimize_window(),
+        ))
+        .child(render_win_btn(
+            "win-maximize",
+            IconName::Square,
+            11.0,
+            WindowControlArea::Max,
+            false,
+            tokens,
+            |window, _| window.zoom_window(),
+        ))
+        .child(render_win_btn(
+            "win-close",
+            IconName::X,
+            13.0,
+            WindowControlArea::Close,
+            true,
+            tokens,
+            |_, cx| cx.quit(),
+        ))
+}
+
+fn render_win_btn(
+    id: &'static str,
+    icon: IconName,
+    icon_px: f32,
+    area: WindowControlArea,
+    is_close: bool,
+    tokens: crate::theme::ThemeTokens,
+    on_click: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let hover_bg = if is_close {
+        tokens.status_danger_solid
+    } else {
+        tokens.surface_item_hover
+    };
+    let hover_fg: gpui_kit::Hsla = if is_close {
+        gpui_kit::rgb(0xFFFFFF).into()
+    } else {
+        tokens.text_strong
+    };
+
+    div()
+        .id(id)
+        .group(id)
+        .w(px(30.0))
+        .h(px(28.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(LayoutTokens::radius_xs())
+        .cursor_pointer()
+        .window_control_area(area)
+        .hover(move |s| s.bg(hover_bg))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+        })
         .child(
-            div()
-                .id("win-minimize")
-                .w(px(30.0))
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(LayoutTokens::radius_xs())
-                .cursor_pointer()
-                .window_control_area(WindowControlArea::Min)
-                .hover(move |s| s.bg(tokens.surface_item_hover))
-                .on_click(|_, window, cx| {
-                    cx.stop_propagation();
-                    window.minimize_window();
-                })
-                .child(
-                    Icon::new(IconName::Minus)
-                        .size(px(13.0))
-                        .text_color(tokens.text_secondary),
-                ),
-        )
-        .child(
-            div()
-                .id("win-maximize")
-                .w(px(30.0))
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(LayoutTokens::radius_xs())
-                .cursor_pointer()
-                .window_control_area(WindowControlArea::Max)
-                .hover(move |s| s.bg(tokens.surface_item_hover))
-                .on_click(|_, window, cx| {
-                    cx.stop_propagation();
-                    window.zoom_window();
-                })
-                .child(
-                    Icon::new(IconName::Square)
-                        .size(px(11.0))
-                        .text_color(tokens.text_secondary),
-                ),
-        )
-        .child(
-            div()
-                .id("win-close")
-                .w(px(30.0))
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(LayoutTokens::radius_xs())
-                .cursor_pointer()
-                .window_control_area(WindowControlArea::Close)
-                .hover(move |s| s.bg(tokens.status_danger_solid))
-                .on_click(|_, _, cx| {
-                    cx.stop_propagation();
-                    cx.quit();
-                })
-                .child(
-                    Icon::new(IconName::X)
-                        .size(px(13.0))
-                        .text_color(tokens.text_secondary),
-                ),
+            gpui_kit::svg()
+                .path(icon.path())
+                .size(px(icon_px))
+                .text_color(tokens.text_secondary)
+                .group_hover(id, move |s| s.text_color(hover_fg)),
         )
 }

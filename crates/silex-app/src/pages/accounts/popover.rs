@@ -1,8 +1,8 @@
 //! 顶栏右上角 `244px` GitHub 风格账号浮层小菜单（主视图与空态）。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, FontWeight, InteractiveElement, IntoElement, MouseButton,
@@ -61,16 +61,17 @@ pub(crate) fn render_account_popover(cx: &App) -> AnyElement {
                 .id("account-popover-card")
                 .absolute()
                 .top(px(LayoutTokens::HEADER_H - 4.0))
-                .right(px(116.0))
+                .right(px(112.0))
                 .w(px(LayoutTokens::ACCOUNT_POPOVER_W))
-                .p(px(10.0))
+                .p(px(12.0))
                 .bg(tokens.surface_modal)
                 .border_1()
                 .border_color(tokens.border_strong)
-                .rounded(LayoutTokens::radius_card())
+                .rounded(LayoutTokens::radius_hero())
+                .shadow(tokens.shadow_window())
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(10.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(match (view, active) {
@@ -131,7 +132,7 @@ fn render_main_view(
     div()
         .flex()
         .flex_col()
-        .gap(px(8.0))
+        .gap(px(10.0))
         .child(render_main_header(cx, active))
         .child(render_uuid_copy_bar(cx, &active.profile_uuid.to_string()))
         .when(keyring_unavailable, |col| {
@@ -140,7 +141,7 @@ fn render_main_view(
                 t!("accounts.keyring_unavailable").to_string(),
             ))
         })
-        .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+        .child(div().h(px(1.0)).mx(px(-12.0)).bg(tokens.border_subtle))
         .child(render_menu_item(
             cx,
             "acct-pop-refresh",
@@ -149,7 +150,7 @@ fn render_main_view(
             false,
             account_actions::refresh_active_account,
         ))
-        .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+        .child(div().h(px(1.0)).mx(px(-12.0)).bg(tokens.border_subtle))
         .child(render_menu_item(
             cx,
             "acct-pop-remove",
@@ -168,7 +169,7 @@ fn render_main_header(cx: &App, active: &AccountSummary) -> impl IntoElement {
         .items_center()
         .gap(px(10.0))
         .px(px(2.0))
-        .child(render_avatar(cx, 40.0))
+        .child(render_avatar(&active.username, 40.0, 9.0))
         .child(
             div()
                 .flex_1()
@@ -244,6 +245,7 @@ fn render_uuid_copy_bar(cx: &App, uuid_full: &str) -> impl IntoElement {
         })
         .child(
             div()
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_size(px(11.5))
                 .text_color(tokens.text_secondary)
                 .child(format!("UUID: {uuid_short}")),

@@ -11,7 +11,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceSummary;
 
-use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::components::{EmptyState, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::versions::VersionsPage;
 use crate::state::versions::actions as version_actions;
 use crate::state::{AppState, InstanceSort, NavRoute};
@@ -105,9 +105,18 @@ fn render_grid_header(
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(div().w(px(200.0)).child(Input::new(&page.search_input)))
+                .child(
+                    div().w(px(210.0)).child(
+                        Input::new(&page.search_input).prefix(
+                            Icon::new(IconName::Search)
+                                .size(px(14.0))
+                                .text_color(tokens.text_muted),
+                        ),
+                    ),
+                )
                 .child(
                     Button::new("versions-toggle-sort")
+                        .icon(IconName::ArrowUpDown)
                         .label(sort_label)
                         .on_click(|_, _, cx| {
                             let versions = cx.global::<AppState>().versions.clone();
@@ -183,6 +192,7 @@ fn render_instance_tile(
         } else {
             tokens.border_card
         })
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -213,13 +223,7 @@ fn render_instance_tile(
                 .items_center()
                 .justify_center()
                 .child(
-                    Icon::new(IconName::Box)
-                        .size(px(44.0))
-                        .text_color(if is_active {
-                            tokens.accent
-                        } else {
-                            tokens.text_secondary
-                        }),
+                    PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 72.0).rounded(px(10.0)),
                 ),
         )
         .child(

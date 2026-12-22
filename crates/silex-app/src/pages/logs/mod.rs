@@ -6,7 +6,7 @@ mod toolbar;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Icon, TitleBar};
+use gpui_kit::component::{ActiveTheme as _, Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext, AsyncApp, Context, Entity, FontWeight, InteractiveElement, IntoElement,
@@ -15,7 +15,7 @@ use gpui_kit::{
     uniform_list,
 };
 use rust_i18n::t;
-use silex_core::launch::GameLogLevel;
+use silex_core::launch::{GameLogLevel, LogStream};
 
 use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::state::AppState;
@@ -209,18 +209,33 @@ impl LogWindow {
             filtered_count,
             cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                 let tokens = SilexTheme::tokens(cx);
+                let mono = cx.theme().mono_font_family.clone();
                 let store = cx.global::<AppState>().logs.read(cx);
                 let matched = store.buffer.filtered(&store.filter);
 
                 range
                     .filter_map(|idx| matched.get(idx).copied())
                     .map(|entry| {
-                        let (lvl_text, lvl_color) = match entry.level {
-                            GameLogLevel::Info => ("INFO", tokens.status_info),
-                            GameLogLevel::Warn => ("WARN", tokens.status_warning),
-                            GameLogLevel::Error => ("ERROR", tokens.status_danger),
-                            GameLogLevel::Debug => ("DEBUG", tokens.text_muted),
-                            GameLogLevel::Unknown => ("LOG", tokens.text_secondary),
+                        let (lvl_text, lvl_fg, lvl_bg) = match entry.level {
+                            GameLogLevel::Info => {
+                                ("INFO", tokens.status_info, tokens.status_info_bg)
+                            }
+                            GameLogLevel::Warn => {
+                                ("WARN", tokens.status_warning, tokens.status_warning_bg)
+                            }
+                            GameLogLevel::Error => {
+                                ("ERROR", tokens.status_danger, tokens.status_danger_bg)
+                            }
+                            GameLogLevel::Debug => {
+                                ("DEBUG", tokens.text_muted, tokens.surface_item)
+                            }
+                            GameLogLevel::Unknown => {
+                                ("LOG", tokens.text_secondary, tokens.surface_item)
+                            }
+                        };
+                        let (src_text, src_color) = match entry.stream {
+                            LogStream::Stdout => ("[stdout]", tokens.text_muted),
+                            LogStream::Stderr => ("[stderr]", tokens.status_danger),
                         };
                         let msg = entry.message.clone();
                         let line_no = entry.id;
@@ -228,7 +243,8 @@ impl LogWindow {
                         div()
                             .w_full()
                             .px(px(12.0))
-                            .py(px(2.0))
+                            .py(px(3.0))
+                            .font_family(mono.clone())
                             .flex()
                             .flex_row()
                             .items_start()
@@ -236,19 +252,27 @@ impl LogWindow {
                             .text_size(px(12.0))
                             .child(
                                 div()
-                                    .w(px(44.0))
+                                    .w(px(56.0))
                                     .flex_shrink_0()
                                     .text_color(tokens.text_muted)
-                                    .child(format!("{line_no:>4}")),
+                                    .child(format!("[#{line_no:>4}]")),
                             )
                             .child(
                                 div()
-                                    .w(px(46.0))
+                                    .w(px(52.0))
                                     .flex_shrink_0()
+                                    .px(px(5.0))
+                                    .rounded(LayoutTokens::radius_xs())
+                                    .bg(lvl_bg)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(lvl_color)
+                                    .text_color(lvl_fg)
                                     .child(lvl_text),
                             )
+                            .child(div().flex_shrink_0().text_color(src_color).child(src_text))
                             .child(
                                 div()
                                     .flex_1()
@@ -263,7 +287,7 @@ impl LogWindow {
         .flex_1()
         .min_h_0()
         .w_full()
-        .bg(tokens.surface_input)
+        .bg(tokens.surface_log_body)
         .track_scroll(&self.scroll_handle)
         .into_any_element()
     }

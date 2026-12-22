@@ -3,6 +3,7 @@
 //! 左侧固定 `192px` 极简窄栏严格对照 `docs/specs/ui-design.md` 与冻结原型实现。
 
 mod install_confirm;
+mod manifest_groups;
 mod minecraft;
 mod tasks;
 
@@ -19,9 +20,23 @@ use crate::state::downloads::actions as download_actions;
 use crate::state::{AppState, DownloadCategory};
 use crate::theme::LayoutTokens;
 
-/// 持有原生搜索输入状态的下载中心主视图实体。
+/// Minecraft 原版清单可折叠手风琴分类展开状态。
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ManifestAccordions {
+    /// 正式版分组是否展开。
+    pub(crate) release: bool,
+    /// 预览版分组是否展开。
+    pub(crate) snapshot: bool,
+    /// 远古版分组是否展开。
+    pub(crate) old: bool,
+    /// 愚人节版分组是否展开。
+    pub(crate) april_fools: bool,
+}
+
+/// 持有原生搜索输入状态与手风琴展开态的下载中心主视图实体。
 pub(crate) struct DownloadsPage {
     pub(crate) search_input: Entity<InputState>,
+    pub(crate) accordions: ManifestAccordions,
     manifest_requested: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -48,6 +63,7 @@ impl DownloadsPage {
 
         Self {
             search_input,
+            accordions: ManifestAccordions::default(),
             manifest_requested: false,
             _subscriptions: vec![dl_sub, ver_sub, search_sub],
         }
@@ -63,8 +79,9 @@ impl DownloadsPage {
             t!("downloads.cat_tasks").to_string()
         };
 
-        let make_item = |id: &'static str, label: String, cat: DownloadCategory| {
+        let make_item = |id: &'static str, label: String, icon: IconName, cat: DownloadCategory| {
             SidebarNavItem::new(id, label)
+                .icon(icon)
                 .active(active == cat)
                 .on_click(move |_, _, cx| {
                     let dl = cx.global::<AppState>().downloads.clone();
@@ -77,9 +94,15 @@ impl DownloadsPage {
                 make_item(
                     "dl-nav-mc",
                     t!("downloads.cat_minecraft").to_string(),
+                    IconName::Box,
                     DownloadCategory::Minecraft,
                 ),
-                make_item("dl-nav-tasks", tasks_label, DownloadCategory::Tasks),
+                make_item(
+                    "dl-nav-tasks",
+                    tasks_label,
+                    IconName::Download,
+                    DownloadCategory::Tasks,
+                ),
             ]),
             SidebarNavGroup::labelled(
                 t!("downloads.cat_community").to_string(),
@@ -87,26 +110,31 @@ impl DownloadsPage {
                     make_item(
                         "dl-nav-mods",
                         t!("downloads.cat_mods").to_string(),
+                        IconName::Puzzle,
                         DownloadCategory::Mods,
                     ),
                     make_item(
                         "dl-nav-modpacks",
                         t!("downloads.cat_modpacks").to_string(),
+                        IconName::Package,
                         DownloadCategory::Modpacks,
                     ),
                     make_item(
                         "dl-nav-datapacks",
                         t!("downloads.cat_datapacks").to_string(),
+                        IconName::Database,
                         DownloadCategory::Datapacks,
                     ),
                     make_item(
                         "dl-nav-resourcepacks",
                         t!("downloads.cat_resourcepacks").to_string(),
+                        IconName::Image,
                         DownloadCategory::Resourcepacks,
                     ),
                     make_item(
                         "dl-nav-shaders",
                         t!("downloads.cat_shaders").to_string(),
+                        IconName::Sparkles,
                         DownloadCategory::Shaders,
                     ),
                 ],

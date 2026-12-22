@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
 mod components;
 mod config;
 mod i18n;
@@ -35,7 +36,7 @@ fn main() {
     i18n::apply_locale(initial_locale);
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(assets::SilexAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             SilexTheme::init(cx, SilexThemeMode::Dark, AccentId::Teal);

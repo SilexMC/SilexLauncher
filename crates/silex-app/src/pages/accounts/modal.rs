@@ -3,13 +3,14 @@
 //! 严格使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME 上屏。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext, ClipboardItem, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, px,
 };
 use rust_i18n::t;
 
@@ -67,6 +68,7 @@ impl AddAccountModal {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
+        let mono_font = cx.theme().mono_font_family.clone();
 
         div()
             .flex()
@@ -77,7 +79,7 @@ impl AddAccountModal {
                 t!("accounts.ms_hint").to_string(),
             ))
             .when_some(device_code, |col, dc| {
-                col.child(render_device_code_card(dc, tokens))
+                col.child(render_device_code_card(dc, tokens, mono_font))
             })
             .when_some(pkce_url, |col, url| {
                 col.child(render_pkce_waiting_card(url, tokens))
@@ -220,7 +222,9 @@ impl Render for AddAccountModal {
                     let a = cx.global::<AppState>().accounts.clone();
                     a.update(cx, |s, cx| s.set_add_tab(AddAccountTab::Offline, cx));
                 }),
-        ]);
+        ])
+        .pill_track()
+        .equal_width(true);
 
         let offline_input = self.offline_name.clone();
         let ygg_server = self.ygg_server.clone();
@@ -300,6 +304,7 @@ impl Render for AddAccountModal {
 fn render_device_code_card(
     dc: DeviceCodeState,
     tokens: crate::theme::ThemeTokens,
+    mono_font: SharedString,
 ) -> impl IntoElement {
     let copy_code = dc.user_code.clone();
     let open_uri = dc.verification_uri.clone();
@@ -326,6 +331,7 @@ fn render_device_code_card(
                         .gap(px(2.0))
                         .child(
                             div()
+                                .font_family(mono_font)
                                 .text_size(px(18.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)

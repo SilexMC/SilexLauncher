@@ -122,15 +122,9 @@ fn render_world_card(
                 .items_center()
                 .gap(px(8.0))
                 .child(
-                    Button::new(("inst-world-open", idx))
-                        .label(t!("common.open_folder").to_string())
-                        .on_click(move |_, _, _| {
-                            AppState::open_folder(&world_path);
-                        }),
-                )
-                .child(
                     Button::new(("inst-world-play", idx))
                         .primary()
+                        .icon(IconName::Play)
                         .label(t!("versions.play_now").to_string())
                         .on_click(move |_, _, cx| {
                             let v = cx.global::<AppState>().versions.clone();
@@ -140,6 +134,14 @@ fn render_world_card(
                             });
                             AppState::set_route(cx, NavRoute::Home);
                             launch_actions::start_launch(cx);
+                        }),
+                )
+                .child(
+                    Button::new(("inst-world-open", idx))
+                        .icon(IconName::FolderOpen)
+                        .label(t!("common.open_folder").to_string())
+                        .on_click(move |_, _, _| {
+                            AppState::open_folder(&world_path);
                         }),
                 ),
         )

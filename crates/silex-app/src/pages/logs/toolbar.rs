@@ -1,5 +1,7 @@
 //! 独立日志窗口工具栏、异常退出提示条以及脱敏日志复制与导出动作。
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -45,10 +47,13 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
         .gap(px(8.0))
         .child(render_level_filters(active_level, tokens))
         .child(
-            div()
-                .flex_1()
-                .min_w(px(140.0))
-                .child(Input::new(&win.search_input)),
+            div().flex_1().min_w(px(140.0)).child(
+                Input::new(&win.search_input).prefix(
+                    Icon::new(IconName::Search)
+                        .size(px(14.0))
+                        .text_color(tokens.text_muted),
+                ),
+            ),
         )
         .child(render_toolbar_actions(auto_scroll, is_running, tokens))
 }
@@ -149,7 +154,9 @@ fn render_toolbar_actions(
                     tokens.border_card
                 })
                 .flex()
+                .flex_row()
                 .items_center()
+                .gap(px(5.0))
                 .text_size(px(12.0))
                 .text_color(if auto_scroll {
                     tokens.accent
@@ -161,20 +168,32 @@ fn render_toolbar_actions(
                     let logs = cx.global::<AppState>().logs.clone();
                     logs.update(cx, |s, cx| s.set_auto_scroll(!auto_scroll, cx));
                 })
+                .child(
+                    Icon::new(IconName::ArrowDownToLine)
+                        .size(px(13.0))
+                        .text_color(if auto_scroll {
+                            tokens.accent
+                        } else {
+                            tokens.text_secondary
+                        }),
+                )
                 .child(t!("logs.auto_scroll").to_string()),
         )
         .child(
             Button::new("log-copy-btn")
+                .icon(IconName::Copy)
                 .label(t!("logs.copy").to_string())
                 .on_click(|_, _, cx| copy_sanitized_logs(cx)),
         )
         .child(
             Button::new("log-export-btn")
+                .icon(IconName::Download)
                 .label(t!("logs.export").to_string())
                 .on_click(|_, _, cx| export_sanitized_logs(cx)),
         )
         .child(
             Button::new("log-clear-btn")
+                .icon(IconName::Trash)
                 .label(t!("logs.clear").to_string())
                 .on_click(|_, _, cx| {
                     let logs = cx.global::<AppState>().logs.clone();
@@ -185,6 +204,7 @@ fn render_toolbar_actions(
             row.child(
                 Button::new("log-kill-btn")
                     .danger()
+                    .icon(IconName::Square)
                     .label(t!("logs.kill_game").to_string())
                     .on_click(|_, _, cx| cancel_or_kill_launch(cx)),
             )
@@ -217,6 +237,7 @@ pub(crate) fn render_exit_banner(exit_code: i32, cx: &mut Context<LogWindow>) ->
         )
         .child(
             Button::new("log-banner-export")
+                .icon(IconName::Download)
                 .label(t!("logs.export").to_string())
                 .on_click(|_, _, cx| export_sanitized_logs(cx)),
         )

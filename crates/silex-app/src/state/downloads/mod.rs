@@ -31,6 +31,7 @@ pub(crate) enum DownloadCategory {
 
 /// Minecraft 原版清单分类标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(dead_code)]
 pub(crate) enum ManifestFilterTab {
     /// 正式版（`release`）。
     #[default]
@@ -200,6 +201,7 @@ pub(crate) struct DownloadStoreState {
     /// 是否正在拉取版本清单。
     pub(crate) manifest_loading: bool,
     /// 当前选中的原版清单分类标签。
+    #[allow(dead_code)]
     pub(crate) filter_tab: ManifestFilterTab,
     /// 搜索框关键词。
     pub(crate) search_query: String,
@@ -236,6 +238,7 @@ impl DownloadStoreState {
     }
 
     /// 切换原版版本分类标签（正式版 / 预览版 / 远古版）。
+    #[allow(dead_code)]
     pub(crate) fn set_filter_tab(&mut self, tab: ManifestFilterTab, cx: &mut Context<Self>) {
         if self.filter_tab != tab {
             self.filter_tab = tab;
@@ -259,6 +262,7 @@ impl DownloadStoreState {
     }
 
     /// 按当前标签与搜索词筛选版本清单条目（最多返回前 80 项保障渲染流畅）。
+    #[allow(dead_code)]
     pub(crate) fn filtered_manifest_entries(&self) -> Vec<&VersionEntry> {
         let Some(manifest) = &self.manifest else {
             return Vec::new();

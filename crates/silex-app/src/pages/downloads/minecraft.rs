@@ -1,4 +1,4 @@
-//! Minecraft 原版清单浏览、分类筛选与安装确认视图。
+//! Minecraft 原版清单浏览、可折叠手风琴分类与搜索过滤视图。
 
 use std::collections::HashSet;
 
@@ -12,16 +12,21 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::minecraft::{VersionEntry, VersionType};
+use silex_core::minecraft::{VersionEntry, VersionManifest};
 
-use crate::components::{EmptyState, InlineHint, StatusBadge, SubTabBar, SubTabItem, Tone};
+use crate::components::{EmptyState, InlineHint, PixelBlockKind, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::install_confirm::render_install_confirm;
+use crate::pages::downloads::manifest_groups::{
+    ManifestGroup, classify_version, partition_versions, render_version_row,
+};
 use crate::state::AppState;
-use crate::state::downloads::{ManifestFilterTab, actions as download_actions};
+use crate::state::downloads::actions as download_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染 Minecraft 原版下载主区域（清单列表或单版本安装确认视图）。
+const MAX_GROUP_ROWS: usize = 80;
+
+/// 渲染 Minecraft 原版下载主区域（最新版本卡 + 手风琴分类或搜索结果，或单版本安装确认视图）。
 pub(crate) fn render_minecraft_view(
     page: &DownloadsPage,
     cx: &mut Context<DownloadsPage>,
@@ -32,7 +37,6 @@ pub(crate) fn render_minecraft_view(
         .read(cx)
         .selected_version_id
         .clone();
-
     if let Some(version_id) = selected {
         return render_install_confirm(&version_id, cx).into_any_element();
     }
@@ -46,20 +50,29 @@ pub(crate) fn render_minecraft_view(
         .iter()
         .map(|i| i.id.clone())
         .collect();
+    let (loading, last_error, search_kw, manifest) = {
+        let dl = cx.global::<AppState>().downloads.read(cx);
+        (
+            dl.manifest_loading,
+            dl.last_error.clone(),
+            dl.search_query.trim().to_ascii_lowercase(),
+            dl.manifest.clone(),
+        )
+    };
 
-    let dl = cx.global::<AppState>().downloads.read(cx);
-    let loading = dl.manifest_loading;
-    let last_error = dl.last_error.clone();
-    let filter_tab = dl.filter_tab;
-    let latest_pair = dl
-        .manifest
-        .as_ref()
-        .map(|m| (m.latest.release.clone(), m.latest.snapshot.clone()));
-    let entries: Vec<VersionEntry> = dl
-        .filtered_manifest_entries()
-        .into_iter()
-        .cloned()
-        .collect();
+    let body = match manifest {
+        None => render_empty_manifest(loading, tokens).into_any_element(),
+        Some(m) if !search_kw.is_empty() => {
+            let matched: Vec<VersionEntry> = m
+                .versions
+                .into_iter()
+                .filter(|e| e.id.to_ascii_lowercase().contains(&search_kw))
+                .take(MAX_GROUP_ROWS)
+                .collect();
+            render_search_results(matched, &installed_ids, loading, tokens).into_any_element()
+        }
+        Some(m) => render_accordions_body(page, m, &installed_ids, tokens, cx).into_any_element(),
+    };
 
     div()
         .id("dl-minecraft-scroll")
@@ -70,275 +83,222 @@ pub(crate) fn render_minecraft_view(
         .p(px(LayoutTokens::PAGE_PADDING))
         .flex()
         .flex_col()
-        .gap(px(16.0))
-        .child(render_filter_toolbar(page, filter_tab, loading))
+        .gap(px(14.0))
+        .child(render_toolbar(page, loading, tokens))
         .when_some(last_error, |col, err| {
             col.child(InlineHint::new(Tone::Danger, err))
         })
-        .when_some(latest_pair, |col, (latest_rel, latest_snap)| {
-            col.child(render_latest_banner(
-                &latest_rel,
-                &latest_snap,
-                &installed_ids,
-                tokens,
-            ))
-        })
-        .child(render_version_list(
-            entries,
-            &installed_ids,
-            loading,
-            tokens,
-        ))
+        .child(body)
         .into_any_element()
 }
 
-fn render_filter_toolbar(
-    page: &DownloadsPage,
-    filter_tab: ManifestFilterTab,
-    loading: bool,
-) -> impl IntoElement {
-    let tabs = SubTabBar::new(vec![
-        SubTabItem::new("dl-tab-rel", t!("downloads.releases").to_string())
-            .active(filter_tab == ManifestFilterTab::Release)
-            .on_click(|_, _, cx| {
-                let dl = cx.global::<AppState>().downloads.clone();
-                dl.update(cx, |s, cx| {
-                    s.set_filter_tab(ManifestFilterTab::Release, cx);
-                });
-            }),
-        SubTabItem::new("dl-tab-snap", t!("downloads.snapshots").to_string())
-            .active(filter_tab == ManifestFilterTab::Snapshot)
-            .on_click(|_, _, cx| {
-                let dl = cx.global::<AppState>().downloads.clone();
-                dl.update(cx, |s, cx| {
-                    s.set_filter_tab(ManifestFilterTab::Snapshot, cx);
-                });
-            }),
-        SubTabItem::new("dl-tab-old", t!("downloads.old_versions").to_string())
-            .active(filter_tab == ManifestFilterTab::Old)
-            .on_click(|_, _, cx| {
-                let dl = cx.global::<AppState>().downloads.clone();
-                dl.update(cx, |s, cx| s.set_filter_tab(ManifestFilterTab::Old, cx));
-            }),
-    ]);
+fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .rounded(LayoutTokens::radius_card())
+        .bg(tokens.surface_card)
+        .border_1()
+        .border_color(tokens.border_card)
+        .shadow(tokens.shadow_card())
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+}
 
+fn render_accordions_body(
+    page: &DownloadsPage,
+    manifest: VersionManifest,
+    installed_ids: &HashSet<String>,
+    tokens: ThemeTokens,
+    cx: &mut Context<DownloadsPage>,
+) -> impl IntoElement {
+    let latest_entry = manifest
+        .versions
+        .iter()
+        .find(|v| v.id == manifest.latest.release)
+        .or_else(|| manifest.versions.first())
+        .cloned();
+    let (releases, snapshots, olds, april_fools) = partition_versions(manifest.versions);
+    let groups = [
+        (ManifestGroup::Release, releases, page.accordions.release),
+        (ManifestGroup::Snapshot, snapshots, page.accordions.snapshot),
+        (ManifestGroup::Old, olds, page.accordions.old),
+        (
+            ManifestGroup::AprilFools,
+            april_fools,
+            page.accordions.april_fools,
+        ),
+    ];
+
+    let mut col = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .when_some(latest_entry, |col, entry| {
+            col.child(render_latest_card(&entry, installed_ids, tokens))
+        });
+    for (group, entries, open) in groups {
+        col = col.child(render_accordion_card(
+            group,
+            entries,
+            open,
+            installed_ids,
+            tokens,
+            cx,
+        ));
+    }
+    col
+}
+
+fn render_toolbar(page: &DownloadsPage, loading: bool, tokens: ThemeTokens) -> impl IntoElement {
+    let label = if loading {
+        t!("common.loading")
+    } else {
+        t!("common.refresh")
+    };
     div()
         .flex()
         .flex_row()
-        .flex_wrap()
         .items_center()
         .justify_between()
         .gap(px(10.0))
-        .child(tabs)
         .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().w(px(210.0)).child(Input::new(&page.search_input)))
-                .child(
-                    Button::new("dl-refresh-manifest")
-                        .label(if loading {
-                            t!("common.loading").to_string()
-                        } else {
-                            t!("common.refresh").to_string()
-                        })
-                        .on_click(|_, _, cx| download_actions::fetch_manifest(cx)),
+            div().flex_1().max_w(px(320.0)).child(
+                Input::new(&page.search_input).prefix(
+                    Icon::new(IconName::Search)
+                        .size(px(14.0))
+                        .text_color(tokens.text_muted),
                 ),
+            ),
+        )
+        .child(
+            Button::new("dl-refresh-manifest")
+                .icon(IconName::RefreshCw)
+                .label(label.to_string())
+                .on_click(|_, _, cx| download_actions::fetch_manifest(cx)),
         )
 }
 
-fn render_version_list(
+fn render_latest_card(
+    entry: &VersionEntry,
+    installed_ids: &HashSet<String>,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let installed = installed_ids.contains(&entry.id);
+    card_shell(tokens)
+        .child(
+            div()
+                .px(px(16.0))
+                .pt(px(12.0))
+                .pb(px(4.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_muted)
+                .child(t!("downloads.latest").to_string()),
+        )
+        .child(render_version_row(
+            ("dl-latest-row", 0),
+            entry,
+            PixelBlockKind::Grass,
+            installed,
+            tokens,
+        ))
+}
+
+fn render_accordion_card(
+    group: ManifestGroup,
+    entries: Vec<VersionEntry>,
+    open: bool,
+    installed_ids: &HashSet<String>,
+    tokens: ThemeTokens,
+    cx: &mut Context<DownloadsPage>,
+) -> impl IntoElement {
+    let (prefix, title_base, kind) = group.meta();
+    let title = format!("{title_base} ({})", entries.len());
+    let chevron = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+
+    card_shell(tokens)
+        .child(
+            div()
+                .id(prefix)
+                .w_full()
+                .px(px(16.0))
+                .py(px(13.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let slot = match group {
+                        ManifestGroup::Release => &mut this.accordions.release,
+                        ManifestGroup::Snapshot => &mut this.accordions.snapshot,
+                        ManifestGroup::Old => &mut this.accordions.old,
+                        ManifestGroup::AprilFools => &mut this.accordions.april_fools,
+                    };
+                    *slot = !*slot;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(title),
+                )
+                .child(
+                    Icon::new(chevron)
+                        .size(px(15.0))
+                        .text_color(tokens.text_muted),
+                ),
+        )
+        .when(open && !entries.is_empty(), |card| {
+            card.child(
+                div()
+                    .border_t_1()
+                    .border_color(tokens.border_subtle)
+                    .flex()
+                    .flex_col()
+                    .children(entries.into_iter().take(MAX_GROUP_ROWS).enumerate().map(
+                        |(idx, entry)| {
+                            let installed = installed_ids.contains(&entry.id);
+                            render_version_row((prefix, idx), &entry, kind, installed, tokens)
+                        },
+                    )),
+            )
+        })
+}
+
+fn render_search_results(
     entries: Vec<VersionEntry>,
     installed_ids: &HashSet<String>,
     loading: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     if entries.is_empty() {
-        div()
-            .w_full()
-            .py(px(40.0))
-            .rounded(LayoutTokens::radius_card())
-            .bg(tokens.surface_card)
-            .border_1()
-            .border_color(tokens.border_card)
-            .child(EmptyState::new(
-                IconName::Download,
-                if loading {
-                    t!("common.loading").to_string()
-                } else {
-                    t!("downloads.manifest_empty").to_string()
-                },
-            ))
-            .into_any_element()
-    } else {
-        div()
-            .w_full()
-            .rounded(LayoutTokens::radius_card())
-            .bg(tokens.surface_card)
-            .border_1()
-            .border_color(tokens.border_card)
-            .flex()
-            .flex_col()
-            .children(entries.into_iter().enumerate().map(|(idx, entry)| {
-                let installed = installed_ids.contains(&entry.id);
-                render_version_row(idx, &entry, installed, tokens)
-            }))
-            .into_any_element()
+        return render_empty_manifest(loading, tokens).into_any_element();
     }
-}
-
-fn render_latest_banner(
-    latest_rel: &str,
-    latest_snap: &str,
-    installed_ids: &HashSet<String>,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    let cards = [
-        (
-            "dl-latest-rel",
-            t!("downloads.latest_release").to_string(),
-            latest_rel.to_owned(),
-            Tone::Success,
-        ),
-        (
-            "dl-latest-snap",
-            t!("downloads.latest_snapshot").to_string(),
-            latest_snap.to_owned(),
-            Tone::Info,
-        ),
-    ];
-
-    div()
-        .flex()
-        .flex_row()
-        .gap(px(12.0))
-        .children(cards.into_iter().map(|(id, label, ver, tone)| {
-            let installed = installed_ids.contains(&ver);
-            let pick_ver = ver.clone();
-            div()
-                .id(id)
-                .flex_1()
-                .p(px(14.0))
-                .rounded(LayoutTokens::radius_card())
-                .bg(tokens.surface_card)
-                .border_1()
-                .border_color(tokens.border_card)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(10.0))
-                .cursor_pointer()
-                .hover(move |s| {
-                    s.bg(tokens.surface_card_hover)
-                        .border_color(tokens.border_strong)
-                })
-                .on_click(move |_, _, cx| {
-                    let dl = cx.global::<AppState>().downloads.clone();
-                    dl.update(cx, |s, cx| s.select_version(Some(pick_ver.clone()), cx));
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(StatusBadge::new(label).tone(tone))
-                        .child(
-                            div()
-                                .text_size(px(16.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens.text_strong)
-                                .child(ver),
-                        ),
-                )
-                .child(if installed {
-                    StatusBadge::new(t!("downloads.installed").to_string())
-                        .tone(Tone::Accent)
-                        .into_any_element()
-                } else {
-                    Icon::new(IconName::ChevronRight)
-                        .size(px(15.0))
-                        .text_color(tokens.text_muted)
-                        .into_any_element()
-                })
+    card_shell(tokens)
+        .children(entries.into_iter().enumerate().map(|(idx, entry)| {
+            let installed = installed_ids.contains(&entry.id);
+            let (_, _, kind) = classify_version(&entry).meta();
+            render_version_row(("dl-search-row", idx), &entry, kind, installed, tokens)
         }))
+        .into_any_element()
 }
 
-fn render_version_row(
-    idx: usize,
-    entry: &VersionEntry,
-    installed: bool,
-    tokens: ThemeTokens,
-) -> impl IntoElement + use<> {
-    let pick_id = entry.id.clone();
-    let date_short = entry
-        .release_time
-        .get(..10)
-        .unwrap_or(&entry.release_time)
-        .to_owned();
-    let (type_label, tone) = match entry.version_type {
-        VersionType::Release => (t!("downloads.releases").to_string(), Tone::Success),
-        VersionType::Snapshot => (t!("downloads.snapshots").to_string(), Tone::Info),
-        VersionType::OldBeta | VersionType::OldAlpha | VersionType::Unknown => {
-            (t!("downloads.old_versions").to_string(), Tone::Neutral)
-        }
+fn render_empty_manifest(loading: bool, tokens: ThemeTokens) -> impl IntoElement {
+    let msg = if loading {
+        t!("common.loading")
+    } else {
+        t!("downloads.manifest_empty")
     };
-
-    div()
-        .id(("dl-ver-row", idx))
-        .w_full()
-        .px(px(16.0))
-        .py(px(11.0))
-        .border_b_1()
-        .border_color(tokens.border_subtle)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(12.0))
-        .cursor_pointer()
-        .hover(move |s| s.bg(tokens.surface_item_hover))
-        .on_click(move |_, _, cx| {
-            let dl = cx.global::<AppState>().downloads.clone();
-            dl.update(cx, |s, cx| s.select_version(Some(pick_id.clone()), cx));
-        })
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
-                        .child(entry.id.clone()),
-                )
-                .child(StatusBadge::new(type_label).tone(tone)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_muted)
-                        .child(date_short),
-                )
-                .child(if installed {
-                    StatusBadge::new(t!("downloads.installed").to_string())
-                        .tone(Tone::Accent)
-                        .into_any_element()
-                } else {
-                    StatusBadge::new(t!("downloads.install").to_string())
-                        .tone(Tone::Neutral)
-                        .into_any_element()
-                }),
-        )
+    card_shell(tokens)
+        .py(px(40.0))
+        .child(EmptyState::new(IconName::Download, msg.to_string()))
 }

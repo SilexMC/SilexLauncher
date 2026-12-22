@@ -4,6 +4,8 @@
 
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -19,6 +21,7 @@ type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub(crate) struct SidebarNavItem {
     id: ElementId,
     label: SharedString,
+    icon: Option<IconName>,
     active: bool,
     on_click: Option<ClickHandler>,
 }
@@ -30,9 +33,16 @@ impl SidebarNavItem {
         Self {
             id: id.into(),
             label: label.into(),
+            icon: None,
             active: false,
             on_click: None,
         }
+    }
+
+    /// 设置文字左侧可选的 `16px` 图标。
+    pub(crate) fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// 设置激活状态。
@@ -126,6 +136,11 @@ impl RenderOnce for SidebarNav {
                     })
                     .children(group.items.into_iter().map(|item| {
                         let active = item.active;
+                        let icon_color = if active {
+                            tokens.accent
+                        } else {
+                            tokens.text_secondary
+                        };
                         div()
                             .id(item.id)
                             .h(px(34.0))
@@ -133,6 +148,7 @@ impl RenderOnce for SidebarNav {
                             .flex()
                             .flex_row()
                             .items_center()
+                            .gap(px(8.0))
                             .rounded(LayoutTokens::radius_sm())
                             .bg(if active {
                                 tokens.accent_soft
@@ -145,11 +161,7 @@ impl RenderOnce for SidebarNav {
                             } else {
                                 FontWeight::MEDIUM
                             })
-                            .text_color(if active {
-                                tokens.accent
-                            } else {
-                                tokens.text_secondary
-                            })
+                            .text_color(icon_color)
                             .cursor_pointer()
                             .hover(move |s| {
                                 s.bg(if active {
@@ -165,6 +177,9 @@ impl RenderOnce for SidebarNav {
                             })
                             .when_some(item.on_click, |el, cb| {
                                 el.on_click(move |event, window, cx| cb(event, window, cx))
+                            })
+                            .when_some(item.icon, |el, icon| {
+                                el.child(Icon::new(icon).size(px(16.0)).text_color(icon_color))
                             })
                             .child(item.label)
                     }))

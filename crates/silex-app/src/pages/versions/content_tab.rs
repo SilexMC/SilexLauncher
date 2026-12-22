@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
@@ -152,6 +153,7 @@ fn render_content_toolbar(
                 .gap(px(8.0))
                 .child(
                     Button::new("inst-content-refresh")
+                        .icon(IconName::RefreshCw)
                         .label(t!("common.refresh").to_string())
                         .on_click(move |_, _, cx| {
                             actions::refresh_detail_assets(cx, refresh_dir.clone());
@@ -160,6 +162,7 @@ fn render_content_toolbar(
                 .child(
                     Button::new("inst-content-browse")
                         .primary()
+                        .icon(IconName::Download)
                         .label(t!("versions.browse_content").to_string())
                         .on_click(|_, _, cx| {
                             let dl = cx.global::<AppState>().downloads.clone();
@@ -244,13 +247,14 @@ fn render_content_row(
                 .items_center()
                 .gap(px(8.0))
                 .child(
-                    Button::new(("inst-content-toggle", idx))
-                        .label(if item.enabled {
+                    Switch::new(("inst-content-toggle", idx))
+                        .checked(item.enabled)
+                        .accessibility_label(if item.enabled {
                             t!("versions.enabled").to_string()
                         } else {
                             t!("versions.disabled").to_string()
                         })
-                        .on_click(move |_, _, cx| {
+                        .on_change(move |_, _, cx| {
                             actions::toggle_content_enabled(
                                 cx,
                                 toggle_path.clone(),

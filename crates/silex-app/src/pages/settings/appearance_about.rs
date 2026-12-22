@@ -1,14 +1,16 @@
 //! 设置页「主题」与「关于」两个外观与信息分区视图。
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, div, px, svg,
 };
 use rust_i18n::t;
 
-use crate::components::{SectionCard, StatusBadge, Tone};
+use crate::components::SectionCard;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{choice_pill, section_heading};
+use crate::pages::settings::general::{choice_pill, section_heading, shadowed_card};
 use crate::state::AppState;
 use crate::theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
 
@@ -27,7 +29,7 @@ pub(crate) fn render_theme_section(cx: &mut Context<SettingsPage>) -> impl IntoE
             t!("settings.cat_theme").to_string(),
             tokens,
         ))
-        .child(
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.theme_mode").to_string())
                 .subtitle(t!("settings.theme_mode_desc").to_string())
@@ -55,8 +57,9 @@ pub(crate) fn render_theme_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                             },
                         )),
                 ),
-        )
-        .child(
+            tokens,
+        ))
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.accent_color").to_string())
                 .subtitle(t!("settings.accent_color_desc").to_string())
@@ -113,7 +116,8 @@ pub(crate) fn render_theme_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                             }),
                     ),
                 ),
-        )
+            tokens,
+        ))
 }
 
 /// 渲染「关于」设置区：版本信息、安全隐私声明与核心技术栈致谢。
@@ -147,22 +151,67 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
             tokens,
         ))
         .child(
-            SectionCard::new()
-                .title(t!("app.title").to_string())
-                .subtitle(t!("settings.about_tagline").to_string())
-                .header_right(
-                    StatusBadge::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                        .tone(Tone::Accent)
-                        .with_dot(),
+            div()
+                .w_full()
+                .px(px(24.0))
+                .py(px(26.0))
+                .rounded(LayoutTokens::radius_hero())
+                .bg(tokens.surface_card)
+                .border_1()
+                .border_color(tokens.border_card)
+                .shadow(tokens.shadow_card())
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .size(px(64.0))
+                        .rounded(LayoutTokens::radius_hero())
+                        .bg(tokens.accent_soft)
+                        .border_1()
+                        .border_color(tokens.accent)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            svg()
+                                .path(crate::assets::SILEX_LOGO_PATH)
+                                .size(px(44.0))
+                                .text_color(tokens.accent),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(20.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .child(format!("{} {}", t!("app.title"), t!("app.version_tag"))),
                 )
                 .child(
                     div()
                         .text_size(px(12.5))
                         .text_color(tokens.text_secondary)
+                        .child(t!("settings.about_tagline").to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_muted)
                         .child(t!("settings.about_license").to_string()),
+                )
+                .child(
+                    div().pt(px(4.0)).child(
+                        Button::new("set-about-github")
+                            .icon(IconName::ExternalLink)
+                            .label(t!("settings.about_github").to_string())
+                            .on_click(|_, _, cx| {
+                                cx.open_url("https://github.com/SilexMC/SilexLauncher");
+                            }),
+                    ),
                 ),
         )
-        .child(
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.about_privacy_title").to_string())
                 .child(
@@ -171,8 +220,9 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                         .text_color(tokens.text_secondary)
                         .child(t!("settings.about_privacy_desc").to_string()),
                 ),
-        )
-        .child(
+            tokens,
+        ))
+        .child(shadowed_card(
             SectionCard::new()
                 .title(t!("settings.about_credits_title").to_string())
                 .child(
@@ -207,5 +257,6 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                                 )
                         })),
                 ),
-        )
+            tokens,
+        ))
 }

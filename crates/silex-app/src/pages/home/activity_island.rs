@@ -3,6 +3,7 @@
 //! 根据当前运行状态动态组合卡片：启动进度 / 运行中下载任务 / 内存分配可视化，
 //! 支持鼠标滚轮与指示点切换，点击直达对应详情视图。
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollDelta,
@@ -54,6 +55,7 @@ pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(tokens.border_card)
         .rounded(LayoutTokens::radius_card())
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -171,6 +173,7 @@ fn render_island_header(
         )
         .child(
             div()
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_size(px(11.5))
                 .text_color(tokens.text_muted)
                 .child(meta),
@@ -341,12 +344,11 @@ fn render_download_slide(
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement {
     let stage_label = match stage {
-        DownloadTaskStage::FetchingManifest => t!("downloads.latest").to_string(),
-        DownloadTaskStage::Metadata | DownloadTaskStage::AssetIndex => {
-            t!("common.loading").to_string()
-        }
-        DownloadTaskStage::DownloadingFiles => t!("downloads.downloading_short").to_string(),
-        DownloadTaskStage::Completed => t!("downloads.installed").to_string(),
+        DownloadTaskStage::FetchingManifest => t!("downloads.stage_manifest").to_string(),
+        DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
+        DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
+        DownloadTaskStage::DownloadingFiles => t!("downloads.stage_files").to_string(),
+        DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
     };
     div()
         .flex()

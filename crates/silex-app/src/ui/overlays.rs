@@ -60,6 +60,7 @@ pub(crate) fn render_toast_stack(cx: &App) -> impl IntoElement {
                     .bg(tokens.surface_modal)
                     .border_1()
                     .border_color(border_color)
+                    .shadow(tokens.shadow_popover())
                     .cursor_pointer()
                     .on_click(move |_, _, cx| {
                         AppState::dismiss_toast(cx, toast_id);
@@ -105,6 +106,7 @@ pub(crate) fn render_download_activity_indicator(cx: &App) -> impl IntoElement {
                     .bg(tokens.surface_modal)
                     .border_1()
                     .border_color(tokens.border_strong)
+                    .shadow(tokens.shadow_popover())
                     .cursor_pointer()
                     .hover(move |s| s.border_color(tokens.accent))
                     .on_click(|_, _, cx| {

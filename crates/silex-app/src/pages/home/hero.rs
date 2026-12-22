@@ -3,14 +3,15 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    Styled, div, px, relative,
 };
 use rust_i18n::t;
 use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceSummary};
 
-use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::components::{EmptyState, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::launch::{focus_log_window_or_toast, start_launch};
 use crate::state::{AppState, LaunchPhase, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -23,7 +24,8 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
     let launch_phase = versions.launch_phase;
 
     let card = div()
-        .flex_1()
+        .flex_basis(relative(0.62))
+        .flex_grow(1.6)
         .min_w_0()
         .min_h_0()
         .px(px(28.0))
@@ -32,6 +34,7 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(tokens.border_card)
         .rounded(LayoutTokens::radius_hero())
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
         .justify_between()
@@ -60,7 +63,6 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
 fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let inst_id = inst.id.clone();
-    let game_dir = inst.game_dir.clone();
     let iso_label = if inst.isolated {
         t!("home.isolated_badge").to_string()
     } else {
@@ -73,74 +75,34 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
         .items_center()
         .justify_between()
         .gap(px(12.0))
+        .child(StatusBadge::new(iso_label).tone(Tone::Accent))
         .child(
             div()
+                .id("home-instance-settings")
+                .size(px(32.0))
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap(px(8.0))
-                .child(StatusBadge::new(inst.id.clone()).tone(Tone::Accent))
-                .child(StatusBadge::new(iso_label).tone(Tone::Neutral)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
+                .justify_center()
+                .rounded(LayoutTokens::radius_sm())
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .bg(tokens.surface_item)
+                .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(tokens.surface_item_hover)
+                        .border_color(tokens.border_strong)
+                })
+                .on_click(move |_, _, cx| {
+                    let versions = cx.global::<AppState>().versions.clone();
+                    versions.update(cx, |state, cx| {
+                        state.open_detail(inst_id.clone(), cx);
+                    });
+                    AppState::set_route(cx, NavRoute::Versions);
+                })
                 .child(
-                    div()
-                        .id("home-open-game-dir")
-                        .size(px(32.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(LayoutTokens::radius_sm())
-                        .border_1()
-                        .border_color(tokens.border_subtle)
-                        .bg(tokens.surface_item)
-                        .cursor_pointer()
-                        .hover(move |s| {
-                            s.bg(tokens.surface_item_hover)
-                                .border_color(tokens.border_strong)
-                        })
-                        .on_click(move |_, _, _| {
-                            AppState::open_folder(&game_dir);
-                        })
-                        .child(
-                            Icon::new(IconName::FolderOpen)
-                                .size(px(15.0))
-                                .text_color(tokens.text_secondary),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("home-instance-settings")
-                        .size(px(32.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(LayoutTokens::radius_sm())
-                        .border_1()
-                        .border_color(tokens.border_subtle)
-                        .bg(tokens.surface_item)
-                        .cursor_pointer()
-                        .hover(move |s| {
-                            s.bg(tokens.surface_item_hover)
-                                .border_color(tokens.border_strong)
-                        })
-                        .on_click(move |_, _, cx| {
-                            let versions = cx.global::<AppState>().versions.clone();
-                            versions.update(cx, |state, cx| {
-                                state.open_detail(inst_id.clone(), cx);
-                            });
-                            AppState::set_route(cx, NavRoute::Versions);
-                        })
-                        .child(
-                            Icon::new(IconName::Settings)
-                                .size(px(15.0))
-                                .text_color(tokens.text_secondary),
-                        ),
+                    Icon::new(IconName::Settings)
+                        .size(px(15.0))
+                        .text_color(tokens.text_secondary),
                 ),
         )
 }
@@ -160,21 +122,9 @@ fn render_hero_center(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
         .gap(px(12.0))
         .py(px(12.0))
         .child(
-            div()
-                .size(px(76.0))
-                .rounded(px(16.0))
-                .bg(tokens.accent_soft)
-                .border_1()
-                .border_color(tokens.border_card)
-                .flex()
-                .items_center()
-                .justify_center()
-                .mb(px(4.0))
-                .child(
-                    Icon::new(IconName::Box)
-                        .size(px(36.0))
-                        .text_color(tokens.accent),
-                ),
+            div().mb(px(4.0)).child(
+                PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 76.0).rounded(px(10.0)),
+            ),
         )
         .child(
             div()
@@ -228,7 +178,7 @@ fn render_launch_dock(cx: &App, phase: LaunchPhase) -> impl IntoElement {
     div()
         .w_full()
         .pt(px(8.0))
-        .pb(px(14.0))
+        .pb(px(18.0))
         .flex()
         .flex_row()
         .items_center()
@@ -243,6 +193,7 @@ fn render_launch_dock(cx: &App, phase: LaunchPhase) -> impl IntoElement {
                 .bg(bg)
                 .border_1()
                 .border_color(border)
+                .when(!is_running, |el| el.shadow(tokens.shadow_button_glow()))
                 .text_color(fg)
                 .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)

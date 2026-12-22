@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::components::{PixelBlock, PixelBlockKind};
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
@@ -30,6 +31,7 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(tokens.border_card)
         .rounded(LayoutTokens::radius_hero())
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
         .gap(px(12.0))
@@ -76,14 +78,14 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
                 .h(px(LayoutTokens::CONTROL_H))
                 .rounded(LayoutTokens::radius_sm())
                 .border_1()
-                .border_color(tokens.border_subtle)
+                .border_color(tokens.border_card)
                 .bg(tokens.surface_item)
                 .flex()
                 .flex_row()
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens.text_primary)
                 .cursor_pointer()
@@ -98,7 +100,7 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
                 .child(
                     Icon::new(IconName::Plus)
                         .size(px(14.0))
-                        .text_color(tokens.accent),
+                        .text_color(tokens.text_primary),
                 )
                 .child(t!("home.install_new").to_string()),
         )
@@ -205,31 +207,7 @@ fn render_instance_row(
                 state.select_instance(select_id.clone(), cx);
             });
         })
-        .child(
-            div()
-                .size(px(34.0))
-                .flex_shrink_0()
-                .rounded(LayoutTokens::radius_sm())
-                .bg(if is_active {
-                    tokens.surface_card
-                } else {
-                    tokens.surface_card_elevated
-                })
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::Box)
-                        .size(px(16.0))
-                        .text_color(if is_active {
-                            tokens.accent
-                        } else {
-                            tokens.text_secondary
-                        }),
-                ),
-        )
+        .child(PixelBlock::new(PixelBlockKind::from_seed(id), 36.0).rounded(px(6.0)))
         .child(
             div()
                 .flex_1()

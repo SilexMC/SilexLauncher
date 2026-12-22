@@ -7,7 +7,7 @@ mod activity_island;
 mod hero;
 mod side_panel;
 
-use gpui_kit::{App, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{App, IntoElement, ParentElement, Styled, div, px, relative};
 
 use crate::pages::home::activity_island::render_activity_island;
 use crate::pages::home::hero::render_hero_stage;
@@ -27,9 +27,9 @@ pub(crate) fn render_home_page(cx: &App) -> impl IntoElement {
         .child(render_hero_stage(cx))
         .child(
             div()
-                .w(px(332.0))
+                .flex_basis(relative(0.38))
+                .flex_grow(1.0)
                 .min_w(px(280.0))
-                .flex_shrink_0()
                 .min_h_0()
                 .flex()
                 .flex_col()

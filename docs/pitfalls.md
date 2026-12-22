@@ -6,9 +6,11 @@
 
 `gpui-kit 1.0.0` 精确锁定 `gpui = "=0.3.0"`，而 crates.io 上的 `gpui-tokio-bridge 0.1.0` 仍依赖 `gpui = "0.2.2"`，混用会导致双份 `gpui` 类型冲突。因此本项目采用方案 2A，在 `crates/silex-app/src/runtime.rs` 中直接基于 `gpui_kit::*` 维护极简 `TokioRuntime` 桥接。
 
-## 2. 统一通过 `gpui_kit` 门面消费 GPUI 与组件
+## 2. 统一通过 `gpui_kit` 门面消费 GPUI 与组件（`Assets` vs `AllAssets`）
 
-`gpui-kit` 通过重导出提供完整 GPUI API（`gpui_kit::*`）以及配套组件与图标资源（`gpui_kit::assets::Assets`）。不要在 `silex-app/Cargo.toml` 中额外声明独立的 `gpui` 依赖，且初始化窗口前必须调用 `.with_assets(gpui_kit::assets::Assets)` 与 `gpui_kit::init(cx)`，否则内置组件图标会渲染为空白。
+`gpui-kit` 通过重导出提供完整 GPUI API（`gpui_kit::*`）以及配套组件与图标资源。不要在 `silex-app/Cargo.toml` 中额外声明独立的 `gpui` 依赖。需要注意：**`gpui_kit::assets::Assets` 仅内嵌 101 个默认组件图标**，若页面使用了完整 Lucide 目录中的其他图标（如 `Hexagon`、`Terminal`、`Box`、`SlidersHorizontal` 等），运行时会持续刷屏 `could not find asset at path "icons/..."`。因此 `silex-app` 在 `src/assets.rs` 中定义 `SilexAssets` 组合自定义 SVG（如原创燧石 Logo）并委托 `gpui_kit::assets::AllAssets`，且在初始化窗口前调用 `.with_assets(assets::SilexAssets)` 与 `gpui_kit::init(cx)`。
+
+另外，Windows Debug 构建下若系统未安装「图形工具（Graphics Tools）」可选功能，D3D11 调试层初始化会在启动时打印单次 `0x887A002D`（`DXGI_ERROR_SDK_COMPONENT_MISSING`）并自动回退正常渲染设备，属 Debug 模式正常行为，Release 构建不触发。
 
 ## 3. GPUI 高频异步流严禁逐条 `cx.notify()`
 

@@ -43,10 +43,28 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                 .justify_between()
                 .child(
                     div()
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens.text_strong)
-                        .child(t!("downloads.active_tasks").to_string()),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            Button::new("dl-tasks-back")
+                                .icon(IconName::ArrowLeft)
+                                .label(t!("downloads.back_to_downloads").to_string())
+                                .on_click(|_, _, cx| {
+                                    let dl = cx.global::<AppState>().downloads.clone();
+                                    dl.update(cx, |s, cx| {
+                                        s.set_category(DownloadCategory::Minecraft, cx);
+                                    });
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens.text_strong)
+                                .child(t!("downloads.active_tasks").to_string()),
+                        ),
                 )
                 .when(has_finished, |row| {
                     row.child(
@@ -130,6 +148,7 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
     let retry_ver = task.version.clone();
     match task.status {
         DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
+            .icon(IconName::X)
             .label(t!("downloads.cancel_task").to_string())
             .on_click(move |_, _, cx| {
                 let dl = cx.global::<AppState>().downloads.clone();
@@ -175,6 +194,7 @@ fn render_task_card(
         .bg(tokens.surface_card)
         .border_1()
         .border_color(tokens.border_card)
+        .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
         .gap(px(10.0))

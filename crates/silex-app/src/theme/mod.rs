@@ -4,7 +4,7 @@ pub(crate) mod palettes;
 pub(crate) mod tokens;
 
 use gpui_kit::component::Theme;
-use gpui_kit::{App, Global};
+use gpui_kit::{App, BoxShadow, Global};
 
 pub(crate) use palettes::{AccentId, AccentPalette, SilexThemeMode};
 pub(crate) use tokens::{LayoutTokens, ThemeTokens};
@@ -56,6 +56,16 @@ impl SilexTheme {
             theme.radius = LayoutTokens::radius_sm();
             theme.radius_lg = LayoutTokens::radius_card();
             theme.focus_ring = false;
+            #[cfg(target_os = "windows")]
+            {
+                theme.font_family = "Microsoft YaHei UI".into();
+                theme.mono_font_family = "Cascadia Mono".into();
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                theme.font_family = "sans-serif".into();
+                theme.mono_font_family = "monospace".into();
+            }
 
             let c = &mut theme.colors;
             c.background = t.bg_window;
@@ -125,5 +135,29 @@ impl SilexTheme {
     #[allow(dead_code)]
     pub(crate) fn tokens(cx: &App) -> ThemeTokens {
         Self::current(cx).tokens
+    }
+
+    /// 快捷返回当前主题的卡片投影。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_card(&self) -> Vec<BoxShadow> {
+        self.tokens.shadow_card()
+    }
+
+    /// 快捷返回当前主题的窗口/弹窗投影。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_window(&self) -> Vec<BoxShadow> {
+        self.tokens.shadow_window()
+    }
+
+    /// 快捷返回当前主题的浮层投影。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_popover(&self) -> Vec<BoxShadow> {
+        self.tokens.shadow_popover()
+    }
+
+    /// 快捷返回当前主题的主按钮强调色微光投影。
+    #[allow(dead_code)]
+    pub(crate) fn shadow_button_glow(&self) -> Vec<BoxShadow> {
+        self.tokens.shadow_button_glow()
     }
 }
