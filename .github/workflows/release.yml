@@ -24,13 +24,13 @@ jobs:
 
     steps:
       - name: Checkout SilexLauncher
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: SilexLauncher
 
       # Cargo.toml 当前通过 ../MC-AuthKit 本地路径引用 mc-authkit
       - name: Checkout MC-AuthKit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: SilexMC/MC-AuthKit
           path: MC-AuthKit
@@ -59,7 +59,7 @@ jobs:
 
       - name: Upload unsigned artifact
         id: upload-unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: silex-app-windows-x64-unsigned
           path: SilexLauncher/target/release/silex-app.exe

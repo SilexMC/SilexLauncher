@@ -32,12 +32,12 @@ jobs:
 
     steps:
       - name: Checkout SilexLauncher
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: SilexLauncher
 
       - name: Checkout MC-AuthKit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: SilexMC/MC-AuthKit
           path: MC-AuthKit
