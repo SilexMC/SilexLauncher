@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞私密报告
+    url: https://github.com/SilexMC/SilexLauncher/security/advisories/new
+    about: 请勿在公开 Issue 中披露安全漏洞，通过 Security Advisories 私密上报。
+  - name: 认证库 MC-AuthKit
+    url: https://github.com/SilexMC/MC-AuthKit/issues
+    about: 若问题与微软 / Yggdrasil / 离线认证协议本身相关，也可前往 MC-AuthKit 反馈。

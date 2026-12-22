@@ -1,0 +1,26 @@
+name: 功能建议 / Feature Request
+description: 为 SilexLauncher 提出新功能、体验优化或改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 背景与痛点
+      description: 你希望解决什么问题？为什么当前体验不够好？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述你期望的交互、功能或行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案（可选）
+      description: 是否考虑过其他实现方式或参考了其他启动器的做法？

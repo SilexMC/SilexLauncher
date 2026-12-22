@@ -1,0 +1,63 @@
+name: 问题反馈 / Bug Report
+description: 反馈 SilexLauncher 的崩溃、异常或与预期不符的行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索是否已有相同 Issue。
+        **安全提示**：请勿粘贴任何真实令牌（Access Token / Refresh Token）、密码或完整含凭据的启动参数。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么问题，以及你原本预期发生什么。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开启动器并切换到 ...
+        2. 点击 ...
+        3. 出现报错 / 崩溃
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: SilexLauncher 版本
+      placeholder: "例如：v0.1.0-alpha.0 或 commit hash"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Java / Minecraft 版本（如相关）
+      placeholder: "例如：Java 21 / Minecraft 1.21.1"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志或截图
+      description: 可直接粘贴日志片段（请确认已移除个人隐私及令牌）。
+      render: text
