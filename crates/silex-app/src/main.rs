@@ -5,11 +5,13 @@
 mod config;
 mod i18n;
 mod runtime;
+mod theme;
 mod ui;
 
 use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use rust_i18n::t;
 use silex_core::config::LauncherPaths;
+use theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
 
 rust_i18n::i18n!("locales", fallback = "zh-CN");
 
@@ -32,6 +34,7 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            SilexTheme::init(cx, SilexThemeMode::Dark, AccentId::Teal);
             if let Err(err) = runtime::TokioRuntime::init(cx) {
                 tracing::error!(%err, "failed to initialize Tokio runtime bridge");
                 cx.quit();
@@ -41,7 +44,7 @@ fn main() {
             let window_options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(
                     None,
-                    size(px(1024.0), px(680.0)),
+                    size(px(LayoutTokens::WINDOW_W), px(LayoutTokens::WINDOW_H)),
                     cx,
                 )),
                 titlebar: Some(TitlebarOptions {

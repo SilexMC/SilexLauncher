@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::config::{DEFAULT_MICROSOFT_CLIENT_ID, resolve_microsoft_client_id};
 use crate::i18n::AppLocale;
 use crate::runtime::{AbortOnDrop, TokioRuntime};
+use crate::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens};
 
 #[test]
 fn default_client_id_is_non_empty() {
@@ -50,4 +51,35 @@ fn abort_on_drop_cancels_pending_tokio_task() -> std::io::Result<()> {
     });
     assert!(!completed.load(Ordering::SeqCst));
     Ok(())
+}
+
+#[test]
+fn accent_presets_cover_all_eight_ids_with_safe_fallback() {
+    let all = AccentId::all();
+    assert_eq!(all.len(), 8);
+    for accent in all {
+        assert_eq!(AccentId::from_id(accent.id()), *accent);
+        assert!(!accent.i18n_key().is_empty());
+        let palette = accent.palette();
+        assert_eq!(palette.id, *accent);
+    }
+    assert_eq!(AccentId::from_id("unknown-accent"), AccentId::Teal);
+    assert_eq!(AccentId::from_id("  ROSE "), AccentId::Rose);
+}
+
+#[test]
+fn theme_tokens_distinguish_dark_and_light_modes() {
+    let dark = ThemeTokens::build(SilexThemeMode::Dark, AccentId::Teal.palette());
+    let light = ThemeTokens::build(SilexThemeMode::Light, AccentId::Teal.palette());
+
+    assert_ne!(dark.bg_window, light.bg_window);
+    assert_ne!(dark.surface_card, light.surface_card);
+    assert_ne!(dark.text_strong, light.text_strong);
+    assert_eq!(dark.accent, light.accent);
+
+    let theme = SilexTheme::new(SilexThemeMode::Dark, AccentId::Sky);
+    assert!(theme.mode.is_dark());
+    assert_eq!(theme.mode.toggled(), SilexThemeMode::Light);
+    assert_eq!(theme.accent, AccentId::Sky);
+    assert_eq!(theme.tokens.accent, AccentId::Sky.palette().main);
 }
