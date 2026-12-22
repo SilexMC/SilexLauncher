@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
-use silex_core::config::{AppConfig, ConfigStore, IsolationPolicy, MirrorPolicy, ProxyConfig};
+use silex_core::config::{AppConfig, ConfigStore, MirrorPolicy, ProxyConfig};
 use silex_core::java::inspect_java_executable;
 use silex_core::net::validate_proxy_url;
 
@@ -89,22 +89,6 @@ pub(crate) fn update_and_persist_config(
     .detach();
 }
 
-/// 切换全局版本隔离策略，持久化并刷新本地实例扫描结果。
-pub(crate) fn set_global_isolation(cx: &mut App, isolation: IsolationPolicy) {
-    update_and_persist_config(
-        cx,
-        |cfg| cfg.isolation = isolation,
-        Some(t!("settings.saved_toast").to_string()),
-    );
-    let (mc_dir, versions) = {
-        let app = cx.global::<AppState>();
-        (app.config.minecraft_dir.clone(), app.versions.clone())
-    };
-    versions.update(cx, |state, cx| {
-        state.refresh_instances(mc_dir, isolation, cx);
-    });
-}
-
 /// 更新下载镜像策略并持久化。
 pub(crate) fn set_mirror_policy(cx: &mut App, policy: MirrorPolicy) {
     update_and_persist_config(
@@ -121,6 +105,7 @@ pub(crate) fn set_max_concurrency(cx: &mut App, count: usize) {
 }
 
 /// 更新网络代理策略（自定义模式先通过 `validate_proxy_url` 校验）并持久化。
+#[allow(dead_code)]
 pub(crate) fn set_proxy_config(cx: &mut App, proxy: ProxyConfig) -> Result<(), String> {
     if let ProxyConfig::Custom { ref url } = proxy {
         validate_proxy_url(url).map_err(|_| t!("settings.proxy_invalid_url").to_string())?;

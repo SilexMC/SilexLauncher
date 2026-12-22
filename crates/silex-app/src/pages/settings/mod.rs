@@ -12,82 +12,130 @@ mod runtime_sections;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use rust_i18n::t;
-use silex_core::config::{MirrorPolicy, ProxyConfig};
+use silex_core::config::MirrorPolicy;
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::i18n::AppLocale;
 use crate::state::AppState;
-use crate::theme::LayoutTokens;
+use crate::state::settings::{set_max_concurrency, set_mirror_policy, validate_mirror_base_url};
+use crate::theme::{AccentId, LayoutTokens, SilexTheme};
 
 /// 全局设置页左侧 7 项分类导航。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SettingsSection {
-    /// 通用（游戏目录、全局版本隔离、启动器日志）。
+    /// 通用（游戏目录、启动器日志）。
     #[default]
     General,
-    /// 下载（镜像策略、并发数、网络代理）。
+    /// 下载（游戏资源与社区资源获取行为）。
     Download,
-    /// 语言（中英文热切换）。
+    /// 语言（启动器语言与游戏语言）。
     Language,
-    /// 性能（全局内存策略说明）。
+    /// 性能（全局内存策略与高级启动选项）。
     Performance,
     /// Java（自动探测列表与手动导入验证）。
     Java,
-    /// 主题（明暗外观与 8 种强调色）。
+    /// 主题（外观模式与强调色）。
     Theme,
     /// 关于（版本信息、MIT 协议与技术栈致谢）。
     About,
 }
 
-/// 持有自定义镜像、代理与运行时预览状态的全局设置页视图实体。
+/// 持有设置页交互控件状态的视图实体。
 pub(crate) struct SettingsPage {
     pub(crate) section: SettingsSection,
+    // General
+    pub(crate) diagnostic_log: bool,
+    // Download
     pub(crate) mirror_url_input: Entity<InputState>,
     pub(crate) mirror_fallback_official: bool,
-    pub(crate) proxy_url_input: Entity<InputState>,
-    /// 性能页是否采用自动内存分配模式。
+    pub(crate) file_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) version_list_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) max_conns_slider: Entity<SliderState>,
+    pub(crate) per_file_conns_slider: Entity<SliderState>,
+    pub(crate) speed_limit_slider: Entity<SliderState>,
+    pub(crate) max_per_file_conns: usize,
+    pub(crate) download_speed_limit_mb: usize,
+    pub(crate) auto_select_new_instance: bool,
+    pub(crate) upgrade_authlib: bool,
+    pub(crate) community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) community_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) quick_download_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) hide_quilt_loader: bool,
+    pub(crate) auto_install_mod_deps: bool,
+    // Language
+    pub(crate) language_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) auto_game_language: bool,
+    // Performance
     pub(crate) memory_auto: bool,
-    /// 性能页自定义最大内存（MiB）。
     pub(crate) memory_max_mb: u32,
-    /// 性能页自定义最小内存（MiB）。
     pub(crate) memory_min_mb: u32,
-    /// 性能页 `-Xmx` 滑块状态（单位 GiB）。
     pub(crate) xmx_slider: Entity<SliderState>,
-    /// 性能页 `-Xms` 滑块状态（单位 GiB）。
     pub(crate) xms_slider: Entity<SliderState>,
-    /// 性能页「高级启动选项」折叠卡展开态。
     pub(crate) advanced_launch_open: bool,
-    /// Java 页是否采用自动选择模式。
+    // Java
     pub(crate) java_auto: bool,
-    /// Java 页手动模式下当前选中的可执行文件路径。
     pub(crate) selected_java_path: Option<PathBuf>,
+    // Theme
+    pub(crate) follow_system_theme: bool,
+    pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
     _subscriptions: Vec<Subscription>,
 }
 
+fn new_select(
+    items: Vec<SharedString>,
+    selected: usize,
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) -> Entity<SelectState<SearchableVec<SharedString>>> {
+    cx.new(|cx| SelectState::new(SearchableVec::new(items), Some(IndexPath::new(selected)), window, cx))
+}
+
 impl SettingsPage {
-    /// 构造全局设置页实体并从当前 [`silex_core::config::AppConfig`] 初始化输入草稿。
+    /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (initial_mirror_url, initial_fallback, initial_proxy_url, versions) = {
+        let (
+            initial_mirror_url,
+            initial_fallback,
+            initial_mirror_idx,
+            initial_concurrency,
+            locale,
+            versions,
+        ) = {
             let app = cx.global::<AppState>();
-            let (m_url, m_fb) = match &app.config.mirror {
+            let (m_url, m_fb, m_idx) = match &app.config.mirror {
+                MirrorPolicy::Auto => (String::new(), true, 0),
+                MirrorPolicy::BmclapiOnly => (String::new(), true, 1),
+                MirrorPolicy::OfficialOnly => (String::new(), true, 2),
                 MirrorPolicy::Custom {
                     base_url,
                     fallback_official,
-                } => (base_url.clone(), *fallback_official),
-                _ => (String::new(), true),
+                } => (base_url.clone(), *fallback_official, 3),
             };
-            let p_url = match &app.config.proxy {
-                ProxyConfig::Custom { url } => url.clone(),
-                _ => String::new(),
-            };
-            (m_url, m_fb, p_url, app.versions.clone())
+            (
+                m_url,
+                m_fb,
+                m_idx,
+                app.config.max_concurrent_downloads,
+                app.locale,
+                app.versions.clone(),
+            )
         };
+        let cur_accent = SilexTheme::current(cx).accent;
+        let accent_idx = AccentId::all()
+            .iter()
+            .position(|a| *a == cur_accent)
+            .unwrap_or(0);
+        let lang_idx = if locale == AppLocale::EnUs { 1 } else { 0 };
 
         let mirror_url_input = cx.new(|cx| {
             let mut state = InputState::new(window, cx)
@@ -98,15 +146,104 @@ impl SettingsPage {
             state
         });
 
-        let proxy_url_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx)
-                .placeholder(t!("settings.proxy_url_placeholder").to_string());
-            if !initial_proxy_url.is_empty() {
-                state.set_value(initial_proxy_url, window, cx);
-            }
-            state
-        });
+        let file_source_select = new_select(
+            vec![
+                t!("settings.dl_src_official_fallback").to_string().into(),
+                t!("settings.dl_src_bmclapi_first").to_string().into(),
+                t!("settings.dl_src_official_only").to_string().into(),
+                t!("settings.dl_src_custom").to_string().into(),
+            ],
+            initial_mirror_idx,
+            window,
+            cx,
+        );
+        let version_list_source_select = new_select(
+            vec![
+                t!("settings.dl_src_official_fallback").to_string().into(),
+                t!("settings.dl_src_bmclapi_first").to_string().into(),
+                t!("settings.dl_src_official_only").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
+        let community_source_select = new_select(
+            vec![
+                t!("settings.dl_community_src_fallback").to_string().into(),
+                t!("settings.dl_community_src_mirror").to_string().into(),
+                t!("settings.dl_community_src_official").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
+        let community_format_select = new_select(
+            vec![
+                t!("settings.dl_fmt_bracket_zh").to_string().into(),
+                t!("settings.dl_fmt_original").to_string().into(),
+                t!("settings.dl_fmt_dash_zh").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
+        let mod_list_style_select = new_select(
+            vec![
+                t!("settings.dl_mod_style_zh_title").to_string().into(),
+                t!("settings.dl_mod_style_en_title").to_string().into(),
+                t!("settings.dl_mod_style_file_only").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
+        let quick_download_select = new_select(
+            vec![
+                t!("settings.dl_quick_ask").to_string().into(),
+                t!("settings.dl_quick_current").to_string().into(),
+                t!("settings.dl_quick_save_only").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
+        let language_select = new_select(
+            vec!["简体中文".into(), "English".into()],
+            lang_idx,
+            window,
+            cx,
+        );
+        let accent_select = new_select(
+            AccentId::all()
+                .iter()
+                .map(|a| t!(a.i18n_key()).to_string().into())
+                .collect(),
+            accent_idx,
+            window,
+            cx,
+        );
 
+        let max_conns_slider = cx.new(|_| {
+            SliderState::new()
+                .min(4.0)
+                .max(128.0)
+                .step(4.0)
+                .default_value(initial_concurrency.clamp(4, 128) as f32)
+        });
+        let per_file_conns_slider = cx.new(|_| {
+            SliderState::new()
+                .min(1.0)
+                .max(16.0)
+                .step(1.0)
+                .default_value(16.0)
+        });
+        let speed_limit_slider = cx.new(|_| {
+            SliderState::new()
+                .min(1.0)
+                .max(100.0)
+                .step(1.0)
+                .default_value(100.0)
+        });
         let xmx_slider = cx.new(|_| {
             SliderState::new()
                 .min(1.0)
@@ -122,6 +259,68 @@ impl SettingsPage {
                 .default_value(0.5)
         });
 
+        let file_src_sub = cx.subscribe(&file_source_select, |this, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                let policy = match row {
+                    Some(1) => MirrorPolicy::BmclapiOnly,
+                    Some(2) => MirrorPolicy::OfficialOnly,
+                    Some(3) => {
+                        let raw = this.mirror_url_input.read(cx).value().to_string();
+                        let base_url = validate_mirror_base_url(&raw)
+                            .unwrap_or_else(|_| "https://bmclapi2.bangbang93.com".to_owned());
+                        MirrorPolicy::Custom {
+                            base_url,
+                            fallback_official: this.mirror_fallback_official,
+                        }
+                    }
+                    _ => MirrorPolicy::Auto,
+                };
+                set_mirror_policy(cx, policy);
+                cx.notify();
+            }
+        });
+        let lang_sub = cx.subscribe(&language_select, |_, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                let next = if row == Some(1) {
+                    AppLocale::EnUs
+                } else {
+                    AppLocale::ZhCn
+                };
+                AppState::set_locale(cx, next);
+            }
+        });
+        let accent_sub = cx.subscribe(&accent_select, |_, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_))
+                && let Some(row) = entity.read(cx).selected_index(cx).map(|ix| ix.row)
+                && let Some(acc) = AccentId::all().get(row).copied()
+            {
+                let cur_mode = SilexTheme::current(cx).mode;
+                AppState::set_theme(cx, cur_mode, acc);
+            }
+        });
+        let max_conns_sub = cx.subscribe(&max_conns_slider, |_, _, event: &SliderEvent, cx| {
+            let val = match event {
+                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+            };
+            set_max_concurrency(cx, val.round().max(4.0) as usize);
+        });
+        let per_file_sub =
+            cx.subscribe(&per_file_conns_slider, |this, _, event: &SliderEvent, cx| {
+                let val = match event {
+                    SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+                };
+                this.max_per_file_conns = val.round().clamp(1.0, 16.0) as usize;
+                cx.notify();
+            });
+        let speed_sub = cx.subscribe(&speed_limit_slider, |this, _, event: &SliderEvent, cx| {
+            let val = match event {
+                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+            };
+            this.download_speed_limit_mb = val.round().clamp(1.0, 100.0) as usize;
+            cx.notify();
+        });
         let xmx_sub = cx.subscribe(&xmx_slider, |this, _, event: &SliderEvent, cx| {
             let val = match event {
                 SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
@@ -145,9 +344,26 @@ impl SettingsPage {
 
         Self {
             section: SettingsSection::General,
+            diagnostic_log: false,
             mirror_url_input,
             mirror_fallback_official: initial_fallback,
-            proxy_url_input,
+            file_source_select,
+            version_list_source_select,
+            max_conns_slider,
+            per_file_conns_slider,
+            speed_limit_slider,
+            max_per_file_conns: 16,
+            download_speed_limit_mb: 100,
+            auto_select_new_instance: true,
+            upgrade_authlib: true,
+            community_source_select,
+            community_format_select,
+            mod_list_style_select,
+            quick_download_select,
+            hide_quilt_loader: true,
+            auto_install_mod_deps: true,
+            language_select,
+            auto_game_language: true,
             memory_auto: true,
             memory_max_mb: 4096,
             memory_min_mb: 512,
@@ -156,7 +372,19 @@ impl SettingsPage {
             advanced_launch_open: false,
             java_auto: true,
             selected_java_path: None,
-            _subscriptions: vec![ver_sub, xmx_sub, xms_sub],
+            follow_system_theme: false,
+            accent_select,
+            _subscriptions: vec![
+                ver_sub,
+                file_src_sub,
+                lang_sub,
+                accent_sub,
+                max_conns_sub,
+                per_file_sub,
+                speed_sub,
+                xmx_sub,
+                xms_sub,
+            ],
         }
     }
 
@@ -232,12 +460,14 @@ impl SettingsPage {
 impl Render for SettingsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.section {
-            SettingsSection::General => general::render_general_section(cx).into_any_element(),
+            SettingsSection::General => {
+                general::render_general_section(self, cx).into_any_element()
+            }
             SettingsSection::Download => {
                 download::render_download_section(self, cx).into_any_element()
             }
             SettingsSection::Language => {
-                runtime_sections::render_language_section(cx).into_any_element()
+                runtime_sections::render_language_section(self, cx).into_any_element()
             }
             SettingsSection::Performance => {
                 performance::render_performance_section(self, cx).into_any_element()
@@ -245,7 +475,9 @@ impl Render for SettingsPage {
             SettingsSection::Java => {
                 runtime_sections::render_java_section(self, cx).into_any_element()
             }
-            SettingsSection::Theme => appearance_about::render_theme_section(cx).into_any_element(),
+            SettingsSection::Theme => {
+                appearance_about::render_theme_section(self, cx).into_any_element()
+            }
             SettingsSection::About => appearance_about::render_about_section(cx).into_any_element(),
         };
 

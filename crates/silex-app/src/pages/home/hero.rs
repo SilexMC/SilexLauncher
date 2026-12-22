@@ -101,7 +101,6 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
                             .bg(tokens.accent)
                             .border_1()
                             .border_color(tokens.accent)
-                            .shadow(tokens.shadow_button_glow())
                             .text_color(tokens.accent_fg)
                             .text_size(px(16.0))
                             .font_weight(FontWeight::BOLD)

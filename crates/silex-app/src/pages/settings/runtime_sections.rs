@@ -2,6 +2,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::select::Select;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,9 +14,10 @@ use rust_i18n::t;
 use silex_core::java::JavaInstallation;
 
 use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
-use crate::i18n::AppLocale;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{choice_pill, section_heading, shadowed_card};
+use crate::pages::settings::general::{
+    choice_pill, group_title, section_card_shell, section_heading, shadowed_card,
+};
 use crate::state::settings::import_custom_java;
 use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -44,39 +47,67 @@ fn mono_span(text: String, mono: SharedString, size: f32, weight: FontWeight, co
         .child(text)
 }
 
-/// 渲染「语言」设置区：中英文即时热切换。
-pub(crate) fn render_language_section(cx: &mut Context<SettingsPage>) -> impl IntoElement {
+/// 渲染「语言」设置区：严格对齐冻结原型图 9（启动器语言下拉 + 游戏语言开关）。
+pub(crate) fn render_language_section(
+    page: &SettingsPage,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let current = cx.global::<AppState>().locale;
+    let auto_game_lang = page.auto_game_language;
 
-    v_col(16.0)
+    v_col(14.0)
         .child(section_heading(
             t!("settings.cat_language").to_string(),
             tokens,
         ))
-        .child(shadowed_card(
-            SectionCard::new()
-                .title(t!("settings.language_label").to_string())
-                .subtitle(t!("settings.language_desc").to_string())
-                .child(
-                    h_row(10.0)
-                        .child(choice_pill(
-                            "set-lang-zh",
-                            "简体中文 (zh-CN)".to_owned(),
-                            current == AppLocale::ZhCn,
-                            tokens,
-                            |_, _, cx| AppState::set_locale(cx, AppLocale::ZhCn),
-                        ))
-                        .child(choice_pill(
-                            "set-lang-en",
-                            "English (en-US)".to_owned(),
-                            current == AppLocale::EnUs,
-                            tokens,
-                            |_, _, cx| AppState::set_locale(cx, AppLocale::EnUs),
-                        )),
-                ),
+        .child(group_title(
+            t!("settings.lang_launcher_group").to_string(),
             tokens,
         ))
+        .child(
+            section_card_shell(tokens).child(
+                h_row(16.0)
+                    .w_full()
+                    .justify_between()
+                    .child(text_span(
+                        t!("settings.lang_launcher_group").to_string(),
+                        13.5,
+                        FontWeight::SEMIBOLD,
+                        tokens.text_primary,
+                    ))
+                    .child(
+                        div()
+                            .w(px(210.0))
+                            .flex_shrink_0()
+                            .child(Select::new(&page.language_select).w_full()),
+                    ),
+            ),
+        )
+        .child(group_title(
+            t!("settings.lang_game_group").to_string(),
+            tokens,
+        ))
+        .child(
+            section_card_shell(tokens).child(
+                h_row(16.0)
+                    .w_full()
+                    .justify_between()
+                    .child(text_span(
+                        t!("settings.lang_auto_game").to_string(),
+                        13.5,
+                        FontWeight::SEMIBOLD,
+                        tokens.text_primary,
+                    ))
+                    .child(
+                        Switch::new("set-auto-game-lang-switch")
+                            .checked(auto_game_lang)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.auto_game_language = *checked;
+                                cx.notify();
+                            })),
+                    ),
+            ),
+        )
 }
 
 /// 渲染「Java」设置区：自动/手动模式切换、本机探测列表、重新扫描与外部 `java.exe` 导入验证。

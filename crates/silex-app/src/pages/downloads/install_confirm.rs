@@ -57,7 +57,6 @@ pub(crate) fn render_install_confirm(
                     .px(px(32.0))
                     .rounded_full()
                     .bg(tokens.accent)
-                    .shadow(tokens.shadow_button_glow())
                     .flex()
                     .flex_row()
                     .items_center()

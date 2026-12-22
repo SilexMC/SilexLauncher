@@ -1,123 +1,167 @@
 //! 设置页「主题」与「关于」两个外观与信息分区视图。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px, svg,
-};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::select::Select;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px, svg};
 use rust_i18n::t;
 
 use crate::components::SectionCard;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{choice_pill, section_heading, shadowed_card};
+use crate::pages::settings::general::{
+    group_title, section_card_shell, section_heading, shadowed_card,
+};
 use crate::state::AppState;
-use crate::theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
+use crate::theme::{LayoutTokens, SilexTheme, SilexThemeMode};
 
-/// 渲染「主题」设置区：明暗模式与 8 种预设强调色热切换。
-pub(crate) fn render_theme_section(cx: &mut Context<SettingsPage>) -> impl IntoElement {
+/// 渲染「主题」设置区：严格对齐冻结原型图 11（不含启动器背景）。
+pub(crate) fn render_theme_section(
+    page: &SettingsPage,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
     let theme = SilexTheme::current(cx);
     let tokens = theme.tokens;
     let cur_mode = theme.mode;
     let cur_accent = theme.accent;
+    let follow_system = page.follow_system_theme;
 
     div()
         .flex()
         .flex_col()
-        .gap(px(16.0))
+        .gap(px(14.0))
         .child(section_heading(
             t!("settings.cat_theme").to_string(),
             tokens,
         ))
-        .child(shadowed_card(
-            SectionCard::new()
-                .title(t!("settings.theme_mode").to_string())
-                .subtitle(t!("settings.theme_mode_desc").to_string())
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(10.0))
-                        .child(choice_pill(
-                            "set-theme-dark",
-                            t!("theme.dark").to_string(),
-                            cur_mode == SilexThemeMode::Dark,
-                            tokens,
-                            move |_, _, cx| {
-                                AppState::set_theme(cx, SilexThemeMode::Dark, cur_accent);
-                            },
-                        ))
-                        .child(choice_pill(
-                            "set-theme-light",
-                            t!("theme.light").to_string(),
-                            cur_mode == SilexThemeMode::Light,
-                            tokens,
-                            move |_, _, cx| {
-                                AppState::set_theme(cx, SilexThemeMode::Light, cur_accent);
-                            },
-                        )),
-                ),
+        .child(group_title(
+            t!("settings.theme_appearance_group").to_string(),
             tokens,
         ))
-        .child(shadowed_card(
-            SectionCard::new()
-                .title(t!("settings.accent_color").to_string())
-                .subtitle(t!("settings.accent_color_desc").to_string())
+        .child(
+            section_card_shell(tokens)
                 .child(
-                    div().flex().flex_row().flex_wrap().gap(px(8.0)).children(
-                        AccentId::all()
-                            .iter()
-                            .copied()
-                            .enumerate()
-                            .map(|(idx, acc)| {
-                                let active = cur_accent == acc;
-                                let dot_color = acc.palette().main;
-                                let label = t!(acc.i18n_key()).to_string();
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(16.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text_primary)
+                                .child(t!("settings.theme_follow_system").to_string()),
+                        )
+                        .child(
+                            Switch::new("set-theme-follow-system")
+                                .checked(follow_system)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.follow_system_theme = *checked;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .when(!follow_system, |card| {
+                    card.child(
+                        div()
+                            .w_full()
+                            .pt(px(12.0))
+                            .border_t_1()
+                            .border_color(tokens.border_subtle)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(16.0))
+                            .child(
                                 div()
-                                    .id(("set-accent-swatch", idx))
-                                    .h(px(LayoutTokens::CONTROL_H))
-                                    .px(px(12.0))
-                                    .rounded(LayoutTokens::radius_sm())
-                                    .bg(if active {
-                                        tokens.accent_soft
-                                    } else {
-                                        tokens.surface_card_hover
-                                    })
-                                    .border_1()
-                                    .border_color(if active {
-                                        tokens.accent
-                                    } else {
-                                        tokens.border_card
-                                    })
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens.text_primary)
+                                    .child(t!("settings.theme_mode_row").to_string()),
+                            )
+                            .child(
+                                div()
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .gap(px(8.0))
-                                    .cursor_pointer()
-                                    .on_click(move |_, _, cx| {
-                                        AppState::set_theme(cx, cur_mode, acc);
-                                    })
-                                    .child(div().size(px(12.0)).rounded_full().bg(dot_color))
+                                    .gap(px(10.0))
                                     .child(
-                                        div()
-                                            .text_size(px(12.5))
-                                            .font_weight(if active {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .text_color(if active {
-                                                tokens.accent
-                                            } else {
-                                                tokens.text_primary
-                                            })
-                                            .child(label),
+                                        Button::new("set-theme-dark")
+                                            .when(cur_mode == SilexThemeMode::Dark, |b| b.primary())
+                                            .label(t!("theme.dark").to_string())
+                                            .on_click(move |_, _, cx| {
+                                                AppState::set_theme(
+                                                    cx,
+                                                    SilexThemeMode::Dark,
+                                                    cur_accent,
+                                                );
+                                            }),
                                     )
-                            }),
-                    ),
-                ),
+                                    .child(
+                                        Button::new("set-theme-light")
+                                            .when(cur_mode == SilexThemeMode::Light, |b| {
+                                                b.primary()
+                                            })
+                                            .label(t!("theme.light").to_string())
+                                            .on_click(move |_, _, cx| {
+                                                AppState::set_theme(
+                                                    cx,
+                                                    SilexThemeMode::Light,
+                                                    cur_accent,
+                                                );
+                                            }),
+                                    ),
+                            ),
+                    )
+                }),
+        )
+        .child(group_title(
+            t!("settings.theme_accent_group").to_string(),
             tokens,
         ))
+        .child(
+            section_card_shell(tokens).child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens.text_primary)
+                            .child(t!("settings.theme_accent_row").to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .size(px(14.0))
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .bg(cur_accent.palette().main),
+                            )
+                            .child(
+                                div()
+                                    .w(px(210.0))
+                                    .flex_shrink_0()
+                                    .child(Select::new(&page.accent_select).w_full()),
+                            ),
+                    ),
+            ),
+        )
 }
 
 /// 渲染「关于」设置区：版本信息、安全隐私声明与核心技术栈致谢。

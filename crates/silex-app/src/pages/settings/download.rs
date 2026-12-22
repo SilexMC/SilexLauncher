@@ -1,124 +1,87 @@
-//! 设置页「下载」分区视图：镜像策略、自定义镜像基址、并发数与网络代理。
+//! 设置页「下载」分区视图：严格对齐冻结原型图 6（游戏资源获取行为 + 社区资源获取行为）。
 
-use gpui_kit::component::Disableable;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::select::Select;
+use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
-use rust_i18n::t;
-use silex_core::config::{MirrorPolicy, ProxyConfig};
-
-use crate::components::SectionCard;
-use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{choice_pill, section_heading, shadowed_card};
-use crate::state::settings::{
-    MAX_CONCURRENCY, MIN_CONCURRENCY, set_max_concurrency, set_mirror_policy, set_proxy_config,
-    validate_mirror_base_url,
+use gpui_kit::{
+    Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px,
 };
+use rust_i18n::t;
+use silex_core::config::MirrorPolicy;
+
+use crate::pages::settings::SettingsPage;
+use crate::pages::settings::general::{section_card_shell, section_heading};
+use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};
 
-/// 渲染「下载」设置区：镜像策略、最大并发数、网络代理。
+/// 渲染「下载」设置区：对齐原型两张设置卡片（游戏资源获取行为 + 社区资源获取行为）。
 pub(crate) fn render_download_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let (mirror, concurrency, proxy) = {
+    let mono = cx.theme().mono_font_family.clone();
+    let (mirror, concurrency) = {
         let cfg = &cx.global::<AppState>().config;
-        (
-            cfg.mirror.clone(),
-            cfg.max_concurrent_downloads,
-            cfg.proxy.clone(),
-        )
+        (cfg.mirror.clone(), cfg.max_concurrent_downloads)
     };
     let is_custom_mirror = matches!(mirror, MirrorPolicy::Custom { .. });
-    let is_custom_proxy = matches!(proxy, ProxyConfig::Custom { .. });
 
     div()
         .flex()
         .flex_col()
-        .gap(px(16.0))
+        .gap(px(14.0))
         .child(section_heading(
             t!("settings.cat_download").to_string(),
             tokens,
         ))
-        .child(shadowed_card(
-            render_mirror_card(page, &mirror, is_custom_mirror, tokens, cx),
+        .child(render_game_resources_card(
+            page,
+            concurrency,
+            is_custom_mirror,
             tokens,
+            mono.clone(),
+            cx,
         ))
-        .child(shadowed_card(
-            render_concurrency_card(concurrency, tokens),
-            tokens,
-        ))
-        .child(shadowed_card(
-            render_proxy_card(page, &proxy, is_custom_proxy, tokens, cx),
-            tokens,
-        ))
+        .child(render_community_resources_card(page, tokens, cx))
 }
 
-fn render_mirror_card(
+fn render_game_resources_card(
     page: &SettingsPage,
-    mirror: &MirrorPolicy,
+    concurrency: usize,
     is_custom_mirror: bool,
     tokens: ThemeTokens,
+    mono: SharedString,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
+    let speed_text = if page.download_speed_limit_mb >= 100 {
+        t!("settings.dl_speed_unlimited").to_string()
+    } else {
+        format!("{} MB/s", page.download_speed_limit_mb)
+    };
     let fallback_on = page.mirror_fallback_official;
 
-    SectionCard::new()
-        .title(t!("settings.mirror_source").to_string())
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(8.0))
-                .child(choice_pill(
-                    "set-mirror-auto",
-                    t!("settings.mirror_auto").to_string(),
-                    matches!(mirror, MirrorPolicy::Auto),
-                    tokens,
-                    |_, _, cx| set_mirror_policy(cx, MirrorPolicy::Auto),
-                ))
-                .child(choice_pill(
-                    "set-mirror-bmclapi",
-                    t!("settings.mirror_bmclapi").to_string(),
-                    matches!(mirror, MirrorPolicy::BmclapiOnly),
-                    tokens,
-                    |_, _, cx| set_mirror_policy(cx, MirrorPolicy::BmclapiOnly),
-                ))
-                .child(choice_pill(
-                    "set-mirror-official",
-                    t!("settings.mirror_official").to_string(),
-                    matches!(mirror, MirrorPolicy::OfficialOnly),
-                    tokens,
-                    |_, _, cx| set_mirror_policy(cx, MirrorPolicy::OfficialOnly),
-                ))
-                .child(choice_pill(
-                    "set-mirror-custom",
-                    t!("settings.mirror_custom").to_string(),
-                    is_custom_mirror,
-                    tokens,
-                    cx.listener(|this, _, _, cx| {
-                        let raw = this.mirror_url_input.read(cx).value().to_string();
-                        let base_url = validate_mirror_base_url(&raw)
-                            .unwrap_or_else(|_| "https://bmclapi2.bangbang93.com".to_owned());
-                        set_mirror_policy(
-                            cx,
-                            MirrorPolicy::Custom {
-                                base_url,
-                                fallback_official: this.mirror_fallback_official,
-                            },
-                        );
-                    }),
-                )),
-        )
+    section_card_shell(tokens)
+        .gap(px(14.0))
+        .child(card_heading(
+            t!("settings.dl_game_heading").to_string(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_file_source").to_string(),
+            Select::new(&page.file_source_select).w_full(),
+            tokens,
+        ))
         .when(is_custom_mirror, |card| {
             card.child(
                 div()
-                    .pt(px(4.0))
+                    .pl(px(136.0))
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
@@ -154,7 +117,6 @@ fn render_mirror_card(
                     )
                     .child(
                         div()
-                            .pt(px(2.0))
                             .flex()
                             .flex_row()
                             .items_center()
@@ -163,7 +125,7 @@ fn render_mirror_card(
                             .child(
                                 div()
                                     .text_size(px(12.5))
-                                    .text_color(tokens.text_primary)
+                                    .text_color(tokens.text_secondary)
                                     .child(t!("settings.mirror_fallback_official").to_string()),
                             )
                             .child(
@@ -189,128 +151,186 @@ fn render_mirror_card(
                     ),
             )
         })
-}
-
-fn render_concurrency_card(concurrency: usize, tokens: ThemeTokens) -> impl IntoElement {
-    let presets = [8_usize, 16, 32, 64];
-
-    SectionCard::new()
-        .title(t!("settings.concurrency").to_string())
-        .subtitle(t!("settings.concurrency_desc").to_string())
-        .header_right(
-            div()
-                .text_size(px(14.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(tokens.accent)
-                .child(format!("{concurrency}")),
-        )
-        .child(
+        .child(adv_row(
+            t!("settings.dl_version_list_source").to_string(),
+            Select::new(&page.version_list_source_select).w_full(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_max_conns").to_string(),
+            slider_control(
+                &page.max_conns_slider,
+                format!("{concurrency}"),
+                56.0,
+                mono.clone(),
+                tokens,
+            ),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_per_file_conns").to_string(),
+            slider_control(
+                &page.per_file_conns_slider,
+                format!("{}", page.max_per_file_conns),
+                56.0,
+                mono.clone(),
+                tokens,
+            ),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_speed_limit").to_string(),
+            slider_control(
+                &page.speed_limit_slider,
+                speed_text,
+                72.0,
+                mono,
+                tokens,
+            ),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_install_behavior").to_string(),
             div()
                 .flex()
                 .flex_row()
-                .items_center()
                 .flex_wrap()
-                .gap(px(8.0))
+                .items_center()
+                .gap(px(24.0))
                 .child(
-                    Button::new("set-conc-minus")
-                        .label("-4")
-                        .disabled(concurrency <= MIN_CONCURRENCY)
-                        .on_click(move |_, _, cx| {
-                            set_max_concurrency(cx, concurrency.saturating_sub(4));
-                        }),
+                    Checkbox::new("set-dl-auto-select-instance")
+                        .label(t!("settings.dl_auto_select_instance").to_string())
+                        .checked(page.auto_select_new_instance)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.auto_select_new_instance = *checked;
+                            cx.notify();
+                        })),
                 )
-                .children(presets.into_iter().map(|val| {
-                    choice_pill(
-                        ("set-conc-preset", val),
-                        val.to_string(),
-                        concurrency == val,
-                        tokens,
-                        move |_, _, cx| set_max_concurrency(cx, val),
-                    )
-                }))
                 .child(
-                    Button::new("set-conc-plus")
-                        .label("+4")
-                        .disabled(concurrency >= MAX_CONCURRENCY)
-                        .on_click(move |_, _, cx| {
-                            set_max_concurrency(cx, concurrency.saturating_add(4));
-                        }),
+                    Checkbox::new("set-dl-upgrade-authlib")
+                        .label(t!("settings.dl_upgrade_authlib").to_string())
+                        .checked(page.upgrade_authlib)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.upgrade_authlib = *checked;
+                            cx.notify();
+                        })),
+                ),
+            tokens,
+        ))
+}
+
+fn render_community_resources_card(
+    page: &SettingsPage,
+    tokens: ThemeTokens,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
+    section_card_shell(tokens)
+        .gap(px(14.0))
+        .child(card_heading(
+            t!("settings.dl_community_heading").to_string(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_community_source").to_string(),
+            Select::new(&page.community_source_select).w_full(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_file_name_format").to_string(),
+            Select::new(&page.community_format_select).w_full(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_mod_list_style").to_string(),
+            Select::new(&page.mod_list_style_select).w_full(),
+            tokens,
+        ))
+        .child(adv_row(
+            t!("settings.dl_quick_download").to_string(),
+            Select::new(&page.quick_download_select).w_full(),
+            tokens,
+        ))
+        .child(
+            div()
+                .pt(px(4.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    Checkbox::new("set-dl-hide-quilt")
+                        .label(t!("settings.dl_hide_quilt").to_string())
+                        .checked(page.hide_quilt_loader)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.hide_quilt_loader = *checked;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Checkbox::new("set-dl-auto-deps")
+                        .label(t!("settings.dl_auto_install_deps").to_string())
+                        .checked(page.auto_install_mod_deps)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.auto_install_mod_deps = *checked;
+                            cx.notify();
+                        })),
                 ),
         )
 }
 
-fn render_proxy_card(
-    page: &SettingsPage,
-    proxy: &ProxyConfig,
-    is_custom_proxy: bool,
+fn card_heading(title: String, tokens: ThemeTokens) -> impl IntoElement + use<> {
+    div()
+        .text_size(px(15.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(tokens.text_strong)
+        .child(title)
+}
+
+fn adv_row(
+    label: String,
+    control: impl IntoElement,
     tokens: ThemeTokens,
-    cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    SectionCard::new()
-        .title(t!("settings.proxy").to_string())
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(16.0))
         .child(
             div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(8.0))
-                .child(choice_pill(
-                    "set-proxy-system",
-                    t!("settings.proxy_system").to_string(),
-                    matches!(proxy, ProxyConfig::System),
-                    tokens,
-                    |_, _, cx| {
-                        let _ = set_proxy_config(cx, ProxyConfig::System);
-                    },
-                ))
-                .child(choice_pill(
-                    "set-proxy-direct",
-                    t!("settings.proxy_direct").to_string(),
-                    matches!(proxy, ProxyConfig::Direct),
-                    tokens,
-                    |_, _, cx| {
-                        let _ = set_proxy_config(cx, ProxyConfig::Direct);
-                    },
-                ))
-                .child(choice_pill(
-                    "set-proxy-custom",
-                    t!("settings.proxy_custom").to_string(),
-                    is_custom_proxy,
-                    tokens,
-                    cx.listener(|this, _, _, cx| {
-                        let raw = this.proxy_url_input.read(cx).value().to_string();
-                        let url = if raw.trim().is_empty() {
-                            "http://127.0.0.1:7890".to_owned()
-                        } else {
-                            raw.trim().to_owned()
-                        };
-                        if let Err(msg) = set_proxy_config(cx, ProxyConfig::Custom { url }) {
-                            AppState::push_toast(cx, ToastKind::Warning, msg);
-                        }
-                    }),
-                )),
+                .w(px(120.0))
+                .flex_shrink_0()
+                .text_size(px(13.0))
+                .text_color(tokens.text_primary)
+                .child(label),
         )
-        .when(is_custom_proxy, |card| {
-            card.child(
-                div()
-                    .pt(px(4.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().flex_1().child(Input::new(&page.proxy_url_input)))
-                    .child(
-                        Button::new("set-proxy-apply")
-                            .primary()
-                            .label(t!("settings.proxy_apply").to_string())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let url = this.proxy_url_input.read(cx).value().trim().to_owned();
-                                if let Err(msg) = set_proxy_config(cx, ProxyConfig::Custom { url })
-                                {
-                                    AppState::push_toast(cx, ToastKind::Warning, msg);
-                                }
-                            })),
-                    ),
-            )
-        })
+        .child(div().flex_1().min_w_0().child(control))
+}
+
+fn slider_control(
+    state: &gpui_kit::Entity<gpui_kit::component::slider::SliderState>,
+    value_text: String,
+    val_width: f32,
+    mono: SharedString,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(14.0))
+        .child(div().flex_1().min_w_0().child(Slider::new(state)))
+        .child(
+            div()
+                .w(px(val_width))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .font_family(mono)
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(value_text),
+        )
 }
