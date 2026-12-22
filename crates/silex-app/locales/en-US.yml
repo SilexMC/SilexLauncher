@@ -280,6 +280,12 @@ logs:
   level_warn: "Warn"
   level_error: "Error"
   empty: "No game log output yet"
+  copied_toast: "Copied sanitized logs to clipboard"
+  exported_toast: "Exported sanitized log file"
+  export_failed: "Failed to export log file"
+  abnormal_exit: "Game process exited abnormally with code"
+  running_pid: "Running PID"
+  sanitized_notice: "All output is automatically sanitized via LogSanitizer"
 
 errors:
   keyring_unavailable: "Unable to access system keyring. Running in memory-only session."

@@ -455,3 +455,27 @@ fn settings_validators_clamp_concurrency_and_validate_mirror_urls() {
     assert!(validate_mirror_base_url("https://").is_err());
     assert!(validate_mirror_base_url("https://bad host.com").is_err());
 }
+
+#[test]
+fn log_ring_buffer_export_preserves_sanitized_redactions() {
+    use silex_core::launch::LogSanitizer;
+
+    let mut sanitizer = LogSanitizer::new();
+    sanitizer.register_secret("super-secret-token-xyz");
+    let raw_line =
+        "Auth --accessToken super-secret-token-xyz Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig";
+    let clean_line = sanitizer.sanitize(raw_line);
+
+    let mut ring = LogRingBuffer::with_capacity(16);
+    ring.push(GameLogEvent {
+        stream: LogStream::Stdout,
+        level: GameLogLevel::Warn,
+        message: clean_line,
+    });
+
+    let exported = ring.export_plain_text();
+    assert!(!exported.contains("super-secret-token-xyz"));
+    assert!(!exported.contains("eyJhbGciOiJIUzI1NiJ9"));
+    assert!(exported.contains("[WARN]"));
+    assert!(exported.contains("[REDACTED]"));
+}

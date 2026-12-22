@@ -280,6 +280,12 @@ logs:
   level_warn: "警告"
   level_error: "错误"
   empty: "暂无游戏输出日志"
+  copied_toast: "已复制脱敏后的日志到剪贴板"
+  exported_toast: "已导出脱敏日志文件"
+  export_failed: "导出日志文件失败"
+  abnormal_exit: "游戏进程异常退出，退出码"
+  running_pid: "运行中 PID"
+  sanitized_notice: "所有输出均已经过 LogSanitizer 实时脱敏"
 
 errors:
   keyring_unavailable: "无法访问系统凭据库，已切换至临时会话模式。"

@@ -128,13 +128,9 @@ pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
     }
 }
 
-/// 聚焦独立日志窗口（若尚未打开则轻提示）。
+/// 打开或聚焦独立实时脱敏日志窗口。
 pub(crate) fn focus_log_window_or_toast(cx: &mut App) {
-    if let Some(handle) = cx.global::<AppState>().log_window {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-    } else {
-        AppState::push_toast(cx, ToastKind::Info, t!("nav.logs").to_string());
-    }
+    crate::pages::logs::open_or_focus_log_window(cx);
 }
 
 #[allow(clippy::too_many_arguments)]

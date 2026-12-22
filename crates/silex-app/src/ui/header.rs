@@ -190,15 +190,7 @@ fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoE
             })
         })
         .on_click(|_, _, cx| {
-            if let Some(handle) = cx.global::<AppState>().log_window {
-                let _ = handle.update(cx, |_, window, _| window.activate_window());
-            } else {
-                AppState::push_toast(
-                    cx,
-                    crate::state::ToastKind::Info,
-                    t!("nav.logs").to_string(),
-                );
-            }
+            crate::pages::logs::open_or_focus_log_window(cx);
         })
         .child(
             Icon::new(IconName::Terminal)
