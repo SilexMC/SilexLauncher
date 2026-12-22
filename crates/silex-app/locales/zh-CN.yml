@@ -265,6 +265,10 @@ settings:
   about_privacy_title: "凭据与隐私安全"
   about_privacy_desc: "所有账号令牌仅通过系统凭据管理器分片加密存储，绝不以明文落盘；游戏与诊断日志全程经 LogSanitizer 自动脱敏。"
   about_credits_title: "核心开源技术栈"
+  about_credit_gpui: "GPU 加速的纯 Rust 桌面 UI 框架"
+  about_credit_authkit: "纯 Rust Minecraft 认证协议引擎（MIT）"
+  about_credit_tokio: "Rust 异步运行时与 HTTP 客户端"
+  about_credit_keyring: "原生系统凭据库与编译期国际化"
   saved_toast: "设置已自动保存"
 
 logs:
@@ -296,3 +300,5 @@ errors:
   xsts_region_blocked: "当前账号所在地区暂不支持 Xbox Live 服务。"
   xsts_adult_verify: "该账号需要在 Xbox Live 完成成人身份核验后方可登录。"
   no_game_ownership: "该微软账号尚未拥有 Minecraft: Java Edition 或未创建游戏档案。"
+  runtime_unavailable: "后台异步运行时不可用，请重启启动器后重试。"
+  invalid_custom_java: "指定的 Java 可执行文件无效或无法读取"

@@ -4,8 +4,10 @@
 //! 内置 5,000 行有界环形缓冲区与 60 ms 批量节流合流，供主窗口与独立日志窗口共享。
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
-use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+use rust_i18n::t;
 use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessExitStatus, ProcessHandle};
 use tokio::sync::mpsc;
 
@@ -13,6 +15,7 @@ use crate::runtime::TokioRuntime;
 use crate::state::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, throttled_channel,
 };
+use crate::state::{AppState, ToastKind};
 
 /// 环形日志缓冲区默认最大保留行数。
 pub(crate) const MAX_LOG_LINES: usize = 5_000;
@@ -338,4 +341,47 @@ async fn pump_log_batches(
             break;
         }
     }
+}
+
+/// 将当前经 `LogSanitizer` 脱敏后的全部日志异步写入目标文件并发送结果 Toast。
+pub(crate) fn export_sanitized_logs_to_path(cx: &mut App, target_path: PathBuf) {
+    let content = cx
+        .global::<AppState>()
+        .logs
+        .read(cx)
+        .buffer
+        .export_plain_text();
+
+    let Some(write_task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || std::fs::write(&target_path, content)).await
+    }) else {
+        AppState::push_toast(
+            cx,
+            ToastKind::Error,
+            t!("errors.runtime_unavailable").to_string(),
+        );
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = write_task.await;
+        cx.update(|cx| match outcome {
+            Ok(Ok(Ok(()))) => {
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Success,
+                    t!("logs.exported_toast").to_string(),
+                );
+            }
+            Ok(Ok(Err(err))) => {
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Error,
+                    format!("{}: {err}", t!("logs.export_failed")),
+                );
+            }
+            _ => {}
+        });
+    })
+    .detach();
 }

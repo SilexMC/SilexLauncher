@@ -40,7 +40,7 @@
 | UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/specs/ui-design.md` |
 | 主题 Design Token、状态层与 60ms 节流桥接 | `silex-app` | 已验证 | 已实现 `theme/`（亮暗双模 + 8 强调色）、`state/`（子域实体 + 5,000 行日志环缓冲 + 60 ms 节流合流）并通过单测 |
 | 通用 UI 积木库、主壳层路由与双语字典体系 | `silex-app` | 已验证 | 已实现 `components/`（零业务耦合积木）、`ui/`（56px 一体化胶囊顶栏、Toast 栈、全局下载活动指示器与 4 路由主壳层）及 `zh-CN`/`en-US` 双语键集一致性校验 |
-| 首页双岛启动台与灵动状态岛 | `silex-app` | 规划中 | 待进入 Step 27 接入 `pages/home/` |
-| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 规划中 | 待进入 Step 28 接入 `pages/accounts/`；无独立账号全屏页，含 `⇄` 原地切号、UUID 一键复制与微软/Yggdrasil/离线弹窗 |
-| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 规划中 | 待进入 Step 29–30 接入 `pages/versions/` 与 `pages/downloads/` |
-| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 规划中 | 待进入 Step 31–32 接入 `pages/settings/` 与 `pages/logs/` |
+| 首页双岛启动台与灵动状态岛 | `silex-app` | 已验证 | 已实现 `pages/home/` 左 62% 纯净启动岛台、右 38% 快捷切卡与右下角滚轮轮替灵动状态岛，完整对接 `state/launch.rs` |
+| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 已验证 | 已实现 `pages/accounts/` 244px 账号浮层、`⇄` 原地切号、UUID 复制与微软 Device Code/PKCE、Yggdrasil（多角色）及离线弹窗 |
+| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 已验证 | 已实现 `pages/versions/` 磁贴网格与四标签详情（内容/世界/单版本设置覆写/导出），以及 `pages/downloads/` 清单筛选与 60 ms 节流并发任务队列 |
+| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 已验证 | 已实现 `pages/settings/` 7 项分区设置与 `config.toml` 原子落盘，以及 `pages/logs/` 独立 5,000 行虚拟滚动脱敏日志窗口；通过防腐体检站 #3 全量审计 |

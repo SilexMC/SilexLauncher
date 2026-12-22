@@ -126,102 +126,14 @@ fn render_main_view(
     keyring_unavailable: bool,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let uuid_full = active.profile_uuid.to_string();
-    let uuid_short = format_short_uuid(&uuid_full);
     let remove_id = active.record_id;
 
     div()
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(10.0))
-                .px(px(2.0))
-                .child(render_avatar(cx, 40.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens.text_strong)
-                                .overflow_hidden()
-                                .child(active.username.clone()),
-                        )
-                        .child(render_kind_badge(&active.kind)),
-                )
-                .child(
-                    div()
-                        .id("acct-pop-switch-btn")
-                        .size(px(28.0))
-                        .flex_shrink_0()
-                        .rounded(LayoutTokens::radius_xs())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(tokens.surface_item_hover))
-                        .on_click(|_, _, cx| {
-                            let accounts = cx.global::<AppState>().accounts.clone();
-                            accounts.update(cx, |s, cx| {
-                                s.set_menu_view(AccountMenuView::Switch, cx);
-                            });
-                        })
-                        .child(
-                            Icon::new(IconName::ArrowLeftRight)
-                                .size(px(14.0))
-                                .text_color(tokens.text_secondary),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .id("acct-pop-uuid-bar")
-                .w_full()
-                .px(px(10.0))
-                .py(px(7.0))
-                .rounded(LayoutTokens::radius_sm())
-                .bg(tokens.surface_item)
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .cursor_pointer()
-                .hover(move |s| {
-                    s.bg(tokens.surface_item_hover)
-                        .border_color(tokens.border_strong)
-                })
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(uuid_full.clone()));
-                    AppState::push_toast(
-                        cx,
-                        ToastKind::Success,
-                        t!("accounts.uuid_copied").to_string(),
-                    );
-                })
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_secondary)
-                        .child(format!("UUID: {uuid_short}")),
-                )
-                .child(
-                    Icon::new(IconName::Copy)
-                        .size(px(12.0))
-                        .text_color(tokens.text_muted),
-                ),
-        )
+        .child(render_main_header(cx, active))
+        .child(render_uuid_copy_bar(cx, &active.profile_uuid.to_string()))
         .when(keyring_unavailable, |col| {
             col.child(InlineHint::new(
                 Tone::Warning,
@@ -246,4 +158,99 @@ fn render_main_view(
             true,
             move |cx| account_actions::remove_account(cx, remove_id),
         ))
+}
+
+fn render_main_header(cx: &App, active: &AccountSummary) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(2.0))
+        .child(render_avatar(cx, 40.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .overflow_hidden()
+                        .child(active.username.clone()),
+                )
+                .child(render_kind_badge(&active.kind)),
+        )
+        .child(
+            div()
+                .id("acct-pop-switch-btn")
+                .size(px(28.0))
+                .flex_shrink_0()
+                .rounded(LayoutTokens::radius_xs())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(|_, _, cx| {
+                    let accounts = cx.global::<AppState>().accounts.clone();
+                    accounts.update(cx, |s, cx| {
+                        s.set_menu_view(AccountMenuView::Switch, cx);
+                    });
+                })
+                .child(
+                    Icon::new(IconName::ArrowLeftRight)
+                        .size(px(14.0))
+                        .text_color(tokens.text_secondary),
+                ),
+        )
+}
+
+fn render_uuid_copy_bar(cx: &App, uuid_full: &str) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let uuid_short = format_short_uuid(uuid_full);
+    let uuid_copy = uuid_full.to_owned();
+
+    div()
+        .id("acct-pop-uuid-bar")
+        .w_full()
+        .px(px(10.0))
+        .py(px(7.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_item)
+        .border_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(tokens.surface_item_hover)
+                .border_color(tokens.border_strong)
+        })
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(uuid_copy.clone()));
+            AppState::push_toast(
+                cx,
+                ToastKind::Success,
+                t!("accounts.uuid_copied").to_string(),
+            );
+        })
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.text_secondary)
+                .child(format!("UUID: {uuid_short}")),
+        )
+        .child(
+            Icon::new(IconName::Copy)
+                .size(px(12.0))
+                .text_color(tokens.text_muted),
+        )
 }

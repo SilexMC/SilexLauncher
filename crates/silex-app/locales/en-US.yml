@@ -265,6 +265,10 @@ settings:
   about_privacy_title: "Credentials & Privacy"
   about_privacy_desc: "Account tokens are stored exclusively in the OS Keyring with chunking and never written as plaintext. All game and diagnostic logs pass through LogSanitizer."
   about_credits_title: "Core Open-Source Stack"
+  about_credit_gpui: "GPU-accelerated pure Rust desktop UI framework"
+  about_credit_authkit: "Pure Rust Minecraft authentication engine (MIT)"
+  about_credit_tokio: "Async runtime & HTTP client for Rust"
+  about_credit_keyring: "Native OS Keyring & compile-time i18n"
   saved_toast: "Settings saved"
 
 logs:
@@ -296,3 +300,5 @@ errors:
   xsts_region_blocked: "Xbox Live is not available in your account region."
   xsts_adult_verify: "Adult verification on Xbox Live is required for this account."
   no_game_ownership: "This Microsoft account does not own Minecraft: Java Edition or has no profile."
+  runtime_unavailable: "Background async runtime is unavailable. Please restart SilexLauncher."
+  invalid_custom_java: "Invalid or unreadable Java executable"

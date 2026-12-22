@@ -39,47 +39,10 @@ enum ActivitySlide {
 /// 渲染右下角灵动状态岛。
 pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let app = cx.global::<AppState>();
-    let versions = app.versions.read(cx);
-    let downloads = app.downloads.read(cx);
-    let logs = app.logs.read(cx);
-
-    let active_inst = versions.active_instance();
-    let active_id = active_inst.map(|i| i.id.clone());
-    let active_name = active_id.clone().unwrap_or_default();
-    let alloc_mb = u64::from(
-        active_inst
-            .and_then(|i| i.config.max_memory_mb)
-            .unwrap_or(DEFAULT_MAX_MEMORY_MB),
-    );
-
-    let mut slides: Vec<ActivitySlide> = Vec::new();
-    if versions.launch_phase != LaunchPhase::Idle {
-        slides.push(ActivitySlide::Launch {
-            phase: versions.launch_phase,
-            progress: versions.launch_progress,
-            pid: logs.running_pid,
-            instance_name: active_name,
-        });
-    }
-    for task in &downloads.tasks {
-        if task.status == DownloadTaskStatus::Running {
-            slides.push(ActivitySlide::Download {
-                version: task.version.clone(),
-                ratio: task.progress_ratio(),
-                stage: task.stage,
-            });
-        }
-    }
-    slides.push(ActivitySlide::Memory {
-        alloc_mb,
-        active_instance_id: active_id,
-    });
-
+    let slides = collect_activity_slides(cx);
     let total = slides.len();
-    let active_idx = app.home_activity_index % total;
+    let active_idx = cx.global::<AppState>().home_activity_index % total;
     let slide = &slides[active_idx];
-
     let (title, meta) = slide_header(slide);
     let click_target = slide_click_action(slide);
 
@@ -111,54 +74,107 @@ pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
                 }
             }
         })
-        .on_click(move |_, _, cx| match &click_target {
-            SlideAction::Logs => focus_log_window_or_toast(cx),
-            SlideAction::DownloadTasks => {
-                let dl = cx.global::<AppState>().downloads.clone();
-                dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
-                AppState::set_route(cx, NavRoute::Downloads);
-            }
-            SlideAction::InstanceMemory(Some(id)) => {
-                let ver = cx.global::<AppState>().versions.clone();
-                ver.update(cx, |s, cx| s.open_detail(id.clone(), cx));
-                AppState::set_route(cx, NavRoute::Versions);
-            }
-            SlideAction::InstanceMemory(None) => {
-                AppState::set_route(cx, NavRoute::Settings);
-            }
-        })
+        .on_click(move |_, _, cx| dispatch_slide_click(&click_target, cx))
+        .child(render_island_header(cx, title, meta, total, active_idx))
+        .child(render_slide_body(cx, slide))
+}
+
+fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
+    let app = cx.global::<AppState>();
+    let versions = app.versions.read(cx);
+    let downloads = app.downloads.read(cx);
+    let logs = app.logs.read(cx);
+
+    let active_inst = versions.active_instance();
+    let active_id = active_inst.map(|i| i.id.clone());
+    let active_name = active_id.clone().unwrap_or_default();
+    let alloc_mb = u64::from(
+        active_inst
+            .and_then(|i| i.config.max_memory_mb)
+            .unwrap_or(DEFAULT_MAX_MEMORY_MB),
+    );
+
+    let mut slides = Vec::new();
+    if versions.launch_phase != LaunchPhase::Idle {
+        slides.push(ActivitySlide::Launch {
+            phase: versions.launch_phase,
+            progress: versions.launch_progress,
+            pid: logs.running_pid,
+            instance_name: active_name,
+        });
+    }
+    for task in &downloads.tasks {
+        if task.status == DownloadTaskStatus::Running {
+            slides.push(ActivitySlide::Download {
+                version: task.version.clone(),
+                ratio: task.progress_ratio(),
+                stage: task.stage,
+            });
+        }
+    }
+    slides.push(ActivitySlide::Memory {
+        alloc_mb,
+        active_instance_id: active_id,
+    });
+    slides
+}
+
+fn dispatch_slide_click(target: &SlideAction, cx: &mut App) {
+    match target {
+        SlideAction::Logs => focus_log_window_or_toast(cx),
+        SlideAction::DownloadTasks => {
+            let dl = cx.global::<AppState>().downloads.clone();
+            dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
+            AppState::set_route(cx, NavRoute::Downloads);
+        }
+        SlideAction::InstanceMemory(Some(id)) => {
+            let ver = cx.global::<AppState>().versions.clone();
+            ver.update(cx, |s, cx| s.open_detail(id.clone(), cx));
+            AppState::set_route(cx, NavRoute::Versions);
+        }
+        SlideAction::InstanceMemory(None) => {
+            AppState::set_route(cx, NavRoute::Settings);
+        }
+    }
+}
+
+fn render_island_header(
+    cx: &App,
+    title: String,
+    meta: String,
+    total: usize,
+    active_idx: usize,
+) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .gap(px(8.0))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens.text_strong)
-                                .child(title),
-                        )
-                        .when(total > 1, |row| {
-                            row.child(render_dots(cx, total, active_idx))
-                        }),
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .child(title),
                 )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_muted)
-                        .child(meta),
-                ),
+                .when(total > 1, |row| {
+                    row.child(render_dots(cx, total, active_idx))
+                }),
         )
-        .child(render_slide_body(cx, slide))
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.text_muted)
+                .child(meta),
+        )
 }
 
 #[derive(Clone)]
@@ -245,120 +261,131 @@ fn render_slide_body(cx: &App, slide: &ActivitySlide) -> impl IntoElement {
             progress,
             instance_name,
             ..
-        } => {
-            let is_running = *phase == LaunchPhase::Running;
-            let status_text = match phase {
-                LaunchPhase::Auth => t!("home.stage_auth").to_string(),
-                LaunchPhase::Java => t!("home.stage_java").to_string(),
-                LaunchPhase::Natives => t!("home.stage_natives").to_string(),
-                LaunchPhase::Running => format!("{} {}", instance_name, t!("home.running")),
-                LaunchPhase::Idle => String::new(),
-            };
-            let action_label = if is_running {
-                t!("home.stop_short").to_string()
-            } else {
-                t!("common.cancel").to_string()
-            };
-
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(ProgressBar::new(*progress).tone(if is_running {
-                    ProgressTone::Success
-                } else {
-                    ProgressTone::Accent
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(if is_running {
-                                    tokens.status_success
-                                } else {
-                                    tokens.text_secondary
-                                })
-                                .child(status_text),
-                        )
-                        .child(
-                            div()
-                                .id("home-activity-cancel-launch")
-                                .px(px(6.0))
-                                .py(px(2.0))
-                                .rounded(LayoutTokens::radius_xs())
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.status_danger)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(tokens.status_danger_bg))
-                                .on_click(|_, _, cx| {
-                                    cx.stop_propagation();
-                                    cancel_or_kill_launch(cx);
-                                })
-                                .child(action_label),
-                        ),
-                )
-        }
+        } => render_launch_slide(*phase, *progress, instance_name, tokens).into_any_element(),
         ActivitySlide::Download { ratio, stage, .. } => {
-            let stage_label = match stage {
-                DownloadTaskStage::FetchingManifest => t!("downloads.latest").to_string(),
-                DownloadTaskStage::Metadata | DownloadTaskStage::AssetIndex => {
-                    t!("common.loading").to_string()
-                }
-                DownloadTaskStage::DownloadingFiles => {
-                    t!("downloads.downloading_short").to_string()
-                }
-                DownloadTaskStage::Completed => t!("downloads.installed").to_string(),
-            };
+            render_download_slide(*ratio, *stage, tokens).into_any_element()
+        }
+        ActivitySlide::Memory { alloc_mb, .. } => render_memory_slide(*alloc_mb).into_any_element(),
+    }
+}
+
+fn render_launch_slide(
+    phase: LaunchPhase,
+    progress: f32,
+    instance_name: &str,
+    tokens: crate::theme::ThemeTokens,
+) -> impl IntoElement {
+    let is_running = phase == LaunchPhase::Running;
+    let status_text = match phase {
+        LaunchPhase::Auth => t!("home.stage_auth").to_string(),
+        LaunchPhase::Java => t!("home.stage_java").to_string(),
+        LaunchPhase::Natives => t!("home.stage_natives").to_string(),
+        LaunchPhase::Running => format!("{} {}", instance_name, t!("home.running")),
+        LaunchPhase::Idle => String::new(),
+    };
+    let action_label = if is_running {
+        t!("home.stop_short").to_string()
+    } else {
+        t!("common.cancel").to_string()
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(ProgressBar::new(progress).tone(if is_running {
+            ProgressTone::Success
+        } else {
+            ProgressTone::Accent
+        }))
+        .child(
             div()
                 .flex()
-                .flex_col()
+                .flex_row()
+                .items_center()
+                .justify_between()
                 .gap(px(8.0))
-                .child(ProgressBar::new(*ratio).tone(ProgressTone::Accent))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
                         .text_size(px(11.5))
-                        .child(div().text_color(tokens.text_secondary).child(stage_label))
-                        .child(
-                            div()
-                                .text_color(tokens.accent)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(t!("home.view_detail").to_string()),
-                        ),
+                        .text_color(if is_running {
+                            tokens.status_success
+                        } else {
+                            tokens.text_secondary
+                        })
+                        .child(status_text),
                 )
-        }
-        ActivitySlide::Memory { alloc_mb, .. } => {
-            let total_mb = 16_384_u64.max(alloc_mb.saturating_mul(2));
-            let sys_used_mb = total_mb / 3;
-            let free_mb = total_mb
-                .saturating_sub(sys_used_mb)
-                .saturating_sub(*alloc_mb);
-            let segments = MemorySegments::from_mb(total_mb, sys_used_mb, *alloc_mb);
+                .child(
+                    div()
+                        .id("home-activity-cancel-launch")
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(LayoutTokens::radius_xs())
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.status_danger)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(tokens.status_danger_bg))
+                        .on_click(|_, _, cx| {
+                            cx.stop_propagation();
+                            cancel_or_kill_launch(cx);
+                        })
+                        .child(action_label),
+                ),
+        )
+}
 
-            div().child(MemoryBar::new(
-                segments,
-                format!(
-                    "{} {:.1} GB",
-                    t!("home.mem_system"),
-                    sys_used_mb as f32 / 1024.0
-                ),
-                format!(
-                    "{} {:.1} GB",
-                    t!("home.mem_game"),
-                    *alloc_mb as f32 / 1024.0
-                ),
-                format!("{} {:.1} GB", t!("home.mem_free"), free_mb as f32 / 1024.0),
-            ))
+fn render_download_slide(
+    ratio: f32,
+    stage: DownloadTaskStage,
+    tokens: crate::theme::ThemeTokens,
+) -> impl IntoElement {
+    let stage_label = match stage {
+        DownloadTaskStage::FetchingManifest => t!("downloads.latest").to_string(),
+        DownloadTaskStage::Metadata | DownloadTaskStage::AssetIndex => {
+            t!("common.loading").to_string()
         }
-    }
+        DownloadTaskStage::DownloadingFiles => t!("downloads.downloading_short").to_string(),
+        DownloadTaskStage::Completed => t!("downloads.installed").to_string(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(ProgressBar::new(ratio).tone(ProgressTone::Accent))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .text_size(px(11.5))
+                .child(div().text_color(tokens.text_secondary).child(stage_label))
+                .child(
+                    div()
+                        .text_color(tokens.accent)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("home.view_detail").to_string()),
+                ),
+        )
+}
+
+fn render_memory_slide(alloc_mb: u64) -> impl IntoElement {
+    let total_mb = 16_384_u64.max(alloc_mb.saturating_mul(2));
+    let sys_used_mb = total_mb / 3;
+    let free_mb = total_mb
+        .saturating_sub(sys_used_mb)
+        .saturating_sub(alloc_mb);
+    let segments = MemorySegments::from_mb(total_mb, sys_used_mb, alloc_mb);
+
+    div().child(MemoryBar::new(
+        segments,
+        format!(
+            "{} {:.1} GB",
+            t!("home.mem_system"),
+            sys_used_mb as f32 / 1024.0
+        ),
+        format!("{} {:.1} GB", t!("home.mem_game"), alloc_mb as f32 / 1024.0),
+        format!("{} {:.1} GB", t!("home.mem_free"), free_mb as f32 / 1024.0),
+    ))
 }

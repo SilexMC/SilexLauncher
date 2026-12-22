@@ -11,7 +11,7 @@ use rust_i18n::t;
 use silex_core::instance::InstanceSummary;
 
 use crate::components::{InlineHint, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone};
-use crate::pages::versions::{VersionsPage, content_worlds, settings_tab};
+use crate::pages::versions::{VersionsPage, content_tab, settings_tab, worlds_tab};
 use crate::state::launch as launch_actions;
 use crate::state::{AppState, InstanceDetailTab, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -54,10 +54,8 @@ pub(crate) fn render_instance_detail(
     ]);
 
     let body = match tab {
-        InstanceDetailTab::Content => {
-            content_worlds::render_content_tab(inst, cx).into_any_element()
-        }
-        InstanceDetailTab::Worlds => content_worlds::render_worlds_tab(inst, cx).into_any_element(),
+        InstanceDetailTab::Content => content_tab::render_content_tab(inst, cx).into_any_element(),
+        InstanceDetailTab::Worlds => worlds_tab::render_worlds_tab(inst, cx).into_any_element(),
         InstanceDetailTab::Settings => {
             settings_tab::render_settings_tab(page, inst, cx).into_any_element()
         }
@@ -83,11 +81,6 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
     let tokens = SilexTheme::tokens(cx);
     let game_dir = inst.game_dir.clone();
     let launch_id = inst.id.clone();
-    let iso_label = if inst.isolated {
-        t!("home.isolated_badge").to_string()
-    } else {
-        t!("home.shared_badge").to_string()
-    };
 
     div()
         .w_full()
@@ -101,87 +94,7 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
         .items_center()
         .justify_between()
         .gap(px(14.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .id("inst-detail-back")
-                        .size(px(34.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_item)
-                        .border_1()
-                        .border_color(tokens.border_subtle)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(tokens.surface_item_hover))
-                        .on_click(|_, _, cx| {
-                            let v = cx.global::<AppState>().versions.clone();
-                            v.update(cx, |s, cx| s.close_detail(cx));
-                        })
-                        .child(
-                            Icon::new(IconName::ArrowLeft)
-                                .size(px(15.0))
-                                .text_color(tokens.text_primary),
-                        ),
-                )
-                .child(
-                    div()
-                        .size(px(44.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.accent_soft)
-                        .border_1()
-                        .border_color(tokens.border_subtle)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            Icon::new(IconName::Box)
-                                .size(px(22.0))
-                                .text_color(tokens.accent),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .text_size(px(17.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(tokens.text_strong)
-                                        .child(inst.id.clone()),
-                                )
-                                .child(StatusBadge::new(iso_label).tone(if inst.isolated {
-                                    Tone::Accent
-                                } else {
-                                    Tone::Neutral
-                                })),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.text_muted)
-                                .child(format!(
-                                    "Java {} · {}",
-                                    inst.required_java_major,
-                                    inst.game_dir.display()
-                                )),
-                        ),
-                ),
-        )
+        .child(render_detail_hero_identity(inst, tokens))
         .child(
             div()
                 .flex()
@@ -206,6 +119,97 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
                             AppState::set_route(cx, NavRoute::Home);
                             launch_actions::start_launch(cx);
                         }),
+                ),
+        )
+}
+
+fn render_detail_hero_identity(
+    inst: &InstanceSummary,
+    tokens: crate::theme::ThemeTokens,
+) -> impl IntoElement {
+    let iso_label = if inst.isolated {
+        t!("home.isolated_badge").to_string()
+    } else {
+        t!("home.shared_badge").to_string()
+    };
+
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .child(
+            div()
+                .id("inst-detail-back")
+                .size(px(34.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(|_, _, cx| {
+                    let v = cx.global::<AppState>().versions.clone();
+                    v.update(cx, |s, cx| s.close_detail(cx));
+                })
+                .child(
+                    Icon::new(IconName::ArrowLeft)
+                        .size(px(15.0))
+                        .text_color(tokens.text_primary),
+                ),
+        )
+        .child(
+            div()
+                .size(px(44.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.accent_soft)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Box)
+                        .size(px(22.0))
+                        .text_color(tokens.accent),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(17.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens.text_strong)
+                                .child(inst.id.clone()),
+                        )
+                        .child(StatusBadge::new(iso_label).tone(if inst.isolated {
+                            Tone::Accent
+                        } else {
+                            Tone::Neutral
+                        })),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_muted)
+                        .child(format!(
+                            "Java {} · {}",
+                            inst.required_java_major,
+                            inst.game_dir.display()
+                        )),
                 ),
         )
 }

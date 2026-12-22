@@ -97,23 +97,8 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
         })
 }
 
-fn render_task_card(
-    idx: usize,
-    task: DownloadTaskItem,
-    tokens: ThemeTokens,
-) -> impl IntoElement + use<> {
-    let ratio = task.progress_ratio();
-    let pct = (ratio * 100.0).round() as u32;
-    let remaining = task.remaining_files();
-    let stage_text = match task.stage {
-        DownloadTaskStage::FetchingManifest => t!("downloads.stage_manifest").to_string(),
-        DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
-        DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
-        DownloadTaskStage::DownloadingFiles => t!("downloads.stage_files").to_string(),
-        DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
-    };
-
-    let (status_label, badge_tone, bar_tone) = match task.status {
+fn task_status_visuals(task: &DownloadTaskItem, pct: u32) -> (String, Tone, ProgressTone) {
+    match task.status {
         DownloadTaskStatus::Running => (
             format!(
                 "{pct}% · {}",
@@ -137,10 +122,50 @@ fn render_task_card(
             Tone::Danger,
             ProgressTone::Warning,
         ),
-    };
+    }
+}
 
+fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement + use<> {
     let cancel_id = task.id.clone();
     let retry_ver = task.version.clone();
+    match task.status {
+        DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
+            .label(t!("downloads.cancel_task").to_string())
+            .on_click(move |_, _, cx| {
+                let dl = cx.global::<AppState>().downloads.clone();
+                dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
+            })
+            .into_any_element(),
+        DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled => {
+            Button::new(("dl-task-retry", idx))
+                .primary()
+                .label(t!("common.retry").to_string())
+                .on_click(move |_, _, cx| {
+                    download_actions::start_vanilla_install(cx, retry_ver.clone());
+                })
+                .into_any_element()
+        }
+        DownloadTaskStatus::Completed => div().into_any_element(),
+    }
+}
+
+fn render_task_card(
+    idx: usize,
+    task: DownloadTaskItem,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let ratio = task.progress_ratio();
+    let pct = (ratio * 100.0).round() as u32;
+    let remaining = task.remaining_files();
+    let stage_text = match task.stage {
+        DownloadTaskStage::FetchingManifest => t!("downloads.stage_manifest").to_string(),
+        DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
+        DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
+        DownloadTaskStage::DownloadingFiles => t!("downloads.stage_files").to_string(),
+        DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
+    };
+    let (status_label, badge_tone, bar_tone) = task_status_visuals(&task, pct);
+    let action_btn = render_task_action(idx, &task);
 
     div()
         .id(("dl-task-card", idx))
@@ -175,25 +200,7 @@ fn render_task_card(
                         )
                         .child(StatusBadge::new(status_label).tone(badge_tone)),
                 )
-                .child(match task.status {
-                    DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
-                        .label(t!("downloads.cancel_task").to_string())
-                        .on_click(move |_, _, cx| {
-                            let dl = cx.global::<AppState>().downloads.clone();
-                            dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
-                        })
-                        .into_any_element(),
-                    DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled => {
-                        Button::new(("dl-task-retry", idx))
-                            .primary()
-                            .label(t!("common.retry").to_string())
-                            .on_click(move |_, _, cx| {
-                                download_actions::start_vanilla_install(cx, retry_ver.clone());
-                            })
-                            .into_any_element()
-                    }
-                    DownloadTaskStatus::Completed => div().into_any_element(),
-                }),
+                .child(action_btn),
         )
         .child(ProgressBar::new(ratio).tone(bar_tone).height(6.0))
         .child(

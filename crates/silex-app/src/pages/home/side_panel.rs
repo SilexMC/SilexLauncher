@@ -134,102 +134,121 @@ fn render_instance_list(
             .iter()
             .enumerate()
             .map(|(idx, (id, java_major, isolated))| {
-                let is_active = active_id == Some(id.as_str());
-                let select_id = id.clone();
-                let meta = format!(
-                    "Java {} · {}",
-                    java_major,
-                    if *isolated {
-                        t!("home.isolated_badge")
-                    } else {
-                        t!("home.shared_badge")
-                    }
-                );
-
-                div()
-                    .id(("home-quick-inst", idx))
-                    .w_full()
-                    .px(px(12.0))
-                    .py(px(10.0))
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(if is_active {
-                        tokens.accent
-                    } else {
-                        tokens.border_subtle
-                    })
-                    .bg(if is_active {
-                        tokens.accent_soft
-                    } else {
-                        tokens.surface_item
-                    })
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(12.0))
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        s.bg(if is_active {
-                            tokens.accent_soft
-                        } else {
-                            tokens.surface_item_hover
-                        })
-                        .border_color(if is_active {
-                            tokens.accent
-                        } else {
-                            tokens.border_strong
-                        })
-                    })
-                    .on_click(move |_, _, cx| {
-                        let versions = cx.global::<AppState>().versions.clone();
-                        versions.update(cx, |state, cx| {
-                            state.select_instance(select_id.clone(), cx);
-                        });
-                    })
-                    .child(
-                        div()
-                            .size(px(34.0))
-                            .flex_shrink_0()
-                            .rounded(LayoutTokens::radius_sm())
-                            .bg(if is_active {
-                                tokens.surface_card
-                            } else {
-                                tokens.surface_card_elevated
-                            })
-                            .border_1()
-                            .border_color(tokens.border_subtle)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(Icon::new(IconName::Box).size(px(16.0)).text_color(
-                                if is_active {
-                                    tokens.accent
-                                } else {
-                                    tokens.text_secondary
-                                },
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(tokens.text_strong)
-                                    .child(id.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(tokens.text_muted)
-                                    .child(meta),
-                            ),
-                    )
+                render_instance_row(
+                    idx,
+                    id,
+                    *java_major,
+                    *isolated,
+                    active_id == Some(id.as_str()),
+                    tokens,
+                )
             }),
     )
+}
+
+fn render_instance_row(
+    idx: usize,
+    id: &str,
+    java_major: u32,
+    isolated: bool,
+    is_active: bool,
+    tokens: crate::theme::ThemeTokens,
+) -> impl IntoElement {
+    let select_id = id.to_owned();
+    let meta = format!(
+        "Java {} · {}",
+        java_major,
+        if isolated {
+            t!("home.isolated_badge")
+        } else {
+            t!("home.shared_badge")
+        }
+    );
+
+    div()
+        .id(("home-quick-inst", idx))
+        .w_full()
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(if is_active {
+            tokens.accent
+        } else {
+            tokens.border_subtle
+        })
+        .bg(if is_active {
+            tokens.accent_soft
+        } else {
+            tokens.surface_item
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(if is_active {
+                tokens.accent_soft
+            } else {
+                tokens.surface_item_hover
+            })
+            .border_color(if is_active {
+                tokens.accent
+            } else {
+                tokens.border_strong
+            })
+        })
+        .on_click(move |_, _, cx| {
+            let versions = cx.global::<AppState>().versions.clone();
+            versions.update(cx, |state, cx| {
+                state.select_instance(select_id.clone(), cx);
+            });
+        })
+        .child(
+            div()
+                .size(px(34.0))
+                .flex_shrink_0()
+                .rounded(LayoutTokens::radius_sm())
+                .bg(if is_active {
+                    tokens.surface_card
+                } else {
+                    tokens.surface_card_elevated
+                })
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Box)
+                        .size(px(16.0))
+                        .text_color(if is_active {
+                            tokens.accent
+                        } else {
+                            tokens.text_secondary
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(id.to_owned()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_muted)
+                        .child(meta),
+                ),
+        )
 }

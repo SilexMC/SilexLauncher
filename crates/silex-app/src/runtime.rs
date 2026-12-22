@@ -85,6 +85,7 @@ pub(crate) struct AbortOnDrop<T> {
 }
 
 impl<T> AbortOnDrop<T> {
+    /// 构造受 Drop 自动取消保护的 Tokio 任务句柄包装器。
     pub(crate) fn new(handle: JoinHandle<T>) -> Self {
         Self {
             handle: Some(handle),

@@ -352,10 +352,7 @@ fn resolve_java(
 ) -> silex_core::Result<JavaInstallation> {
     if let Some(explicit) = instance.java_path.as_deref() {
         let java = inspect_java_executable(explicit).ok_or_else(|| CoreError::InvalidConfig {
-            detail: format!(
-                "invalid or unreadable java executable: {}",
-                explicit.display()
-            ),
+            detail: format!("invalid_java_path:{}", explicit.display()),
         })?;
         java.ensure_compatible_with(required_major)?;
         return Ok(java);
@@ -389,6 +386,13 @@ pub(crate) fn localize_core_error(err: &CoreError) -> String {
         }
         CoreError::Mirror { .. } | CoreError::DownloadFailed { .. } => {
             t!("errors.network_failed").to_string()
+        }
+        CoreError::InvalidConfig { detail } => {
+            if let Some(path) = detail.strip_prefix("invalid_java_path:") {
+                format!("{}: {path}", t!("errors.invalid_custom_java"))
+            } else {
+                format!("{}: {}", t!("home.launch_failed"), err)
+            }
         }
         _ => format!("{}: {}", t!("home.launch_failed"), err),
     }

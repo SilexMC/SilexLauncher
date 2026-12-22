@@ -134,7 +134,7 @@ pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
             .await
     }) else {
         downloads.update(cx, |s, cx| {
-            s.fail_task(&task_id, "Tokio runtime unavailable", cx);
+            s.fail_task(&task_id, t!("errors.runtime_unavailable").as_ref(), cx);
         });
         return;
     };

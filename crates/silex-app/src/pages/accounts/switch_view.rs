@@ -83,66 +83,7 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
                 .max_h(px(220.0))
                 .overflow_y_scroll()
                 .children(accounts.iter().enumerate().map(|(idx, acc)| {
-                    let is_active = active_id == Some(acc.record_id);
-                    let target_id = acc.record_id;
-                    div()
-                        .id(("acct-switch-row", idx))
-                        .w_full()
-                        .px(px(8.0))
-                        .py(px(7.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(if is_active {
-                            tokens.accent_soft
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .cursor_pointer()
-                        .hover(move |s| {
-                            s.bg(if is_active {
-                                tokens.accent_soft
-                            } else {
-                                tokens.surface_item_hover
-                            })
-                        })
-                        .on_click(move |_, _, cx| {
-                            if !is_active {
-                                account_actions::select_active_account(cx, target_id);
-                            } else {
-                                let acct = cx.global::<AppState>().accounts.clone();
-                                acct.update(cx, |s, cx| {
-                                    s.set_menu_view(AccountMenuView::Main, cx);
-                                });
-                            }
-                        })
-                        .child(render_avatar(cx, 28.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .text_size(px(12.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(tokens.text_strong)
-                                        .overflow_hidden()
-                                        .child(acc.username.clone()),
-                                )
-                                .child(render_kind_badge(&acc.kind)),
-                        )
-                        .when(is_active, |row| {
-                            row.child(
-                                Icon::new(IconName::Check)
-                                    .size(px(14.0))
-                                    .text_color(tokens.accent),
-                            )
-                        })
+                    render_switch_account_row(cx, idx, acc, active_id == Some(acc.record_id))
                 })),
         )
         .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
@@ -157,6 +98,75 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
                 acct.update(cx, |s, cx| s.open_add_modal(AddAccountTab::Microsoft, cx));
             },
         ))
+}
+
+fn render_switch_account_row(
+    cx: &App,
+    idx: usize,
+    acc: &AccountSummary,
+    is_active: bool,
+) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let target_id = acc.record_id;
+
+    div()
+        .id(("acct-switch-row", idx))
+        .w_full()
+        .px(px(8.0))
+        .py(px(7.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(if is_active {
+            tokens.accent_soft
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(if is_active {
+                tokens.accent_soft
+            } else {
+                tokens.surface_item_hover
+            })
+        })
+        .on_click(move |_, _, cx| {
+            if !is_active {
+                account_actions::select_active_account(cx, target_id);
+            } else {
+                let acct = cx.global::<AppState>().accounts.clone();
+                acct.update(cx, |s, cx| {
+                    s.set_menu_view(AccountMenuView::Main, cx);
+                });
+            }
+        })
+        .child(render_avatar(cx, 28.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .overflow_hidden()
+                        .child(acc.username.clone()),
+                )
+                .child(render_kind_badge(&acc.kind)),
+        )
+        .when(is_active, |row| {
+            row.child(
+                Icon::new(IconName::Check)
+                    .size(px(14.0))
+                    .text_color(tokens.accent),
+            )
+        })
 }
 
 /// 渲染方形圆角玩家头像占位容器。

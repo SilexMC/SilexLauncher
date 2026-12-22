@@ -3,10 +3,11 @@
 //! 严格对照冻结原型 `DesignPrototype/src/pages/versions.ts` 与 `docs/specs/ui-design.md` 实现，
 //! 所有文本输入使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME。
 
-mod content_worlds;
+mod content_tab;
 mod detail;
 mod grid;
 mod settings_tab;
+mod worlds_tab;
 
 use std::path::PathBuf;
 

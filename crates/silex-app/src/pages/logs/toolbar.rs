@@ -11,10 +11,10 @@ use rust_i18n::t;
 use silex_core::launch::GameLogLevel;
 
 use crate::pages::logs::LogWindow;
-use crate::runtime::TokioRuntime;
 use crate::state::launch::cancel_or_kill_launch;
+use crate::state::logs::export_sanitized_logs_to_path;
 use crate::state::{AppState, LaunchPhase, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染日志窗口顶部过滤与操作工具栏。
 pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -> impl IntoElement {
@@ -30,6 +30,33 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
         )
     };
 
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .px(px(12.0))
+        .py(px(8.0))
+        .bg(tokens.bg_canvas)
+        .border_b_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_wrap()
+        .gap(px(8.0))
+        .child(render_level_filters(active_level, tokens))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(140.0))
+                .child(Input::new(&win.search_input)),
+        )
+        .child(render_toolbar_actions(auto_scroll, is_running, tokens))
+}
+
+fn render_level_filters(
+    active_level: Option<GameLogLevel>,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
     let levels = [
         ("log-lvl-all", None, t!("logs.level_all").to_string()),
         (
@@ -50,18 +77,10 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
     ];
 
     div()
-        .w_full()
-        .flex_shrink_0()
-        .px(px(12.0))
-        .py(px(8.0))
-        .bg(tokens.bg_canvas)
-        .border_b_1()
-        .border_color(tokens.border_subtle)
         .flex()
         .flex_row()
         .items_center()
-        .flex_wrap()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .children(levels.into_iter().map(|(id, lvl, label)| {
             let active = active_level == lvl;
             div()
@@ -100,12 +119,18 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
                 })
                 .child(label)
         }))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(140.0))
-                .child(Input::new(&win.search_input)),
-        )
+}
+
+fn render_toolbar_actions(
+    auto_scroll: bool,
+    is_running: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
         .child(
             div()
                 .id("log-auto-scroll")
@@ -209,47 +234,20 @@ fn copy_sanitized_logs(cx: &mut App) {
     AppState::push_toast(cx, ToastKind::Success, t!("logs.copied_toast").to_string());
 }
 
-/// 通过系统文件保存对话框异步导出脱敏日志文件。
+/// 通过系统文件保存对话框选择路径并委托状态层异步导出脱敏日志。
 fn export_sanitized_logs(cx: &mut App) {
-    let (content, default_dir) = {
+    let default_dir = {
         let app = cx.global::<AppState>();
-        let text = app.logs.read(cx).buffer.export_plain_text();
-        let dir = app
-            .paths
+        app.paths
             .as_ref()
             .map(|p| p.data_dir.clone())
-            .unwrap_or_else(|| app.config.minecraft_dir.clone());
-        (text, dir)
+            .unwrap_or_else(|| app.config.minecraft_dir.clone())
     };
 
     let receiver = cx.prompt_for_new_path(&default_dir, Some("silex-sanitized.log"));
     cx.spawn(async move |cx: &mut AsyncApp| {
         if let Ok(Ok(Some(target_path))) = receiver.await {
-            let write_task = cx.update(|cx| {
-                TokioRuntime::spawn(cx, async move {
-                    tokio::task::spawn_blocking(move || std::fs::write(&target_path, content)).await
-                })
-            });
-            if let Some(task) = write_task {
-                let outcome = task.await;
-                cx.update(|cx| match outcome {
-                    Ok(Ok(Ok(()))) => {
-                        AppState::push_toast(
-                            cx,
-                            ToastKind::Success,
-                            t!("logs.exported_toast").to_string(),
-                        );
-                    }
-                    Ok(Ok(Err(err))) => {
-                        AppState::push_toast(
-                            cx,
-                            ToastKind::Error,
-                            format!("{}: {err}", t!("logs.export_failed")),
-                        );
-                    }
-                    _ => {}
-                });
-            }
+            cx.update(|cx| export_sanitized_logs_to_path(cx, target_path));
         }
     })
     .detach();

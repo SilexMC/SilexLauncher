@@ -77,94 +77,10 @@ impl AddAccountModal {
                 t!("accounts.ms_hint").to_string(),
             ))
             .when_some(device_code, |col, dc| {
-                let copy_code = dc.user_code.clone();
-                let open_uri = dc.verification_uri.clone();
-                col.child(
-                    div()
-                        .p(px(12.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_item)
-                        .border_1()
-                        .border_color(tokens.accent)
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(10.0))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.0))
-                                        .child(
-                                            div()
-                                                .text_size(px(18.0))
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(tokens.text_strong)
-                                                .child(dc.user_code),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(11.5))
-                                                .text_color(tokens.text_secondary)
-                                                .child(dc.verification_uri),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("acct-ms-copy-open")
-                                        .primary()
-                                        .label(t!("accounts.ms_copy_open").to_string())
-                                        .on_click(move |_, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                copy_code.clone(),
-                                            ));
-                                            account_actions::open_url(&open_uri);
-                                            AppState::push_toast(
-                                                cx,
-                                                ToastKind::Success,
-                                                t!("common.copied").to_string(),
-                                            );
-                                        }),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.accent)
-                                .child(dc.step_label),
-                        ),
-                )
+                col.child(render_device_code_card(dc, tokens))
             })
             .when_some(pkce_url, |col, url| {
-                col.child(
-                    div()
-                        .p(px(12.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_item)
-                        .border_1()
-                        .border_color(tokens.border_strong)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(tokens.text_primary)
-                                .child(t!("accounts.ms_pkce_waiting").to_string()),
-                        )
-                        .child(
-                            Button::new("acct-ms-reopen-pkce")
-                                .label(t!("accounts.ms_open_browser").to_string())
-                                .on_click(move |_, _, _| account_actions::open_url(&url)),
-                        ),
-                )
+                col.child(render_pkce_waiting_card(url, tokens))
             })
             .when(!busy, |col| {
                 col.child(
@@ -379,4 +295,93 @@ impl Render for AddAccountModal {
 
         dialog.into_any_element()
     }
+}
+
+fn render_device_code_card(
+    dc: DeviceCodeState,
+    tokens: crate::theme::ThemeTokens,
+) -> impl IntoElement {
+    let copy_code = dc.user_code.clone();
+    let open_uri = dc.verification_uri.clone();
+    div()
+        .p(px(12.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_item)
+        .border_1()
+        .border_color(tokens.accent)
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens.text_strong)
+                                .child(dc.user_code),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(tokens.text_secondary)
+                                .child(dc.verification_uri),
+                        ),
+                )
+                .child(
+                    Button::new("acct-ms-copy-open")
+                        .primary()
+                        .label(t!("accounts.ms_copy_open").to_string())
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_code.clone()));
+                            account_actions::open_url(&open_uri);
+                            AppState::push_toast(
+                                cx,
+                                ToastKind::Success,
+                                t!("common.copied").to_string(),
+                            );
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.accent)
+                .child(dc.step_label),
+        )
+}
+
+fn render_pkce_waiting_card(url: String, tokens: crate::theme::ThemeTokens) -> impl IntoElement {
+    div()
+        .p(px(12.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_item)
+        .border_1()
+        .border_color(tokens.border_strong)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .text_color(tokens.text_primary)
+                .child(t!("accounts.ms_pkce_waiting").to_string()),
+        )
+        .child(
+            Button::new("acct-ms-reopen-pkce")
+                .label(t!("accounts.ms_open_browser").to_string())
+                .on_click(move |_, _, _| account_actions::open_url(&url)),
+        )
 }

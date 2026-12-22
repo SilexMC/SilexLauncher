@@ -294,6 +294,7 @@ pub(crate) fn localize_auth_error(err: &CoreError) -> String {
     }
 }
 
+/// 获取全局账号状态实体与核心认证服务句柄。
 pub(crate) fn account_handles(
     cx: &App,
 ) -> Option<(Entity<AccountStoreState>, Arc<Mutex<AccountService>>)> {
@@ -301,11 +302,13 @@ pub(crate) fn account_handles(
     Some((app.accounts.clone(), app.account_service.clone()?))
 }
 
+/// 从持久化索引与凭据库构造账号状态快照。
 pub(crate) fn snapshot_from_service(svc: &AccountService) -> silex_core::Result<AccountSnapshot> {
     let index = svc.load_index()?.index;
     Ok((index.accounts, index.active_account_id, svc.vault_mode()))
 }
 
+/// 统一处理异步登录任务终态并刷新账号列表与提示。
 pub(crate) fn finish_login_result(
     result: std::result::Result<
         silex_core::Result<(String, AccountSnapshot)>,

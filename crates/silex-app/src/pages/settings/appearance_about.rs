@@ -120,15 +120,21 @@ pub(crate) fn render_theme_section(cx: &mut Context<SettingsPage>) -> impl IntoE
 pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let credits = [
-        ("GPUI / gpui-kit", "GPU-accelerated Rust UI framework"),
+        (
+            "GPUI / gpui-kit",
+            t!("settings.about_credit_gpui").to_string(),
+        ),
         (
             "mc-authkit",
-            "Pure Rust Minecraft authentication engine (MIT)",
+            t!("settings.about_credit_authkit").to_string(),
         ),
-        ("Tokio & Reqwest", "Async runtime & HTTP client for Rust"),
+        (
+            "Tokio & Reqwest",
+            t!("settings.about_credit_tokio").to_string(),
+        ),
         (
             "keyring & rust-i18n",
-            "Native OS Keyring & compile-time i18n",
+            t!("settings.about_credit_keyring").to_string(),
         ),
     ];
 
