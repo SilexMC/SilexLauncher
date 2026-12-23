@@ -55,37 +55,18 @@ pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap(px(12.0))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .child(render_brand_area(cx))
-                .child(drag_spacer()),
-        )
+        .child(render_brand_area(cx))
+        .child(drag_spacer())
         .child(render_center_nav(active_route))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_end()
-                .child(drag_spacer())
-                .child(render_right_controls(
-                    cx,
-                    log_open,
-                    game_running,
-                    account_menu_open,
-                    account_seed,
-                    account_name,
-                )),
-        )
+        .child(drag_spacer())
+        .child(render_right_controls(
+            cx,
+            log_open,
+            game_running,
+            account_menu_open,
+            account_seed,
+            account_name,
+        ))
 }
 
 fn render_brand_area(cx: &App) -> impl IntoElement {

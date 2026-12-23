@@ -1,4 +1,4 @@
-//! 设置页「通用」分区视图及设置页共用小积木。
+﻿//! 设置页「通用」分区视图及设置页共用小积木。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -6,8 +6,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    Context, Div, FontWeight, IntoElement, ParentElement, PathPromptOptions,
+    SharedString, Styled, div, px,
 };
 use rust_i18n::t;
 
@@ -241,48 +241,6 @@ pub(crate) fn section_heading(title: String, tokens: ThemeTokens) -> impl IntoEl
         .font_weight(FontWeight::BOLD)
         .text_color(tokens.text_strong)
         .child(title)
-}
-
-/// 统一选项胶囊按钮。
-pub(crate) fn choice_pill(
-    id: impl Into<gpui_kit::ElementId>,
-    label: String,
-    active: bool,
-    tokens: ThemeTokens,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(id.into())
-        .h(px(LayoutTokens::CONTROL_H))
-        .px(px(12.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(if active {
-            tokens.accent_soft
-        } else {
-            tokens.surface_card_hover
-        })
-        .border_1()
-        .border_color(if active {
-            tokens.accent
-        } else {
-            tokens.border_card
-        })
-        .flex()
-        .items_center()
-        .text_size(px(12.5))
-        .font_weight(if active {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
-        })
-        .text_color(if active {
-            tokens.accent
-        } else {
-            tokens.text_primary
-        })
-        .cursor_pointer()
-        .on_click(on_click)
-        .child(label)
 }
 
 fn readonly_path_box(

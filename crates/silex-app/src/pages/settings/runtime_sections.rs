@@ -1,11 +1,10 @@
-//! 设置页「语言」与「Java」运行时分区视图。
+﻿//! 设置页「语言」与「Java」运行时分区视图。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Icon};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::{
     Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     PathPromptOptions, SharedString, StatefulInteractiveElement, Styled, div, px,
@@ -13,14 +12,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::java::JavaInstallation;
 
-use crate::components::{EmptyState, SectionCard, StatusBadge, Tone};
+use crate::components::EmptyState;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{
-    choice_pill, group_title, section_card_shell, section_heading, shadowed_card,
+    group_title, section_card_shell, section_heading,
 };
 use crate::state::settings::import_custom_java;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::theme::{SilexTheme, ThemeTokens};
 
 fn h_row(gap: f32) -> Div {
     div().flex().flex_row().items_center().gap(px(gap))
@@ -110,7 +109,7 @@ pub(crate) fn render_language_section(
         )
 }
 
-/// 渲染「Java」设置区：自动/手动模式切换、本机探测列表、重新扫描与外部 `java.exe` 导入验证。
+/// 渲染「Java」设置区：严格对齐冻结原型（Java 选择下拉 + Java 列表按钮行 + 探测列表）。
 pub(crate) fn render_java_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
@@ -119,46 +118,48 @@ pub(crate) fn render_java_section(
     let mono = cx.theme().mono_font_family.clone();
     let javas = cx.global::<AppState>().versions.read(cx).javas.clone();
 
-    v_col(16.0)
+    v_col(14.0)
         .child(section_heading(t!("settings.cat_java").to_string(), tokens))
-        .child(shadowed_card(
-            SectionCard::new()
-                .title(t!("settings.java_title").to_string())
-                .subtitle(t!("settings.java_desc").to_string())
-                .header_right(render_java_header_actions())
+        .child(group_title(t!("settings.cat_java").to_string(), tokens))
+        .child(
+            section_card_shell(tokens)
                 .child(
-                    h_row(8.0)
-                        .child(choice_pill(
-                            "set-java-mode-auto",
-                            t!("settings.java_auto").to_string(),
-                            page.java_auto,
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.java_auto = true;
-                                cx.notify();
-                            }),
+                    h_row(16.0)
+                        .w_full()
+                        .justify_between()
+                        .child(text_span(
+                            t!("settings.java_select_label").to_string(),
+                            13.5,
+                            FontWeight::SEMIBOLD,
+                            tokens.text_primary,
                         ))
-                        .child(choice_pill(
-                            "set-java-mode-manual",
-                            t!("settings.java_manual").to_string(),
-                            !page.java_auto,
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.java_auto = false;
-                                cx.notify();
-                            }),
-                        )),
+                        .child(
+                            div()
+                                .w(px(262.0))
+                                .flex_shrink_0()
+                                .child(Select::new(&page.java_mode_select).w_full()),
+                        ),
+                )
+                .child(
+                    h_row(16.0)
+                        .w_full()
+                        .justify_between()
+                        .child(text_span(
+                            t!("settings.java_list_label").to_string(),
+                            13.5,
+                            FontWeight::SEMIBOLD,
+                            tokens.text_primary,
+                        ))
+                        .child(render_java_header_actions()),
                 )
                 .child(render_java_list(page, javas, tokens, mono, cx)),
-            tokens,
-        ))
+        )
 }
 
 fn render_java_header_actions() -> impl IntoElement {
-    h_row(8.0)
+    h_row(10.0)
         .child(
             Button::new("set-java-rescan")
-                .icon(IconName::RefreshCw)
                 .label(t!("settings.java_rescan").to_string())
                 .on_click(|_, _, cx| {
                     let versions = cx.global::<AppState>().versions.clone();
@@ -173,7 +174,6 @@ fn render_java_header_actions() -> impl IntoElement {
         .child(
             Button::new("set-java-import")
                 .primary()
-                .icon(IconName::FolderOpen)
                 .label(t!("settings.java_import").to_string())
                 .on_click(|_, _, cx| {
                     let receiver = cx.prompt_for_paths(PathPromptOptions {
@@ -209,26 +209,21 @@ fn render_java_list(
 
     v_col(8.0)
         .children(javas.into_iter().enumerate().map(|(idx, java)| {
-            let arch_label = format!("{:?}", java.arch);
+            let arch_label = format!("{:?}", java.arch).to_lowercase();
             let exec_path = java.executable.clone();
             let selected =
                 !page.java_auto && page.selected_java_path.as_ref() == Some(&java.executable);
-            let title_color = if selected {
-                tokens.accent
-            } else {
-                tokens.text_strong
-            };
 
             v_col(4.0)
                 .id(("set-java-item", idx))
                 .w_full()
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(LayoutTokens::radius_sm())
+                .px(px(14.0))
+                .py(px(12.0))
+                .rounded(px(10.0))
                 .bg(if selected {
                     tokens.accent_soft
                 } else {
-                    tokens.surface_card_hover
+                    tokens.surface_item
                 })
                 .border_1()
                 .border_color(if selected {
@@ -237,45 +232,57 @@ fn render_java_list(
                     tokens.border_subtle
                 })
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .hover(move |s| {
+                    if selected {
+                        s
+                    } else {
+                        s.bg(tokens.surface_item_hover)
+                            .border_color(tokens.border_strong)
+                    }
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.java_auto = false;
                     this.selected_java_path = Some(exec_path.clone());
+                    this.java_mode_select.update(cx, |s, cx| {
+                        s.set_selected_index(Some(IndexPath::new(1)), window, cx);
+                    });
                     cx.notify();
                 }))
                 .child(
                     h_row(8.0)
                         .justify_between()
                         .child(
-                            h_row(8.0)
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_baseline()
+                                .gap(px(8.0))
                                 .child(text_span(
                                     format!("Java {}", java.major_version),
-                                    13.0,
-                                    FontWeight::SEMIBOLD,
-                                    title_color,
+                                    13.5,
+                                    FontWeight::BOLD,
+                                    tokens.text_strong,
                                 ))
-                                .child(text_span(
+                                .child(mono_span(
                                     java.raw_version,
-                                    12.0,
+                                    mono.clone(),
+                                    12.5,
                                     FontWeight::NORMAL,
                                     tokens.text_secondary,
                                 )),
                         )
-                        .child(
-                            h_row(6.0)
-                                .when(selected, |row| {
-                                    row.child(
-                                        Icon::new(IconName::Check)
-                                            .size(px(14.0))
-                                            .text_color(tokens.accent),
-                                    )
-                                })
-                                .child(StatusBadge::new(arch_label).tone(Tone::Neutral)),
-                        ),
+                        .child(mono_span(
+                            arch_label,
+                            mono.clone(),
+                            12.0,
+                            FontWeight::SEMIBOLD,
+                            tokens.text_secondary,
+                        )),
                 )
                 .child(mono_span(
                     java.executable.display().to_string(),
                     mono.clone(),
-                    11.5,
+                    12.0,
                     FontWeight::NORMAL,
                     tokens.text_muted,
                 ))

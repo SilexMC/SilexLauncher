@@ -26,7 +26,7 @@ use silex_core::config::MirrorPolicy;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::i18n::AppLocale;
 use crate::state::AppState;
-use crate::state::settings::{set_max_concurrency, set_mirror_policy, validate_mirror_base_url};
+use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
 use crate::theme::{AccentId, LayoutTokens, SilexTheme};
 
 /// 全局设置页左侧 7 项分类导航。
@@ -59,11 +59,6 @@ pub(crate) struct SettingsPage {
     pub(crate) mirror_fallback_official: bool,
     pub(crate) file_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) version_list_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) max_conns_slider: Entity<SliderState>,
-    pub(crate) per_file_conns_slider: Entity<SliderState>,
-    pub(crate) speed_limit_slider: Entity<SliderState>,
-    pub(crate) max_per_file_conns: usize,
-    pub(crate) download_speed_limit_mb: usize,
     pub(crate) auto_select_new_instance: bool,
     pub(crate) upgrade_authlib: bool,
     pub(crate) community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -84,6 +79,7 @@ pub(crate) struct SettingsPage {
     pub(crate) advanced_launch_open: bool,
     // Java
     pub(crate) java_auto: bool,
+    pub(crate) java_mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) selected_java_path: Option<PathBuf>,
     // Theme
     pub(crate) follow_system_theme: bool,
@@ -103,14 +99,7 @@ fn new_select(
 impl SettingsPage {
     /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (
-            initial_mirror_url,
-            initial_fallback,
-            initial_mirror_idx,
-            initial_concurrency,
-            locale,
-            versions,
-        ) = {
+        let (initial_mirror_url, initial_fallback, initial_mirror_idx, locale, versions) = {
             let app = cx.global::<AppState>();
             let (m_url, m_fb, m_idx) = match &app.config.mirror {
                 MirrorPolicy::Auto => (String::new(), true, 0),
@@ -121,14 +110,7 @@ impl SettingsPage {
                     fallback_official,
                 } => (base_url.clone(), *fallback_official, 3),
             };
-            (
-                m_url,
-                m_fb,
-                m_idx,
-                app.config.max_concurrent_downloads,
-                app.locale,
-                app.versions.clone(),
-            )
+            (m_url, m_fb, m_idx, app.locale, app.versions.clone())
         };
         let cur_accent = SilexTheme::current(cx).accent;
         let accent_idx = AccentId::all()
@@ -213,6 +195,15 @@ impl SettingsPage {
             window,
             cx,
         );
+        let java_mode_select = new_select(
+            vec![
+                t!("settings.java_mode_auto").to_string().into(),
+                t!("settings.java_mode_manual").to_string().into(),
+            ],
+            0,
+            window,
+            cx,
+        );
         let accent_select = new_select(
             AccentId::all()
                 .iter()
@@ -223,27 +214,6 @@ impl SettingsPage {
             cx,
         );
 
-        let max_conns_slider = cx.new(|_| {
-            SliderState::new()
-                .min(4.0)
-                .max(128.0)
-                .step(4.0)
-                .default_value(initial_concurrency.clamp(4, 128) as f32)
-        });
-        let per_file_conns_slider = cx.new(|_| {
-            SliderState::new()
-                .min(1.0)
-                .max(16.0)
-                .step(1.0)
-                .default_value(16.0)
-        });
-        let speed_limit_slider = cx.new(|_| {
-            SliderState::new()
-                .min(1.0)
-                .max(100.0)
-                .step(1.0)
-                .default_value(100.0)
-        });
         let xmx_slider = cx.new(|_| {
             SliderState::new()
                 .min(1.0)
@@ -291,6 +261,13 @@ impl SettingsPage {
                 AppState::set_locale(cx, next);
             }
         });
+        let java_mode_sub = cx.subscribe(&java_mode_select, |this, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                this.java_auto = row != Some(1);
+                cx.notify();
+            }
+        });
         let accent_sub = cx.subscribe(&accent_select, |_, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_))
                 && let Some(row) = entity.read(cx).selected_index(cx).map(|ix| ix.row)
@@ -299,27 +276,6 @@ impl SettingsPage {
                 let cur_mode = SilexTheme::current(cx).mode;
                 AppState::set_theme(cx, cur_mode, acc);
             }
-        });
-        let max_conns_sub = cx.subscribe(&max_conns_slider, |_, _, event: &SliderEvent, cx| {
-            let val = match event {
-                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
-            };
-            set_max_concurrency(cx, val.round().max(4.0) as usize);
-        });
-        let per_file_sub =
-            cx.subscribe(&per_file_conns_slider, |this, _, event: &SliderEvent, cx| {
-                let val = match event {
-                    SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
-                };
-                this.max_per_file_conns = val.round().clamp(1.0, 16.0) as usize;
-                cx.notify();
-            });
-        let speed_sub = cx.subscribe(&speed_limit_slider, |this, _, event: &SliderEvent, cx| {
-            let val = match event {
-                SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
-            };
-            this.download_speed_limit_mb = val.round().clamp(1.0, 100.0) as usize;
-            cx.notify();
         });
         let xmx_sub = cx.subscribe(&xmx_slider, |this, _, event: &SliderEvent, cx| {
             let val = match event {
@@ -349,11 +305,6 @@ impl SettingsPage {
             mirror_fallback_official: initial_fallback,
             file_source_select,
             version_list_source_select,
-            max_conns_slider,
-            per_file_conns_slider,
-            speed_limit_slider,
-            max_per_file_conns: 16,
-            download_speed_limit_mb: 100,
             auto_select_new_instance: true,
             upgrade_authlib: true,
             community_source_select,
@@ -371,6 +322,7 @@ impl SettingsPage {
             xms_slider,
             advanced_launch_open: false,
             java_auto: true,
+            java_mode_select,
             selected_java_path: None,
             follow_system_theme: false,
             accent_select,
@@ -379,9 +331,7 @@ impl SettingsPage {
                 file_src_sub,
                 lang_sub,
                 accent_sub,
-                max_conns_sub,
-                per_file_sub,
-                speed_sub,
+                java_mode_sub,
                 xmx_sub,
                 xms_sub,
             ],

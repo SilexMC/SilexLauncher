@@ -1,11 +1,11 @@
-//! 实例库磁贴网格视图（搜索栏、排序切换、目录选择器与正方形实例磁贴）。
+﻿//! 实例库磁贴网格视图（搜索栏、排序切换、目录选择器与正方形实例磁贴）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
@@ -26,12 +26,6 @@ pub(crate) fn render_instance_grid(
     let versions = cx.global::<AppState>().versions.read(cx);
     let sort = versions.sort;
     let active_id = versions.active_instance().map(|i| i.id.clone());
-    let mc_dir_text = cx
-        .global::<AppState>()
-        .config
-        .minecraft_dir
-        .display()
-        .to_string();
     let list: Vec<InstanceSummary> = versions.filtered_instances().into_iter().cloned().collect();
 
     div()
@@ -40,11 +34,12 @@ pub(crate) fn render_instance_grid(
         .min_h_0()
         .w_full()
         .overflow_y_scroll()
-        .p(px(LayoutTokens::PAGE_PADDING))
+        .px(px(28.0))
+        .py(px(22.0))
         .flex()
         .flex_col()
-        .gap(px(18.0))
-        .child(render_grid_header(page, sort, &mc_dir_text, cx))
+        .gap(px(16.0))
+        .child(render_grid_header(page, sort, cx))
         .child(if list.is_empty() {
             render_empty_grid(cx).into_any_element()
         } else {
@@ -64,7 +59,6 @@ pub(crate) fn render_instance_grid(
 fn render_grid_header(
     page: &VersionsPage,
     sort: InstanceSort,
-    mc_dir_text: &str,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -75,90 +69,77 @@ fn render_grid_header(
 
     div()
         .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
+        .flex_col()
         .gap(px(12.0))
         .child(
             div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .text_size(px(20.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens.text_strong)
-                        .child(t!("versions.title").to_string()),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_muted)
-                        .child(mc_dir_text.to_owned()),
-                ),
+                .text_size(px(21.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(tokens.text_strong)
+                .child(t!("versions.title").to_string()),
         )
         .child(
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(10.0))
                 .child(
-                    div().w(px(210.0)).child(
-                        Input::new(&page.search_input).prefix(
+                    div()
+                        .w(px(220.0))
+                        .h(px(34.0))
+                        .px(px(11.0))
+                        .rounded(LayoutTokens::radius_sm())
+                        .bg(tokens.surface_input)
+                        .border_1()
+                        .border_color(tokens.border_card)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
                             Icon::new(IconName::Search)
                                 .size(px(14.0))
                                 .text_color(tokens.text_muted),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&page.search_input)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .focus_bordered(false),
+                            ),
                         ),
-                    ),
                 )
                 .child(
-                    Button::new("versions-toggle-sort")
-                        .icon(IconName::ArrowUpDown)
-                        .label(sort_label)
+                    div()
+                        .id("versions-toggle-sort")
+                        .h(px(34.0))
+                        .px(px(12.0))
+                        .rounded(LayoutTokens::radius_sm())
+                        .bg(tokens.surface_card)
+                        .border_1()
+                        .border_color(tokens.border_card)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(7.0))
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .cursor_pointer()
+                        .hover(move |s| {
+                            s.bg(tokens.surface_item_hover)
+                                .border_color(tokens.border_strong)
+                                .text_color(tokens.text_strong)
+                        })
                         .on_click(|_, _, cx| {
                             let versions = cx.global::<AppState>().versions.clone();
                             versions.update(cx, |s, cx| s.toggle_sort(cx));
-                        }),
-                )
-                .child(
-                    Button::new("versions-switch-dir")
-                        .label(t!("versions.switch_mc_dir").to_string())
-                        .on_click(|_, _, cx| {
-                            let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                files: false,
-                                directories: true,
-                                multiple: false,
-                                prompt: None,
-                            });
-                            cx.spawn(async move |cx| {
-                                if let Ok(Ok(Some(paths))) = receiver.await
-                                    && let Some(dir) = paths.into_iter().next()
-                                {
-                                    cx.update(|cx| {
-                                        version_actions::switch_minecraft_dir(cx, dir);
-                                    });
-                                }
-                            })
-                            .detach();
-                        }),
-                )
-                .child(
-                    Button::new("versions-refresh")
-                        .label(t!("common.refresh").to_string())
-                        .on_click(|_, _, cx| {
-                            let (mc_dir, isolation, versions) = {
-                                let app = cx.global::<AppState>();
-                                (
-                                    app.config.minecraft_dir.clone(),
-                                    app.config.isolation,
-                                    app.versions.clone(),
-                                )
-                            };
-                            versions.update(cx, |s, cx| s.refresh_instances(mc_dir, isolation, cx));
-                        }),
+                        })
+                        .child(Icon::new(IconName::ArrowUpDown).size(px(14.0)))
+                        .child(sort_label),
                 ),
         )
 }

@@ -99,6 +99,7 @@ pub(crate) fn set_mirror_policy(cx: &mut App, policy: MirrorPolicy) {
 }
 
 /// 更新最大并发下载数并持久化。
+#[allow(dead_code)]
 pub(crate) fn set_max_concurrency(cx: &mut App, count: usize) {
     let clamped = clamp_concurrency(count);
     update_and_persist_config(cx, |cfg| cfg.max_concurrent_downloads = clamped, None);

@@ -1,16 +1,12 @@
 //! 设置页「下载」分区视图：严格对齐冻结原型图 6（游戏资源获取行为 + 社区资源获取行为）。
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
-use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px,
-};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 use silex_core::config::MirrorPolicy;
 
@@ -26,11 +22,7 @@ pub(crate) fn render_download_section(
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let mono = cx.theme().mono_font_family.clone();
-    let (mirror, concurrency) = {
-        let cfg = &cx.global::<AppState>().config;
-        (cfg.mirror.clone(), cfg.max_concurrent_downloads)
-    };
+    let mirror = cx.global::<AppState>().config.mirror.clone();
     let is_custom_mirror = matches!(mirror, MirrorPolicy::Custom { .. });
 
     div()
@@ -43,10 +35,8 @@ pub(crate) fn render_download_section(
         ))
         .child(render_game_resources_card(
             page,
-            concurrency,
             is_custom_mirror,
             tokens,
-            mono.clone(),
             cx,
         ))
         .child(render_community_resources_card(page, tokens, cx))
@@ -54,17 +44,10 @@ pub(crate) fn render_download_section(
 
 fn render_game_resources_card(
     page: &SettingsPage,
-    concurrency: usize,
     is_custom_mirror: bool,
     tokens: ThemeTokens,
-    mono: SharedString,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let speed_text = if page.download_speed_limit_mb >= 100 {
-        t!("settings.dl_speed_unlimited").to_string()
-    } else {
-        format!("{} MB/s", page.download_speed_limit_mb)
-    };
     let fallback_on = page.mirror_fallback_official;
 
     section_card_shell(tokens)
@@ -154,39 +137,6 @@ fn render_game_resources_card(
         .child(adv_row(
             t!("settings.dl_version_list_source").to_string(),
             Select::new(&page.version_list_source_select).w_full(),
-            tokens,
-        ))
-        .child(adv_row(
-            t!("settings.dl_max_conns").to_string(),
-            slider_control(
-                &page.max_conns_slider,
-                format!("{concurrency}"),
-                56.0,
-                mono.clone(),
-                tokens,
-            ),
-            tokens,
-        ))
-        .child(adv_row(
-            t!("settings.dl_per_file_conns").to_string(),
-            slider_control(
-                &page.per_file_conns_slider,
-                format!("{}", page.max_per_file_conns),
-                56.0,
-                mono.clone(),
-                tokens,
-            ),
-            tokens,
-        ))
-        .child(adv_row(
-            t!("settings.dl_speed_limit").to_string(),
-            slider_control(
-                &page.speed_limit_slider,
-                speed_text,
-                72.0,
-                mono,
-                tokens,
-            ),
             tokens,
         ))
         .child(adv_row(
@@ -305,32 +255,4 @@ fn adv_row(
                 .child(label),
         )
         .child(div().flex_1().min_w_0().child(control))
-}
-
-fn slider_control(
-    state: &gpui_kit::Entity<gpui_kit::component::slider::SliderState>,
-    value_text: String,
-    val_width: f32,
-    mono: SharedString,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(14.0))
-        .child(div().flex_1().min_w_0().child(Slider::new(state)))
-        .child(
-            div()
-                .w(px(val_width))
-                .flex_shrink_0()
-                .flex()
-                .justify_end()
-                .font_family(mono)
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_strong)
-                .child(value_text),
-        )
 }
