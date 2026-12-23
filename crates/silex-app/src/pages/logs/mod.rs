@@ -196,10 +196,10 @@ impl LogWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    EmptyState::new(IconName::Terminal, t!("logs.empty").to_string())
-                        .description(t!("logs.sanitized_notice").to_string()),
-                )
+                .child(EmptyState::new(
+                    IconName::Terminal,
+                    t!("logs.empty").to_string(),
+                ))
                 .into_any_element();
         }
 

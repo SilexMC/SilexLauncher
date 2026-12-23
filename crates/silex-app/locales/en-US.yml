@@ -1,4 +1,4 @@
-_version: 1
+﻿_version: 1
 
 app:
   title: "SilexLauncher"
@@ -346,7 +346,6 @@ logs:
   export_failed: "Failed to export log file"
   abnormal_exit: "Game process exited abnormally with code"
   running_pid: "Running PID"
-  sanitized_notice: "All output is automatically sanitized via LogSanitizer"
 
 errors:
   keyring_unavailable: "Unable to access system keyring. Running in memory-only session."

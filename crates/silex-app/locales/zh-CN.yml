@@ -1,4 +1,4 @@
-_version: 1
+﻿_version: 1
 
 app:
   title: "SilexLauncher"
@@ -346,7 +346,6 @@ logs:
   export_failed: "导出日志文件失败"
   abnormal_exit: "游戏进程异常退出，退出码"
   running_pid: "运行中 PID"
-  sanitized_notice: "所有输出均已经过 LogSanitizer 实时脱敏"
 
 errors:
   keyring_unavailable: "无法访问系统凭据库，已切换至临时会话模式。"
