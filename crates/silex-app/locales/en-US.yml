@@ -1,4 +1,4 @@
-﻿_version: 1
+_version: 1
 
 app:
   title: "SilexLauncher"
@@ -239,7 +239,6 @@ settings:
   dl_speed_unlimited: "Unlimited"
   dl_install_behavior: "Install Behavior"
   dl_auto_select_instance: "Auto-select newly installed instance"
-  dl_upgrade_authlib: "Upgrade Authlib for supported versions"
   dl_community_heading: "Community Resource Downloads"
   dl_community_source: "Download Source"
   dl_community_src_fallback: "Fallback to mirror only when official is slow"

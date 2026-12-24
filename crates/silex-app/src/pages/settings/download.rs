@@ -155,15 +155,6 @@ fn render_game_resources_card(
                             this.auto_select_new_instance = *checked;
                             cx.notify();
                         })),
-                )
-                .child(
-                    Checkbox::new("set-dl-upgrade-authlib")
-                        .label(t!("settings.dl_upgrade_authlib").to_string())
-                        .checked(page.upgrade_authlib)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.upgrade_authlib = *checked;
-                            cx.notify();
-                        })),
                 ),
             tokens,
         ))
