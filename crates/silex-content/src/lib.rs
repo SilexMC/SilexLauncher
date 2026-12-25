@@ -8,5 +8,6 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod store;
 
 pub use error::{ContentError, Result};

@@ -6494,8 +6494,12 @@ dependencies = [
 name = "silex-content"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "serde",
+ "sha1",
+ "sha2 0.10.9",
  "silex-core",
  "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]

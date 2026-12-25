@@ -25,6 +25,15 @@ pub enum ContentError {
         source: std::io::Error,
     },
 
+    /// 非法的内容摘要格式（例如长度不符或包含非十六进制字符）。
+    #[error("invalid content hash ({algorithm}): {value}")]
+    InvalidHash {
+        /// 摘要算法名称。
+        algorithm: &'static str,
+        /// 非法摘要值。
+        value: String,
+    },
+
     /// 资源元数据解析失败或归档结构非法。
     #[error("invalid content metadata: {detail}")]
     InvalidMetadata {

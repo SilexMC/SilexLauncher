@@ -1,0 +1,133 @@
+//! 全局资源库核心领域模型。
+
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// 单个内容文件的三合一摘要与字节大小。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BlobHashes {
+    /// 小写十六进制 SHA-1（40 字符）。
+    pub sha1: String,
+    /// 小写十六进制 SHA-256（64 字符，CAS 主键）。
+    pub sha256: String,
+    /// 小写十六进制 SHA-512（128 字符，Modrinth 反查主键）。
+    pub sha512: String,
+    /// 原始文件字节大小。
+    pub size: u64,
+}
+
+/// 写入全局内容寻址仓库后的落盘结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredBlob {
+    /// 文件三合一摘要与大小。
+    pub hashes: BlobHashes,
+    /// 该内容在 `resources/blobs/<sha256[0..2]>/<sha256>` 的规范路径。
+    pub path: PathBuf,
+    /// 若仓库内已存在同内容文件并直接去重复用，则为 `true`。
+    pub deduplicated: bool,
+}
+
+/// 资源链接到目标实例目录时实际采用的物理方式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkMode {
+    /// 同卷零额外空间的操作系统硬链接（Windows NTFS / Unix 硬链接）。
+    HardLink,
+    /// 跨卷或文件系统不支持硬链接时的自动降级复制。
+    CopiedFallback,
+}
+
+impl LinkMode {
+    /// 返回用于数据库持久化与日志记录的稳定枚举字符串。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HardLink => "hard_link",
+            Self::CopiedFallback => "copied_fallback",
+        }
+    }
+
+    /// 从持久化字符串解析链接方式，未知值默认回退为 [`Self::CopiedFallback`]。
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw {
+            "hard_link" => Self::HardLink,
+            _ => Self::CopiedFallback,
+        }
+    }
+}
+
+impl fmt::Display for LinkMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// 全局资源库托管的内容资产类别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    /// 模组（Fabric / NeoForge / Forge / 经典旧版模组）。
+    Mod,
+    /// 资源包（材质与音效）。
+    ResourcePack,
+    /// 光影包（Iris / OptiFine 光影）。
+    ShaderPack,
+    /// 数据包（通常挂载在 `saves/<world>/datapacks`）。
+    DataPack,
+    /// 未识别或损坏归档的兜底类别。
+    Unknown,
+}
+
+impl ResourceKind {
+    /// 返回用于数据库持久化与筛选的稳定类别字符串。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mod => "mod",
+            Self::ResourcePack => "resource_pack",
+            Self::ShaderPack => "shader_pack",
+            Self::DataPack => "data_pack",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// 从持久化字符串解析资源类别，未知值回退为 [`Self::Unknown`]。
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw {
+            "mod" => Self::Mod,
+            "resource_pack" => Self::ResourcePack,
+            "shader_pack" => Self::ShaderPack,
+            "data_pack" => Self::DataPack,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// 返回该资源在独立实例目录下的标准挂载子目录（数据包属于存档级目录，返回 `None`）。
+    pub const fn instance_subdir(self) -> Option<&'static str> {
+        match self {
+            Self::Mod => Some("mods"),
+            Self::ResourcePack => Some("resourcepacks"),
+            Self::ShaderPack => Some("shaderpacks"),
+            Self::DataPack | Self::Unknown => None,
+        }
+    }
+}
+
+impl fmt::Display for ResourceKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// 孤儿内容垃圾回收（GC）执行报告。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GcReport {
+    /// 扫描到的 blob 文件总数。
+    pub scanned_blobs: usize,
+    /// 实际清理的孤儿 blob 数量。
+    pub removed_blobs: usize,
+    /// 释放的磁盘字节数。
+    pub freed_bytes: u64,
+    /// 因仍被索引引用或存在外部硬链接而跳过的数量。
+    pub skipped_in_use: usize,
+}
