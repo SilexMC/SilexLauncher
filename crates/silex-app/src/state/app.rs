@@ -115,7 +115,7 @@ impl AppState {
         let logs = cx.new(|_| LogStore::new());
 
         let initial_mc_dir = config.minecraft_dir.clone();
-        let initial_isolation = config.isolation;
+        let initial_isolation = silex_core::config::IsolationPolicy::Isolated;
 
         let account_service = paths.as_ref().map(|p| {
             Arc::new(Mutex::new(AccountService::with_os_keyring(
@@ -175,11 +175,7 @@ impl AppState {
     }
 
     /// 热切换窗口级系统毛玻璃材质与背景不透明度，并刷新全部窗口。
-    pub(crate) fn set_backdrop(
-        cx: &mut App,
-        backdrop: WindowBackdropMode,
-        backdrop_opacity: f32,
-    ) {
+    pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
         SilexTheme::apply_backdrop(cx, backdrop, backdrop_opacity);
         cx.refresh_windows();
     }

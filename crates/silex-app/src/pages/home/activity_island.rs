@@ -50,15 +50,8 @@ pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl 
     let slide = &slides[active_idx];
     let (title, meta) = slide_header(slide);
     let click_target = slide_click_action(slide);
-    let (slide_opacity, slide_offset_y) = keyed_entrance(
-        "home-activity-slide",
-        active_idx,
-        0,
-        6.0,
-        200,
-        window,
-        cx,
-    );
+    let (slide_opacity, slide_offset_y) =
+        keyed_entrance("home-activity-slide", active_idx, 0, 6.0, 200, window, cx);
 
     div()
         .id("home-activity-island")

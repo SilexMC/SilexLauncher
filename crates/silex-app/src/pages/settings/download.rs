@@ -226,11 +226,7 @@ fn card_heading(title: String, tokens: ThemeTokens) -> impl IntoElement + use<> 
         .child(title)
 }
 
-fn adv_row(
-    label: String,
-    control: impl IntoElement,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
+fn adv_row(label: String, control: impl IntoElement, tokens: ThemeTokens) -> impl IntoElement {
     div()
         .w_full()
         .flex()

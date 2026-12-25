@@ -4,24 +4,24 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::IsolationPolicy;
+use crate::platform::config::IsolationPolicy;
 
-/// 单个版本/实例对全局版本隔离策略的覆写选项。
+/// 单个版本/实例对隔离策略的覆写选项（保留以兼容既有 v0.1 实例配置读取）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InstanceIsolationOverride {
-    /// 继承全局设置。
+    /// 继承全局设置（方案 A 下恒为隔离）。
     #[default]
     Inherit,
     /// 强制隔离到该版本独立目录。
     ForceIsolated,
-    /// 强制共享 `.minecraft` 根目录。
+    /// 兼容旧版配置字段；方案 A 全面切换完成后将由导入迁移取代。
     ForceShared,
 }
 
-/// 按全局策略与单版本覆写解析最终传递给 `--gameDir` 的工作目录。
+/// 按策略解析传递给 `--gameDir` 的工作目录。
 ///
-/// 公共大体积资产（`assets/`、`libraries/`）始终位于 `mc_root` 下全局共享，不受隔离影响。
+/// 公共大体积资产（`assets/`、`libraries/`）始终全局共享，不受隔离影响。
 pub fn resolve_game_dir(
     mc_root: &Path,
     version_id: &str,

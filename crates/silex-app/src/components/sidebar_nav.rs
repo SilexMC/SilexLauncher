@@ -267,11 +267,13 @@ impl RenderOnce for SidebarNav {
                                         } else {
                                             tokens.surface_item_hover
                                         })
-                                        .text_color(if active {
-                                            tokens.accent
-                                        } else {
-                                            tokens.text_strong
-                                        })
+                                        .text_color(
+                                            if active {
+                                                tokens.accent
+                                            } else {
+                                                tokens.text_strong
+                                            },
+                                        )
                                     })
                                     .when_some(item.on_click, |el, cb| {
                                         el.on_click(move |event, window, cx| cb(event, window, cx))

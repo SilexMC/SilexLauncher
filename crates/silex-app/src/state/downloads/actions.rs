@@ -113,7 +113,7 @@ pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
     });
 
     let mc_dir = config.minecraft_dir.clone();
-    let isolation = config.isolation;
+    let isolation = silex_core::config::IsolationPolicy::Isolated;
     let ver_for_bg = version_id.clone();
     let cancel_for_bg = cancel_token.clone();
 

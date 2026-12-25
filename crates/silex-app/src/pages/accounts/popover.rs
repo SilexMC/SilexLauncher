@@ -48,7 +48,8 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
     let active = accounts_state.active_account().cloned();
     let all_accounts = accounts_state.accounts.clone();
     let keyring_unavailable = accounts_state.keyring_unavailable;
-    let (pop_opacity, pop_offset_y) = mount_entrance("account-popover-enter", -8.0, 200, window, cx);
+    let (pop_opacity, pop_offset_y) =
+        mount_entrance("account-popover-enter", -8.0, 200, window, cx);
 
     div()
         .id("account-popover-backdrop")

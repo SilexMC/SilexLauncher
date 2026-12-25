@@ -163,7 +163,8 @@ impl RenderOnce for MemoryBar {
         let system_color = tokens.text_muted;
         let game_color = tokens.accent;
         let free_color = tokens.surface_item_hover;
-        let system_ratio = smooth_ratio("memory-bar-system", self.segments.system_ratio, window, cx);
+        let system_ratio =
+            smooth_ratio("memory-bar-system", self.segments.system_ratio, window, cx);
         let game_ratio = smooth_ratio("memory-bar-game", self.segments.game_ratio, window, cx);
 
         div()
@@ -182,18 +183,8 @@ impl RenderOnce for MemoryBar {
                     .border_color(tokens.border_subtle)
                     .bg(free_color)
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(system_ratio))
-                            .bg(system_color),
-                    )
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(game_ratio))
-                            .bg(game_color),
-                    ),
+                    .child(div().h_full().w(relative(system_ratio)).bg(system_color))
+                    .child(div().h_full().w(relative(game_ratio)).bg(game_color)),
             )
             .child(
                 div()

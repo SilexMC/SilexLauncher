@@ -1,4 +1,4 @@
-﻿//! 设置页「语言」与「Java」运行时分区视图。
+//! 设置页「语言」与「Java」运行时分区视图。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -14,9 +14,7 @@ use silex_core::java::JavaInstallation;
 
 use crate::components::EmptyState;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{
-    group_title, section_card_shell, section_heading,
-};
+use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::state::settings::import_custom_java;
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};

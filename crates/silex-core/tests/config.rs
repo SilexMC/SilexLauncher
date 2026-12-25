@@ -1,14 +1,14 @@
-//! `config` 模块（版本隔离、配置模型、持久化存储）单元测试。
+//! `platform::config` 模块（方案 A 目录布局、配置模型、旧配置迁移与持久化存储）单元测试。
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use silex_core::config::{
-    AppConfig, ConfigLoadStatus, ConfigStore, InstanceIsolationOverride, IsolationPolicy,
-    LauncherPaths, ProxyConfig, resolve_game_dir,
-};
 use silex_core::error::{CoreError, Result};
-use silex_core::net::MirrorPolicy;
+use silex_core::platform::config::{
+    AppConfig, ConfigLoadStatus, ConfigStore, InstanceIsolationOverride, IsolationPolicy,
+    LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir,
+};
+use silex_core::platform::net::MirrorPolicy;
 use uuid::Uuid;
 
 fn io_err(path: &Path, source: std::io::Error) -> CoreError {
@@ -40,7 +40,55 @@ impl Drop for TempDirGuard {
 }
 
 #[test]
-fn resolves_game_dir_with_global_and_override_policies() {
+fn resolves_plan_a_storage_layout_paths() {
+    let paths = LauncherPaths::from_root("sandbox");
+    let root = PathBuf::from("sandbox").join("data");
+    assert_eq!(paths.default_silex_root(), root);
+    assert_eq!(paths.default_minecraft_dir(), root);
+    assert_eq!(paths.shared_dir(), root.join("shared"));
+    assert_eq!(
+        paths.shared_assets_dir(),
+        root.join("shared").join("assets")
+    );
+    assert_eq!(
+        paths.shared_libraries_dir(),
+        root.join("shared").join("libraries")
+    );
+    assert_eq!(
+        paths.shared_versions_dir(),
+        root.join("shared").join("versions")
+    );
+    assert_eq!(
+        paths.shared_runtimes_dir(),
+        root.join("shared").join("runtimes")
+    );
+    assert_eq!(paths.resources_dir(), root.join("resources"));
+    assert_eq!(
+        paths.resources_blobs_dir(),
+        root.join("resources").join("blobs")
+    );
+    assert_eq!(
+        paths.resources_index_db(),
+        root.join("resources").join("index.db")
+    );
+    assert_eq!(paths.instances_dir(), root.join("instances"));
+    assert_eq!(
+        paths.instance_dir("fabric-1.21.4"),
+        root.join("instances").join("fabric-1.21.4")
+    );
+
+    let custom = StorageLayout::new(PathBuf::from("D:/SilexRoot"));
+    assert_eq!(custom.root(), Path::new("D:/SilexRoot"));
+    assert_eq!(
+        custom.resources_index_db(),
+        PathBuf::from("D:/SilexRoot")
+            .join("resources")
+            .join("index.db")
+    );
+}
+
+#[test]
+fn resolves_game_dir_with_isolated_policy() {
     let root = Path::new("mc_root");
 
     assert_eq!(
@@ -58,35 +106,60 @@ fn resolves_game_dir_with_global_and_override_policies() {
             root,
             "1.21.4",
             IsolationPolicy::Isolated,
-            InstanceIsolationOverride::ForceShared
+            InstanceIsolationOverride::ForceIsolated
         ),
-        PathBuf::from("mc_root")
+        PathBuf::from("mc_root").join("versions").join("1.21.4")
     );
 
     assert_eq!(
         resolve_game_dir(
             root,
             "1.21.4",
-            IsolationPolicy::Shared,
-            InstanceIsolationOverride::ForceIsolated
+            IsolationPolicy::Isolated,
+            InstanceIsolationOverride::ForceShared
         ),
-        PathBuf::from("mc_root").join("versions").join("1.21.4")
+        PathBuf::from("mc_root")
     );
 }
 
 #[test]
-fn default_config_enables_isolation_and_auto_mirror() -> Result<()> {
+fn default_config_uses_plan_a_root_and_auto_mirror() -> Result<()> {
     let paths = LauncherPaths::from_root("sandbox");
-    let cfg = AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir());
-    assert_eq!(cfg.isolation, IsolationPolicy::Isolated);
+    let cfg = AppConfig::with_default_minecraft_dir(paths.default_silex_root());
     assert_eq!(cfg.mirror, MirrorPolicy::Auto);
     assert_eq!(cfg.max_concurrent_downloads, 32);
     assert_eq!(cfg.proxy, ProxyConfig::System);
-    assert!(cfg.minecraft_dir.ends_with(".minecraft"));
+    assert_eq!(cfg.storage_layout(), paths.storage_layout());
 
     let encoded = cfg.to_toml_string()?;
+    assert!(!encoded.contains("isolation"));
     let decoded = AppConfig::from_toml_str(&encoded)?;
     assert_eq!(decoded, cfg);
+    Ok(())
+}
+
+#[test]
+fn legacy_config_with_shared_isolation_upgrades_smoothly() -> Result<()> {
+    let legacy_toml = r#"
+minecraft_dir = "C:/Games/Silex"
+isolation = "shared"
+max_concurrent_downloads = 16
+
+[mirror]
+policy = "official_only"
+
+[proxy]
+mode = "direct"
+"#;
+
+    let decoded = AppConfig::from_toml_str(legacy_toml)?;
+    assert_eq!(decoded.minecraft_dir, PathBuf::from("C:/Games/Silex"));
+    assert_eq!(decoded.mirror, MirrorPolicy::OfficialOnly);
+    assert_eq!(decoded.max_concurrent_downloads, 16);
+    assert_eq!(decoded.proxy, ProxyConfig::Direct);
+
+    let reencoded = decoded.to_toml_string()?;
+    assert!(!reencoded.contains("isolation"));
     Ok(())
 }
 
@@ -100,7 +173,7 @@ fn load_returns_default_when_config_missing() -> Result<()> {
     assert_eq!(outcome.status, ConfigLoadStatus::CreatedDefault);
     assert_eq!(
         outcome.config,
-        AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir())
+        AppConfig::with_default_minecraft_dir(paths.default_silex_root())
     );
     assert!(!store.config_path().exists());
     Ok(())
@@ -112,7 +185,7 @@ fn save_and_load_roundtrip_and_overwrite_without_tmp_residue() -> Result<()> {
     let paths = LauncherPaths::from_root(guard.path());
     let store = ConfigStore::from_paths(&paths);
 
-    let mut cfg = AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir());
+    let mut cfg = AppConfig::with_default_minecraft_dir(paths.default_silex_root());
     cfg.max_concurrent_downloads = 16;
     cfg.proxy = ProxyConfig::Direct;
     store.save(&cfg)?;
@@ -121,7 +194,6 @@ fn save_and_load_roundtrip_and_overwrite_without_tmp_residue() -> Result<()> {
     assert_eq!(first.status, ConfigLoadStatus::Loaded);
     assert_eq!(first.config, cfg);
 
-    cfg.isolation = IsolationPolicy::Shared;
     cfg.mirror = MirrorPolicy::OfficialOnly;
     cfg.max_concurrent_downloads = 64;
     store.save(&cfg)?;
@@ -152,7 +224,7 @@ fn load_recovers_from_corrupted_toml_and_creates_backup() -> Result<()> {
     let outcome = store.load()?;
     assert_eq!(
         outcome.config,
-        AppConfig::with_default_minecraft_dir(paths.default_minecraft_dir())
+        AppConfig::with_default_minecraft_dir(paths.default_silex_root())
     );
 
     match outcome.status {

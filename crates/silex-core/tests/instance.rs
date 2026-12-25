@@ -150,10 +150,6 @@ fn resolve_merges_global_isolation_and_memory_bounds() -> Result<()> {
     assert_eq!(res_iso.window_width, DEFAULT_WINDOW_WIDTH);
     assert_eq!(res_iso.window_height, DEFAULT_WINDOW_HEIGHT);
 
-    let res_shared = inherit_cfg.resolve(root, "1.21.4", IsolationPolicy::Shared)?;
-    assert!(!res_shared.isolated);
-    assert_eq!(res_shared.game_dir, root);
-
     let force_shared = InstanceConfig {
         isolation: InstanceIsolationOverride::ForceShared,
         min_memory_mb: Some(4096),
@@ -170,7 +166,7 @@ fn resolve_merges_global_isolation_and_memory_bounds() -> Result<()> {
         max_memory_mb: Some(256),
         ..InstanceConfig::default()
     };
-    let resolved_force_iso = force_isolated.resolve(root, "1.8.9", IsolationPolicy::Shared)?;
+    let resolved_force_iso = force_isolated.resolve(root, "1.8.9", IsolationPolicy::Isolated)?;
     assert!(resolved_force_iso.isolated);
     assert_eq!(
         resolved_force_iso.game_dir,

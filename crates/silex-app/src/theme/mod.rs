@@ -35,7 +35,12 @@ impl Global for SilexTheme {}
 impl SilexTheme {
     /// 构造指定模式与强调色的主题状态。
     pub(crate) fn new(mode: SilexThemeMode, accent: AccentId) -> Self {
-        Self::with_backdrop(mode, accent, WindowBackdropMode::Opaque, DEFAULT_BACKDROP_OPACITY)
+        Self::with_backdrop(
+            mode,
+            accent,
+            WindowBackdropMode::Opaque,
+            DEFAULT_BACKDROP_OPACITY,
+        )
     }
 
     /// 构造指定模式、强调色与窗口材质的主题状态。

@@ -214,7 +214,10 @@ pub(crate) fn remove_content_item(cx: &mut App, item_path: PathBuf, game_dir: Pa
 pub(crate) fn save_instance_config(cx: &mut App, version_dir: PathBuf, config: InstanceConfig) {
     let (mc_root, isolation) = {
         let app = cx.global::<AppState>();
-        (app.config.minecraft_dir.clone(), app.config.isolation)
+        (
+            app.config.minecraft_dir.clone(),
+            silex_core::config::IsolationPolicy::Isolated,
+        )
     };
     let versions = cx.global::<AppState>().versions.clone();
 
@@ -249,7 +252,11 @@ pub(crate) fn switch_minecraft_dir(cx: &mut App, new_dir: PathBuf) {
     let (config_snapshot, paths, isolation) = {
         let app = cx.global_mut::<AppState>();
         app.config.minecraft_dir = new_dir.clone();
-        (app.config.clone(), app.paths.clone(), app.config.isolation)
+        (
+            app.config.clone(),
+            app.paths.clone(),
+            silex_core::config::IsolationPolicy::Isolated,
+        )
     };
     let versions = cx.global::<AppState>().versions.clone();
     versions.update(cx, |s, cx| {
@@ -294,7 +301,10 @@ pub(crate) fn delete_instance(cx: &mut App, version_id: String) {
 
     let (mc_root, isolation) = {
         let app = cx.global::<AppState>();
-        (app.config.minecraft_dir.clone(), app.config.isolation)
+        (
+            app.config.minecraft_dir.clone(),
+            silex_core::config::IsolationPolicy::Isolated,
+        )
     };
     let target_dir = mc_root.join("versions").join(&version_id);
     let versions = cx.global::<AppState>().versions.clone();

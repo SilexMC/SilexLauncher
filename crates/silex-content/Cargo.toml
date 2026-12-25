@@ -1,0 +1,15 @@
+[package]
+name = "silex-content"
+description = "SilexLauncher 内容生态引擎：全局内容寻址资源库、硬链接管理、Modrinth 客户端与整合包导入导出"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+silex-core.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

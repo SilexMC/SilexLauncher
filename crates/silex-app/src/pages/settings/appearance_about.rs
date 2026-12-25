@@ -1,20 +1,18 @@
-﻿//! 设置页「主题」与「关于」两个外观与信息分区视图。
+//! 设置页「主题」与「关于」两个外观与信息分区视图。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Icon;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{
-    group_title, section_card_shell, section_heading,
-};
+use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::state::AppState;
 use crate::theme::{LayoutTokens, SilexTheme, SilexThemeMode, ThemeTokens};
 
@@ -357,44 +355,46 @@ fn list_card(
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
-        .children(rows.into_iter().enumerate().map(
-            move |(idx, (id, title, desc, url))| {
-                div()
-                    .w_full()
-                    .py(px(13.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .when(idx != last, |row| {
-                        row.border_b_1().border_color(tokens.border_subtle)
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.0))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(tokens.text_primary)
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(tokens.text_muted)
-                                    .child(desc),
-                            ),
-                    )
-                    .child(
-                        Button::new(id)
-                            .label(t!("settings.about_view").to_string())
-                            .on_click(move |_, _, cx| cx.open_url(url)),
-                    )
-            },
-        ))
+        .children(
+            rows.into_iter()
+                .enumerate()
+                .map(move |(idx, (id, title, desc, url))| {
+                    div()
+                        .w_full()
+                        .py(px(13.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(16.0))
+                        .when(idx != last, |row| {
+                            row.border_b_1().border_color(tokens.border_subtle)
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.0))
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens.text_primary)
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(tokens.text_muted)
+                                        .child(desc),
+                                ),
+                        )
+                        .child(
+                            Button::new(id)
+                                .label(t!("settings.about_view").to_string())
+                                .on_click(move |_, _, cx| cx.open_url(url)),
+                        )
+                }),
+        )
 }

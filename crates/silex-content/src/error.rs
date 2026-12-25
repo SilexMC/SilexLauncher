@@ -1,0 +1,41 @@
+//! `silex-content` 强类型错误定义。
+
+use std::path::PathBuf;
+
+use silex_core::CoreError;
+use thiserror::Error;
+
+/// `silex-content` 统一结果别名。
+pub type Result<T> = std::result::Result<T, ContentError>;
+
+/// 内容生态引擎顶层错误枚举（严禁硬编码面向终端用户的自然语言文案）。
+#[derive(Debug, Error)]
+pub enum ContentError {
+    /// 透传来自 `silex-core` 核心引擎的错误。
+    #[error(transparent)]
+    Core(#[from] CoreError),
+
+    /// 文件系统 I/O 错误。
+    #[error("content i/o error at {path}: {source}")]
+    Io {
+        /// 触发错误的文件或目录路径。
+        path: PathBuf,
+        /// 底层系统 I/O 错误。
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// 资源元数据解析失败或归档结构非法。
+    #[error("invalid content metadata: {detail}")]
+    InvalidMetadata {
+        /// 结构化诊断摘要。
+        detail: String,
+    },
+
+    /// 社区资源依赖解析失败（如存在循环依赖或缺失必需版本）。
+    #[error("dependency resolution failed: {detail}")]
+    DependencyResolution {
+        /// 失败原因摘要。
+        detail: String,
+    },
+}

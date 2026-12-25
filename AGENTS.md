@@ -16,14 +16,16 @@
 
 | Crate 路径 | 定位与职责 | 硬性依赖边界 |
 | --- | --- | --- |
-| `crates/silex-core` | 纯 Rust 核心引擎：配置与目录隔离、账号编排与 `CredentialVault`、版本清单与多源下载校验、Java 探测、`authlib-injector` 注入、进程托管与日志脱敏 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id` |
+| `crates/silex-core` | 纯 Rust 核心引擎（4 域：`platform` / `auth` / `game` / `instance`）：配置与方案 A 路径布局、账号编排与 `CredentialVault`、版本清单/继承链/Loader 与多源下载校验、Java 探测、`authlib-injector` 注入、进程托管、日志脱敏与本地实例管理 | **零 GPUI 依赖、零 SQLite 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id` |
+| `crates/silex-content` | 纯 Rust 内容生态引擎（3 域：`store` / `modrinth` / `modpack`）：XMCL 式全局内容寻址资源库（CAS）与硬链接引擎、SQLite 索引、Modrinth 社区检索与依赖安装、`.mrpack` 整合包导入导出 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；严格单向依赖 `silex-core` |
 | `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、状态视图、主题、i18n、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
-| `crates/silex-cli` | 极薄内部调试壳：用于跳过 GPUI 编译快速联调与回归 `silex-core` 端到端流程 | 仅依赖 `silex-core` 与轻量 CLI 工具，不承载核心业务逻辑 |
+| `crates/silex-cli` | 极薄内部调试壳：用于跳过 GPUI 编译快速联调与回归 `silex-core` / `silex-content` 端到端流程 | 仅依赖 `silex-core`、`silex-content` 与轻量 CLI 工具，不承载核心业务逻辑 |
 
-### 范围边界（v0.1 MVP vs v0.2+）
+### 范围边界（v0.1 已归档 / v0.2 进行中 / v0.3+ 暂缓）
 
-- **v0.1（当前地基阶段）**：微软正版 / Yggdrasil（ALI） / 离线账号接入、严格 OS Keyring 凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + 官方回退）、Java 自动探测、版本隔离、`authlib-injector` 注入、一键启动与实时脱敏日志、基础 GPUI 桌面闭环。
-- **v0.2+（暂缓实现，仅预留扩展口）**：Mod Loader 安装器（Fabric / NeoForge / Forge / Quilt）、Modrinth / CurseForge 资源站、整合包导入导出、自动 Java 运行时下载、3D 皮肤渲染、便携模式加密保险库、启动器自更新。
+- **v0.1（已完成归档）**：微软正版 / Yggdrasil（ALI） / 离线账号接入、严格 OS Keyring 凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + 官方回退）、Java 自动探测、版本隔离、`authlib-injector` 注入、一键启动与实时脱敏日志、基础 GPUI 桌面闭环。
+- **v0.2（当前演进阶段）**：4-Crate 双核心分层、方案 A 独立实例仓 + XMCL 式全局资源硬链接库（自动纳管、秒复制、外部 `.minecraft` 导入）、版本 `inheritsFrom` 继承链与四大 Mod Loader（Fabric / NeoForge / Forge / OptiFine）、Modrinth 5 类社区资源生态、`.mrpack` 导入导出、世界存档 NBT 解析与 QuickPlay。
+- **v0.3+（暂缓实现，仅预留扩展口）**：CurseForge 在线 API、自动 Java 运行时下载、崩溃诊断分析器、便携模式加密保险库、3D 皮肤渲染、联机模块、启动器自更新。
 
 ## 工程与安全红线
 
@@ -74,8 +76,8 @@
 - **格式检查**：
   - `cargo fmt --all -- --check`
 - **快速核心验证（跳过 GPUI 重编）**：
-  - `cargo clippy -q -p silex-core -p silex-cli --all-targets -- -D warnings`
-  - `cargo test -q -p silex-core -p silex-cli`
+  - `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`
+  - `cargo test -q -p silex-core -p silex-content -p silex-cli`
 - **全量 Workspace 门禁（提交前必跑）**：
   - `cargo clippy -q --workspace --all-targets -- -D warnings`
   - `cargo test -q --workspace`

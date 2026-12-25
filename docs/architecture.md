@@ -2,35 +2,45 @@
 
 ## 总体分层
 
-`SilexLauncher` 采用 3-Crate Cargo Workspace，将核心启动器引擎与桌面 UI 运行时严格解耦：
+`SilexLauncher` 自 v0.2 起采用 4-Crate Cargo Workspace（单向 DAG），将纯 Rust 核心引擎、内容生态引擎与桌面 UI 运行时严格解耦：
 
 ```text
-crates/silex-app  (GPUI + gpui-kit 1.0 + rust-i18n v4 + TokioRuntime 2A 桥接)
+crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + TokioRuntime 2A 桥接)
         |
-        v
-crates/silex-core (纯 Rust 核心引擎：零 GPUI 依赖，#![forbid(unsafe_code)])
+        +---> crates/silex-content (内容生态引擎：CAS 硬链接库 / SQLite / Modrinth / .mrpack)
+        |             |
+        v             v
+crates/silex-core    (纯 Rust 核心引擎：零 GPUI、零 SQLite，#![forbid(unsafe_code)])
         |
         +---> mc-authkit (本地路径 ../MC-AuthKit)
-        |
-crates/silex-cli  (极薄内部调试壳：仅依赖 silex-core，绕过 GPUI 快速联调)
+
+crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content，绕过 GPUI 快速联调)
 ```
 
 ## Crate 与模块职责
 
-### `crates/silex-core`
+### `crates/silex-core`（顶层 4 大语义域）
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，公共模块导出、兼容重导出（`mirror` / `sanitizer`）与核心错误类型汇聚 |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，4 域导出（`platform` / `auth` / `game` / `instance`）与过渡期兼容重导出（`config` / `net` / `java` / `minecraft` / `launch` / `mirror` / `sanitizer`） |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/config/{mod,model,paths,store,isolation}.rs` | 应用配置模型（含 `MirrorPolicy` / `ProxyConfig` / `IsolationPolicy`）、跨平台目录布局（`LauncherPaths`）、`ConfigStore` 原子持久化/损坏自愈，以及版本隔离策略解析（下沉至 `config` 以保持顶层模块严格单向 DAG，并在 `launch::isolation` 保留重导出） |
-| `src/net/{mod,client,mirror,hash}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、`MirrorProvider` 域级镜像路由、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
-| `src/minecraft/{mod,manifest,version,rules,maven,libraries,assets,natives}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
+| `src/platform/config/{mod,model,paths,store,isolation}.rs` | 应用配置模型（移除全局不隔离策略并兼容旧版 `config.toml` 平滑升级）、方案 A 路径布局（`StorageLayout` / `LauncherPaths`：`shared/`、`resources/`、`instances/`）与 `ConfigStore` 原子持久化/损坏自愈 |
+| `src/platform/net/{mod,client,mirror,hash}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、`MirrorProvider` 域级镜像路由、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
+| `src/platform/java/{mod,model,version,detect,windows,unix}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows 注册表/常见路径与 Unix 目录扫描探测实现 |
 | `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` 分键分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
-| `src/java/{mod,model,version,detect,windows,unix}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows 注册表/常见路径与 Unix 目录扫描探测实现 |
-| `src/instance/{mod,model,scanner}.rs` | 本地实例扫描（兼容 PCL2 / HMCL 目录与损坏目录容错）、单版本覆写配置（`silex-instance.toml`）原子持久化与合并解析 |
-| `src/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
-| `tests/{auth,config,instance,java,launch,minecraft,net}.rs` + 对应领域子目录 | 与 `src/` 7 个领域模块 1:1 镜像对应的外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
+| `src/game/minecraft/{mod,manifest,version,rules,maven,libraries,assets,natives}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
+| `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
+| `src/instance/{mod,model,scanner}.rs` | 独立实例清单、扫描、管理与单版本覆写配置 |
+| `tests/{auth,config,instance,java,launch,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
+
+### `crates/silex-content`（内容生态引擎）
+
+| 模块路径 | 当前职责与边界 |
+| --- | --- |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖 |
+| `src/error.rs` | 强类型 `ContentError`（透传 `CoreError` 及内容生态专有错误） |
+| `tests/smoke.rs` | 外置冒烟测试（阶段 B–D 将扩展 `store/`、`modrinth/`、`modpack/` 套件） |
 
 ### `crates/silex-app`
 

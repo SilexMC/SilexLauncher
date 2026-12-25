@@ -5,6 +5,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
+use crate::platform::config::paths::StorageLayout;
+
+/// 默认最大并发下载数。
+const DEFAULT_MAX_CONCURRENT_DOWNLOADS: usize = 32;
 
 /// 下载镜像源策略。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -27,14 +31,15 @@ pub enum MirrorPolicy {
 }
 
 /// 全局版本隔离策略。
+///
+/// v0.2 方案 A 已全面切换为独立实例仓完全隔离，移除全局不隔离策略；
+/// 保留该单变体枚举供过渡期接口平滑演进。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IsolationPolicy {
-    /// 默认开启版本隔离：各版本在 `<mc_root>/versions/<version_id>/` 下独立存放存档、Mod 与配置。
+    /// 强制隔离：每个实例恒定使用独立工作目录。
     #[default]
     Isolated,
-    /// 全局不隔离：直接使用 `<mc_root>` 作为 `--gameDir`。
-    Shared,
 }
 
 /// 网络代理模式。
@@ -54,17 +59,23 @@ pub enum ProxyConfig {
 }
 
 /// 启动器持久化的全局配置模型（严禁包含任何账号令牌）。
+///
+/// v0.2 起不再持久化全局 `isolation` 字段；读取旧版 `config.toml` 中的
+/// `isolation = "shared"` 或 `isolation = "isolated"` 时会自动容错忽略并平滑升级。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
-    /// 默认 `.minecraft` 根目录路径。
+    /// 启动器统一数据根目录（方案 A：下辖 `shared/`、`resources/`、`instances/`；
+    /// 保留 `minecraft_dir` 序列化键名并支持 `silex_root` 别名以兼容旧配置）。
+    #[serde(alias = "silex_root")]
     pub minecraft_dir: PathBuf,
-    /// 全局版本隔离策略（默认开启隔离）。
-    pub isolation: IsolationPolicy,
     /// 下载镜像策略（默认 BMCLAPI 优先并自动回退官方源）。
+    #[serde(default)]
     pub mirror: MirrorPolicy,
     /// 最大并发下载数。
+    #[serde(default = "default_max_concurrent_downloads")]
     pub max_concurrent_downloads: usize,
     /// 全局网络代理配置（同时注入下载器与 `mc-authkit`）。
+    #[serde(default)]
     pub proxy: ProxyConfig,
 }
 
@@ -73,11 +84,15 @@ impl AppConfig {
     pub fn with_default_minecraft_dir(minecraft_dir: PathBuf) -> Self {
         Self {
             minecraft_dir,
-            isolation: IsolationPolicy::Isolated,
             mirror: MirrorPolicy::Auto,
-            max_concurrent_downloads: 32,
+            max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
         }
+    }
+
+    /// 返回当前配置的方案 A 存储路径布局视图。
+    pub fn storage_layout(&self) -> StorageLayout {
+        StorageLayout::new(self.minecraft_dir.clone())
     }
 
     /// 将配置序列化为可读 TOML 文本。
@@ -87,10 +102,15 @@ impl AppConfig {
         })
     }
 
-    /// 从 TOML 文本解析配置模型。
+    /// 从 TOML 文本解析配置模型（自动容错忽略旧版 `isolation` 等已废弃字段）。
     pub fn from_toml_str(raw: &str) -> Result<Self> {
         toml::from_str(raw).map_err(|err| CoreError::InvalidConfig {
             detail: format!("failed to parse config toml: {err}"),
         })
     }
+}
+
+/// 返回默认最大并发下载数（供 Serde `default` 使用）。
+fn default_max_concurrent_downloads() -> usize {
+    DEFAULT_MAX_CONCURRENT_DOWNLOADS
 }

@@ -1,4 +1,4 @@
-﻿//! 设置页「通用」分区视图及设置页共用小积木。
+//! 设置页「通用」分区视图及设置页共用小积木。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
@@ -6,8 +6,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, IntoElement, ParentElement, PathPromptOptions,
-    SharedString, Styled, div, px,
+    Context, Div, FontWeight, IntoElement, ParentElement, PathPromptOptions, SharedString, Styled,
+    div, px,
 };
 use rust_i18n::t;
 

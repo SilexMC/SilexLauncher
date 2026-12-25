@@ -43,3 +43,12 @@
 - **状态**：已采纳
 - **决策**：采用 100% 原创的“燧石极简（Flint & Slate）”设计体系——顶部 `56px` 一体化胶囊标题导航栏、深黑曜石板岩暗色优先基底（`#0F1117`/`#13161F`）配燧石青碧（`#14B8A6`）招牌强调色与亮色/8 色板热切换；首页采用左 62% 主启动舞台大卡 + 右 38% 实例切卡栈的非对称双栏启动台；子页采用水平分段子标签与双列 Bento 卡片网格；实时脱敏日志在 v0.1 通过 `gpui_kit::open_window` 以独立窗口落地，跨窗共享 `Entity<LogStore>`。详细规范见 [specs/ui-design.md](specs/ui-design.md)。
 - **依据**：彻底区别于既有第三方启动器的视觉轮廓，形成 SilexLauncher 独立高辨识度品牌形象，同时放弃实时毛玻璃等高开销特效以保证 GPUI 1:1 还原与跨平台流畅度。
+
+## ADR-008：v0.2 4-Crate 双核心分层、方案 A 独立实例仓与 XMCL 式全局资源链接库
+
+- **状态**：已采纳（v0.2 起生效，取代 ADR-001 的 3-Crate 分层与 ADR-005 中“允许全局不隔离”的旧策略）
+- **决策**：
+  1. **Workspace 升级为 4-Crate 单向 DAG**：`mc-authkit <- silex-core <- silex-content <- silex-app`（`silex-cli` 依赖 `silex-core` + `silex-content`）。
+  2. **`silex-core` 顶层 4 域收拢（零 SQLite、零 UI）**：收拢为 `platform/{config,net,java}`、`auth/`、`game/{minecraft,loader,launch}`、`instance/` 四大高内聚语义域；`silex-content` 独立承载 `store/`（CAS + 硬链接 + SQLite）、`modrinth/` 与 `modpack/` 三大内容生态域。
+  3. **方案 A 同盘统一根目录布局**：默认将 `shared/{assets,libraries,versions,runtimes}`、`resources/{blobs,index.db}`、`instances/<instance_id>/` 收敛在同一 `<silex_root>` 下，彻底移除全局不隔离模式（读取旧版 `config.toml` 时容错忽略 `isolation` 字段并平滑升级）；同盘优先使用 NTFS 硬链接（跨卷降级复制），`blobs/` 只读保护防污染，用户手动拖入模组/资源包/光影包时自动纳管去重，外部 `.minecraft`/PCL/HMCL 资产通过「导入外部实例」迁移。
+- **依据**：防止 `silex-core` 因引入 SQLite、Modrinth 与整合包逻辑而膨胀，同时通过天然同盘布局确保 Windows 免管理员权限 100% 命中硬链接零双倍磁盘占用，兼顾多实例彻底隔离与跨实例秒复用体验。

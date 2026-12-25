@@ -1,4 +1,4 @@
-﻿//! 实例库磁贴网格视图（搜索栏、排序切换、目录选择器与正方形实例磁贴）。
+//! 实例库磁贴网格视图（搜索栏、排序切换、目录选择器与正方形实例磁贴）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -42,22 +42,16 @@ pub(crate) fn render_instance_grid(
         .flex_col()
         .gap(px(16.0))
         .child(render_grid_header(page, sort, cx))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(14.0))
-                .children(list.into_iter().enumerate().map(|(idx, inst)| {
-                    let is_active = active_id.as_deref() == Some(inst.id.as_str());
-                    let (opacity, offset_y) =
-                        stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
-                    div()
-                        .opacity(opacity)
-                        .mt(offset_y)
-                        .child(render_instance_tile(idx, &inst, is_active, tokens))
-                })),
-        )
+        .child(div().flex().flex_row().flex_wrap().gap(px(14.0)).children(
+            list.into_iter().enumerate().map(|(idx, inst)| {
+                let is_active = active_id.as_deref() == Some(inst.id.as_str());
+                let (opacity, offset_y) = stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
+                div()
+                    .opacity(opacity)
+                    .mt(offset_y)
+                    .child(render_instance_tile(idx, &inst, is_active, tokens))
+            }),
+        ))
 }
 
 fn render_grid_header(

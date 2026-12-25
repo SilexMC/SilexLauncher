@@ -55,11 +55,12 @@ pub(crate) async fn run(args: LaunchArgs) -> Result<()> {
     let config = ConfigStore::from_paths(&paths).load()?.config;
     let mc_root = args.mc_dir.unwrap_or_else(|| config.minecraft_dir.clone());
 
-    let instance_summary = load_instance(&mc_root, &args.version, config.isolation)?;
+    let isolation = silex_core::config::IsolationPolicy::Isolated;
+    let instance_summary = load_instance(&mc_root, &args.version, isolation)?;
     let resolved_instance =
         instance_summary
             .config
-            .resolve(&mc_root, &instance_summary.id, config.isolation)?;
+            .resolve(&mc_root, &instance_summary.id, isolation)?;
     let version_meta = VersionMetadata::load_from_file(&instance_summary.version_json_path)?;
 
     let required_java = version_meta.required_java_major_version();

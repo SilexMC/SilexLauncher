@@ -214,7 +214,10 @@ impl AddAccountModal {
             .justify_center()
             .cursor_pointer()
             .text_color(tokens.text_secondary)
-            .hover(move |s| s.bg(tokens.surface_item_hover).text_color(tokens.text_strong))
+            .hover(move |s| {
+                s.bg(tokens.surface_item_hover)
+                    .text_color(tokens.text_strong)
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.ygg_pass_masked = !this.ygg_pass_masked;
                 pass_entity.update(cx, |s, cx| s.set_masked(this.ygg_pass_masked, window, cx));
@@ -255,13 +258,7 @@ impl AddAccountModal {
             .flex_col()
             .gap(px(10.0))
             .pt(px(6.0))
-            .child(recessed_input(
-                &self.offline_name,
-                None,
-                tokens,
-                window,
-                cx,
-            ))
+            .child(recessed_input(&self.offline_name, None, tokens, window, cx))
     }
 }
 

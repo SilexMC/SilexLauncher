@@ -95,7 +95,14 @@ fn new_select(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> Entity<SelectState<SearchableVec<SharedString>>> {
-    cx.new(|cx| SelectState::new(SearchableVec::new(items), Some(IndexPath::new(selected)), window, cx))
+    cx.new(|cx| {
+        SelectState::new(
+            SearchableVec::new(items),
+            Some(IndexPath::new(selected)),
+            window,
+            cx,
+        )
+    })
 }
 
 impl SettingsPage {
@@ -253,27 +260,30 @@ impl SettingsPage {
                 .default_value(0.5)
         });
 
-        let file_src_sub = cx.subscribe(&file_source_select, |this, entity, event: &SelectEvent<_>, cx| {
-            if matches!(event, SelectEvent::Confirm(_)) {
-                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
-                let policy = match row {
-                    Some(1) => MirrorPolicy::BmclapiOnly,
-                    Some(2) => MirrorPolicy::OfficialOnly,
-                    Some(3) => {
-                        let raw = this.mirror_url_input.read(cx).value().to_string();
-                        let base_url = validate_mirror_base_url(&raw)
-                            .unwrap_or_else(|_| "https://bmclapi2.bangbang93.com".to_owned());
-                        MirrorPolicy::Custom {
-                            base_url,
-                            fallback_official: this.mirror_fallback_official,
+        let file_src_sub = cx.subscribe(
+            &file_source_select,
+            |this, entity, event: &SelectEvent<_>, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                    let policy = match row {
+                        Some(1) => MirrorPolicy::BmclapiOnly,
+                        Some(2) => MirrorPolicy::OfficialOnly,
+                        Some(3) => {
+                            let raw = this.mirror_url_input.read(cx).value().to_string();
+                            let base_url = validate_mirror_base_url(&raw)
+                                .unwrap_or_else(|_| "https://bmclapi2.bangbang93.com".to_owned());
+                            MirrorPolicy::Custom {
+                                base_url,
+                                fallback_official: this.mirror_fallback_official,
+                            }
                         }
-                    }
-                    _ => MirrorPolicy::Auto,
-                };
-                set_mirror_policy(cx, policy);
-                cx.notify();
-            }
-        });
+                        _ => MirrorPolicy::Auto,
+                    };
+                    set_mirror_policy(cx, policy);
+                    cx.notify();
+                }
+            },
+        );
         let lang_sub = cx.subscribe(&language_select, |_, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_)) {
                 let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
@@ -285,13 +295,16 @@ impl SettingsPage {
                 AppState::set_locale(cx, next);
             }
         });
-        let java_mode_sub = cx.subscribe(&java_mode_select, |this, entity, event: &SelectEvent<_>, cx| {
-            if matches!(event, SelectEvent::Confirm(_)) {
-                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
-                this.java_auto = row != Some(1);
-                cx.notify();
-            }
-        });
+        let java_mode_sub = cx.subscribe(
+            &java_mode_select,
+            |this, entity, event: &SelectEvent<_>, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                    this.java_auto = row != Some(1);
+                    cx.notify();
+                }
+            },
+        );
         let accent_sub = cx.subscribe(&accent_select, |_, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_))
                 && let Some(row) = entity.read(cx).selected_index(cx).map(|ix| ix.row)

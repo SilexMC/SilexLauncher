@@ -1,25 +1,23 @@
 //! `silex-core`：SilexLauncher 的纯 Rust 核心启动器引擎。
 //!
-//! 本 crate 严格保持零 GPUI/UI 依赖与全平台可编译，负责：
-//! - 应用配置与目录隔离解析（[`config`]）
-//! - 账号编排与 OS Keyring 凭据存储抽象（[`auth`]）
-//! - 网络与国内镜像源路由、自动回退策略（[`net`] / [`mirror`]）
-//! - 跨平台 Java 探测与版本匹配（[`java`]）
-//! - Minecraft 原版清单、版本元数据与依赖解析（[`minecraft`]）
-//! - 本地已安装版本/实例扫描与单版本覆写配置（[`instance`]）
-//! - 版本隔离、`authlib-injector` 注入、统一脱敏与启动契约（[`launch`] / [`sanitizer`]）
+//! 本 crate 严格保持零 GPUI/UI 依赖与零 SQLite 依赖，按 4 大语义域组织：
+//! - 运行底座域（[`platform`]）：应用配置与方案 A 目录布局（`config`）、共享网络与镜像下载（`net`）、跨平台 Java 探测（`java`）
+//! - 身份与凭据域（[`auth`]）：账号编排与 OS Keyring 凭据存储抽象
+//! - 游戏核心与运行域（[`game`]）：Minecraft 原版清单与安装（`minecraft`）、版本隔离与子进程托管（`launch`）
+//! - 独立实例域（[`instance`]）：本地实例清单、扫描与覆写配置
+//!
+//! 为兼顾既有调用方平滑过渡，顶层保留 `config` / `net` / `java` / `minecraft` / `launch` / `mirror` / `sanitizer` 重导出。
 
 #![forbid(unsafe_code)]
 
 pub mod auth;
-pub mod config;
 pub mod error;
+pub mod game;
 pub mod instance;
-pub mod java;
-pub mod launch;
-pub mod minecraft;
-pub mod net;
+pub mod platform;
 
 pub use error::{CoreError, Result};
-pub use launch::sanitizer;
-pub use net::mirror;
+pub use game::launch::sanitizer;
+pub use game::{launch, minecraft};
+pub use platform::net::mirror;
+pub use platform::{config, java, net};

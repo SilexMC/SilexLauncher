@@ -6491,6 +6491,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "silex-content"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "silex-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "silex-core"
 version = "0.1.0-alpha.0"
 dependencies = [

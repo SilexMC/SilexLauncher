@@ -165,7 +165,7 @@ async fn run_launch_pipeline(
 
     // 阶段 2 & 3：解析元数据、匹配 Java、解压 natives 并启动进程。
     let mc_root = config.minecraft_dir;
-    let isolation = config.isolation;
+    let isolation = silex_core::config::IsolationPolicy::Isolated;
     let spawn_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {

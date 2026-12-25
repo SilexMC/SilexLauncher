@@ -54,9 +54,12 @@ pub(crate) fn run() -> silex_core::Result<()> {
             );
         }
     }
+    let layout = config.storage_layout();
     println!("数据目录: {}", paths.data_dir.display());
-    println!("默认游戏目录: {}", config.minecraft_dir.display());
-    println!("版本隔离策略: {:?}", config.isolation);
+    println!("方案 A 存储根目录: {}", layout.root().display());
+    println!("共享资产目录: {}", layout.shared_dir().display());
+    println!("全局资源库目录: {}", layout.resources_dir().display());
+    println!("独立实例仓目录: {}", layout.instances_dir().display());
     println!("微软公开 Client ID: {}", resolve_microsoft_client_id());
     println!("版本清单候选源: {}", candidates.join(" -> "));
     println!(

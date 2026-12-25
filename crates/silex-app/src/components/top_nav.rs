@@ -564,9 +564,8 @@ fn render_underline_tabs(
                                         || (px_w - next.1).abs() > px(0.5)
                                 });
                                 if changed {
-                                    if prev.is_some_and(|(_, px_w)| {
-                                        (px_w - next.1).abs() > px(0.5)
-                                    }) {
+                                    if prev.is_some_and(|(_, px_w)| (px_w - next.1).abs() > px(0.5))
+                                    {
                                         layout.needs_snap = true;
                                     }
                                     layout.tab_rects[idx] = Some(next);
