@@ -3,9 +3,11 @@
 //! 对应原型 `.progress-track` / `.progress-fill` 与 `.memory-widget`。
 
 use gpui_kit::{
-    App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px, relative,
+    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
+    relative,
 };
 
+use crate::components::motion::smooth_ratio;
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 进度条填充色调。
@@ -25,6 +27,7 @@ pub(crate) enum ProgressTone {
 #[derive(IntoElement)]
 #[allow(dead_code)]
 pub(crate) struct ProgressBar {
+    id: Option<ElementId>,
     ratio: f32,
     tone: ProgressTone,
     height_px: f32,
@@ -35,10 +38,17 @@ impl ProgressBar {
     /// 构造进度条，`ratio` 自动钳制在 `[0.0, 1.0]`。
     pub(crate) fn new(ratio: f32) -> Self {
         Self {
+            id: None,
             ratio: ratio.clamp(0.0, 1.0),
             tone: ProgressTone::Accent,
             height_px: 6.0,
         }
+    }
+
+    /// 绑定稳定标识以启用弹簧平滑推进动画。
+    pub(crate) fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     /// 设置填充色调。
@@ -55,12 +65,16 @@ impl ProgressBar {
 }
 
 impl RenderOnce for ProgressBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let fill_color = match self.tone {
             ProgressTone::Accent => tokens.accent,
             ProgressTone::Success => tokens.status_success,
             ProgressTone::Warning => tokens.status_warning,
+        };
+        let ratio = match self.id {
+            Some(id) => smooth_ratio(id, self.ratio, window, cx),
+            None => self.ratio,
         };
 
         div()
@@ -72,7 +86,7 @@ impl RenderOnce for ProgressBar {
             .child(
                 div()
                     .h_full()
-                    .w(relative(self.ratio))
+                    .w(relative(ratio))
                     .rounded(LayoutTokens::radius_pill())
                     .bg(fill_color),
             )
@@ -144,11 +158,13 @@ impl MemoryBar {
 }
 
 impl RenderOnce for MemoryBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let system_color = tokens.text_muted;
         let game_color = tokens.accent;
         let free_color = tokens.surface_item_hover;
+        let system_ratio = smooth_ratio("memory-bar-system", self.segments.system_ratio, window, cx);
+        let game_ratio = smooth_ratio("memory-bar-game", self.segments.game_ratio, window, cx);
 
         div()
             .flex()
@@ -169,13 +185,13 @@ impl RenderOnce for MemoryBar {
                     .child(
                         div()
                             .h_full()
-                            .w(relative(self.segments.system_ratio))
+                            .w(relative(system_ratio))
                             .bg(system_color),
                     )
                     .child(
                         div()
                             .h_full()
-                            .w(relative(self.segments.game_ratio))
+                            .w(relative(game_ratio))
                             .bg(game_color),
                     ),
             )

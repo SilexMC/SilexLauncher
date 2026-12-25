@@ -6,11 +6,12 @@ use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, StatefulInteractiveElement, Styled, div, px,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::auth::AccountSummary;
 
+use crate::components::motion::mount_entrance;
 use crate::components::{InlineHint, Tone};
 use crate::pages::accounts::switch_view::{
     render_avatar, render_kind_badge, render_menu_item, render_switch_view,
@@ -37,7 +38,7 @@ pub(crate) fn format_short_uuid(uuid: &str) -> String {
 }
 
 /// 渲染顶栏账号浮层小菜单（展开时附带透明点击外部关闭层）。
-pub(crate) fn render_account_popover(cx: &App) -> AnyElement {
+pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
     let accounts_state = cx.global::<AppState>().accounts.read(cx);
     if !accounts_state.menu_open {
@@ -47,6 +48,7 @@ pub(crate) fn render_account_popover(cx: &App) -> AnyElement {
     let active = accounts_state.active_account().cloned();
     let all_accounts = accounts_state.accounts.clone();
     let keyring_unavailable = accounts_state.keyring_unavailable;
+    let (pop_opacity, pop_offset_y) = mount_entrance("account-popover-enter", -8.0, 200, window, cx);
 
     div()
         .id("account-popover-backdrop")
@@ -60,10 +62,11 @@ pub(crate) fn render_account_popover(cx: &App) -> AnyElement {
             div()
                 .id("account-popover-card")
                 .absolute()
-                .top(px(LayoutTokens::HEADER_H - 4.0))
+                .top(px(LayoutTokens::HEADER_H - 4.0) + pop_offset_y)
                 .right(px(112.0))
                 .w(px(LayoutTokens::ACCOUNT_POPOVER_W))
                 .p(px(12.0))
+                .opacity(pop_opacity)
                 .bg(tokens.surface_modal)
                 .border_1()
                 .border_color(tokens.border_strong)

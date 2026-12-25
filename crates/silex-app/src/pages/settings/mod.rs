@@ -23,6 +23,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::config::MirrorPolicy;
 
+use crate::components::motion::keyed_entrance;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::i18n::AppLocale;
 use crate::state::AppState;
@@ -217,14 +218,14 @@ impl SettingsPage {
             SliderState::new()
                 .min(1.0)
                 .max(12.0)
-                .step(0.5)
+                .step(0.0)
                 .default_value(4.0)
         });
         let xms_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.25)
                 .max(8.0)
-                .step(0.25)
+                .step(0.0)
                 .default_value(0.5)
         });
 
@@ -406,7 +407,16 @@ impl SettingsPage {
 }
 
 impl Render for SettingsPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (sec_opacity, sec_offset_y) = keyed_entrance(
+            "settings-section-transition",
+            self.section,
+            0,
+            6.0,
+            190,
+            window,
+            cx,
+        );
         let body = match self.section {
             SettingsSection::General => {
                 general::render_general_section(self, cx).into_any_element()
@@ -451,6 +461,8 @@ impl Render for SettingsPage {
                             .max_w(px(LayoutTokens::SETTINGS_MAX_W))
                             .flex()
                             .flex_col()
+                            .opacity(sec_opacity)
+                            .mt(sec_offset_y)
                             .child(body),
                     ),
             )

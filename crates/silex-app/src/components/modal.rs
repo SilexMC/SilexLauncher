@@ -14,6 +14,7 @@ use gpui_kit::{
     Window, div, px,
 };
 
+use crate::components::motion::mount_entrance;
 use crate::theme::{LayoutTokens, SilexTheme};
 
 type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -73,11 +74,12 @@ impl ModalDialog {
 }
 
 impl RenderOnce for ModalDialog {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let backdrop_close = self.on_close.clone();
         let button_close = self.on_close;
         let has_footer = !self.footer.is_empty();
+        let (opacity, offset_y) = mount_entrance(self.id.clone(), 12.0, 220, window, cx);
 
         div()
             .id(self.id)
@@ -86,7 +88,7 @@ impl RenderOnce for ModalDialog {
             .flex()
             .items_center()
             .justify_center()
-            .bg(tokens.surface_scrim)
+            .bg(tokens.surface_scrim.opacity(opacity))
             .when_some(backdrop_close, |el, cb| {
                 el.on_click(move |event, window, cx| cb(event, window, cx))
             })
@@ -96,6 +98,8 @@ impl RenderOnce for ModalDialog {
                     .max_w(px(640.0))
                     .flex()
                     .flex_col()
+                    .opacity(opacity)
+                    .mt(offset_y)
                     .bg(tokens.surface_modal)
                     .border_1()
                     .border_color(tokens.border_strong)

@@ -6,12 +6,13 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::InstanceSummary;
 
-use crate::components::{EmptyState, PixelBlock, PixelBlockKind, StatusBadge, Tone};
+use crate::components::motion::stagger_entrance;
+use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::versions::VersionsPage;
 use crate::state::versions::actions as version_actions;
 use crate::state::{AppState, InstanceSort, NavRoute};
@@ -20,6 +21,7 @@ use crate::theme::{LayoutTokens, SilexTheme};
 /// 渲染实例库顶栏与正方形磁贴网格。
 pub(crate) fn render_instance_grid(
     page: &VersionsPage,
+    window: &mut Window,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -40,9 +42,7 @@ pub(crate) fn render_instance_grid(
         .flex_col()
         .gap(px(16.0))
         .child(render_grid_header(page, sort, cx))
-        .child(if list.is_empty() {
-            render_empty_grid(cx).into_any_element()
-        } else {
+        .child(
             div()
                 .flex()
                 .flex_row()
@@ -50,10 +50,14 @@ pub(crate) fn render_instance_grid(
                 .gap(px(14.0))
                 .children(list.into_iter().enumerate().map(|(idx, inst)| {
                     let is_active = active_id.as_deref() == Some(inst.id.as_str());
-                    render_instance_tile(idx, &inst, is_active, tokens)
-                }))
-                .into_any_element()
-        })
+                    let (opacity, offset_y) =
+                        stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
+                    div()
+                        .opacity(opacity)
+                        .mt(offset_y)
+                        .child(render_instance_tile(idx, &inst, is_active, tokens))
+                })),
+        )
 }
 
 fn render_grid_header(
@@ -82,64 +86,80 @@ fn render_grid_header(
             div()
                 .flex()
                 .flex_row()
-                .flex_wrap()
                 .items_center()
+                .justify_between()
                 .gap(px(10.0))
                 .child(
                     div()
-                        .w(px(220.0))
-                        .h(px(34.0))
-                        .px(px(11.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_input)
-                        .border_1()
-                        .border_color(tokens.border_card)
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(px(10.0))
                         .child(
-                            Icon::new(IconName::Search)
-                                .size(px(14.0))
-                                .text_color(tokens.text_muted),
+                            div()
+                                .w(px(220.0))
+                                .h(px(34.0))
+                                .px(px(11.0))
+                                .rounded(LayoutTokens::radius_sm())
+                                .bg(tokens.surface_input)
+                                .border_1()
+                                .border_color(tokens.border_card)
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    Icon::new(IconName::Search)
+                                        .size(px(14.0))
+                                        .text_color(tokens.text_muted),
+                                )
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        Input::new(&page.search_input)
+                                            .appearance(false)
+                                            .bordered(false)
+                                            .focus_bordered(false),
+                                    ),
+                                ),
                         )
                         .child(
-                            div().flex_1().min_w_0().child(
-                                Input::new(&page.search_input)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .focus_bordered(false),
-                            ),
+                            div()
+                                .id("versions-toggle-sort")
+                                .h(px(34.0))
+                                .px(px(12.0))
+                                .rounded(LayoutTokens::radius_sm())
+                                .bg(tokens.surface_card)
+                                .border_1()
+                                .border_color(tokens.border_card)
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.0))
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text_primary)
+                                .cursor_pointer()
+                                .hover(move |s| {
+                                    s.bg(tokens.surface_item_hover)
+                                        .border_color(tokens.border_strong)
+                                        .text_color(tokens.text_strong)
+                                })
+                                .on_click(|_, _, cx| {
+                                    let versions = cx.global::<AppState>().versions.clone();
+                                    versions.update(cx, |s, cx| s.toggle_sort(cx));
+                                })
+                                .child(Icon::new(IconName::ArrowUpDown).size(px(14.0)))
+                                .child(sort_label),
                         ),
                 )
                 .child(
-                    div()
-                        .id("versions-toggle-sort")
+                    Button::new("versions-new-instance")
+                        .primary()
                         .h(px(34.0))
-                        .px(px(12.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_card)
-                        .border_1()
-                        .border_color(tokens.border_card)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(7.0))
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_primary)
-                        .cursor_pointer()
-                        .hover(move |s| {
-                            s.bg(tokens.surface_item_hover)
-                                .border_color(tokens.border_strong)
-                                .text_color(tokens.text_strong)
-                        })
-                        .on_click(|_, _, cx| {
-                            let versions = cx.global::<AppState>().versions.clone();
-                            versions.update(cx, |s, cx| s.toggle_sort(cx));
-                        })
-                        .child(Icon::new(IconName::ArrowUpDown).size(px(14.0)))
-                        .child(sort_label),
+                        .icon(IconName::Plus)
+                        .label(t!("versions.new_instance").to_string())
+                        .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
                 ),
         )
 }
@@ -238,27 +258,6 @@ fn render_instance_tile(
                         } else {
                             Tone::Neutral
                         })),
-                ),
-        )
-}
-
-fn render_empty_grid(cx: &mut Context<VersionsPage>) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    div()
-        .w_full()
-        .py(px(48.0))
-        .rounded(LayoutTokens::radius_card())
-        .bg(tokens.surface_card)
-        .border_1()
-        .border_color(tokens.border_card)
-        .child(
-            EmptyState::new(IconName::Box, t!("versions.empty_title").to_string())
-                .description(t!("versions.empty_desc").to_string())
-                .action(
-                    Button::new("versions-empty-go-downloads")
-                        .primary()
-                        .label(t!("home.install_new").to_string())
-                        .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
                 ),
         )
 }

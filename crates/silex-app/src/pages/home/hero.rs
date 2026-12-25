@@ -5,18 +5,19 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px, relative,
+    Styled, Window, div, px, relative,
 };
 use rust_i18n::t;
 use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceSummary};
 
+use crate::components::motion::keyed_entrance;
 use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::launch::{focus_log_window_or_toast, start_launch};
 use crate::state::{AppState, LaunchPhase, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染左侧 62% 纯净启动舞台大卡。
-pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
+pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let versions = cx.global::<AppState>().versions.read(cx);
     let active_instance = versions.active_instance().cloned();
@@ -124,9 +125,42 @@ pub(crate) fn render_hero_stage(cx: &App) -> impl IntoElement {
             );
     };
 
+    let (center_opacity, center_offset_y) = keyed_entrance(
+        "home-hero-instance",
+        inst.id.clone(),
+        0,
+        8.0,
+        220,
+        window,
+        cx,
+    );
+    let (dock_opacity, dock_offset_y) = keyed_entrance(
+        "home-hero-launch-phase",
+        launch_phase,
+        0,
+        4.0,
+        180,
+        window,
+        cx,
+    );
+
     card.child(render_hero_top_bar(cx, &inst))
-        .child(render_hero_center(cx, &inst))
-        .child(render_launch_dock(cx, launch_phase))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .opacity(center_opacity)
+                .mt(center_offset_y)
+                .child(render_hero_center(cx, &inst)),
+        )
+        .child(
+            div()
+                .w_full()
+                .opacity(dock_opacity)
+                .mt(dock_offset_y)
+                .child(render_launch_dock(cx, launch_phase)),
+        )
 }
 
 fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {

@@ -5,6 +5,7 @@
 
 pub(crate) mod card;
 pub(crate) mod modal;
+pub(crate) mod motion;
 pub(crate) mod pixel_art;
 pub(crate) mod progress;
 pub(crate) mod sidebar_nav;

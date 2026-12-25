@@ -117,6 +117,7 @@ versions:
   search: "Search instances..."
   sort_last_played: "Last Played"
   sort_name: "Name"
+  new_instance: "New Instance"
   switch_mc_dir: "Switch Game Dir"
   empty_title: "No local instances"
   empty_desc: "Install a version in Downloads or switch to an existing game folder."

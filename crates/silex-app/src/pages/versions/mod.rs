@@ -149,7 +149,7 @@ impl Render for VersionsPage {
         if let Some(inst) = editing {
             detail::render_instance_detail(self, &inst, cx).into_any_element()
         } else {
-            grid::render_instance_grid(self, cx).into_any_element()
+            grid::render_instance_grid(self, window, cx).into_any_element()
         }
     }
 }

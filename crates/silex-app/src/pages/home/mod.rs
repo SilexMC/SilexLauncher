@@ -7,14 +7,14 @@ mod activity_island;
 mod hero;
 mod side_panel;
 
-use gpui_kit::{App, IntoElement, ParentElement, Styled, div, px, relative};
+use gpui_kit::{App, IntoElement, ParentElement, Styled, Window, div, px, relative};
 
 use crate::pages::home::activity_island::render_activity_island;
 use crate::pages::home::hero::render_hero_stage;
 use crate::pages::home::side_panel::render_side_panel;
 
 /// 渲染主页非对称双栏启动台。
-pub(crate) fn render_home_page(cx: &App) -> impl IntoElement {
+pub(crate) fn render_home_page(window: &mut Window, cx: &mut App) -> impl IntoElement {
     div()
         .flex_1()
         .min_h_0()
@@ -24,7 +24,7 @@ pub(crate) fn render_home_page(cx: &App) -> impl IntoElement {
         .flex()
         .flex_row()
         .gap(px(20.0))
-        .child(render_hero_stage(cx))
+        .child(render_hero_stage(window, cx))
         .child(
             div()
                 .flex_basis(relative(0.38))
@@ -35,6 +35,6 @@ pub(crate) fn render_home_page(cx: &App) -> impl IntoElement {
                 .flex_col()
                 .gap(px(16.0))
                 .child(render_side_panel(cx))
-                .child(render_activity_island(cx)),
+                .child(render_activity_island(window, cx)),
         )
 }

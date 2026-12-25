@@ -293,7 +293,7 @@ impl LogWindow {
 }
 
 impl Render for LogWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let abnormal_exit = cx
             .global::<AppState>()
@@ -316,6 +316,6 @@ impl Render for LogWindow {
                 root.child(toolbar::render_exit_banner(code, cx))
             })
             .child(self.render_log_stream(cx))
-            .child(render_toast_stack(cx))
+            .child(render_toast_stack(window, cx))
     }
 }

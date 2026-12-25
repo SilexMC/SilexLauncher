@@ -117,6 +117,7 @@ versions:
   search: "搜索实例..."
   sort_last_played: "最近游玩"
   sort_name: "按名称"
+  new_instance: "新建实例"
   switch_mc_dir: "切换游戏目录"
   empty_title: "还没有本地实例"
   empty_desc: "可前往下载页安装新版本，或切换至已有的游戏目录。"

@@ -5,16 +5,17 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    Styled, Window, div, px,
 };
 use rust_i18n::t;
 
+use crate::components::motion::mount_entrance;
 use crate::components::{ProgressBar, ProgressTone};
 use crate::state::{AppState, DownloadCategory, NavRoute, ToastItem, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右下角全局 Toast 通知栈（点击可手动关闭）。
-pub(crate) fn render_toast_stack(cx: &App) -> impl IntoElement {
+pub(crate) fn render_toast_stack(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let toasts: Vec<ToastItem> = cx.global::<AppState>().toasts.clone();
     let tokens = SilexTheme::tokens(cx);
 
@@ -46,12 +47,16 @@ pub(crate) fn render_toast_stack(cx: &App) -> impl IntoElement {
                     ToastKind::Error => IconName::CircleAlert,
                 };
                 let toast_id = toast.id;
+                let (opacity, offset_x) =
+                    mount_entrance(("toast-enter", toast_id), 24.0, 220, window, cx);
 
                 div()
                     .id(("toast", toast_id))
                     .max_w(px(340.0))
                     .px(px(14.0))
                     .py(px(9.0))
+                    .opacity(opacity)
+                    .mr(-offset_x)
                     .flex()
                     .flex_row()
                     .items_center()
@@ -80,7 +85,10 @@ pub(crate) fn render_toast_stack(cx: &App) -> impl IntoElement {
 }
 
 /// 渲染左下角全局下载活动指示器（仅在存在进行中的下载任务时显示，点击直达任务队列）。
-pub(crate) fn render_download_activity_indicator(cx: &App) -> impl IntoElement {
+pub(crate) fn render_download_activity_indicator(
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let downloads = cx.global::<AppState>().downloads.read(cx);
     let active = downloads
@@ -93,12 +101,16 @@ pub(crate) fn render_download_activity_indicator(cx: &App) -> impl IntoElement {
         .bottom(px(18.0))
         .when_some(active, |wrap, (version, ratio)| {
             let pct = (ratio * 100.0).round() as u32;
+            let (opacity, offset_y) =
+                mount_entrance("global-dl-indicator-enter", 14.0, 220, window, cx);
             wrap.child(
                 div()
                     .id("global-download-indicator")
                     .w(px(220.0))
                     .px(px(12.0))
                     .py(px(9.0))
+                    .opacity(opacity)
+                    .mb(-offset_y)
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
@@ -156,6 +168,7 @@ pub(crate) fn render_download_activity_indicator(cx: &App) -> impl IntoElement {
                     )
                     .child(
                         ProgressBar::new(ratio)
+                            .id("global-dl-progress")
                             .tone(ProgressTone::Accent)
                             .height(5.0),
                     ),

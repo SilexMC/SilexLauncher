@@ -1,7 +1,5 @@
 //! 主页右侧 38% 最近实例切卡面板（`side-panel-card`）。
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, div, px,
@@ -71,39 +69,6 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
                 ),
         )
         .child(render_instance_list(cx, &instances, active_id.as_deref()))
-        .child(
-            div()
-                .id("home-install-new-btn")
-                .w_full()
-                .h(px(LayoutTokens::CONTROL_H))
-                .rounded(LayoutTokens::radius_sm())
-                .border_1()
-                .border_color(tokens.border_card)
-                .bg(tokens.surface_item)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_primary)
-                .cursor_pointer()
-                .hover(move |s| {
-                    s.bg(tokens.surface_item_hover)
-                        .border_color(tokens.border_strong)
-                        .text_color(tokens.text_strong)
-                })
-                .on_click(|_, _, cx| {
-                    AppState::set_route(cx, NavRoute::Downloads);
-                })
-                .child(
-                    Icon::new(IconName::Plus)
-                        .size(px(14.0))
-                        .text_color(tokens.text_primary),
-                )
-                .child(t!("home.install_new").to_string()),
-        )
 }
 
 fn render_instance_list(

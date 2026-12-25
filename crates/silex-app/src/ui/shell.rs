@@ -8,6 +8,7 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 
+use crate::components::motion::keyed_entrance;
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::home::render_home_page;
@@ -60,9 +61,9 @@ impl LauncherShell {
         }
     }
 
-    fn render_active_route(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_active_route(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match cx.global::<AppState>().route {
-            NavRoute::Home => render_home_page(cx).into_any_element(),
+            NavRoute::Home => render_home_page(window, cx).into_any_element(),
             NavRoute::Versions => self.versions_page.clone().into_any_element(),
             NavRoute::Downloads => self.downloads_page.clone().into_any_element(),
             NavRoute::Settings => self.settings_page.clone().into_any_element(),
@@ -71,8 +72,18 @@ impl LauncherShell {
 }
 
 impl Render for LauncherShell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
+        let active_route = cx.global::<AppState>().route;
+        let (route_opacity, route_offset_y) = keyed_entrance(
+            "shell-route-transition",
+            active_route,
+            0,
+            8.0,
+            220,
+            window,
+            cx,
+        );
 
         div()
             .relative()
@@ -92,11 +103,21 @@ impl Render for LauncherShell {
                     .flex_col()
                     .bg(tokens.bg_canvas)
                     .overflow_hidden()
-                    .child(self.render_active_route(cx)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .opacity(route_opacity)
+                            .mt(route_offset_y)
+                            .child(self.render_active_route(window, cx)),
+                    ),
             )
-            .child(render_download_activity_indicator(cx))
-            .child(render_account_popover(cx))
+            .child(render_download_activity_indicator(window, cx))
+            .child(render_account_popover(window, cx))
             .child(self.add_account_modal.clone())
-            .child(render_toast_stack(cx))
+            .child(render_toast_stack(window, cx))
     }
 }

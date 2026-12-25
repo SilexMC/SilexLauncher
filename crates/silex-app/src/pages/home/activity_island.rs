@@ -3,15 +3,19 @@
 //! 根据当前运行状态动态组合卡片：启动进度 / 运行中下载任务 / 内存分配可视化，
 //! 支持鼠标滚轮与指示点切换，点击直达对应详情视图。
 
+use std::time::Duration;
+
+use gpui_kit::base::{Spring, spring};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollDelta,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
 
+use crate::components::motion::keyed_entrance;
 use crate::components::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 use crate::state::launch::{cancel_or_kill_launch, focus_log_window_or_toast};
 use crate::state::{
@@ -38,7 +42,7 @@ enum ActivitySlide {
 }
 
 /// 渲染右下角灵动状态岛。
-pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
+pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let slides = collect_activity_slides(cx);
     let total = slides.len();
@@ -46,6 +50,15 @@ pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
     let slide = &slides[active_idx];
     let (title, meta) = slide_header(slide);
     let click_target = slide_click_action(slide);
+    let (slide_opacity, slide_offset_y) = keyed_entrance(
+        "home-activity-slide",
+        active_idx,
+        0,
+        6.0,
+        200,
+        window,
+        cx,
+    );
 
     div()
         .id("home-activity-island")
@@ -77,8 +90,15 @@ pub(crate) fn render_activity_island(cx: &App) -> impl IntoElement {
             }
         })
         .on_click(move |_, _, cx| dispatch_slide_click(&click_target, cx))
-        .child(render_island_header(cx, title, meta, total, active_idx))
-        .child(render_slide_body(cx, slide))
+        .child(render_island_header(
+            window, cx, title, meta, total, active_idx,
+        ))
+        .child(
+            div()
+                .opacity(slide_opacity)
+                .mt(slide_offset_y)
+                .child(render_slide_body(cx, slide)),
+        )
 }
 
 fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
@@ -141,7 +161,8 @@ fn dispatch_slide_click(target: &SlideAction, cx: &mut App) {
 }
 
 fn render_island_header(
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
     title: String,
     meta: String,
     total: usize,
@@ -168,7 +189,7 @@ fn render_island_header(
                         .child(title),
                 )
                 .when(total > 1, |row| {
-                    row.child(render_dots(cx, total, active_idx))
+                    row.child(render_dots(window, cx, total, active_idx))
                 }),
         )
         .child(
@@ -229,19 +250,29 @@ fn slide_header(slide: &ActivitySlide) -> (String, String) {
     }
 }
 
-fn render_dots(cx: &App, total: usize, active_idx: usize) -> impl IntoElement {
+fn render_dots(
+    window: &mut Window,
+    cx: &mut App,
+    total: usize,
+    active_idx: usize,
+) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(4.0))
-        .children((0..total).map(|idx| {
+    let dots: Vec<_> = (0..total)
+        .map(|idx| {
             let is_active = idx == active_idx;
+            let dot_w_id: gpui_kit::SharedString = format!("activity-dot-w-{idx}").into();
+            let dot_w = spring(
+                dot_w_id,
+                if is_active { 14.0_f32 } else { 6.0_f32 },
+                Spring::new(Duration::from_millis(240)).with_damping(0.76),
+                window,
+                cx,
+            )
+            .max(6.0);
             div()
                 .id(("activity-dot", idx))
                 .h(px(6.0))
-                .w(px(if is_active { 14.0 } else { 6.0 }))
+                .w(px(dot_w))
                 .rounded(LayoutTokens::radius_pill())
                 .bg(if is_active {
                     tokens.accent
@@ -253,7 +284,14 @@ fn render_dots(cx: &App, total: usize, active_idx: usize) -> impl IntoElement {
                     cx.stop_propagation();
                     AppState::set_home_activity_index(cx, idx);
                 })
-        }))
+        })
+        .collect();
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .children(dots)
 }
 
 fn render_slide_body(cx: &App, slide: &ActivitySlide) -> impl IntoElement {
@@ -296,11 +334,15 @@ fn render_launch_slide(
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(ProgressBar::new(progress).tone(if is_running {
-            ProgressTone::Success
-        } else {
-            ProgressTone::Accent
-        }))
+        .child(
+            ProgressBar::new(progress)
+                .id("activity-launch-progress")
+                .tone(if is_running {
+                    ProgressTone::Success
+                } else {
+                    ProgressTone::Accent
+                }),
+        )
         .child(
             div()
                 .flex()
@@ -354,7 +396,11 @@ fn render_download_slide(
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(ProgressBar::new(ratio).tone(ProgressTone::Accent))
+        .child(
+            ProgressBar::new(ratio)
+                .id("activity-dl-progress")
+                .tone(ProgressTone::Accent),
+        )
         .child(
             div()
                 .flex()
