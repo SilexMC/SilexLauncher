@@ -17,6 +17,8 @@ use crate::minecraft::maven::MavenCoordinate;
 pub(crate) const MAX_ARCHIVE_TEXT_BYTES: u64 = 16 * 1024 * 1024;
 /// 归档内单个文件安全提取上限（128 MiB）。
 pub(crate) const MAX_ARCHIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+/// 单个安装器归档内累计安全提取预算（512 MiB），防范多条目解压炸弹。
+pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
 /// 现代 Forge / NeoForge 安装器内的 `install_profile.json` 核心模型。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -107,8 +109,8 @@ pub(crate) fn join_safe_relative_path(root: &Path, raw_rel: &str) -> Result<Path
     if trimmed.is_empty()
         || trimmed.ends_with('/')
         || trimmed.contains('\\')
-        || trimmed.contains('\0')
         || trimmed.contains(':')
+        || trimmed.chars().any(char::is_control)
     {
         return Err(CoreError::InvalidMetadata {
             detail: format!("unsafe archive relative path '{raw_rel}'"),
@@ -158,12 +160,13 @@ pub(crate) fn read_zip_entry_string(
     Ok(buf)
 }
 
-/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`。
-pub fn extract_embedded_maven_files(
+/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`，返回所有落盘路径（含累计解压预算）。
+pub(crate) fn extract_embedded_maven_paths(
     archive: &mut ZipArchive<File>,
     libraries_dir: &Path,
-) -> Result<usize> {
-    let mut extracted = 0usize;
+) -> Result<Vec<PathBuf>> {
+    let mut extracted = Vec::new();
+    let mut total_bytes = 0u64;
     for idx in 0..archive.len() {
         let mut entry = archive
             .by_index(idx)
@@ -179,10 +182,25 @@ pub fn extract_embedded_maven_files(
             _ => continue,
         };
         let target = join_safe_relative_path(libraries_dir, rel)?;
-        copy_zip_entry_to_file(&mut entry, &target)?;
-        extracted += 1;
+        let written = copy_zip_entry_to_file(&mut entry, &target)?;
+        total_bytes = total_bytes.saturating_add(written);
+        if total_bytes > MAX_ARCHIVE_TOTAL_BYTES {
+            let _ = fs::remove_file(&target);
+            return Err(CoreError::InvalidMetadata {
+                detail: "installer archive exceeded cumulative extraction size limit".to_owned(),
+            });
+        }
+        extracted.push(target);
     }
     Ok(extracted)
+}
+
+/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`。
+pub fn extract_embedded_maven_files(
+    archive: &mut ZipArchive<File>,
+    libraries_dir: &Path,
+) -> Result<usize> {
+    Ok(extract_embedded_maven_paths(archive, libraries_dir)?.len())
 }
 
 /// 构建处理器变量替换映射，并按需将 `/data/...` 归档资源安全解压至 `work_dir`。
@@ -309,8 +327,8 @@ pub fn parse_manifest_main_class(manifest_text: &str) -> Option<String> {
     None
 }
 
-/// 安全将 ZIP 条目流式写入目标文件（带大小上限保护）。
-fn copy_zip_entry_to_file<R: Read>(entry: &mut R, target: &Path) -> Result<()> {
+/// 安全将 ZIP 条目流式写入目标文件（带大小上限保护），返回实际写入字节数。
+pub(crate) fn copy_zip_entry_to_file<R: Read>(entry: &mut R, target: &Path) -> Result<u64> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
     }
@@ -327,7 +345,7 @@ fn copy_zip_entry_to_file<R: Read>(entry: &mut R, target: &Path) -> Result<()> {
         });
     }
     out.sync_all().map_err(|source| io_err(target, source))?;
-    Ok(())
+    Ok(copied)
 }
 
 fn strip_bracket_maven(s: &str) -> Option<&str> {

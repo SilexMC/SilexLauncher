@@ -220,3 +220,65 @@ fn official_only_policy_keeps_single_url() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn forge_metadata_routes_to_bmclapi_with_official_fallback() -> Result<()> {
+    let auto = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+    let official =
+        "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json#1.20.1";
+    let candidates = auto.resolve_candidates(ResourceKind::LoaderMetadata, official)?;
+    assert_eq!(
+        candidates,
+        vec![
+            "https://bmclapi2.bangbang93.com/forge/minecraft/1.20.1",
+            official,
+        ]
+    );
+
+    let bmcl_only = DefaultMirrorProvider::new(MirrorPolicy::BmclapiOnly);
+    assert_eq!(
+        bmcl_only.resolve_candidates(ResourceKind::LoaderMetadata, official)?,
+        vec!["https://bmclapi2.bangbang93.com/forge/minecraft/1.20.1"]
+    );
+
+    let official_only = DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly);
+    assert_eq!(
+        official_only.resolve_candidates(ResourceKind::LoaderMetadata, official)?,
+        vec![official]
+    );
+
+    let custom = DefaultMirrorProvider::new(MirrorPolicy::Custom {
+        base_url: "https://mirror.example.com/".to_owned(),
+        fallback_official: true,
+    });
+    assert_eq!(
+        custom.resolve_candidates(ResourceKind::LoaderMetadata, official)?,
+        vec![
+            "https://mirror.example.com/forge/minecraft/1.20.1",
+            official,
+        ]
+    );
+
+    let no_fragment =
+        "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json";
+    assert_eq!(
+        auto.resolve_candidates(ResourceKind::LoaderMetadata, no_fragment)?,
+        vec![no_fragment]
+    );
+
+    let of_meta = "https://bmclapi2.bangbang93.com/optifine/1.20.1";
+    assert_eq!(
+        custom.resolve_candidates(ResourceKind::LoaderMetadata, of_meta)?,
+        vec!["https://mirror.example.com/optifine/1.20.1", of_meta]
+    );
+    assert_eq!(
+        official_only.resolve_candidates(ResourceKind::LoaderMetadata, of_meta)?,
+        vec![of_meta]
+    );
+    let of_jar = "https://bmclapi2.bangbang93.com/optifine/1.20.1/HD_U/I7";
+    assert_eq!(
+        custom.resolve_candidates(ResourceKind::Library, of_jar)?,
+        vec!["https://mirror.example.com/optifine/1.20.1/HD_U/I7", of_jar]
+    );
+    Ok(())
+}

@@ -7,6 +7,7 @@ mod info;
 mod instance;
 mod java;
 mod launch;
+mod loader;
 mod sanitize;
 
 use clap::Subcommand;
@@ -17,6 +18,7 @@ use download::DownloadAction;
 use instance::InstanceAction;
 use java::JavaAction;
 use launch::LaunchArgs;
+use loader::LoaderAction;
 
 /// 支持的调试子命令。
 #[derive(Debug, Subcommand)]
@@ -60,6 +62,12 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: ResourceAction,
     },
+    /// Mod Loader（Fabric / NeoForge / Forge / OptiFine）列表查询与安装调试。
+    Loader {
+        /// 具体 Loader 操作。
+        #[command(subcommand)]
+        action: LoaderAction,
+    },
 }
 
 /// 根据解析到的子命令分发执行对应的调试操作。
@@ -73,6 +81,7 @@ pub(crate) async fn dispatch(command: Commands) -> silex_content::Result<()> {
         Commands::Launch(args) => launch::run(args).await?,
         Commands::Instance { action } => instance::run(action)?,
         Commands::Resource { action } => content::run_resource(action)?,
+        Commands::Loader { action } => loader::run(action).await?,
     }
     Ok(())
 }

@@ -17,7 +17,7 @@
 | 游戏客户端本体（`client.jar`） | `piston-data.mojang.com` / `launcher.mojang.com` | `bmclapi2.bangbang93.com` |
 | 资源文件（Assets Objects） | `resources.download.minecraft.net` | `bmclapi2.bangbang93.com/assets` |
 | 依赖库（Libraries & Natives） | `libraries.minecraft.net` / `maven.fabricmc.net` / `maven.minecraftforge.net` / `files.minecraftforge.net/maven` / `maven.neoforged.net/releases` | `bmclapi2.bangbang93.com/maven` |
-| Mod Loader 元数据（`LoaderMetadata`） | `meta.fabricmc.net` / `maven.neoforged.net/api` | `bmclapi2.bangbang93.com/fabric-meta` / `bmclapi2.bangbang93.com/neoforge/meta/api` |
+| Mod Loader 元数据（`LoaderMetadata`） | `meta.fabricmc.net` / `maven.neoforged.net/api` / `files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json#<mc>` / `bmclapi2.bangbang93.com/optifine/...` | `bmclapi2.bangbang93.com/fabric-meta` / `bmclapi2.bangbang93.com/neoforge/meta/api` / `bmclapi2.bangbang93.com/forge/minecraft/<mc>` / 自定义镜像基址 |
 | authlib-injector | `authlib-injector.yushi.moe` | `bmclapi2.bangbang93.com/mirrors/authlib-injector` |
 
 ### 内置镜像策略（`MirrorPolicy`）
@@ -43,10 +43,13 @@
 
 ## Mod Loader 安装与受控 Processor 安全规范（v0.2）
 
-1. **安装器归档安全**：解析 NeoForge / Forge 等安装器 JAR 时，`install_profile.json` 中声明的 `json`、`data`（`/data/...`）及内嵌 `maven/...` 条目均强制校验相对路径，严防 Zip Slip、绝对路径、盘符冒号与控制字符，并施加文本/单文件解压大小上限（16 MiB / 128 MiB）。
-2. **受控 `ProcessorRunner` 契约**：
+1. **安装器归档安全**：解析 NeoForge / Forge 等安装器 JAR 时，`install_profile.json` 中声明的 `json`、`data`（`/data/...`）及内嵌 `maven/...` 条目均强制校验相对路径，严防 Zip Slip、绝对路径、盘符冒号与全部控制字符（`char::is_control`），并施加文本 16 MiB / 单文件 128 MiB / 累计 512 MiB 解压上限；远程 Loader 元数据响应体限制 16 MiB。
+2. **受控 `ProcessorRunner` 契约**（与 OptiFine `optifine.Patcher` 共享 `loader::exec`）：
    - 仅执行客户端处理器（跳过仅含 `server` 的条目）；
    - 变量展开采用单遍 `{KEY}` 替换，杜绝替换值自身引发二次展开；支持 `[maven:coord]` 与 `'literal'`；
    - `outputs` 全部存在且 SHA-1 命中时直接跳过执行，避免重复拉起 JVM；执行成功后对 `outputs` 逐一复核存在性与 SHA-1；
-   - 子进程在 Windows 下强制附加 `CREATE_NO_WINDOW`（`0x0800_0000`），stdout/stderr 双流经 UTF-8/GB18030 容错解码与 `LogSanitizer` 脱敏采集，失败返回 `CoreError::ProcessorFailed`（仅保留有界脱敏尾部日志）。
-3. **NeoForge 兼容规则**：`1.20.1` 映射 `net/neoforged/forge` 并过滤坏版本 `47.1.82`（构造下载 URL 时自动补齐缺失的 `1.20.1-` 前缀）；`1.20.2+` 映射 `net/neoforged/neoforge`，按 `<minor>.<patch>.` 前缀筛选兼容版本。
+   - 子进程在 Windows 下强制附加 `CREATE_NO_WINDOW`（`0x0800_0000`），禁 stdin，stdout/stderr 双流经 UTF-8/GB18030 容错解码、4 KiB 单行截断与 `LogSanitizer` 脱敏采集，失败返回 `CoreError::ProcessorFailed`（仅保留有界脱敏尾部日志）。
+3. **NeoForge 兼容规则**：`1.20.1` 映射 `net/neoforged/forge` 并在列表筛选与安装入口双重拒绝坏版本 `47.1.82`（构造下载 URL 时自动补齐缺失的 `1.20.1-` 前缀）；`1.20.2+` 映射 `net/neoforged/neoforge`，按 `<minor>.<patch>.` 前缀筛选兼容版本；安装时剔除已由安装包 `maven/` 本地解压的重复依赖下载任务。
+4. **Forge 兼容规则**：版本列表同时兼容 BMCLAPI JSON 数组与官方 `maven-metadata.json` 对象（配合 `#<mc>` fragment 路由）；安装自动区分现代模式（1.13+ 复用 `ProcessorRunner` 执行 `install_profile.json`）与经典模式（1.12.2 及以下解析 `install` + `versionInfo`、校验并提取 universal JAR、过滤 `clientreq: false` 服务端专用库并将 `http://files.minecraftforge.net/maven` 与 `http://maven.minecraftforge.net` 升级为 HTTPS），并剔除已由安装器本地解压的重复库下载任务。
+5. **OptiFine 兼容规则**：因无公开官方直链，默认（含 `MirrorPolicy::OfficialOnly`）均通过 BMCLAPI `/optifine/<mc>` 查询与下载（`MirrorPolicy::Custom` 可重写 `/optifine/` 路径至自定义镜像）；支持独立模式（优先单次查找提取内嵌 `launchwrapper-of-<ver>.jar`，否则下载 `net.minecraft:launchwrapper:1.12`，并经受控无黑窗脱敏子进程执行 `optifine.Patcher`，生成的继承元数据通过 `arguments.game` 注入 `--tweakClass optifine.OptiFineTweaker` 以兼容 1.12.2 与 1.13+）与 Forge 共存模组模式（下载至目标实例 `mods/`，不覆盖实例原有 Forge 绑定，交由上层 `silex-content` 自动纳管并硬链接）。
+6. **统一门面（`LoaderService`）**：汇总 Fabric / NeoForge / Forge / OptiFine 四大安装器并提供统一 `list_versions` 与 `install` 接口（拒绝 `LoaderKind::Vanilla`），接入 `silex-cli loader list/install`。

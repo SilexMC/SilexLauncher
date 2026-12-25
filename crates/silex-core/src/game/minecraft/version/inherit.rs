@@ -169,6 +169,12 @@ fn merge_arguments(
         if let Some(child_args) = &child.arguments {
             game.extend(child_args.game.iter().cloned());
             jvm.extend(child_args.jvm.iter().cloned());
+        } else if let Some(legacy) = &child.minecraft_arguments {
+            game.extend(
+                legacy
+                    .split_whitespace()
+                    .map(|part| ArgumentEntry::Simple(part.to_owned())),
+            );
         }
 
         return (Some(VersionArguments { game, jvm }), None);
@@ -252,22 +258,7 @@ fn merge_downloads(
     }
 }
 
-/// 校验继承链中的版本 ID 为安全单段路径（拒绝空值、穿越、分隔符、冒号与控制字符）。
+/// 校验继承链中的版本 ID 为安全单段路径（复用 Loader 统一安全校验口径）。
 fn validate_inherit_version_id(version_id: &str) -> Result<()> {
-    let trimmed = version_id.trim();
-    if trimmed.is_empty()
-        || trimmed != version_id
-        || trimmed == "."
-        || trimmed == ".."
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
-        || trimmed.contains(':')
-        || trimmed.contains('\0')
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe inherited version id '{version_id}'"),
-        });
-    }
-    Ok(())
+    crate::game::loader::validate_safe_id("inherited version id", version_id)
 }

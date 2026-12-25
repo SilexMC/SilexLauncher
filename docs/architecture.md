@@ -30,7 +30,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/platform/java/{mod,model,version,detect,windows,unix}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows 注册表/常见路径与 Unix 目录扫描探测实现 |
 | `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` 分键分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
 | `src/game/minecraft/{mod,manifest,rules,maven,libraries,assets,natives}.rs` + `version/{mod,model,inherit}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
-| `src/game/loader/{mod,fabric}.rs` + `processor/{mod,profile}.rs` + `neoforge/{mod,types}.rs` | Mod Loader 安装器域：Fabric Meta 查询与安装、受控 Java 后处理器执行框架（防 Zip Slip、预期输出 SHA-1 跳过/复核、无黑窗脱敏采流）、NeoForge（1.20.1 过渡版与 1.20.2+ 现代版）安装器 |
+| `src/game/loader/{mod,exec,fabric,service}.rs` + `processor/{mod,profile}.rs` + `neoforge/{mod,types}.rs` + `forge/{mod,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge（1.20.1 过渡版与 1.20.2+ 现代版）/ Forge（现代 Processor 与经典 1.12.2 `versionInfo`）/ OptiFine（独立补丁与 Forge 共存）、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
 | `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
 | `src/instance/{mod,model,manifest,manager,scanner}.rs` | 方案 A 独立实例清单（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写与单实例覆写配置 |
 | `tests/{auth,config,instance,java,launch,loader,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
@@ -68,7 +68,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC） |
+| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC、`loader` 四大 Mod Loader 列表查询与安装） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

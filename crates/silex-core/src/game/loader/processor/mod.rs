@@ -8,38 +8,29 @@
 
 mod profile;
 
-use std::collections::VecDeque;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Command;
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::encoding::decode_log_line;
 use crate::game::launch::sanitizer::LogSanitizer;
+use crate::game::loader::exec::run_monitored_java;
 use crate::game::loader::io_err;
 use crate::net::{ExpectedHash, HashAlgorithm, hash_file, verify_file};
 
-pub(crate) use profile::{BuiltinDataVars, join_safe_relative_path, read_zip_entry_string};
+pub(crate) use profile::{
+    BuiltinDataVars, MAX_ARCHIVE_TEXT_BYTES, copy_zip_entry_to_file, extract_embedded_maven_paths,
+    join_safe_relative_path, read_zip_entry_string,
+};
 pub use profile::{
     InstallProfile, ProcessorSpec, ProfileDataValue, expand_processor_token,
     extract_embedded_maven_files, parse_manifest_main_class, read_jar_main_class,
 };
 
 use profile::{resolve_data_map, resolve_maven_local_path};
-
-/// 处理器失败时保留的脱敏日志尾部最大行数。
-const MAX_TAIL_LOG_LINES: usize = 40;
-
-/// Windows 进程创建标志：禁止弹出控制台黑窗。
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// 处理器执行阶段事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,65 +224,15 @@ async fn run_single_processor(
         cmd_args.push(expand_processor_token(arg, data_map, libraries_dir)?);
     }
 
-    let mut cmd = Command::new(&options.java_executable);
-    cmd.args(&cmd_args)
-        .current_dir(&options.shared_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|source| io_err(&options.java_executable, source))?;
-    let stdout = child.stdout.take().ok_or_else(|| {
-        io_err(
-            &options.java_executable,
-            std::io::Error::other("processor stdout pipe unavailable"),
-        )
-    })?;
-    let stderr = child.stderr.take().ok_or_else(|| {
-        io_err(
-            &options.java_executable,
-            std::io::Error::other("processor stderr pipe unavailable"),
-        )
-    })?;
-
-    let tail_logs = Arc::new(Mutex::new(VecDeque::with_capacity(MAX_TAIL_LOG_LINES)));
-    let sanitizer = Arc::new(options.sanitizer.clone());
-    let out_task = tokio::spawn(capture_tail(
-        stdout,
-        Arc::clone(&sanitizer),
-        Arc::clone(&tail_logs),
-    ));
-    let err_task = tokio::spawn(capture_tail(stderr, sanitizer, Arc::clone(&tail_logs)));
-
-    let status = tokio::select! {
-        () = cancel.cancelled() => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            let _ = out_task.await;
-            let _ = err_task.await;
-            return Err(CoreError::Cancelled);
-        }
-        res = child.wait() => res.map_err(|source| io_err(&options.java_executable, source))?,
-    };
-
-    let _ = out_task.await;
-    let _ = err_task.await;
-
-    if !status.success() {
-        let lines = tail_logs.lock().await;
-        let detail = lines.iter().cloned().collect::<Vec<_>>().join(" | ");
-        return Err(CoreError::ProcessorFailed {
-            jar: proc_spec.jar.clone(),
-            exit_code: status.code(),
-            detail,
-        });
-    }
-
-    Ok(())
+    run_monitored_java(
+        &options.java_executable,
+        &cmd_args,
+        &options.shared_dir,
+        &proc_spec.jar,
+        &options.sanitizer,
+        cancel,
+    )
+    .await
 }
 
 fn resolve_outputs(
@@ -339,29 +280,6 @@ async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-async fn capture_tail<R: AsyncRead + Unpin>(
-    reader: R,
-    sanitizer: Arc<LogSanitizer>,
-    tail: Arc<Mutex<VecDeque<String>>>,
-) {
-    let mut buf = BufReader::new(reader);
-    let mut line_bytes = Vec::new();
-    loop {
-        line_bytes.clear();
-        match buf.read_until(b'\n', &mut line_bytes).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                let sanitized = sanitizer.sanitize(&decode_log_line(&line_bytes));
-                let mut guard = tail.lock().await;
-                if guard.len() >= MAX_TAIL_LOG_LINES {
-                    guard.pop_front();
-                }
-                guard.push_back(sanitized);
-            }
-        }
-    }
 }
 
 fn emit_event(callback: Option<&ProcessorProgressCallback>, event: ProcessorEvent) {

@@ -1,145 +1,25 @@
 //! NeoForge 版本列表查询与迷你安装器端到端测试。
 
-use std::fs::{self, File};
-use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::config::{ProxyConfig, StorageLayout};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind};
-use silex_core::java::{JavaArch, JavaInstallation};
-use silex_core::launch::{LaunchAuthContext, LaunchOptions, build_launch_command};
+use silex_core::launch::build_launch_command;
 use silex_core::loader::{
     InstanceBinding, NeoForgeInstallOptions, NeoForgeInstaller, filter_neoforge_versions,
     neoforge_version_prefix,
 };
 use silex_core::minecraft::{OsArch, OsName, RuleContext, resolve_version_metadata};
-use silex_core::net::{
-    DownloaderConfig, HashAlgorithm, MirrorProvider, ResourceKind, build_http_client_for_proxy,
-    hash_bytes,
-};
+use silex_core::net::{DownloaderConfig, HashAlgorithm, build_http_client_for_proxy, hash_bytes};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
-use zip::ZipWriter;
-use zip::write::SimpleFileOptions;
 
-struct TempDirGuard(PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn new_temp_dir(label: &str) -> Result<TempDirGuard> {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("silex-neoforge-test-{label}-{nanos}"));
-    fs::create_dir_all(&dir).map_err(|source| CoreError::Io {
-        path: dir.clone(),
-        source,
-    })?;
-    Ok(TempDirGuard(dir))
-}
-
-struct DirectMirror;
-
-impl MirrorProvider for DirectMirror {
-    fn resolve_candidates(&self, _kind: ResourceKind, official_url: &str) -> Result<Vec<String>> {
-        Ok(vec![official_url.to_owned()])
-    }
-}
-
-fn build_zip_bytes(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    {
-        let mut writer = ZipWriter::new(&mut buffer);
-        let opts = SimpleFileOptions::default();
-        for (name, bytes) in entries {
-            writer
-                .start_file(*name, opts)
-                .map_err(|err| CoreError::InvalidMetadata {
-                    detail: err.to_string(),
-                })?;
-            writer
-                .write_all(bytes)
-                .map_err(|err| CoreError::InvalidMetadata {
-                    detail: err.to_string(),
-                })?;
-        }
-        writer.finish().map_err(|err| CoreError::InvalidMetadata {
-            detail: err.to_string(),
-        })?;
-    }
-    Ok(buffer.into_inner())
-}
-
-fn create_fake_java(dir: &Path) -> Result<PathBuf> {
-    #[cfg(windows)]
-    {
-        let script = dir.join("fake_java.cmd");
-        let body = "@echo off\r\n\
-setlocal\r\n\
-:loop\r\n\
-if \"%~1\"==\"\" goto done\r\n\
-if \"%~1\"==\"--out\" (\r\n\
-  if not exist \"%~dp2\" mkdir \"%~dp2\"\r\n\
-  >\"%~2\" set /p=\"%~3\"<nul\r\n\
-  shift\r\n\
-  shift\r\n\
-  shift\r\n\
-  goto loop\r\n\
-)\r\n\
-shift\r\n\
-goto loop\r\n\
-:done\r\n\
-exit /b 0\r\n";
-        fs::write(&script, body).map_err(|source| CoreError::Io {
-            path: script.clone(),
-            source,
-        })?;
-        Ok(script)
-    }
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let script = dir.join("fake_java.sh");
-        let body = "#!/bin/sh\n\
-while [ \"$#\" -gt 0 ]; do\n\
-  if [ \"$1\" = \"--out\" ]; then\n\
-    mkdir -p \"$(dirname \"$2\")\"\n\
-    printf \"%s\" \"$3\" > \"$2\"\n\
-    shift 3\n\
-  else\n\
-    shift\n\
-  fi\n\
-done\n\
-exit 0\n";
-        fs::write(&script, body).map_err(|source| CoreError::Io {
-            path: script.clone(),
-            source,
-        })?;
-        let mut perms = fs::metadata(&script)
-            .map_err(|source| CoreError::Io {
-                path: script.clone(),
-                source,
-            })?
-            .permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&script, perms).map_err(|source| CoreError::Io {
-            path: script.clone(),
-            source,
-        })?;
-        Ok(script)
-    }
-}
+use super::common::{
+    DirectMirror, build_zip_bytes, create_fake_out_java, dummy_launch_options, new_temp_dir,
+    seed_parent_version,
+};
 
 #[test]
 fn filters_modern_and_legacy_neoforge_versions() {
@@ -179,41 +59,55 @@ fn filters_modern_and_legacy_neoforge_versions() {
 }
 
 #[tokio::test]
+async fn rejects_broken_legacy_version_and_control_chars() -> Result<()> {
+    let temp = new_temp_dir("neoforge", "reject")?;
+    let layout = StorageLayout::new(&temp.0);
+    let client = build_http_client_for_proxy(&ProxyConfig::Direct)?;
+    let installer =
+        NeoForgeInstaller::new(client, Arc::new(DirectMirror), DownloaderConfig::default())?;
+    let opts = NeoForgeInstallOptions::for_storage(
+        &layout,
+        "unused-java",
+        RuleContext::for_platform(OsName::Windows, OsArch::X64),
+    );
+
+    let broken = installer
+        .install("1.20.1", "47.1.82", &opts, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(broken, Err(CoreError::InvalidConfig { .. })));
+
+    let ctrl = installer
+        .install("1.20.1\n", "47.1.99", &opts, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(ctrl, Err(CoreError::InvalidMetadata { .. })));
+    Ok(())
+}
+
+#[tokio::test]
 async fn list_and_install_neoforge_end_to_end() -> Result<()> {
-    let temp = new_temp_dir("e2e")?;
+    let temp = new_temp_dir("neoforge", "e2e")?;
     let layout = StorageLayout::new(&temp.0);
     let server = MockServer::start().await;
     let base = server.uri();
 
-    // 预置原版 1.21.1 JSON 与 client.jar。
-    let parent_dir = layout.shared_versions_dir().join("1.21.1");
-    fs::create_dir_all(&parent_dir).map_err(|source| CoreError::Io {
-        path: parent_dir.clone(),
-        source,
-    })?;
-    let parent_json = r#"{
-        "id": "1.21.1",
-        "type": "release",
-        "mainClass": "net.minecraft.client.main.Main",
-        "assets": "17",
-        "javaVersion": { "majorVersion": 21 },
-        "arguments": {
-            "game": ["--username", "${auth_player_name}", "--version", "${version_name}"],
-            "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"]
-        },
-        "libraries": []
-    }"#;
-    fs::write(parent_dir.join("1.21.1.json"), parent_json).map_err(|source| CoreError::Io {
-        path: parent_dir.join("1.21.1.json"),
-        source,
-    })?;
-    File::create(parent_dir.join("1.21.1.jar")).map_err(|source| CoreError::Io {
-        path: parent_dir.join("1.21.1.jar"),
-        source,
-    })?;
+    seed_parent_version(
+        &layout,
+        "1.21.1",
+        r#"{
+            "id": "1.21.1",
+            "type": "release",
+            "mainClass": "net.minecraft.client.main.Main",
+            "assets": "17",
+            "javaVersion": { "majorVersion": 21 },
+            "arguments": {
+                "game": ["--username", "${auth_player_name}", "--version", "${version_name}"],
+                "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"]
+            },
+            "libraries": []
+        }"#,
+    )?;
 
-    // 准备假 Java 桩与迷你工具 JAR。
-    let fake_java = create_fake_java(&temp.0)?;
+    let fake_java = create_fake_out_java(&temp.0)?;
     let tool_jar_bytes = build_zip_bytes(&[(
         "META-INF/MANIFEST.MF",
         b"Main-Class: net.neoforged.tool.Main\r\n",
@@ -228,9 +122,7 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
             "version": "neoforge-21.1.90",
             "minecraft": "1.21.1",
             "json": "/version.json",
-            "data": {{
-                "OUT_SHA": {{ "client": "'{out_sha1}'" }}
-            }},
+            "data": {{ "OUT_SHA": {{ "client": "'{out_sha1}'" }} }},
             "libraries": [
                 {{ "name": "net.neoforged.tool:installer:1.0", "url": "{base}/releases/" }}
             ],
@@ -239,9 +131,7 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
                     "sides": ["client"],
                     "jar": "net.neoforged.tool:installer:1.0",
                     "args": ["--out", "[net.neoforged:patched:1.0]", "{out_payload}"],
-                    "outputs": {{
-                        "[net.neoforged:patched:1.0]": "{{OUT_SHA}}"
-                    }}
+                    "outputs": {{ "[net.neoforged:patched:1.0]": "{{OUT_SHA}}" }}
                 }}
             ]
         }}"#
@@ -285,13 +175,7 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
         .respond_with(ResponseTemplate::new(200).set_body_bytes(installer_bytes))
         .mount(&server)
         .await;
-    Mock::given(method("GET"))
-        .and(path(
-            "/releases/net/neoforged/tool/installer/1.0/installer-1.0.jar",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(tool_jar_bytes))
-        .mount(&server)
-        .await;
+    // 内嵌 maven/ 已本地解压，故意不挂载 tool/installer/1.0 路由以防回归重复下载。
     Mock::given(method("GET"))
         .and(path(
             "/releases/net/neoforged/fancymodloader/loader/4.0.34/loader-4.0.34.jar",
@@ -327,6 +211,7 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
         .await?;
     assert_eq!(report.version_id, "neoforge-21.1.90");
     assert_eq!(report.extracted_maven_files, 1);
+    assert_eq!(report.total_libraries, 1);
     assert_eq!(report.processor_report.executed_steps, 1);
     assert!(
         layout
@@ -343,33 +228,9 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
         &layout.shared_versions_dir(),
         updated.manifest.launch_version_id(),
     )?;
-    let launch_opts = LaunchOptions::for_instance(
-        &layout,
-        &updated,
-        merged,
-        JavaInstallation {
-            executable: PathBuf::from("java"),
-            raw_version: "21.0.5".to_owned(),
-            major_version: 21,
-            vendor: None,
-            arch: JavaArch::X64,
-        },
-        LaunchAuthContext {
-            account: AccountSummary {
-                record_id: Uuid::nil(),
-                username: "Steve".to_owned(),
-                profile_uuid: Uuid::nil(),
-                kind: AccountKind::Offline,
-                skin_url: None,
-                token_expires_at: None,
-            },
-            access_token: None,
-            authlib_injector: None,
-        },
-        rule_ctx,
-        "0.2.0",
-    )?;
-    let cmd = build_launch_command(&launch_opts)?;
+    let cmd = build_launch_command(&dummy_launch_options(
+        &layout, &updated, merged, 21, "21.0.5", rule_ctx,
+    )?)?;
     assert!(
         cmd.raw_args()
             .iter()

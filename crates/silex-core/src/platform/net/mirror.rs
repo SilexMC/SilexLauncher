@@ -141,6 +141,13 @@ fn rewrite_for_bmclapi_compatible(
             "maven.neoforged.net" => path_and_query
                 .strip_prefix("/releases")
                 .map(|rest| format!("{mirror_base}/maven{rest}")),
+            "bmclapi2.bangbang93.com" => {
+                if path_and_query.starts_with("/optifine/") && mirror_base != DEFAULT_BMCLAPI_BASE {
+                    Some(format!("{mirror_base}{path_and_query}"))
+                } else {
+                    None
+                }
+            }
             _ => None,
         },
         ResourceKind::LoaderMetadata => match host {
@@ -148,6 +155,23 @@ fn rewrite_for_bmclapi_compatible(
             "maven.neoforged.net" => path_and_query
                 .strip_prefix("/api")
                 .map(|rest| format!("{mirror_base}/neoforge/meta/api{rest}")),
+            "files.minecraftforge.net" => {
+                if official.path() == "/net/minecraftforge/forge/maven-metadata.json" {
+                    official
+                        .fragment()
+                        .filter(|mc| !mc.trim().is_empty())
+                        .map(|mc| format!("{mirror_base}/forge/minecraft/{mc}"))
+                } else {
+                    None
+                }
+            }
+            "bmclapi2.bangbang93.com" => {
+                if path_and_query.starts_with("/optifine/") && mirror_base != DEFAULT_BMCLAPI_BASE {
+                    Some(format!("{mirror_base}{path_and_query}"))
+                } else {
+                    None
+                }
+            }
             _ => None,
         },
         ResourceKind::AuthlibInjector => {
