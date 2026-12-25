@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="420" height="72" viewBox="0 0 420 72" role="img" aria-label="SilexLauncher">
+<svg xmlns="http://www.w3.org/2000/svg" width="306" height="62" viewBox="0 0 306 62" role="img" aria-label="SilexLauncher">
   <defs>
     <linearGradient id="flint" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#EA580C"/>
       <stop offset="100%" stop-color="#F59E0B"/>
     </linearGradient>
   </defs>
-  <text x="210" y="52" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="46" letter-spacing="-1.4"><tspan font-weight="800" fill="url(#flint)">Silex</tspan><tspan font-weight="600" fill="#18181B">Launcher</tspan></text>
+  <text x="153" y="47" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="48" letter-spacing="-1.5"><tspan font-weight="800" fill="url(#flint)">Silex</tspan><tspan font-weight="600" fill="#18181B">Launcher</tspan></text>
 </svg>
