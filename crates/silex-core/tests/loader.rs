@@ -2,4 +2,6 @@
 
 mod loader {
     mod fabric;
+    mod neoforge;
+    mod processor;
 }

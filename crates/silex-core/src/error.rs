@@ -98,6 +98,17 @@ pub enum CoreError {
         detail: String,
     },
 
+    /// Mod Loader 安装后处理器（Java Processor）执行失败。
+    #[error("loader processor '{jar}' failed (exit code {exit_code:?}): {detail}")]
+    ProcessorFailed {
+        /// 执行失败的 Processor Maven 坐标。
+        jar: String,
+        /// 子进程退出码。
+        exit_code: Option<i32>,
+        /// 已脱敏的错误输出摘要。
+        detail: String,
+    },
+
     /// 异步操作被主动取消。
     #[error("operation cancelled")]
     Cancelled,

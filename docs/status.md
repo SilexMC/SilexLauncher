@@ -68,3 +68,4 @@
 | --- | --- | --- | --- |
 | `version.json` `inheritsFrom` 继承链合并引擎 | `silex-core` | 已验证 | 拆分 `game/minecraft/version/{mod,model,inherit}.rs` 保持目录 ≤ 8 文件；实现多层拍平（防环/限深/路径校验）、Maven 键覆盖、`arguments`/`minecraftArguments` 合并与 `effective_jar_id()` Classpath 打通 |
 | Fabric 安装器与镜像源 Loader 路由 | `silex-core` | 已验证 | 扩展 `ResourceKind::LoaderMetadata` 及 Fabric/NeoForge/Forge Maven 镜像重写；实现 `game/loader/{mod,fabric}.rs`（列表查询、profile 原子落盘、并发库下载与实例 `update_loader` 绑定）并通过 `wiremock` 端到端测试 |
+| NeoForge 安装器与受控 Processor 框架 | `silex-core` | 已验证 | 新增 `CoreError::ProcessorFailed`；实现 `game/loader/processor/{mod,profile}.rs`（防 Zip Slip、Manifest 续行解析、预期输出 SHA-1 跳过/复核、无黑窗脱敏采流）与 `game/loader/neoforge/{mod,types}.rs`（兼容 1.20.1 过渡版与 1.20.2+ 现代版），通过跨平台子进程桩与 `wiremock` 端到端测试 |

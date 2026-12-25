@@ -40,3 +40,13 @@
 1. **编排管线**：`VanillaInstaller::install_version` 依次串联 `version_manifest_v2.json`（支持本地缓存与离线回退）-> `<version>.json`（SHA-1 校验落盘）-> `assetIndex` JSON 下载与去重 -> `client.jar` + 当前平台 `libraries`/`natives` + `assets/objects` 批量并发下载，通过 `InstallEvent` 上报阶段与单文件进度，并返回 `InstallReport` 统计。
 2. **元数据路径安全防线**：严禁无校验拼接来自远程 JSON 的路径标识。版本 ID、资源索引 ID、Maven 坐标、旧版 `natives` classifier 以及 `downloads.artifact.path` 均强制拒绝空段、`.`、`..`、`/`、`\`、`:`（Windows 盘符/ADS）与 `\0`；`client.jar` 落盘路径固定使用已校验的入参 `version_id` 而非远程 `metadata.id`。
 3. **并发落盘去重**：`AssetIndex::build_download_tasks` 按 SHA-1 去重、`extract_library_download_tasks` 按目标落盘路径去重，杜绝多任务并发写入同一 `.part` 临时文件。
+
+## Mod Loader 安装与受控 Processor 安全规范（v0.2）
+
+1. **安装器归档安全**：解析 NeoForge / Forge 等安装器 JAR 时，`install_profile.json` 中声明的 `json`、`data`（`/data/...`）及内嵌 `maven/...` 条目均强制校验相对路径，严防 Zip Slip、绝对路径、盘符冒号与控制字符，并施加文本/单文件解压大小上限（16 MiB / 128 MiB）。
+2. **受控 `ProcessorRunner` 契约**：
+   - 仅执行客户端处理器（跳过仅含 `server` 的条目）；
+   - 变量展开采用单遍 `{KEY}` 替换，杜绝替换值自身引发二次展开；支持 `[maven:coord]` 与 `'literal'`；
+   - `outputs` 全部存在且 SHA-1 命中时直接跳过执行，避免重复拉起 JVM；执行成功后对 `outputs` 逐一复核存在性与 SHA-1；
+   - 子进程在 Windows 下强制附加 `CREATE_NO_WINDOW`（`0x0800_0000`），stdout/stderr 双流经 UTF-8/GB18030 容错解码与 `LogSanitizer` 脱敏采集，失败返回 `CoreError::ProcessorFailed`（仅保留有界脱敏尾部日志）。
+3. **NeoForge 兼容规则**：`1.20.1` 映射 `net/neoforged/forge` 并过滤坏版本 `47.1.82`（构造下载 URL 时自动补齐缺失的 `1.20.1-` 前缀）；`1.20.2+` 映射 `net/neoforged/neoforge`，按 `<minor>.<patch>.` 前缀筛选兼容版本。

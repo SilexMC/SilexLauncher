@@ -1,6 +1,8 @@
 //! Mod Loader 安装器域（Fabric / NeoForge / Forge / OptiFine）。
 
 pub mod fabric;
+pub mod neoforge;
+pub mod processor;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -17,6 +19,15 @@ pub use fabric::{
     FABRIC_META_BASE_URL, FabricInstallEvent, FabricInstallOptions, FabricInstallReport,
     FabricInstaller, FabricIntermediaryVersion, FabricLoaderEntry, FabricLoaderVersion,
     FabricProgressCallback,
+};
+pub use neoforge::{
+    NEOFORGE_API_BASE_URL, NEOFORGE_MAVEN_BASE_URL, NeoForgeInstallEvent, NeoForgeInstallOptions,
+    NeoForgeInstallReport, NeoForgeInstaller, NeoForgeProgressCallback, NeoForgeVersionEntry,
+    filter_neoforge_versions, neoforge_version_prefix,
+};
+pub use processor::{
+    InstallProfile, ProcessorEvent, ProcessorExecutionReport, ProcessorProgressCallback,
+    ProcessorRunOptions, ProcessorRunner, ProcessorSpec, ProfileDataValue,
 };
 
 /// 将安装完成的 Mod Loader 绑定到目标方案 A 独立实例的规格。
