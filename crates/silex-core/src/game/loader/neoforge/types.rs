@@ -8,10 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::game::loader::processor::{ProcessorEvent, ProcessorExecutionReport};
+use crate::game::minecraft::RuleContext;
 use crate::instance::InstanceRecord;
-use crate::minecraft::RuleContext;
-use crate::net::DownloadProgressEvent;
 use crate::platform::config::StorageLayout;
+use crate::platform::net::DownloadProgressEvent;
 
 /// NeoForge 官方版本元数据 API 基址。
 pub const NEOFORGE_API_BASE_URL: &str = "https://maven.neoforged.net/api/maven/versions/releases";
@@ -60,6 +60,11 @@ pub enum NeoForgeInstallEvent {
     DownloadProgress(DownloadProgressEvent),
     /// 后处理器执行阶段事件透传。
     Processor(ProcessorEvent),
+    /// 正在写入版本元数据 JSON 到 `shared/versions/`。
+    WritingVersionMetadata {
+        /// 最终生成或覆盖的版本 ID。
+        version_id: String,
+    },
     /// 安装完成。
     Completed {
         /// 最终版本 ID。
@@ -212,8 +217,23 @@ pub fn filter_neoforge_versions(
 pub fn neoforge_version_prefix(mc_version: &str) -> Option<String> {
     let rest = mc_version.strip_prefix("1.")?;
     let mut parts = rest.split('.');
-    let minor: u32 = parts.next()?.parse().ok()?;
-    let patch: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let minor_str = parts.next()?;
+    if minor_str.is_empty() || !minor_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let minor: u32 = minor_str.parse().ok()?;
+    let patch: u32 = match parts.next() {
+        Some(patch_str) => {
+            if patch_str.is_empty() || !patch_str.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            patch_str.parse().ok()?
+        }
+        None => 0,
+    };
+    if parts.next().is_some() {
+        return None;
+    }
     Some(format!("{minor}.{patch}."))
 }
 

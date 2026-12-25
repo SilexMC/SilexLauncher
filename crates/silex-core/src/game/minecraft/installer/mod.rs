@@ -14,18 +14,18 @@ use tokio_util::sync::CancellationToken;
 pub use types::{InstallEvent, InstallOptions, InstallProgressCallback, InstallReport};
 
 use crate::error::{CoreError, Result};
-use crate::minecraft::assets::{AssetIndex, build_asset_index_download_task};
-use crate::minecraft::installer::plan::{
+use crate::game::minecraft::assets::{AssetIndex, build_asset_index_download_task};
+use crate::game::minecraft::installer::plan::{
     PreparedInstallMeta, build_client_jar_task, build_install_report, build_version_metadata_task,
     emit_install_event, validate_version_id, wrap_download_progress,
 };
-use crate::minecraft::libraries::{extract_library_download_tasks, resolve_libraries};
-use crate::minecraft::manifest::{
+use crate::game::minecraft::libraries::{extract_library_download_tasks, resolve_libraries};
+use crate::game::minecraft::manifest::{
     VersionEntry, VersionManifest, fetch_version_manifest_from_url_with_cancel,
     fetch_version_manifest_with_cache_and_cancel,
 };
-use crate::minecraft::version::VersionMetadata;
-use crate::net::{DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback};
+use crate::game::minecraft::version::VersionMetadata;
+use crate::platform::net::{DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback};
 
 /// Minecraft 原版完整下载安装编排器。
 #[derive(Clone)]

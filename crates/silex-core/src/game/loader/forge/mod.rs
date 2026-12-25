@@ -4,8 +4,6 @@ mod legacy;
 mod steps;
 mod types;
 
-use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,18 +11,19 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
+use crate::game::loader::common::{
+    download_installer_libraries, ensure_parent_minecraft_jar, join_io_err,
+};
 use crate::game::loader::exec::TempWorkDirGuard;
 use crate::game::loader::processor::{ProcessorEvent, ProcessorProgressCallback};
 use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
-use crate::minecraft::{RuleContext, extract_library_download_tasks, resolve_libraries};
-use crate::net::{
+use crate::platform::net::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
     ProgressCallback, ResourceKind,
 };
 
 use steps::{
-    ForgeProcessorCtx, UnpackedForgeInstaller, ensure_parent_minecraft_jar,
-    finalize_forge_metadata, run_forge_processors, unpack_forge_installer,
+    ForgeProcessorCtx, finalize_forge_metadata, run_forge_processors, unpack_forge_installer,
 };
 
 pub use types::{
@@ -49,11 +48,20 @@ impl ForgeInstaller {
         downloader_config: DownloaderConfig,
     ) -> Result<Self> {
         let downloader = Downloader::new(client.clone(), Arc::clone(&mirror), downloader_config)?;
-        Ok(Self {
+        Ok(Self::with_downloader(client, mirror, downloader))
+    }
+
+    /// 复用外部共享 [`Downloader`] 构造 Forge 安装器。
+    pub(crate) fn with_downloader(
+        client: reqwest::Client,
+        mirror: Arc<dyn MirrorProvider>,
+        downloader: Downloader,
+    ) -> Self {
+        Self {
             client,
             mirror,
             downloader,
-        })
+        }
     }
 
     /// 查询兼容指定 Minecraft 版本的 Forge 版本列表（优先 BMCLAPI，失败回退官方元数据）。
@@ -106,10 +114,13 @@ impl ForgeInstaller {
             return Err(CoreError::Cancelled);
         }
 
-        let minecraft_jar_path = ensure_parent_minecraft_jar(&options.shared_dir, mc_version)?;
+        let minecraft_jar_path =
+            ensure_parent_minecraft_jar(&options.shared_dir, mc_version).await?;
         let work_dir =
             std::env::temp_dir().join(format!("silex-forge-{}", Uuid::new_v4().simple()));
-        fs::create_dir_all(&work_dir).map_err(|source| io_err(&work_dir, source))?;
+        tokio::fs::create_dir_all(&work_dir)
+            .await
+            .map_err(|source| io_err(&work_dir, source))?;
         let _cleanup = TempWorkDirGuard(work_dir.clone());
 
         let installer_jar_path = self
@@ -124,7 +135,13 @@ impl ForgeInstaller {
             .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
-        let unpacked = unpack_forge_installer(&installer_jar_path, &libraries_root)?;
+        let jar_for_unpack = installer_jar_path.clone();
+        let libs_for_unpack = libraries_root.clone();
+        let unpacked = tokio::task::spawn_blocking(move || {
+            unpack_forge_installer(&jar_for_unpack, &libs_for_unpack)
+        })
+        .await
+        .map_err(|err| join_io_err(&installer_jar_path, err))??;
         let extracted_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),
@@ -134,15 +151,28 @@ impl ForgeInstaller {
             },
         );
 
-        let dl_cb = wrap_download_cb(progress.as_ref());
-        let (total_libraries, downloaded_libraries, skipped_libraries) = self
-            .download_forge_libraries(
-                &unpacked,
+        let mut all_libs = match &unpacked.modern_profile {
+            Some(profile) => profile.libraries.clone(),
+            None => Vec::new(),
+        };
+        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
+        let (total_libraries, downloaded_libraries, skipped_libraries) =
+            download_installer_libraries(
+                &self.downloader,
+                &all_libs,
+                &unpacked.extracted_paths,
                 &libraries_root,
                 &options.rule_context,
                 &cancel,
-                dl_cb,
-                progress.as_ref(),
+                wrap_download_cb(progress.as_ref()),
+                |total| {
+                    emit_event(
+                        progress.as_ref(),
+                        ForgeInstallEvent::DownloadingLibraries {
+                            total_libraries: total,
+                        },
+                    );
+                },
             )
             .await?;
 
@@ -160,8 +190,14 @@ impl ForgeInstaller {
         )
         .await?;
 
-        let (version_id, version_json_path, instance) =
-            finalize_forge_metadata(unpacked.version_meta, mc_version, forge_version, options)?;
+        let (version_id, version_json_path, instance) = finalize_forge_metadata(
+            unpacked.version_meta,
+            mc_version,
+            forge_version,
+            options,
+            progress.as_ref(),
+        )
+        .await?;
 
         emit_event(
             progress.as_ref(),
@@ -215,44 +251,9 @@ impl ForgeInstaller {
             .await?;
         Ok(installer_jar_path)
     }
-
-    async fn download_forge_libraries(
-        &self,
-        unpacked: &UnpackedForgeInstaller,
-        libraries_root: &Path,
-        rule_context: &RuleContext,
-        cancel: &CancellationToken,
-        dl_cb: Option<ProgressCallback>,
-        progress: Option<&ForgeProgressCallback>,
-    ) -> Result<(usize, usize, usize)> {
-        let mut all_libs = match &unpacked.modern_profile {
-            Some(profile) => profile.libraries.clone(),
-            None => Vec::new(),
-        };
-        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
-        let resolved_libs = resolve_libraries(&all_libs, rule_context, libraries_root)?;
-        let extracted_set: BTreeSet<PathBuf> = unpacked.extracted_paths.iter().cloned().collect();
-        let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
-            .into_iter()
-            .filter(|task| !extracted_set.contains(&task.destination))
-            .collect();
-        let total = tasks.len();
-        emit_event(
-            progress,
-            ForgeInstallEvent::DownloadingLibraries {
-                total_libraries: total,
-            },
-        );
-        let outcomes = self
-            .downloader
-            .download_batch(tasks, cancel.clone(), dl_cb)
-            .await?;
-        let skipped = outcomes.iter().filter(|o| o.skipped).count();
-        Ok((total, outcomes.len() - skipped, skipped))
-    }
 }
 
-fn emit_event(callback: Option<&ForgeProgressCallback>, event: ForgeInstallEvent) {
+pub(super) fn emit_event(callback: Option<&ForgeProgressCallback>, event: ForgeInstallEvent) {
     if let Some(cb) = callback {
         cb(event);
     }

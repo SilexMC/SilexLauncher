@@ -2,7 +2,7 @@
 
 use url::Url;
 
-pub use crate::config::MirrorPolicy;
+pub use crate::platform::config::MirrorPolicy;
 use crate::error::{CoreError, Result};
 use crate::platform::config::validate_safe_id;
 

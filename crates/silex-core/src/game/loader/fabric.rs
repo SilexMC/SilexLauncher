@@ -7,18 +7,18 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::game::loader::{
-    InstanceBinding, fetch_text_with_mirror, validate_safe_id, write_text_atomic,
+use crate::game::loader::common::{
+    bind_instance_loader, download_installer_libraries, prepare_version_metadata,
+    write_version_metadata_atomic,
 };
-use crate::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
-use crate::minecraft::{
-    RuleContext, VersionMetadata, extract_library_download_tasks, resolve_libraries,
-};
-use crate::net::{
+use crate::game::loader::{InstanceBinding, fetch_text_with_mirror, validate_safe_id};
+use crate::game::minecraft::{RuleContext, VersionMetadata};
+use crate::instance::{InstanceRecord, LoaderKind};
+use crate::platform::config::StorageLayout;
+use crate::platform::net::{
     DownloadProgressEvent, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback,
     ResourceKind,
 };
-use crate::platform::config::StorageLayout;
 
 /// Fabric 官方 Meta API 基址。
 pub const FABRIC_META_BASE_URL: &str = "https://meta.fabricmc.net";
@@ -180,11 +180,20 @@ impl FabricInstaller {
         downloader_config: DownloaderConfig,
     ) -> Result<Self> {
         let downloader = Downloader::new(client.clone(), Arc::clone(&mirror), downloader_config)?;
-        Ok(Self {
+        Ok(Self::with_downloader(client, mirror, downloader))
+    }
+
+    /// 复用外部共享 [`Downloader`] 构造 Fabric 安装器。
+    pub(crate) fn with_downloader(
+        client: reqwest::Client,
+        mirror: Arc<dyn MirrorProvider>,
+        downloader: Downloader,
+    ) -> Self {
+        Self {
             client,
             mirror,
             downloader,
-        })
+        }
     }
 
     /// 查询兼容指定 Minecraft 版本的 Fabric Loader 列表（经镜像回退）。
@@ -251,33 +260,52 @@ impl FabricInstaller {
         )
         .await?;
 
-        let (version_id, version_json_path, metadata) =
-            write_fabric_metadata(&raw_profile, mc_version, options, progress.as_ref())?;
+        let mut metadata = VersionMetadata::from_json_str(&raw_profile)?;
+        let version_id = prepare_version_metadata(
+            &mut metadata,
+            mc_version,
+            options.custom_version_id.as_deref(),
+            "fabric",
+        )?;
+
         let libraries_root = options.shared_dir.join("libraries");
-        let resolved_libs =
-            resolve_libraries(&metadata.libraries, &options.rule_context, &libraries_root)?;
-        let tasks = extract_library_download_tasks(&resolved_libs);
-        let total_libraries = tasks.len();
+        let (total_libraries, downloaded_libraries, skipped_libraries) =
+            download_installer_libraries(
+                &self.downloader,
+                &metadata.libraries,
+                &[],
+                &libraries_root,
+                &options.rule_context,
+                &cancel,
+                wrap_download_cb(progress.as_ref()),
+                |total| {
+                    emit_event(
+                        progress.as_ref(),
+                        FabricInstallEvent::DownloadingLibraries {
+                            total_libraries: total,
+                        },
+                    );
+                },
+            )
+            .await?;
+
         emit_event(
             progress.as_ref(),
-            FabricInstallEvent::DownloadingLibraries { total_libraries },
+            FabricInstallEvent::WritingVersionMetadata {
+                version_id: version_id.clone(),
+            },
         );
-        let outcomes = self
-            .downloader
-            .download_batch(tasks, cancel, wrap_download_cb(progress.as_ref()))
-            .await?;
-        let skipped_libraries = outcomes.iter().filter(|o| o.skipped).count();
-        let downloaded_libraries = outcomes.len() - skipped_libraries;
+        let version_json_path =
+            write_version_metadata_atomic(&options.shared_dir, &version_id, &metadata, "fabric")
+                .await?;
 
-        let instance = match &options.bind_instance {
-            Some(binding) => {
-                let manager = InstanceManager::new(binding.layout.clone());
-                let spec = LoaderSpec::new(LoaderKind::Fabric, loader_version)
-                    .with_version_id(&version_id);
-                Some(manager.update_loader(&binding.instance_id, spec)?)
-            }
-            None => None,
-        };
+        let instance = bind_instance_loader(
+            options.bind_instance.as_ref(),
+            LoaderKind::Fabric,
+            loader_version,
+            &version_id,
+        )
+        .await?;
 
         emit_event(
             progress.as_ref(),
@@ -300,49 +328,6 @@ impl FabricInstaller {
             instance,
         })
     }
-}
-
-fn write_fabric_metadata(
-    raw_profile: &str,
-    mc_version: &str,
-    options: &FabricInstallOptions,
-    progress: Option<&FabricProgressCallback>,
-) -> Result<(String, PathBuf, VersionMetadata)> {
-    let mut metadata = VersionMetadata::from_json_str(raw_profile)?;
-    let version_id = match &options.custom_version_id {
-        Some(custom) => custom.clone(),
-        None => {
-            validate_safe_id("fabric profile id", &metadata.id)?;
-            metadata.id.clone()
-        }
-    };
-    metadata.id = version_id.clone();
-    if metadata
-        .inherits_from
-        .as_deref()
-        .is_none_or(|parent| parent.trim().is_empty())
-    {
-        metadata.inherits_from = Some(mc_version.to_owned());
-    } else if let Some(parent) = metadata.inherits_from.as_deref() {
-        validate_safe_id("fabric inheritsFrom", parent)?;
-    }
-    let version_json_path = options
-        .shared_dir
-        .join("versions")
-        .join(&version_id)
-        .join(format!("{version_id}.json"));
-    emit_event(
-        progress,
-        FabricInstallEvent::WritingVersionMetadata {
-            version_id: version_id.clone(),
-        },
-    );
-    let serialized =
-        serde_json::to_string_pretty(&metadata).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to serialize fabric version metadata: {err}"),
-        })?;
-    write_text_atomic(&version_json_path, &serialized)?;
-    Ok((version_id, version_json_path, metadata))
 }
 
 fn emit_event(callback: Option<&FabricProgressCallback>, event: FabricInstallEvent) {

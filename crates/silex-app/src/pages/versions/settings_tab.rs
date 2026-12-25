@@ -245,10 +245,6 @@ fn render_isolation_block(page: &VersionsPage, cx: &mut Context<VersionsPage>) -
             InstanceIsolationOverride::ForceIsolated,
             t!("versions.isolation_isolated"),
         ),
-        (
-            InstanceIsolationOverride::ForceShared,
-            t!("versions.isolation_shared"),
-        ),
     ];
 
     div()

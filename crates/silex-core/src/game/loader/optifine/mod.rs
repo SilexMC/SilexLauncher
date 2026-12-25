@@ -4,7 +4,6 @@ mod metadata;
 mod patcher;
 mod types;
 
-use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -12,15 +11,16 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
+use crate::game::loader::common::ensure_parent_minecraft_jar;
 use crate::game::loader::exec::TempWorkDirGuard;
 use crate::game::loader::processor::join_safe_relative_path;
-use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id, write_text_atomic};
-use crate::instance::{InstanceManager, LoaderKind, LoaderSpec};
-use crate::net::{
+use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
+use crate::platform::net::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
     ProgressCallback, ResourceKind,
 };
 
+pub(crate) use types::is_optifine_prerelease;
 pub use types::{
     LAUNCHWRAPPER_LEGACY_COORD, LAUNCHWRAPPER_LEGACY_VERSION, OPTIFINE_BMCLAPI_BASE_URL,
     OptiFineInstallEvent, OptiFineInstallMode, OptiFineInstallOptions, OptiFineInstallReport,
@@ -28,9 +28,8 @@ pub use types::{
     split_optifine_version,
 };
 
-use metadata::{build_standalone_metadata, extract_embedded_launchwrapper};
+use metadata::{finalize_standalone_metadata, prepare_launchwrapper};
 use patcher::run_optifine_patcher;
-use types::LAUNCHWRAPPER_LEGACY_REL_PATH;
 
 /// OptiFine 安装器。
 #[derive(Clone)]
@@ -48,11 +47,20 @@ impl OptiFineInstaller {
         downloader_config: DownloaderConfig,
     ) -> Result<Self> {
         let downloader = Downloader::new(client.clone(), Arc::clone(&mirror), downloader_config)?;
-        Ok(Self {
+        Ok(Self::with_downloader(client, mirror, downloader))
+    }
+
+    /// 复用外部共享 [`Downloader`] 构造 OptiFine 安装器。
+    pub(crate) fn with_downloader(
+        client: reqwest::Client,
+        mirror: Arc<dyn MirrorProvider>,
+        downloader: Downloader,
+    ) -> Self {
+        Self {
             client,
             mirror,
             downloader,
-        })
+        }
     }
 
     /// 查询兼容指定 Minecraft 版本的 OptiFine 列表（默认走 BMCLAPI 镜像）。
@@ -138,7 +146,9 @@ impl OptiFineInstaller {
         ctx: &OptiFineInstallCtx<'_>,
         mods_dir: &Path,
     ) -> Result<OptiFineInstallReport> {
-        fs::create_dir_all(mods_dir).map_err(|source| io_err(mods_dir, source))?;
+        tokio::fs::create_dir_all(mods_dir)
+            .await
+            .map_err(|source| io_err(mods_dir, source))?;
         let file_name = format!(
             "OptiFine_{}_{}_{}.jar",
             ctx.mc_version, ctx.optifine_type, ctx.patch
@@ -177,23 +187,14 @@ impl OptiFineInstaller {
         java_executable: &Path,
         options: &OptiFineInstallOptions,
     ) -> Result<OptiFineInstallReport> {
-        let minecraft_jar_path = options
-            .shared_dir
-            .join("versions")
-            .join(ctx.mc_version)
-            .join(format!("{}.jar", ctx.mc_version));
-        if !minecraft_jar_path.is_file() {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!(
-                    "parent minecraft client jar not found: {}",
-                    minecraft_jar_path.display()
-                ),
-            });
-        }
+        let minecraft_jar_path =
+            ensure_parent_minecraft_jar(&options.shared_dir, ctx.mc_version).await?;
 
         let work_dir =
             std::env::temp_dir().join(format!("silex-optifine-{}", Uuid::new_v4().simple()));
-        fs::create_dir_all(&work_dir).map_err(|source| io_err(&work_dir, source))?;
+        tokio::fs::create_dir_all(&work_dir)
+            .await
+            .map_err(|source| io_err(&work_dir, source))?;
         let _cleanup = TempWorkDirGuard(work_dir.clone());
 
         let installer_jar_path = work_dir.join("optifine-installer.jar");
@@ -204,16 +205,16 @@ impl OptiFineInstaller {
             .await?;
 
         let libraries_dir = options.shared_dir.join("libraries");
-        let launchwrapper_coord = self
-            .prepare_launchwrapper(
-                &installer_jar_path,
-                &libraries_dir,
-                &options.libraries_base_url,
-                &ctx.cancel,
-                ctx.dl_cb.clone(),
-                ctx.progress,
-            )
-            .await?;
+        let launchwrapper_coord = prepare_launchwrapper(
+            &self.downloader,
+            &installer_jar_path,
+            &libraries_dir,
+            &options.libraries_base_url,
+            &ctx.cancel,
+            ctx.dl_cb.clone(),
+            ctx.progress,
+        )
+        .await?;
 
         let optifine_lib_coord = format!(
             "optifine:OptiFine:{}_{}_{}",
@@ -246,12 +247,15 @@ impl OptiFineInstaller {
             )
         });
         let (version_json_path, instance) = finalize_standalone_metadata(
-            ctx,
+            ctx.mc_version,
+            ctx.version_label,
             options,
             &version_id,
             &optifine_lib_coord,
             &launchwrapper_coord,
-        )?;
+            ctx.progress,
+        )
+        .await?;
 
         emit_event(
             ctx.progress,
@@ -273,44 +277,6 @@ impl OptiFineInstaller {
             instance,
         })
     }
-
-    async fn prepare_launchwrapper(
-        &self,
-        installer_jar: &Path,
-        libraries_dir: &Path,
-        libraries_base_url: &str,
-        cancel: &CancellationToken,
-        dl_cb: Option<ProgressCallback>,
-        progress: Option<&OptiFineProgressCallback>,
-    ) -> Result<String> {
-        if let Some(coord) = extract_embedded_launchwrapper(installer_jar, libraries_dir)? {
-            emit_event(
-                progress,
-                OptiFineInstallEvent::PreparingLaunchWrapper {
-                    coord: coord.clone(),
-                },
-            );
-            return Ok(coord);
-        }
-
-        let coord = LAUNCHWRAPPER_LEGACY_COORD.to_owned();
-        emit_event(
-            progress,
-            OptiFineInstallEvent::PreparingLaunchWrapper {
-                coord: coord.clone(),
-            },
-        );
-        let target = join_safe_relative_path(libraries_dir, LAUNCHWRAPPER_LEGACY_REL_PATH)?;
-        if !target.is_file() {
-            let base = libraries_base_url.trim_end_matches('/');
-            let url = format!("{base}/{LAUNCHWRAPPER_LEGACY_REL_PATH}");
-            let task = DownloadTask::new(ResourceKind::Library, url, &target);
-            self.downloader
-                .download_file(&task, cancel.clone(), dl_cb)
-                .await?;
-        }
-        Ok(coord)
-    }
 }
 
 struct OptiFineInstallCtx<'a> {
@@ -324,48 +290,7 @@ struct OptiFineInstallCtx<'a> {
     progress: Option<&'a OptiFineProgressCallback>,
 }
 
-fn finalize_standalone_metadata(
-    ctx: &OptiFineInstallCtx<'_>,
-    options: &OptiFineInstallOptions,
-    version_id: &str,
-    optifine_lib_coord: &str,
-    launchwrapper_coord: &str,
-) -> Result<(std::path::PathBuf, Option<crate::instance::InstanceRecord>)> {
-    emit_event(
-        ctx.progress,
-        OptiFineInstallEvent::WritingVersionMetadata {
-            version_id: version_id.to_owned(),
-        },
-    );
-    let version_meta = build_standalone_metadata(
-        version_id,
-        ctx.mc_version,
-        optifine_lib_coord,
-        launchwrapper_coord,
-    );
-    let version_json_path = options
-        .shared_dir
-        .join("versions")
-        .join(version_id)
-        .join(format!("{version_id}.json"));
-    let serialized =
-        serde_json::to_string_pretty(&version_meta).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to serialize optifine version metadata: {err}"),
-        })?;
-    write_text_atomic(&version_json_path, &serialized)?;
-    let instance = match &options.bind_instance {
-        Some(binding) => {
-            let manager = InstanceManager::new(binding.layout.clone());
-            let spec = LoaderSpec::new(LoaderKind::OptiFine, ctx.version_label)
-                .with_version_id(version_id);
-            Some(manager.update_loader(&binding.instance_id, spec)?)
-        }
-        None => None,
-    };
-    Ok((version_json_path, instance))
-}
-
-fn emit_event(callback: Option<&OptiFineProgressCallback>, event: OptiFineInstallEvent) {
+pub(super) fn emit_event(callback: Option<&OptiFineProgressCallback>, event: OptiFineInstallEvent) {
     if let Some(cb) = callback {
         cb(event);
     }

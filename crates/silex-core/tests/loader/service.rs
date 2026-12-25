@@ -3,15 +3,16 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use silex_core::config::{ProxyConfig, StorageLayout};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::LoaderKind;
 use silex_core::loader::{
-    LoaderInstallRequest, LoaderService, OptiFineInstallMode, OptiFineInstallOptions,
+    LoaderInstallEvent, LoaderInstallRequest, LoaderService, OptiFineInstallMode,
+    OptiFineInstallOptions,
 };
-use silex_core::minecraft::{OsArch, OsName, RuleContext};
 use silex_core::net::{
     DownloaderConfig, MirrorProvider, ResourceKind, build_http_client_for_proxy,
 };
@@ -76,9 +77,16 @@ async fn loader_service_delegates_optifine_forge_mod_install() -> Result<()> {
         OptiFineInstallMode::ForgeMod {
             mods_dir: mods_dir.clone(),
         },
-        RuleContext::for_platform(OsName::Windows, OsArch::X64),
     )
     .with_api_base_url(server.uri());
+
+    let saw_optifine = Arc::new(AtomicBool::new(false));
+    let saw_cb = Arc::clone(&saw_optifine);
+    let progress = Arc::new(move |ev: LoaderInstallEvent| {
+        if matches!(ev, LoaderInstallEvent::OptiFine(_)) {
+            saw_cb.store(true, Ordering::SeqCst);
+        }
+    });
 
     let outcome = service
         .install(
@@ -89,8 +97,10 @@ async fn loader_service_delegates_optifine_forge_mod_install() -> Result<()> {
                 options: opts,
             },
             CancellationToken::new(),
+            Some(progress),
         )
         .await?;
+    assert!(saw_optifine.load(Ordering::SeqCst));
     assert_eq!(outcome.kind, LoaderKind::OptiFine);
     assert_eq!(outcome.loader_version, "HD_U_I7");
     assert!(mods_dir.join("OptiFine_1.20.1_HD_U_I7.jar").is_file());

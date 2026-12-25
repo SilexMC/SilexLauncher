@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::instance::InstanceRecord;
-use crate::minecraft::manifest::VERSION_MANIFEST_V2_URL;
-use crate::minecraft::rules::RuleContext;
-use crate::net::DownloadProgressEvent;
+use crate::game::minecraft::manifest::VERSION_MANIFEST_V2_URL;
+use crate::game::minecraft::rules::RuleContext;
+use crate::platform::net::DownloadProgressEvent;
 use crate::platform::config::StorageLayout;
 
 /// 原版安装过程中的结构化阶段与进度事件（供 UI/CLI 自行本地化渲染）。

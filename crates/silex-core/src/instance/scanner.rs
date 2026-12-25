@@ -8,10 +8,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::config::IsolationPolicy;
+use crate::platform::config::IsolationPolicy;
 use crate::error::{CoreError, Result};
 use crate::instance::model::{InstanceConfig, InstanceSummary};
-use crate::minecraft::VersionMetadata;
+use crate::game::minecraft::VersionMetadata;
 use crate::platform::config::validate_safe_id;
 
 pub use crate::instance::model::SkippedInstance;

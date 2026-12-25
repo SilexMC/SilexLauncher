@@ -7,14 +7,17 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::game::loader::fabric::{FabricInstallOptions, FabricInstaller};
-use crate::game::loader::forge::{ForgeInstallOptions, ForgeInstaller};
-use crate::game::loader::neoforge::{NeoForgeInstallOptions, NeoForgeInstaller};
+use crate::game::loader::fabric::{FabricInstallEvent, FabricInstallOptions, FabricInstaller};
+use crate::game::loader::forge::{ForgeInstallEvent, ForgeInstallOptions, ForgeInstaller};
+use crate::game::loader::neoforge::{
+    NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeInstaller,
+};
 use crate::game::loader::optifine::{
-    OptiFineInstallOptions, OptiFineInstaller, split_optifine_version,
+    OptiFineInstallEvent, OptiFineInstallOptions, OptiFineInstaller, is_optifine_prerelease,
+    split_optifine_version,
 };
 use crate::instance::{InstanceRecord, LoaderKind};
-use crate::net::{DownloaderConfig, MirrorProvider};
+use crate::platform::net::{Downloader, DownloaderConfig, MirrorProvider};
 
 /// 统一的 Mod Loader 可安装版本摘要。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,12 +30,28 @@ pub struct LoaderVersionSummary {
     pub version: String,
     /// 是否为推荐/稳定版本。
     pub recommended: bool,
-    /// 是否为测试版（Beta/Alpha）。
+    /// 是否为测试版（Beta/Alpha/Pre/RC）。
     pub is_prerelease: bool,
     /// 附加说明（如 Forge 分支或 OptiFine 兼容 Forge 版本）。
     #[serde(default)]
     pub detail: Option<String>,
 }
+
+/// 统一 Mod Loader 安装阶段事件包装。
+#[derive(Debug, Clone)]
+pub enum LoaderInstallEvent {
+    /// Fabric 安装事件。
+    Fabric(FabricInstallEvent),
+    /// NeoForge 安装事件。
+    NeoForge(NeoForgeInstallEvent),
+    /// Forge 安装事件。
+    Forge(ForgeInstallEvent),
+    /// OptiFine 安装事件。
+    OptiFine(OptiFineInstallEvent),
+}
+
+/// 统一 Mod Loader 安装进度回调类型。
+pub type LoaderProgressCallback = Arc<dyn Fn(LoaderInstallEvent) + Send + Sync>;
 
 /// 统一 Mod Loader 安装请求。
 #[derive(Debug, Clone)]
@@ -70,7 +89,7 @@ pub enum LoaderInstallRequest {
         mc_version: String,
         /// OptiFine 类型（如 `HD_U`）。
         optifine_type: String,
-        /// OptiFine 补丁号（如 `I7`）。
+        /// OptiFine 补丁号（如 `I7` 或 `I7_pre1`）。
         patch: String,
         /// 安装选项。
         options: OptiFineInstallOptions,
@@ -106,33 +125,19 @@ pub struct LoaderService {
 }
 
 impl LoaderService {
-    /// 使用共享 HTTP 客户端、镜像源路由器与下载器配置构建统一门面。
+    /// 使用共享 HTTP 客户端、镜像源路由器与下载器配置构建统一门面（共享单一 [`Downloader`] 实例）。
     pub fn new(
         client: reqwest::Client,
         mirror: Arc<dyn MirrorProvider>,
         downloader_config: DownloaderConfig,
     ) -> Result<Self> {
-        let fabric = FabricInstaller::new(
-            client.clone(),
-            Arc::clone(&mirror),
-            downloader_config.clone(),
-        )?;
-        let neoforge = NeoForgeInstaller::new(
-            client.clone(),
-            Arc::clone(&mirror),
-            downloader_config.clone(),
-        )?;
-        let forge = ForgeInstaller::new(
-            client.clone(),
-            Arc::clone(&mirror),
-            downloader_config.clone(),
-        )?;
-        let optifine = OptiFineInstaller::new(client, mirror, downloader_config)?;
+        let dl = Downloader::new(client.clone(), Arc::clone(&mirror), downloader_config)?;
+        let (c, m) = (&client, &mirror);
         Ok(Self {
-            fabric,
-            neoforge,
-            forge,
-            optifine,
+            fabric: FabricInstaller::with_downloader(c.clone(), Arc::clone(m), dl.clone()),
+            neoforge: NeoForgeInstaller::with_downloader(c.clone(), Arc::clone(m), dl.clone()),
+            forge: ForgeInstaller::with_downloader(c.clone(), Arc::clone(m), dl.clone()),
+            optifine: OptiFineInstaller::with_downloader(client, mirror, dl),
         })
     }
 
@@ -168,8 +173,8 @@ impl LoaderService {
                 detail: "vanilla does not support mod loader version listing".to_owned(),
             }),
             LoaderKind::Fabric => {
-                let entries = self.fabric.list_loaders(mc_version, None, cancel).await?;
-                Ok(entries
+                let list = self.fabric.list_loaders(mc_version, None, cancel).await?;
+                Ok(list
                     .into_iter()
                     .map(|e| LoaderVersionSummary {
                         kind: LoaderKind::Fabric,
@@ -182,11 +187,11 @@ impl LoaderService {
                     .collect())
             }
             LoaderKind::NeoForge => {
-                let entries = self
+                let list = self
                     .neoforge
                     .list_versions(mc_version, None, None, cancel)
                     .await?;
-                Ok(entries
+                Ok(list
                     .into_iter()
                     .map(|e| LoaderVersionSummary {
                         kind: LoaderKind::NeoForge,
@@ -194,20 +199,16 @@ impl LoaderService {
                         version: e.version,
                         recommended: !e.is_beta,
                         is_prerelease: e.is_beta,
-                        detail: if e.is_legacy_forge {
-                            Some("1.20.1 legacy".to_owned())
-                        } else {
-                            None
-                        },
+                        detail: e.is_legacy_forge.then(|| "1.20.1 legacy".to_owned()),
                     })
                     .collect())
             }
             LoaderKind::Forge => {
-                let entries = self
+                let list = self
                     .forge
                     .list_versions(mc_version, None, None, cancel)
                     .await?;
-                Ok(entries
+                Ok(list
                     .into_iter()
                     .map(|e| LoaderVersionSummary {
                         kind: LoaderKind::Forge,
@@ -220,102 +221,94 @@ impl LoaderService {
                     .collect())
             }
             LoaderKind::OptiFine => {
-                let entries = self
+                let list = self
                     .optifine
                     .list_versions(mc_version, None, cancel)
                     .await?;
-                Ok(entries
+                Ok(list
                     .into_iter()
-                    .map(|e| {
-                        let version = e.display_version();
-                        let detail = e.forge.map(|f| format!("forge {f}"));
-                        LoaderVersionSummary {
-                            kind: LoaderKind::OptiFine,
-                            mc_version: e.mc_version,
-                            version,
-                            recommended: false,
-                            is_prerelease: false,
-                            detail,
-                        }
+                    .map(|e| LoaderVersionSummary {
+                        kind: LoaderKind::OptiFine,
+                        mc_version: e.mc_version.clone(),
+                        version: e.display_version(),
+                        recommended: false,
+                        is_prerelease: is_optifine_prerelease(&e.patch),
+                        detail: e.forge.map(|f| format!("forge {f}")),
                     })
                     .collect())
             }
         }
     }
 
-    /// 执行统一 Mod Loader 安装请求。
+    /// 执行统一 Mod Loader 安装请求，并可选透传统一进度事件回调。
     pub async fn install(
         &self,
         request: LoaderInstallRequest,
         cancel: CancellationToken,
+        progress: Option<LoaderProgressCallback>,
     ) -> Result<LoaderInstallOutcome> {
+        macro_rules! run_std {
+            ($installer:expr, $kind:expr, $event:expr, $mc:expr, $ver:expr, $opts:expr) => {{
+                let cb = wrap_event_cb(progress, $event);
+                let r = $installer.install(&$mc, &$ver, &$opts, cancel, cb).await?;
+                Ok(LoaderInstallOutcome {
+                    kind: $kind,
+                    mc_version: r.mc_version,
+                    loader_version: r.loader_version,
+                    version_id: Some(r.version_id),
+                    version_json_path: Some(r.version_json_path),
+                    mod_jar_path: None,
+                    instance: r.instance,
+                })
+            }};
+        }
         match request {
             LoaderInstallRequest::Fabric {
                 mc_version,
                 loader_version,
                 options,
-            } => {
-                let r = self
-                    .fabric
-                    .install(&mc_version, &loader_version, &options, cancel, None)
-                    .await?;
-                Ok(LoaderInstallOutcome {
-                    kind: LoaderKind::Fabric,
-                    mc_version: r.mc_version,
-                    loader_version: r.loader_version,
-                    version_id: Some(r.version_id),
-                    version_json_path: Some(r.version_json_path),
-                    mod_jar_path: None,
-                    instance: r.instance,
-                })
-            }
+            } => run_std!(
+                self.fabric,
+                LoaderKind::Fabric,
+                LoaderInstallEvent::Fabric,
+                mc_version,
+                loader_version,
+                options
+            ),
             LoaderInstallRequest::NeoForge {
                 mc_version,
                 loader_version,
                 options,
-            } => {
-                let r = self
-                    .neoforge
-                    .install(&mc_version, &loader_version, &options, cancel, None)
-                    .await?;
-                Ok(LoaderInstallOutcome {
-                    kind: LoaderKind::NeoForge,
-                    mc_version: r.mc_version,
-                    loader_version: r.loader_version,
-                    version_id: Some(r.version_id),
-                    version_json_path: Some(r.version_json_path),
-                    mod_jar_path: None,
-                    instance: r.instance,
-                })
-            }
+            } => run_std!(
+                self.neoforge,
+                LoaderKind::NeoForge,
+                LoaderInstallEvent::NeoForge,
+                mc_version,
+                loader_version,
+                options
+            ),
             LoaderInstallRequest::Forge {
                 mc_version,
                 loader_version,
                 options,
-            } => {
-                let r = self
-                    .forge
-                    .install(&mc_version, &loader_version, &options, cancel, None)
-                    .await?;
-                Ok(LoaderInstallOutcome {
-                    kind: LoaderKind::Forge,
-                    mc_version: r.mc_version,
-                    loader_version: r.loader_version,
-                    version_id: Some(r.version_id),
-                    version_json_path: Some(r.version_json_path),
-                    mod_jar_path: None,
-                    instance: r.instance,
-                })
-            }
+            } => run_std!(
+                self.forge,
+                LoaderKind::Forge,
+                LoaderInstallEvent::Forge,
+                mc_version,
+                loader_version,
+                options
+            ),
             LoaderInstallRequest::OptiFine {
                 mc_version,
                 optifine_type,
                 patch,
                 options,
             } => {
+                let cb = wrap_event_cb(progress, LoaderInstallEvent::OptiFine);
                 let r = self
                     .optifine
-                    .install(&mc_version, &optifine_type, &patch, &options, cancel, None)
+                    .install(&mc_version, &optifine_type, &patch, &options, cancel, cb)
                     .await?;
                 Ok(LoaderInstallOutcome {
                     kind: LoaderKind::OptiFine,
@@ -334,4 +327,11 @@ impl LoaderService {
     pub fn parse_optifine_version(raw: &str) -> Result<(String, String)> {
         split_optifine_version(raw)
     }
+}
+
+fn wrap_event_cb<E: 'static>(
+    progress: Option<LoaderProgressCallback>,
+    map: fn(E) -> LoaderInstallEvent,
+) -> Option<Arc<dyn Fn(E) + Send + Sync>> {
+    progress.map(|cb| Arc::new(move |ev| cb(map(ev))) as Arc<dyn Fn(E) + Send + Sync>)
 }

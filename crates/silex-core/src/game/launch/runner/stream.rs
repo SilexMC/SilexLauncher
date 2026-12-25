@@ -6,8 +6,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use crate::launch::encoding::decode_log_line;
-use crate::launch::sanitizer::LogSanitizer;
+use crate::game::launch::encoding::decode_log_line;
+use crate::game::launch::sanitizer::LogSanitizer;
 
 /// 单行游戏日志最大缓存字节数（64 KiB），防止超长无换行输出导致内存膨胀。
 pub const MAX_LOG_LINE_BYTES: usize = 64 * 1024;

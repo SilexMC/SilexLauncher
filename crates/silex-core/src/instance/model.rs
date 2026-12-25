@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
 use crate::error::{CoreError, Result};
-use crate::minecraft::VersionType;
+use crate::game::minecraft::VersionType;
+use crate::platform::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
 use crate::platform::fs::write_text_atomic;
 
 /// 单版本覆写配置文件名（存放于 `<mc_root>/versions/<id>/` 目录下）。
@@ -32,8 +32,8 @@ pub const DEFAULT_WINDOW_HEIGHT: u32 = 480;
 /// 单版本轻量覆写配置（序列化为 `silex-instance.toml`）。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct InstanceConfig {
-    /// 单版本对全局版本隔离策略的覆写选项。
-    #[serde(default)]
+    /// 单版本对全局版本隔离策略的覆写选项（方案 A 恒为隔离，默认状态省略序列化）。
+    #[serde(default, skip_serializing_if = "is_default_isolation")]
     pub isolation: InstanceIsolationOverride,
     /// 单版本指定的 Java 可执行文件路径。
     #[serde(default)]
@@ -260,6 +260,11 @@ pub struct SkippedInstance {
     pub path: PathBuf,
     /// 跳过原因的诊断摘要。
     pub reason: String,
+}
+
+/// 判断隔离覆写是否为默认值（用于方案 A 省略冗余 `isolation` 字段序列化）。
+fn is_default_isolation(value: &InstanceIsolationOverride) -> bool {
+    *value == InstanceIsolationOverride::Inherit
 }
 
 /// 包装路径相关的标准 I/O 错误。

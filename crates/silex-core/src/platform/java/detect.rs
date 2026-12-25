@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, Result};
-use crate::java::model::{JavaArch, JavaDetector, JavaInstallation};
-use crate::java::version::inspect_java_executable;
+use crate::platform::java::model::{JavaArch, JavaDetector, JavaInstallation};
+use crate::platform::java::version::inspect_java_executable;
 
 /// 当前平台标准 `java` 可执行文件名。
 #[cfg(windows)]
@@ -149,10 +149,10 @@ fn collect_all_candidate_executables() -> Vec<PathBuf> {
     }
 
     #[cfg(windows)]
-    candidates.extend(crate::java::windows::collect_candidate_executables());
+    candidates.extend(crate::platform::java::windows::collect_candidate_executables());
 
     #[cfg(unix)]
-    candidates.extend(crate::java::unix::collect_candidate_executables());
+    candidates.extend(crate::platform::java::unix::collect_candidate_executables());
 
     candidates
 }

@@ -1,5 +1,6 @@
 //! OptiFine 版本条目、安装模式、选项、报告模型与列表解析规则。
 
+use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,9 +10,8 @@ use crate::error::{CoreError, Result};
 use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::instance::InstanceRecord;
-use crate::minecraft::RuleContext;
-use crate::net::DownloadProgressEvent;
 use crate::platform::config::StorageLayout;
+use crate::platform::net::DownloadProgressEvent;
 
 /// OptiFine 默认镜像列表与下载基址（BMCLAPI）。
 pub const OPTIFINE_BMCLAPI_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
@@ -108,8 +108,6 @@ pub struct OptiFineInstallOptions {
     pub shared_dir: PathBuf,
     /// 安装模式（独立补丁模式或 Forge 共存模组模式）。
     pub mode: OptiFineInstallMode,
-    /// 规则评估上下文。
-    pub rule_context: RuleContext,
     /// 独立模式可选自定义输出版本 ID。
     pub custom_version_id: Option<String>,
     /// OptiFine 镜像 API 基址（默认 [`OPTIFINE_BMCLAPI_BASE_URL`]）。
@@ -124,18 +122,14 @@ pub struct OptiFineInstallOptions {
 
 impl OptiFineInstallOptions {
     /// 基于方案 A [`StorageLayout`] 构造默认 OptiFine 安装选项。
-    pub fn for_storage(
-        layout: &StorageLayout,
-        mode: OptiFineInstallMode,
-        rule_context: RuleContext,
-    ) -> Self {
+    pub fn for_storage(layout: &StorageLayout, mode: OptiFineInstallMode) -> Self {
         Self {
             shared_dir: layout.shared_dir(),
             mode,
-            rule_context,
             custom_version_id: None,
             api_base_url: OPTIFINE_BMCLAPI_BASE_URL.to_owned(),
-            libraries_base_url: crate::minecraft::libraries::MOJANG_LIBRARIES_BASE_URL.to_owned(),
+            libraries_base_url: crate::game::minecraft::libraries::MOJANG_LIBRARIES_BASE_URL
+                .to_owned(),
             bind_instance: None,
             sanitizer: LogSanitizer::new(),
         }
@@ -236,22 +230,114 @@ pub fn parse_optifine_version_list(
             })
         })
         .collect();
-    entries.sort_by(|a, b| b.patch.cmp(&a.patch));
+    entries.sort_by(|a, b| compare_optifine_patch_desc(&a.patch, &b.patch));
     Ok(entries)
 }
 
-/// 将 `HD_U_I7` 形式的版本字符串拆分为 `(optifine_type, patch)`（如 `("HD_U", "I7")`）。
+/// 将 `HD_U_I7` 或 `HD_U_I7_pre1` 形式的版本字符串拆分为 `(optifine_type, patch)`。
 pub fn split_optifine_version(raw: &str) -> Result<(String, String)> {
     let trimmed = raw.trim();
-    let Some((optifine_type, patch)) = trimmed.rsplit_once('_') else {
+    let parts: Vec<&str> = trimmed.split('_').collect();
+    if parts.len() < 2 || parts.iter().any(|part| part.is_empty()) {
         return Err(CoreError::InvalidConfig {
             detail: format!("optifine version must look like '<type>_<patch>', got '{raw}'"),
         });
-    };
-    if optifine_type.trim().is_empty() || patch.trim().is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("invalid optifine version '{raw}'"),
-        });
     }
-    Ok((optifine_type.to_owned(), patch.to_owned()))
+    if parts.len() >= 3 && is_prerelease_segment(parts[parts.len() - 1]) {
+        let optifine_type = parts[..parts.len() - 2].join("_");
+        let patch = format!("{}_{}", parts[parts.len() - 2], parts[parts.len() - 1]);
+        Ok((optifine_type, patch))
+    } else {
+        let optifine_type = parts[..parts.len() - 1].join("_");
+        let patch = parts[parts.len() - 1].to_owned();
+        Ok((optifine_type, patch))
+    }
+}
+
+/// 判断 OptiFine 补丁号末段是否表示预发布版本（`pre` / `beta` / `alpha` / `rc` 及可选数字后缀）。
+pub(crate) fn is_optifine_prerelease(patch: &str) -> bool {
+    let segment = patch.rsplit('_').next().unwrap_or(patch).trim();
+    is_prerelease_segment(segment)
+}
+
+fn is_prerelease_segment(segment: &str) -> bool {
+    let lower = segment.to_ascii_lowercase();
+    ["pre", "beta", "alpha", "rc"].iter().any(|prefix| {
+        lower
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+fn split_patch_prerelease(patch: &str) -> (&str, Option<&str>) {
+    match patch.rsplit_once('_') {
+        Some((base, suffix)) if is_prerelease_segment(suffix) => (base, Some(suffix)),
+        _ => (patch, None),
+    }
+}
+
+fn compare_optifine_patch_desc(a: &str, b: &str) -> Ordering {
+    let (a_base, a_pre) = split_patch_prerelease(a);
+    let (b_base, b_pre) = split_patch_prerelease(b);
+    let base_ord = cmp_natural(b_base, a_base);
+    if base_ord != Ordering::Equal {
+        return base_ord;
+    }
+    let pre_ord = match (a_pre, b_pre) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(ap), Some(bp)) => cmp_natural(bp, ap),
+    };
+    if pre_ord != Ordering::Equal {
+        return pre_ord;
+    }
+    b.cmp(a)
+}
+
+fn cmp_natural(left: &str, right: &str) -> Ordering {
+    let lb = left.as_bytes();
+    let rb = right.as_bytes();
+    let (mut i, mut j) = (0, 0);
+    while i < lb.len() && j < rb.len() {
+        let l_digit = lb[i].is_ascii_digit();
+        let r_digit = rb[j].is_ascii_digit();
+        if l_digit && r_digit {
+            let l_start = i;
+            while i < lb.len() && lb[i].is_ascii_digit() {
+                i += 1;
+            }
+            let r_start = j;
+            while j < rb.len() && rb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let l_trim = trim_leading_zeros(&lb[l_start..i]);
+            let r_trim = trim_leading_zeros(&rb[r_start..j]);
+            let ord = l_trim
+                .len()
+                .cmp(&r_trim.len())
+                .then_with(|| l_trim.cmp(r_trim));
+            if ord != Ordering::Equal {
+                return ord;
+            }
+        } else if !l_digit && !r_digit {
+            let ord = lb[i].to_ascii_lowercase().cmp(&rb[j].to_ascii_lowercase());
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            i += 1;
+            j += 1;
+        } else {
+            return lb[i].to_ascii_lowercase().cmp(&rb[j].to_ascii_lowercase());
+        }
+    }
+    lb.len().cmp(&rb.len()).then_with(|| left.cmp(right))
+}
+
+fn trim_leading_zeros(digits: &[u8]) -> &[u8] {
+    let first_nonzero = digits
+        .iter()
+        .position(|&b| b != b'0')
+        .unwrap_or(digits.len());
+    &digits[first_nonzero..]
 }

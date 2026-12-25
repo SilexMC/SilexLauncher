@@ -11,7 +11,7 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::error::{CoreError, Result};
-use crate::minecraft::libraries::{LibraryKind, ResolvedLibrary};
+use crate::game::minecraft::libraries::{LibraryKind, ResolvedLibrary};
 
 /// 单个原生动态库归档条目的默认最大解压字节数（128 MiB）。
 pub const MAX_NATIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;

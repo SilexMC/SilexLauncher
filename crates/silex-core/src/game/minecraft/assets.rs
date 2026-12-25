@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
-use crate::minecraft::version::AssetIndexInfo;
-use crate::net::{DownloadTask, ExpectedHash, ResourceKind};
+use crate::game::minecraft::version::AssetIndexInfo;
+use crate::platform::net::{DownloadTask, ExpectedHash, ResourceKind};
 
 /// Mojang 官方游戏资源对象下载基址。
 pub const MOJANG_RESOURCES_BASE_URL: &str = "https://resources.download.minecraft.net";

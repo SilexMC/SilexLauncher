@@ -1,16 +1,22 @@
 //! NeoForge 安装器阶段辅助函数（前置校验、元数据落盘与实例绑定）。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::error::{CoreError, Result};
-use crate::game::loader::neoforge::NeoForgeInstallOptions;
+use crate::game::loader::common::{
+    bind_instance_loader, ensure_parent_minecraft_jar, prepare_version_metadata,
+    write_version_metadata_atomic,
+};
 use crate::game::loader::neoforge::types::BROKEN_LEGACY_VERSION;
-use crate::game::loader::{validate_safe_id, write_text_atomic};
-use crate::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
-use crate::minecraft::VersionMetadata;
+use crate::game::loader::neoforge::{
+    NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeProgressCallback, emit_event,
+};
+use crate::game::loader::validate_safe_id;
+use crate::game::minecraft::VersionMetadata;
+use crate::instance::{InstanceRecord, LoaderKind};
 
-/// 校验 NeoForge 安装输入参数、屏蔽已知损坏版本并确认父原版 JAR 存在。
-pub(super) fn validate_and_locate_parent_jar(
+/// 校验 NeoForge 安装输入参数、屏蔽已知损坏版本并异步确认父原版 JAR 存在。
+pub(super) async fn validate_and_locate_parent_jar(
     mc_version: &str,
     neoforge_version: &str,
     options: &NeoForgeInstallOptions,
@@ -33,63 +39,39 @@ pub(super) fn validate_and_locate_parent_jar(
         validate_safe_id("custom neoforge version id", custom_id)?;
     }
 
-    let jar = options
-        .shared_dir
-        .join("versions")
-        .join(mc_version)
-        .join(format!("{mc_version}.jar"));
-    if !jar.is_file() {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("parent minecraft client jar not found: {}", jar.display()),
-        });
-    }
-    Ok(jar)
+    ensure_parent_minecraft_jar(&options.shared_dir, mc_version).await
 }
 
-/// 原子写入 NeoForge 版本元数据 JSON 并可选绑定至目标独立实例。
-pub(super) fn finalize_neoforge_metadata(
+/// 异步原子写入 NeoForge 版本元数据 JSON 并可选绑定至目标独立实例。
+pub(super) async fn finalize_neoforge_metadata(
     mut version_meta: VersionMetadata,
     mc_version: &str,
     neoforge_version: &str,
     options: &NeoForgeInstallOptions,
+    progress: Option<&NeoForgeProgressCallback>,
 ) -> Result<(String, PathBuf, Option<InstanceRecord>)> {
-    let version_id = match &options.custom_version_id {
-        Some(custom) => custom.clone(),
-        None => {
-            validate_safe_id("neoforge version id", &version_meta.id)?;
-            version_meta.id.clone()
-        }
-    };
-    version_meta.id = version_id.clone();
-    if version_meta
-        .inherits_from
-        .as_deref()
-        .is_none_or(|p| p.trim().is_empty())
-    {
-        version_meta.inherits_from = Some(mc_version.to_owned());
-    } else if let Some(parent) = version_meta.inherits_from.as_deref() {
-        validate_safe_id("neoforge inheritsFrom", parent)?;
-    }
-
-    let version_json_path: PathBuf = Path::new(&options.shared_dir)
-        .join("versions")
-        .join(&version_id)
-        .join(format!("{version_id}.json"));
-    let serialized =
-        serde_json::to_string_pretty(&version_meta).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to serialize neoforge version metadata: {err}"),
-        })?;
-    write_text_atomic(&version_json_path, &serialized)?;
-
-    let instance = match &options.bind_instance {
-        Some(binding) => {
-            let manager = InstanceManager::new(binding.layout.clone());
-            let spec = LoaderSpec::new(LoaderKind::NeoForge, neoforge_version)
-                .with_version_id(&version_id);
-            Some(manager.update_loader(&binding.instance_id, spec)?)
-        }
-        None => None,
-    };
+    let version_id = prepare_version_metadata(
+        &mut version_meta,
+        mc_version,
+        options.custom_version_id.as_deref(),
+        "neoforge",
+    )?;
+    emit_event(
+        progress,
+        NeoForgeInstallEvent::WritingVersionMetadata {
+            version_id: version_id.clone(),
+        },
+    );
+    let version_json_path =
+        write_version_metadata_atomic(&options.shared_dir, &version_id, &version_meta, "neoforge")
+            .await?;
+    let instance = bind_instance_loader(
+        options.bind_instance.as_ref(),
+        LoaderKind::NeoForge,
+        neoforge_version,
+        &version_id,
+    )
+    .await?;
 
     Ok((version_id, version_json_path, instance))
 }

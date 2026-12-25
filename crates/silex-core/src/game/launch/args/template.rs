@@ -7,7 +7,7 @@ use mc_authkit::SecretToken;
 
 use crate::auth::AccountKind;
 use crate::error::{CoreError, Result};
-use crate::minecraft::{RuleContext, VersionType, resolve_libraries};
+use crate::game::minecraft::{RuleContext, VersionType, resolve_libraries};
 use crate::platform::config::validate_safe_id;
 
 use super::{LaunchAuthContext, LaunchOptions};

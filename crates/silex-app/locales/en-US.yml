@@ -144,7 +144,6 @@ versions:
   singleplayer: "Singleplayer"
   isolation_inherit: "Follow Global"
   isolation_isolated: "Force Isolated"
-  isolation_shared: "Force Shared"
   java_follow_global: "Follow Global"
   java_manual: "Manual"
   browse_java: "Browse..."

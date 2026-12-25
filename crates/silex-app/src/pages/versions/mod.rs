@@ -113,9 +113,13 @@ impl VersionsPage {
         }
 
         let cfg = &inst.manifest.overrides;
+        let isolation = match cfg.isolation {
+            InstanceIsolationOverride::ForceShared => InstanceIsolationOverride::Inherit,
+            other => other,
+        };
         self.draft = SettingsFormDraft {
             synced_instance_id: Some(inst.manifest.id.clone()),
-            isolation: cfg.isolation,
+            isolation,
             manual_java: cfg.java_path.is_some(),
             java_path: cfg.java_path.clone(),
         };

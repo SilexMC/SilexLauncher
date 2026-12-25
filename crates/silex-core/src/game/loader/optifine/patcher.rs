@@ -1,6 +1,5 @@
 //! OptiFine 独立安装 `optifine.Patcher` 受控子进程执行器（复用 `loader::exec`）。
 
-use std::fs;
 use std::path::Path;
 
 use tokio_util::sync::CancellationToken;
@@ -21,7 +20,9 @@ pub(super) async fn run_optifine_patcher(
     cancel: &CancellationToken,
 ) -> Result<()> {
     if let Some(parent) = output_jar.parent() {
-        fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|source| io_err(parent, source))?;
     }
 
     let args = vec![
@@ -43,7 +44,9 @@ pub(super) async fn run_optifine_patcher(
     )
     .await?;
 
-    let meta = fs::metadata(output_jar).map_err(|source| io_err(output_jar, source))?;
+    let meta = tokio::fs::metadata(output_jar)
+        .await
+        .map_err(|source| io_err(output_jar, source))?;
     if !meta.is_file() || meta.len() == 0 {
         return Err(CoreError::InvalidMetadata {
             detail: format!(

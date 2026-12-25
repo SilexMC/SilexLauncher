@@ -114,7 +114,7 @@ pub struct InstanceManifest {
     #[serde(default)]
     pub play_time_secs: u64,
     /// 单实例覆写配置（Java、内存、窗口尺寸与自定义 JVM 参数）。
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_plan_a_overrides")]
     pub overrides: InstanceConfig,
 }
 
@@ -232,6 +232,19 @@ impl InstanceRecord {
     pub fn natives_dir(&self) -> PathBuf {
         self.instance_dir.join("natives")
     }
+}
+
+/// 方案 A 的 `instance.toml` 恒定启用隔离，序列化时归零并省略无意义的 `isolation` 字段。
+fn serialize_plan_a_overrides<S>(
+    overrides: &InstanceConfig,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    let mut normalized = overrides.clone();
+    normalized.isolation = crate::platform::config::InstanceIsolationOverride::Inherit;
+    normalized.serialize(serializer)
 }
 
 /// 包装路径相关的标准 I/O 错误。

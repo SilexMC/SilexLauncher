@@ -79,7 +79,44 @@ fn parses_optifine_versions_and_splits_identifier() -> Result<()> {
         split_optifine_version("HD_U_I7")?,
         ("HD_U".to_owned(), "I7".to_owned())
     );
-    assert!(split_optifine_version("invalid").is_err());
+    assert_eq!(
+        split_optifine_version("HD_U_I7_pre1")?,
+        ("HD_U".to_owned(), "I7_pre1".to_owned())
+    );
+    assert_eq!(
+        split_optifine_version("HD_U_I10_pre12")?,
+        ("HD_U".to_owned(), "I10_pre12".to_owned())
+    );
+    assert_eq!(
+        split_optifine_version("HD_D5")?,
+        ("HD".to_owned(), "D5".to_owned())
+    );
+    assert_eq!(
+        split_optifine_version("HD_D5_pre2")?,
+        ("HD".to_owned(), "D5_pre2".to_owned())
+    );
+    for invalid in ["invalid", "_I7", "HD_", "HD__I7"] {
+        assert!(split_optifine_version(invalid).is_err());
+    }
+
+    let unsorted = r#"[
+        {"type": "HD_U", "patch": "I7_pre1"},
+        {"type": "HD_U", "patch": "I7_pre10"},
+        {"type": "HD_U", "patch": "I7"},
+        {"type": "HD_U", "patch": "I9"},
+        {"type": "HD_U", "patch": "I10"},
+        {"type": "HD_U", "patch": "I7_pre2"},
+        {"type": "HD_U", "patch": "J1_pre1"}
+    ]"#;
+    let sorted =
+        parse_optifine_version_list("1.20.4", unsorted, "https://bmclapi2.bangbang93.com")?;
+    let patches: Vec<&str> = sorted.iter().map(|e| e.patch.as_str()).collect();
+    assert_eq!(
+        patches,
+        vec![
+            "J1_pre1", "I10", "I9", "I7", "I7_pre10", "I7_pre2", "I7_pre1"
+        ]
+    );
     Ok(())
 }
 
@@ -129,7 +166,6 @@ async fn install_optifine_standalone_with_embedded_launchwrapper() -> Result<()>
         OptiFineInstallMode::Standalone {
             java_executable: fake_java,
         },
-        rule_ctx.clone(),
     )
     .with_api_base_url(&base)
     .with_instance_binding(InstanceBinding::new(layout.clone(), &inst.manifest.id));
@@ -221,7 +257,6 @@ async fn install_optifine_standalone_downloads_legacy_launchwrapper() -> Result<
         OptiFineInstallMode::Standalone {
             java_executable: fake_java,
         },
-        RuleContext::for_platform(OsName::Windows, OsArch::X64),
     )
     .with_api_base_url(&base)
     .with_libraries_base_url(&base);
@@ -276,7 +311,6 @@ async fn install_optifine_forge_mod_preserves_forge_binding() -> Result<()> {
         OptiFineInstallMode::ForgeMod {
             mods_dir: inst.mods_dir(),
         },
-        RuleContext::for_platform(OsName::Windows, OsArch::X64),
     )
     .with_api_base_url(&base);
 

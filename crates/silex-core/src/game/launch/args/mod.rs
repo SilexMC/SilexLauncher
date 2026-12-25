@@ -13,10 +13,10 @@ use mc_authkit::SecretToken;
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
 use crate::instance::{InstanceRecord, ResolvedInstanceSettings};
-use crate::java::JavaInstallation;
-use crate::launch::authlib::AuthlibInjectorSpec;
-use crate::launch::sanitizer::LogSanitizer;
-use crate::minecraft::{OsName, RuleContext, VersionMetadata};
+use crate::platform::java::JavaInstallation;
+use crate::game::launch::authlib::AuthlibInjectorSpec;
+use crate::game::launch::sanitizer::LogSanitizer;
+use crate::game::minecraft::{OsName, RuleContext, VersionMetadata};
 use crate::platform::config::StorageLayout;
 
 use template::{

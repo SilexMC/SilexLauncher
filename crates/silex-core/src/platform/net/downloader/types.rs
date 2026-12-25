@@ -7,11 +7,11 @@ use reqwest::StatusCode;
 use uuid::Uuid;
 
 use crate::error::CoreError;
-pub use crate::net::downloader::progress::{
+pub use crate::platform::net::downloader::progress::{
     DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback,
 };
-use crate::net::hash::ExpectedHash;
-use crate::net::mirror::ResourceKind;
+use crate::platform::net::hash::ExpectedHash;
+use crate::platform::net::mirror::ResourceKind;
 
 /// 默认最大并发下载任务数。
 pub const DEFAULT_MAX_CONCURRENCY: usize = 32;
@@ -55,7 +55,7 @@ impl Default for DownloaderConfig {
 /// 单文件下载任务描述。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadTask {
-    /// 资源类别，供 [`crate::net::MirrorProvider`] 选择精确的域级镜像规则。
+    /// 资源类别，供 [`crate::platform::net::MirrorProvider`] 选择精确的域级镜像规则。
     pub kind: ResourceKind,
     /// 官方原始下载地址。
     pub official_url: String,

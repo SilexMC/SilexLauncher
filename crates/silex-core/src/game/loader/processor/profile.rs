@@ -1,8 +1,7 @@
-//! `install_profile.json` 模型、防 Zip Slip 安全解压、变量展开与 JAR `Main-Class` 解析。
+//! `install_profile.json` 模型、变量展开与 JAR `Main-Class` 安全解析。
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -10,15 +9,12 @@ use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::game::loader::io_err;
-use crate::minecraft::Library;
-use crate::minecraft::maven::MavenCoordinate;
-
-/// 归档内文本元数据读取上限（16 MiB）。
-pub(crate) const MAX_ARCHIVE_TEXT_BYTES: u64 = 16 * 1024 * 1024;
-/// 归档内单个文件安全提取上限（128 MiB）。
-pub(crate) const MAX_ARCHIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
-/// 单个安装器归档内累计安全提取预算（512 MiB），防范多条目解压炸弹。
-pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+use crate::game::loader::processor::archive::{
+    MAX_ARCHIVE_ENTRY_BYTES, MAX_ARCHIVE_TOTAL_BYTES, copy_zip_entry_to_file_bounded,
+    join_safe_relative_path, read_zip_entry_string,
+};
+use crate::game::minecraft::Library;
+use crate::game::minecraft::maven::MavenCoordinate;
 
 /// 现代 Forge / NeoForge 安装器内的 `install_profile.json` 核心模型。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -103,112 +99,29 @@ pub(crate) struct BuiltinDataVars<'a> {
     pub libraries_dir: &'a Path,
 }
 
-/// 校验并安全拼接归档相对路径，严防 Zip Slip、绝对路径、盘符冒号与控制字符。
-pub(crate) fn join_safe_relative_path(root: &Path, raw_rel: &str) -> Result<PathBuf> {
-    let trimmed = raw_rel.strip_prefix('/').unwrap_or(raw_rel);
-    if trimmed.is_empty()
-        || trimmed.ends_with('/')
-        || trimmed.contains('\\')
-        || trimmed.contains(':')
-        || trimmed.chars().any(char::is_control)
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe archive relative path '{raw_rel}'"),
-        });
-    }
-    let mut out = root.to_path_buf();
-    for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg.contains(':') {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!("unsafe archive path segment '{seg}' in '{raw_rel}'"),
-            });
-        }
-        out.push(seg);
-    }
-    Ok(out)
-}
-
-/// 从 ZIP 归档读取 UTF-8 文本条目（带大小上限保护）。
-pub(crate) fn read_zip_entry_string(
-    archive: &mut ZipArchive<File>,
-    entry_name: &str,
-) -> Result<String> {
-    let normalized = entry_name.strip_prefix('/').unwrap_or(entry_name);
-    let _ = join_safe_relative_path(Path::new("zip_root"), normalized)?;
-    let entry = archive
-        .by_name(normalized)
-        .map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("archive entry '{normalized}' not found: {err}"),
-        })?;
-    if entry.size() > MAX_ARCHIVE_TEXT_BYTES {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("archive entry '{normalized}' exceeds text size limit"),
-        });
-    }
-    let mut buf = String::new();
-    entry
-        .take(MAX_ARCHIVE_TEXT_BYTES + 1)
-        .read_to_string(&mut buf)
-        .map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to read archive entry '{normalized}': {err}"),
-        })?;
-    if buf.len() as u64 > MAX_ARCHIVE_TEXT_BYTES {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("archive entry '{normalized}' exceeded max decoded size"),
-        });
-    }
-    Ok(buf)
-}
-
-/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`，返回所有落盘路径（含累计解压预算）。
-pub(crate) fn extract_embedded_maven_paths(
-    archive: &mut ZipArchive<File>,
-    libraries_dir: &Path,
-) -> Result<Vec<PathBuf>> {
-    let mut extracted = Vec::new();
-    let mut total_bytes = 0u64;
-    for idx in 0..archive.len() {
-        let mut entry = archive
-            .by_index(idx)
-            .map_err(|err| CoreError::InvalidMetadata {
-                detail: format!("failed to read zip entry at index {idx}: {err}"),
-            })?;
-        let name = entry.name().to_owned();
-        if entry.is_dir() || !name.starts_with("maven/") {
-            continue;
-        }
-        let rel = match name.strip_prefix("maven/") {
-            Some(rest) if !rest.is_empty() => rest,
-            _ => continue,
-        };
-        let target = join_safe_relative_path(libraries_dir, rel)?;
-        let written = copy_zip_entry_to_file(&mut entry, &target)?;
-        total_bytes = total_bytes.saturating_add(written);
-        if total_bytes > MAX_ARCHIVE_TOTAL_BYTES {
-            let _ = fs::remove_file(&target);
-            return Err(CoreError::InvalidMetadata {
-                detail: "installer archive exceeded cumulative extraction size limit".to_owned(),
-            });
-        }
-        extracted.push(target);
-    }
-    Ok(extracted)
-}
-
-/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`。
-pub fn extract_embedded_maven_files(
-    archive: &mut ZipArchive<File>,
-    libraries_dir: &Path,
-) -> Result<usize> {
-    Ok(extract_embedded_maven_paths(archive, libraries_dir)?.len())
-}
-
 /// 构建处理器变量替换映射，并按需将 `/data/...` 归档资源安全解压至 `work_dir`。
 pub(crate) fn resolve_data_map(
     profile: &InstallProfile,
     archive: &mut ZipArchive<File>,
     work_dir: &Path,
     builtins: &BuiltinDataVars<'_>,
+) -> Result<BTreeMap<String, String>> {
+    resolve_data_map_with_limit(
+        profile,
+        archive,
+        work_dir,
+        builtins,
+        MAX_ARCHIVE_TOTAL_BYTES,
+    )
+}
+
+/// 在指定累计解压预算内构建处理器变量替换映射并安全解压 `/data/...` 资源。
+pub(crate) fn resolve_data_map_with_limit(
+    profile: &InstallProfile,
+    archive: &mut ZipArchive<File>,
+    work_dir: &Path,
+    builtins: &BuiltinDataVars<'_>,
+    max_total_bytes: u64,
 ) -> Result<BTreeMap<String, String>> {
     let mut map = BTreeMap::new();
     map.insert("SIDE".to_owned(), "client".to_owned());
@@ -233,6 +146,7 @@ pub(crate) fn resolve_data_map(
         builtins.libraries_dir.to_string_lossy().into_owned(),
     );
 
+    let mut total_extracted_bytes = 0u64;
     for (key, value) in &profile.data {
         let raw = value.client.trim();
         let resolved = if let Some(inner) = strip_bracket_maven(raw) {
@@ -249,7 +163,10 @@ pub(crate) fn resolve_data_map(
                 .map_err(|err| CoreError::InvalidMetadata {
                     detail: format!("installer data entry '{rel}' not found: {err}"),
                 })?;
-            copy_zip_entry_to_file(&mut entry, &target)?;
+            let remaining = max_total_bytes.saturating_sub(total_extracted_bytes);
+            let entry_limit = remaining.min(MAX_ARCHIVE_ENTRY_BYTES);
+            let written = copy_zip_entry_to_file_bounded(&mut entry, &target, entry_limit)?;
+            total_extracted_bytes = total_extracted_bytes.saturating_add(written);
             target.to_string_lossy().into_owned()
         } else {
             raw.to_owned()
@@ -301,7 +218,7 @@ pub fn read_jar_main_class(jar_path: &Path) -> Result<String> {
     })
 }
 
-/// 按 JAR Manifest 规范折叠续行并提取 `Main-Class` 字段。
+/// 按 JAR Manifest 规范折叠续行并提取经安全校验的 `Main-Class` 字段。
 pub fn parse_manifest_main_class(manifest_text: &str) -> Option<String> {
     let mut unfolded: Vec<String> = Vec::new();
     for line in manifest_text.split('\n').map(|l| l.trim_end_matches('\r')) {
@@ -319,33 +236,35 @@ pub fn parse_manifest_main_class(manifest_text: &str) -> Option<String> {
             && key.trim().eq_ignore_ascii_case("Main-Class")
         {
             let trimmed = val.trim();
-            if !trimmed.is_empty() && !trimmed.chars().any(char::is_whitespace) {
-                return Some(trimmed.to_owned());
-            }
+            return is_valid_java_main_class(trimmed).then(|| trimmed.to_owned());
         }
     }
     None
 }
 
-/// 安全将 ZIP 条目流式写入目标文件（带大小上限保护），返回实际写入字节数。
-pub(crate) fn copy_zip_entry_to_file<R: Read>(entry: &mut R, target: &Path) -> Result<u64> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
+/// 校验 JAR `Main-Class` 是否为合法 Java 全限定类名，阻断 JVM 参数与 `@argfile` 注入。
+fn is_valid_java_main_class(name: &str) -> bool {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.starts_with('@')
+        || name.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
     }
-    let mut out = File::create(target).map_err(|source| io_err(target, source))?;
-    let copied = io::copy(&mut entry.take(MAX_ARCHIVE_ENTRY_BYTES + 1), &mut out)
-        .map_err(|source| io_err(target, source))?;
-    if copied > MAX_ARCHIVE_ENTRY_BYTES {
-        let _ = fs::remove_file(target);
-        return Err(CoreError::InvalidMetadata {
-            detail: format!(
-                "archive entry exceeded max extraction size at '{}'",
-                target.display()
-            ),
-        });
+    let mut count = 0usize;
+    for seg in name.split('.') {
+        count += 1;
+        let mut chars = seg.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if !(first.is_ascii_alphabetic() || first == '_' || first == '$')
+            || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        {
+            return false;
+        }
     }
-    out.sync_all().map_err(|source| io_err(target, source))?;
-    Ok(copied)
+    count > 0
 }
 
 fn strip_bracket_maven(s: &str) -> Option<&str> {
@@ -361,7 +280,7 @@ fn strip_single_quotes(s: &str) -> Option<&str> {
     }
 }
 
-/// 单遍替换 `{KEY}` 模板变量，避免替换值自身触发二次展开。
+/// 单遍替换 `{KEY}` 模板变量，避免替换值自身触发二次展开并正确处理未闭合 `{`。
 fn replace_braces_single_pass(template: &str, vars: &BTreeMap<String, String>) -> String {
     let mut output = String::with_capacity(template.len());
     let mut rest = template;
@@ -372,8 +291,13 @@ fn replace_braces_single_pass(template: &str, vars: &BTreeMap<String, String>) -
             output.push_str(&rest[start..]);
             return output;
         };
-        let key = &after[..end];
-        match vars.get(key) {
+        let between = &after[..end];
+        if let Some(nested_open) = between.find('{') {
+            output.push_str(&rest[start..start + 1 + nested_open]);
+            rest = &after[nested_open..];
+            continue;
+        }
+        match vars.get(between) {
             Some(val) => output.push_str(val),
             None => output.push_str(&rest[start..start + 1 + end + 1]),
         }
@@ -381,4 +305,84 @@ fn replace_braces_single_pass(template: &str, vars: &BTreeMap<String, String>) -
     }
     output.push_str(rest);
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn replace_braces_handles_nested_unclosed_and_single_pass() {
+        let vars = BTreeMap::from([
+            ("KEY".to_owned(), "val".to_owned()),
+            ("TRICK".to_owned(), "{OTHER}".to_owned()),
+            ("OTHER".to_owned(), "BAD".to_owned()),
+        ]);
+        assert_eq!(replace_braces_single_pass("{a {KEY}", &vars), "{a val");
+        assert_eq!(
+            replace_braces_single_pass("{a {b {KEY}", &vars),
+            "{a {b val"
+        );
+        assert_eq!(replace_braces_single_pass("{{KEY}}", &vars), "{val}");
+        assert_eq!(replace_braces_single_pass("{unclosed", &vars), "{unclosed");
+        assert_eq!(replace_braces_single_pass("{TRICK}", &vars), "{OTHER}");
+    }
+
+    #[test]
+    fn resolve_data_map_enforces_cumulative_budget_and_cleans_up() -> Result<()> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("silex-data-budget-{nanos}"));
+        fs::create_dir_all(&dir).map_err(|source| io_err(&dir, source))?;
+        let zip_path = dir.join("installer.jar");
+        let work_dir = dir.join("work");
+        let res = (|| -> Result<()> {
+            let file = File::create(&zip_path).map_err(|source| io_err(&zip_path, source))?;
+            let mut writer = ZipWriter::new(file);
+            for name in ["data/a.bin", "data/b.bin", "data/c.bin"] {
+                writer
+                    .start_file(name, SimpleFileOptions::default())
+                    .map_err(|e| CoreError::InvalidMetadata {
+                        detail: e.to_string(),
+                    })?;
+                writer
+                    .write_all(b"12345678")
+                    .map_err(|source| io_err(&zip_path, source))?;
+            }
+            writer.finish().map_err(|e| CoreError::InvalidMetadata {
+                detail: e.to_string(),
+            })?;
+            let profile = InstallProfile::from_json_str(
+                r#"{"data":{"A":{"client":"/data/a.bin"},"B":{"client":"/data/b.bin"},"C":{"client":"/data/c.bin"}}}"#,
+            )?;
+            let mut archive = ZipArchive::new(
+                File::open(&zip_path).map_err(|s| io_err(&zip_path, s))?,
+            )
+            .map_err(|e| CoreError::InvalidMetadata {
+                detail: e.to_string(),
+            })?;
+            let builtins = BuiltinDataVars {
+                minecraft_jar: &dir,
+                minecraft_version: "1.21.1",
+                shared_dir: &dir,
+                installer_jar: &zip_path,
+                libraries_dir: &dir,
+            };
+            assert!(matches!(
+                resolve_data_map_with_limit(&profile, &mut archive, &work_dir, &builtins, 16),
+                Err(CoreError::InvalidMetadata { .. })
+            ));
+            assert!(!work_dir.join("data/c.bin").exists());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&dir);
+        res
+    }
 }

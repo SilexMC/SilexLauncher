@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::net::{MirrorProvider, ResourceKind};
+use crate::platform::net::{MirrorProvider, ResourceKind};
 use crate::platform::fs::write_text_atomic;
 use crate::platform::net::fetch_text_with_mirror;
 

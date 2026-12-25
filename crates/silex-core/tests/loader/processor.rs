@@ -4,15 +4,15 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use silex_core::error::{CoreError, Result};
 use silex_core::game::launch::sanitizer::LogSanitizer;
-use silex_core::loader::processor::{
-    InstallProfile, ProcessorRunOptions, ProcessorRunner, expand_processor_token,
+use silex_core::game::loader::processor::{
+    InstallProfile, ProcessorRunOptions, ProcessorRunner, ProcessorSpec, expand_processor_token,
     parse_manifest_main_class, read_jar_main_class,
 };
-use silex_core::net::{HashAlgorithm, hash_bytes};
+use silex_core::platform::net::{HashAlgorithm, hash_bytes};
 use tokio_util::sync::CancellationToken;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -173,6 +173,14 @@ fn expands_processor_tokens_without_double_expansion() -> Result<()> {
     assert_eq!(expand_processor_token("{SIDE}", &data, libs)?, "client");
     assert_eq!(expand_processor_token("'literal'", &data, libs)?, "literal");
     assert_eq!(expand_processor_token("{TRICK}", &data, libs)?, "{OTHER}");
+    assert_eq!(
+        expand_processor_token("{a {SIDE}", &data, libs)?,
+        "{a client"
+    );
+    assert_eq!(
+        expand_processor_token("{{SIDE}}", &data, libs)?,
+        "{client}"
+    );
 
     let maven_path = expand_processor_token("[com.example:tool:1.0]", &data, libs)?;
     assert!(
@@ -354,5 +362,223 @@ async fn runs_processor_verifies_output_and_sanitizes_failure() -> Result<()> {
     let trav_err =
         ProcessorRunner::run(&traversal_profile, &opts, CancellationToken::new(), None).await;
     assert!(matches!(trav_err, Err(CoreError::InvalidMetadata { .. })));
+    Ok(())
+}
+
+fn create_hanging_java(dir: &Path) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        let script = dir.join("hang_java.cmd");
+        let body = "@echo off\r\n\
+echo secret=TOP_SECRET_TIMEOUT 1>&2\r\n\
+ping -n 30 127.0.0.1 >nul\r\n\
+exit /b 0\r\n";
+        fs::write(&script, body).map_err(|source| CoreError::Io {
+            path: script.clone(),
+            source,
+        })?;
+        Ok(script)
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("hang_java.sh");
+        let body = "#!/bin/sh\n\
+echo \"secret=TOP_SECRET_TIMEOUT\" >&2\n\
+sleep 30\n\
+exit 0\n";
+        fs::write(&script, body).map_err(|source| CoreError::Io {
+            path: script.clone(),
+            source,
+        })?;
+        let mut perms = fs::metadata(&script)
+            .map_err(|source| CoreError::Io {
+                path: script.clone(),
+                source,
+            })?
+            .permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&script, perms).map_err(|source| CoreError::Io {
+            path: script.clone(),
+            source,
+        })?;
+        Ok(script)
+    }
+}
+
+#[test]
+fn rejects_malicious_manifest_main_class_values() -> Result<()> {
+    let invalid = [
+        "-javaagent:/evil.jar",
+        "@/tmp/args",
+        "-Xmx1G",
+        "com..Bad",
+        ".Lead",
+        "Trail.",
+        "com/slash/Main",
+        "com.a b",
+        "com.a\tb",
+        "com.1bad.Main",
+        "",
+    ];
+    for candidate in invalid {
+        let manifest = format!("Manifest-Version: 1.0\r\nMain-Class: {candidate}\r\n");
+        assert_eq!(parse_manifest_main_class(&manifest), None, "{candidate:?}");
+    }
+
+    assert_eq!(
+        parse_manifest_main_class("Main-Class: com.example.Outer$Inner_1\r\n").as_deref(),
+        Some("com.example.Outer$Inner_1")
+    );
+
+    // 首个 Main-Class 非法时不得继续扫描后续合法行。
+    let shadowed = concat!(
+        "Manifest-Version: 1.0\r\n",
+        "Main-Class: -javaagent:/evil.jar\r\n",
+        "Main-Class: com.example.Good\r\n",
+    );
+    assert_eq!(parse_manifest_main_class(shadowed), None);
+
+    let temp = new_temp_dir("evil-manifest")?;
+    let jar = temp.0.join("evil.jar");
+    write_zip(
+        &jar,
+        &[("META-INF/MANIFEST.MF", b"Main-Class: -javaagent:/evil.jar\r\n")],
+    )?;
+    assert!(matches!(
+        read_jar_main_class(&jar),
+        Err(CoreError::InvalidMetadata { .. })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_processor_outputs_escaping_allowed_roots() -> Result<()> {
+    let temp = new_temp_dir("oracle")?;
+    let shared = temp.0.join("shared");
+    let work = temp.0.join("work");
+    fs::create_dir_all(&shared).map_err(|source| CoreError::Io {
+        path: shared.clone(),
+        source,
+    })?;
+    fs::create_dir_all(&work).map_err(|source| CoreError::Io {
+        path: work.clone(),
+        source,
+    })?;
+
+    let outside = temp.0.join("outside.txt");
+    fs::write(&outside, b"secret-outside").map_err(|source| CoreError::Io {
+        path: outside.clone(),
+        source,
+    })?;
+    let outside_sha1 = hash_bytes(HashAlgorithm::Sha1, b"secret-outside");
+
+    let installer_jar = temp.0.join("installer.jar");
+    write_zip(&installer_jar, &[("data/dummy.txt", b"ok")])?;
+    let opts = ProcessorRunOptions {
+        shared_dir: shared,
+        installer_jar_path: installer_jar,
+        work_dir: work,
+        minecraft_jar_path: temp.0.join("1.21.1.jar"),
+        minecraft_version: "1.21.1".to_owned(),
+        java_executable: temp.0.join("nonexistent-java"),
+        sanitizer: LogSanitizer::new(),
+    };
+
+    let abs_profile = InstallProfile {
+        processors: vec![ProcessorSpec {
+            sides: vec!["client".to_owned()],
+            jar: "com.example:tool:1.0".to_owned(),
+            classpath: Vec::new(),
+            args: Vec::new(),
+            outputs: BTreeMap::from([(
+                outside.to_string_lossy().into_owned(),
+                format!("'{outside_sha1}'"),
+            )]),
+        }],
+        ..Default::default()
+    };
+    let abs_err =
+        ProcessorRunner::run(&abs_profile, &opts, CancellationToken::new(), None).await;
+    assert!(matches!(abs_err, Err(CoreError::InvalidMetadata { .. })));
+
+    let trav_profile = InstallProfile {
+        processors: vec![ProcessorSpec {
+            sides: vec!["client".to_owned()],
+            jar: "com.example:tool:1.0".to_owned(),
+            classpath: Vec::new(),
+            args: Vec::new(),
+            outputs: BTreeMap::from([("{ROOT}/../outside.txt".to_owned(), format!("'{outside_sha1}'"))]),
+        }],
+        ..Default::default()
+    };
+    let trav_err =
+        ProcessorRunner::run(&trav_profile, &opts, CancellationToken::new(), None).await;
+    assert!(matches!(trav_err, Err(CoreError::InvalidMetadata { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn times_out_hanging_processor_and_sanitizes_tail() -> Result<()> {
+    let temp = new_temp_dir("timeout")?;
+    let shared = temp.0.join("shared");
+    let libs = shared.join("libraries");
+    let hang_java = create_hanging_java(&temp.0)?;
+    let tool_jar = libs.join("com/example/hang/1.0/hang-1.0.jar");
+    write_zip(
+        &tool_jar,
+        &[("META-INF/MANIFEST.MF", b"Main-Class: com.example.Hang\r\n")],
+    )?;
+    let installer_jar = temp.0.join("installer.jar");
+    write_zip(&installer_jar, &[("data/dummy.txt", b"ok")])?;
+
+    let profile = InstallProfile {
+        processors: vec![ProcessorSpec {
+            sides: vec!["client".to_owned()],
+            jar: "com.example:hang:1.0".to_owned(),
+            classpath: Vec::new(),
+            args: Vec::new(),
+            outputs: BTreeMap::new(),
+        }],
+        ..Default::default()
+    };
+    let mut sanitizer = LogSanitizer::new();
+    sanitizer.register_secret("TOP_SECRET_TIMEOUT");
+    let opts = ProcessorRunOptions {
+        shared_dir: shared,
+        installer_jar_path: installer_jar,
+        work_dir: temp.0.join("work"),
+        minecraft_jar_path: temp.0.join("1.21.1.jar"),
+        minecraft_version: "1.21.1".to_owned(),
+        java_executable: hang_java,
+        sanitizer,
+    };
+
+    let started = Instant::now();
+    let res = ProcessorRunner::run_with_timeout(
+        &profile,
+        &opts,
+        Duration::from_millis(300),
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(10), "took {elapsed:?}");
+    match res {
+        Err(CoreError::ProcessorFailed {
+            exit_code: None,
+            detail,
+            ..
+        }) => {
+            assert!(detail.contains("timed out"), "detail={detail}");
+            assert!(!detail.contains("TOP_SECRET_TIMEOUT"), "detail={detail}");
+        }
+        other => {
+            return Err(CoreError::InvalidMetadata {
+                detail: format!("expected timed-out ProcessorFailed, got: {other:?}"),
+            });
+        }
+    }
     Ok(())
 }

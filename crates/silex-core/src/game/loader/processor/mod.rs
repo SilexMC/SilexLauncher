@@ -3,34 +3,45 @@
 //! 兼容现代 NeoForge / Forge `install_profile.json` 处理器规约：
 //! - 仅执行客户端处理器（跳过仅含 `server` 的条目）；
 //! - 预期输出 SHA-1 命中即跳过，无需重复拉起 JVM；
+//! - 输出路径强制限制在受控目录内，防止任意文件 SHA-1 Oracle；
 //! - Windows 附加 `CREATE_NO_WINDOW` 无黑窗执行，双流经 UTF-8/GB18030 解码与 [`LogSanitizer`] 脱敏；
 //! - 执行完成后复核全部预期输出 SHA-1。
 
+mod archive;
 mod profile;
 
+use std::collections::BTreeMap;
 use std::fs::File;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::game::launch::sanitizer::LogSanitizer;
-use crate::game::loader::exec::run_monitored_java;
+use crate::game::loader::exec::{DEFAULT_JAVA_EXEC_TIMEOUT, run_monitored_java_with_timeout};
 use crate::game::loader::io_err;
-use crate::net::{ExpectedHash, HashAlgorithm, hash_file, verify_file};
+use crate::platform::net::{ExpectedHash, HashAlgorithm, hash_file, verify_file};
 
-pub(crate) use profile::{
-    BuiltinDataVars, MAX_ARCHIVE_TEXT_BYTES, copy_zip_entry_to_file, extract_embedded_maven_paths,
+pub use archive::extract_embedded_maven_files;
+use archive::validate_output_path_within_roots;
+pub(crate) use archive::{
+    MAX_ARCHIVE_TEXT_BYTES, copy_zip_entry_to_file, extract_embedded_maven_paths,
     join_safe_relative_path, read_zip_entry_string,
 };
+pub(crate) use profile::BuiltinDataVars;
 pub use profile::{
     InstallProfile, ProcessorSpec, ProfileDataValue, expand_processor_token,
-    extract_embedded_maven_files, parse_manifest_main_class, read_jar_main_class,
+    parse_manifest_main_class, read_jar_main_class,
 };
 
 use profile::{resolve_data_map, resolve_maven_local_path};
+
+/// 受控 Java 后处理器默认单步执行超时上限。
+pub const DEFAULT_PROCESSOR_TIMEOUT: Duration = DEFAULT_JAVA_EXEC_TIMEOUT;
 
 /// 处理器执行阶段事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,32 +113,33 @@ pub struct ProcessorExecutionReport {
 pub struct ProcessorRunner;
 
 impl ProcessorRunner {
-    /// 按序执行 `profile` 中适用于客户端的全部处理器。
+    /// 按序执行 `profile` 中适用于客户端的全部处理器（使用 [`DEFAULT_PROCESSOR_TIMEOUT`]）。
     pub async fn run(
         profile: &InstallProfile,
         options: &ProcessorRunOptions,
         cancel: CancellationToken,
         progress: Option<ProcessorProgressCallback>,
     ) -> Result<ProcessorExecutionReport> {
-        let libraries_dir = options.shared_dir.join("libraries");
-        let installer_file = File::open(&options.installer_jar_path)
-            .map_err(|source| io_err(&options.installer_jar_path, source))?;
-        let mut archive =
-            ZipArchive::new(installer_file).map_err(|err| CoreError::InvalidMetadata {
-                detail: format!(
-                    "failed to open installer archive '{}': {err}",
-                    options.installer_jar_path.display()
-                ),
-            })?;
+        Self::run_with_timeout(
+            profile,
+            options,
+            DEFAULT_PROCESSOR_TIMEOUT,
+            cancel,
+            progress,
+        )
+        .await
+    }
 
-        let builtins = BuiltinDataVars {
-            minecraft_jar: &options.minecraft_jar_path,
-            minecraft_version: &options.minecraft_version,
-            shared_dir: &options.shared_dir,
-            installer_jar: &options.installer_jar_path,
-            libraries_dir: &libraries_dir,
-        };
-        let data_map = resolve_data_map(profile, &mut archive, &options.work_dir, &builtins)?;
+    /// 按序执行 `profile` 中适用于客户端的全部处理器，并施加单步执行超时上限。
+    pub async fn run_with_timeout(
+        profile: &InstallProfile,
+        options: &ProcessorRunOptions,
+        timeout: Duration,
+        cancel: CancellationToken,
+        progress: Option<ProcessorProgressCallback>,
+    ) -> Result<ProcessorExecutionReport> {
+        let libraries_dir = options.shared_dir.join("libraries");
+        let data_map = Arc::new(resolve_data_map_blocking(profile, options, &libraries_dir).await?);
 
         let client_processors: Vec<&ProcessorSpec> = profile
             .processors
@@ -144,7 +156,23 @@ impl ProcessorRunner {
             }
             let step_no = idx + 1;
 
-            let expected_outputs = resolve_outputs(proc_spec, &data_map, &libraries_dir)?;
+            let proc_for_out = (*proc_spec).clone();
+            let data_for_out = Arc::clone(&data_map);
+            let libs_for_out = libraries_dir.clone();
+            let shared_for_out = options.shared_dir.clone();
+            let work_for_out = options.work_dir.clone();
+            let expected_outputs = tokio::task::spawn_blocking(move || {
+                resolve_outputs(
+                    &proc_for_out,
+                    &data_for_out,
+                    &libs_for_out,
+                    &shared_for_out,
+                    &work_for_out,
+                )
+            })
+            .await
+            .map_err(|err| join_io_err(&options.shared_dir, err))??;
+
             if !expected_outputs.is_empty() && all_outputs_valid(&expected_outputs).await? {
                 skipped_steps += 1;
                 emit_event(
@@ -167,7 +195,15 @@ impl ProcessorRunner {
                 },
             );
 
-            run_single_processor(proc_spec, &data_map, &libraries_dir, options, &cancel).await?;
+            run_single_processor(
+                proc_spec,
+                &data_map,
+                &libraries_dir,
+                options,
+                timeout,
+                &cancel,
+            )
+            .await?;
             verify_outputs_after_run(&expected_outputs).await?;
 
             executed_steps += 1;
@@ -189,13 +225,75 @@ impl ProcessorRunner {
     }
 }
 
+async fn resolve_data_map_blocking(
+    profile: &InstallProfile,
+    options: &ProcessorRunOptions,
+    libraries_dir: &Path,
+) -> Result<BTreeMap<String, String>> {
+    let profile_clone = profile.clone();
+    let installer_jar_path = options.installer_jar_path.clone();
+    let work_dir = options.work_dir.clone();
+    let minecraft_jar_path = options.minecraft_jar_path.clone();
+    let minecraft_version = options.minecraft_version.clone();
+    let shared_dir = options.shared_dir.clone();
+    let libs_clone = libraries_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let installer_file = File::open(&installer_jar_path)
+            .map_err(|source| io_err(&installer_jar_path, source))?;
+        let mut archive =
+            ZipArchive::new(installer_file).map_err(|err| CoreError::InvalidMetadata {
+                detail: format!(
+                    "failed to open installer archive '{}': {err}",
+                    installer_jar_path.display()
+                ),
+            })?;
+        let builtins = BuiltinDataVars {
+            minecraft_jar: &minecraft_jar_path,
+            minecraft_version: &minecraft_version,
+            shared_dir: &shared_dir,
+            installer_jar: &installer_jar_path,
+            libraries_dir: &libs_clone,
+        };
+        resolve_data_map(&profile_clone, &mut archive, &work_dir, &builtins)
+    })
+    .await
+    .map_err(|err| join_io_err(&options.installer_jar_path, err))?
+}
+
 async fn run_single_processor(
     proc_spec: &ProcessorSpec,
-    data_map: &std::collections::BTreeMap<String, String>,
+    data_map: &Arc<BTreeMap<String, String>>,
     libraries_dir: &Path,
     options: &ProcessorRunOptions,
+    timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<()> {
+    let proc_clone = proc_spec.clone();
+    let data_clone = Arc::clone(data_map);
+    let libs_clone = libraries_dir.to_path_buf();
+    let cmd_args = tokio::task::spawn_blocking(move || {
+        prepare_processor_args(&proc_clone, &data_clone, &libs_clone)
+    })
+    .await
+    .map_err(|err| join_io_err(libraries_dir, err))??;
+
+    run_monitored_java_with_timeout(
+        &options.java_executable,
+        &cmd_args,
+        &options.shared_dir,
+        &proc_spec.jar,
+        &options.sanitizer,
+        cancel,
+        timeout,
+    )
+    .await
+}
+
+fn prepare_processor_args(
+    proc_spec: &ProcessorSpec,
+    data_map: &BTreeMap<String, String>,
+    libraries_dir: &Path,
+) -> Result<Vec<String>> {
     let jar_path = resolve_maven_local_path(&proc_spec.jar, libraries_dir)?;
     if !jar_path.is_file() {
         return Err(CoreError::InvalidMetadata {
@@ -223,39 +321,31 @@ async fn run_single_processor(
     for arg in &proc_spec.args {
         cmd_args.push(expand_processor_token(arg, data_map, libraries_dir)?);
     }
-
-    run_monitored_java(
-        &options.java_executable,
-        &cmd_args,
-        &options.shared_dir,
-        &proc_spec.jar,
-        &options.sanitizer,
-        cancel,
-    )
-    .await
+    Ok(cmd_args)
 }
 
 fn resolve_outputs(
     proc_spec: &ProcessorSpec,
-    data_map: &std::collections::BTreeMap<String, String>,
+    data_map: &BTreeMap<String, String>,
     libraries_dir: &Path,
+    shared_dir: &Path,
+    work_dir: &Path,
 ) -> Result<Vec<(PathBuf, String)>> {
+    let allowed_roots = [libraries_dir, shared_dir, work_dir];
     let mut outputs = Vec::with_capacity(proc_spec.outputs.len());
     for (raw_path, raw_sha1) in &proc_spec.outputs {
         let path_str = expand_processor_token(raw_path, data_map, libraries_dir)?;
         let sha1 = expand_processor_token(raw_sha1, data_map, libraries_dir)?
             .trim()
             .to_ascii_lowercase();
-        outputs.push((PathBuf::from(path_str), sha1));
+        let validated = validate_output_path_within_roots(Path::new(&path_str), &allowed_roots)?;
+        outputs.push((validated, sha1));
     }
     Ok(outputs)
 }
 
 async fn all_outputs_valid(outputs: &[(PathBuf, String)]) -> Result<bool> {
     for (path, sha1) in outputs {
-        if !path.is_file() {
-            return Ok(false);
-        }
         if !verify_file(path, None, Some(&ExpectedHash::sha1(sha1))).await? {
             return Ok(false);
         }
@@ -265,10 +355,22 @@ async fn all_outputs_valid(outputs: &[(PathBuf, String)]) -> Result<bool> {
 
 async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
     for (path, expected_sha1) in outputs {
-        if !path.is_file() {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!("processor expected output missing: {}", path.display()),
-            });
+        match tokio::fs::metadata(path).await {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => {
+                return Err(CoreError::InvalidMetadata {
+                    detail: format!(
+                        "processor expected output is not a file: {}",
+                        path.display()
+                    ),
+                });
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Err(CoreError::InvalidMetadata {
+                    detail: format!("processor expected output missing: {}", path.display()),
+                });
+            }
+            Err(source) => return Err(io_err(path, source)),
         }
         let actual_sha1 = hash_file(path, HashAlgorithm::Sha1).await?;
         if !actual_sha1.eq_ignore_ascii_case(expected_sha1) {
@@ -286,4 +388,8 @@ fn emit_event(callback: Option<&ProcessorProgressCallback>, event: ProcessorEven
     if let Some(cb) = callback {
         cb(event);
     }
+}
+
+fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
+    io_err(path, std::io::Error::other(err.to_string()))
 }

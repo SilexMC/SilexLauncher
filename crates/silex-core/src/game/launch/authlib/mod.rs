@@ -12,7 +12,7 @@ use url::Url;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
-use crate::net::{
+use crate::platform::net::{
     DownloadTask, Downloader, DownloaderConfig, ExpectedHash, MirrorProvider, ProgressCallback,
     ResourceKind,
 };

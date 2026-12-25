@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use silex_core::auth::{AccountKind, AccountSummary};
@@ -11,7 +11,9 @@ use silex_core::error::{CoreError, Result};
 use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind};
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{LaunchAuthContext, LaunchOptions, build_launch_command};
-use silex_core::loader::{FabricInstallOptions, FabricInstaller, InstanceBinding};
+use silex_core::loader::{
+    FabricInstallEvent, FabricInstallOptions, FabricInstaller, InstanceBinding,
+};
 use silex_core::minecraft::{OsArch, OsName, RuleContext, resolve_version_metadata};
 use silex_core::net::{
     DefaultMirrorProvider, DownloaderConfig, MirrorPolicy, MirrorProvider, ResourceKind,
@@ -265,9 +267,42 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
         .with_meta_base_url(&base)
         .with_instance_binding(InstanceBinding::new(layout.clone(), &inst.manifest.id));
 
+    let events: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+    let events_cb = Arc::clone(&events);
+    let progress = Arc::new(move |ev: FabricInstallEvent| {
+        let label = match ev {
+            FabricInstallEvent::FetchingProfile { .. } => "FetchingProfile",
+            FabricInstallEvent::DownloadingLibraries { .. } => "DownloadingLibraries",
+            FabricInstallEvent::WritingVersionMetadata { .. } => "WritingVersionMetadata",
+            FabricInstallEvent::Completed { .. } => "Completed",
+            FabricInstallEvent::DownloadProgress(_) => return,
+        };
+        events_cb
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(label);
+    });
+
     let report = installer
-        .install("1.21.4", "0.16.10", &opts, CancellationToken::new(), None)
+        .install(
+            "1.21.4",
+            "0.16.10",
+            &opts,
+            CancellationToken::new(),
+            Some(progress),
+        )
         .await?;
+
+    let recorded = events.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "FetchingProfile",
+            "DownloadingLibraries",
+            "WritingVersionMetadata",
+            "Completed",
+        ]
+    );
 
     assert_eq!(report.version_id, "fabric-loader-0.16.10-1.21.4");
     assert_eq!(report.total_libraries, 2);
@@ -345,5 +380,69 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
         .install("../evil", "0.16.10", &opts, CancellationToken::new(), None)
         .await;
     assert!(matches!(bad_err, Err(CoreError::InvalidMetadata { .. })));
+
+    let reserved_err = installer
+        .install("CON", "0.16.10", &opts, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(
+        reserved_err,
+        Err(CoreError::InvalidMetadata { .. })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn install_fabric_does_not_write_metadata_when_library_download_fails() -> Result<()> {
+    let temp = new_temp_dir("fabric-fail")?;
+    let layout = StorageLayout::new(&temp.0);
+    let server = MockServer::start().await;
+    let base = server.uri();
+
+    let profile_json = format!(
+        r#"{{
+            "id": "fabric-loader-0.16.10-1.21.4",
+            "inheritsFrom": "1.21.4",
+            "type": "release",
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries": [
+                {{ "name": "net.fabricmc:fabric-loader:0.16.10", "url": "{base}/maven/" }}
+            ]
+        }}"#
+    );
+    Mock::given(method("GET"))
+        .and(path("/v2/versions/loader/1.21.4/0.16.10/profile/json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(profile_json))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/maven/net/fabricmc/fabric-loader/0.16.10/fabric-loader-0.16.10.jar",
+        ))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+
+    let client = build_http_client_for_proxy(&ProxyConfig::Direct)?;
+    let dl_cfg = DownloaderConfig {
+        max_retries: 0,
+        ..DownloaderConfig::default()
+    };
+    let installer = FabricInstaller::new(client, Arc::new(DirectMockMirror), dl_cfg)?;
+    let opts = FabricInstallOptions::for_storage(
+        &layout,
+        RuleContext::for_platform(OsName::Windows, OsArch::X64),
+    )
+    .with_meta_base_url(&base);
+
+    let err = installer
+        .install("1.21.4", "0.16.10", &opts, CancellationToken::new(), None)
+        .await;
+    assert!(err.is_err());
+
+    let metadata_path = layout
+        .shared_versions_dir()
+        .join("fabric-loader-0.16.10-1.21.4")
+        .join("fabric-loader-0.16.10-1.21.4.json");
+    assert!(!metadata_path.exists());
     Ok(())
 }

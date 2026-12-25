@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 
-use crate::config::validate_safe_id;
+use crate::platform::config::validate_safe_id;
 use crate::error::{CoreError, Result};
 
 /// 方案 A 统一存储根布局（`<silex_root>/{shared,resources,instances}`）。

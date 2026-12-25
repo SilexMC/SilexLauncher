@@ -1,13 +1,14 @@
 //! Forge 版本列表解析、现代 1.20.1 与经典 1.12.2 端到端安装测试。
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use silex_core::config::{ProxyConfig, StorageLayout};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind};
 use silex_core::launch::build_launch_command;
 use silex_core::loader::{
-    ForgeInstallMode, ForgeInstallOptions, ForgeInstaller, InstanceBinding,
+    ForgeInstallEvent, ForgeInstallMode, ForgeInstallOptions, ForgeInstaller, InstanceBinding,
     build_forge_installer_url, parse_forge_version_list,
 };
 use silex_core::minecraft::{OsArch, OsName, RuleContext, resolve_version_metadata};
@@ -148,9 +149,24 @@ async fn install_modern_forge_1_20_1_end_to_end() -> Result<()> {
         .with_maven_base_url(&base)
         .with_instance_binding(InstanceBinding::new(layout.clone(), &inst.manifest.id));
 
+    let saw_writing = Arc::new(AtomicBool::new(false));
+    let saw_cb = Arc::clone(&saw_writing);
+    let progress = Arc::new(move |ev: ForgeInstallEvent| {
+        if matches!(ev, ForgeInstallEvent::WritingVersionMetadata { .. }) {
+            saw_cb.store(true, Ordering::SeqCst);
+        }
+    });
+
     let report = installer
-        .install("1.20.1", "47.3.0", &opts, CancellationToken::new(), None)
+        .install(
+            "1.20.1",
+            "47.3.0",
+            &opts,
+            CancellationToken::new(),
+            Some(progress),
+        )
         .await?;
+    assert!(saw_writing.load(Ordering::SeqCst));
     assert_eq!(report.mode, ForgeInstallMode::Modern);
     assert_eq!(report.extracted_files, 1);
     assert_eq!(report.total_libraries, 1);

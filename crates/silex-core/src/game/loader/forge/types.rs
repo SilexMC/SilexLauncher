@@ -10,10 +10,10 @@ use crate::error::{CoreError, Result};
 use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::game::loader::processor::{ProcessorEvent, ProcessorExecutionReport};
+use crate::game::minecraft::RuleContext;
 use crate::instance::InstanceRecord;
-use crate::minecraft::RuleContext;
-use crate::net::DownloadProgressEvent;
 use crate::platform::config::StorageLayout;
+use crate::platform::net::DownloadProgressEvent;
 
 /// Forge 官方全量版本元数据地址（配合 `#<mc_version>` 供镜像源精确路由至 BMCLAPI）。
 pub const FORGE_METADATA_URL: &str =
@@ -77,6 +77,11 @@ pub enum ForgeInstallEvent {
     DownloadProgress(DownloadProgressEvent),
     /// 后处理器执行阶段事件透传（仅现代模式触发）。
     Processor(ProcessorEvent),
+    /// 正在写入版本元数据 JSON 到 `shared/versions/`。
+    WritingVersionMetadata {
+        /// 最终生成或覆盖的版本 ID。
+        version_id: String,
+    },
     /// 安装完成。
     Completed {
         /// 最终版本 ID。

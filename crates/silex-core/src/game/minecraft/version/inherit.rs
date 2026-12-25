@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use crate::error::{CoreError, Result};
-use crate::minecraft::maven::MavenCoordinate;
-use crate::minecraft::rules::{Rule, RuleAction, RuleOs};
-use crate::minecraft::version::model::{
+use crate::game::minecraft::maven::MavenCoordinate;
+use crate::game::minecraft::rules::{Rule, RuleAction, RuleOs};
+use crate::game::minecraft::version::model::{
     ArgumentEntry, Library, VersionArguments, VersionDownloads, VersionMetadata,
 };
 

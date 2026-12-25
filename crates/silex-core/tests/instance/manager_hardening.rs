@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use silex_core::config::IsolationPolicy;
+use silex_core::config::{InstanceIsolationOverride, IsolationPolicy};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{
     CreateInstanceRequest, DEFAULT_MAX_MEMORY_MB, DEFAULT_MIN_MEMORY_MB, InstanceConfig,
@@ -265,5 +265,60 @@ fn resolve_memory_bounds_and_resolve_for_instance_clamp_correctly() -> Result<()
     assert_eq!(resolved_both.min_memory_mb, 1024);
     assert_eq!(resolved_both.max_memory_mb, 3072);
     assert_eq!(resolved_both.custom_jvm_args, vec!["-XX:+UseG1GC"]);
+    Ok(())
+}
+
+#[test]
+fn plan_a_instance_manifest_omits_isolation_on_save_and_reads_legacy() -> Result<()> {
+    let guard = TempDirGuard::new("inst-plan-a-iso")?;
+    let dir = guard.path().join("demo");
+
+    for legacy_override in [
+        InstanceIsolationOverride::Inherit,
+        InstanceIsolationOverride::ForceIsolated,
+        InstanceIsolationOverride::ForceShared,
+    ] {
+        let manifest = InstanceManifest {
+            id: "demo".to_owned(),
+            name: "Demo".to_owned(),
+            mc_version: "1.21.4".to_owned(),
+            loader: LoaderSpec::vanilla(),
+            icon_path: None,
+            created_at: 1,
+            last_played_at: None,
+            play_time_secs: 0,
+            overrides: InstanceConfig {
+                isolation: legacy_override,
+                min_memory_mb: Some(1024),
+                ..InstanceConfig::default()
+            },
+        };
+        let path = manifest.save_to_dir(&dir)?;
+        let raw = std::fs::read_to_string(&path).map_err(|source| CoreError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        assert!(
+            !raw.contains("isolation"),
+            "plan A instance.toml must omit isolation key, got:\n{raw}"
+        );
+    }
+
+    let legacy_toml = r#"
+id = "demo"
+name = "Demo"
+mc_version = "1.21.4"
+created_at = 1
+
+[overrides]
+isolation = "force_shared"
+min_memory_mb = 2048
+"#;
+    let parsed = InstanceManifest::from_toml_str(legacy_toml)?;
+    assert_eq!(parsed.overrides.min_memory_mb, Some(2048));
+    assert_eq!(
+        parsed.overrides.isolation,
+        InstanceIsolationOverride::ForceShared
+    );
     Ok(())
 }

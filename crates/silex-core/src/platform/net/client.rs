@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::config::{AppConfig, ProxyConfig};
+use crate::platform::config::{AppConfig, ProxyConfig};
 use crate::error::{CoreError, Result};
 
 /// 默认 TCP/TLS 连接超时时长。

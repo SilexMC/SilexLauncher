@@ -5,16 +5,27 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::game::launch::encoding::decode_log_line;
 use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::io_err;
+
+/// 受控 Java 子进程默认执行超时上限（10 分钟）。
+pub(crate) const DEFAULT_JAVA_EXEC_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// 子进程正常退出后等待输出管道排空的超时上限。
+const PIPE_DRAIN_TIMEOUT_NORMAL: Duration = Duration::from_secs(5);
+
+/// 子进程被取消或超时强杀后等待输出管道排空的超时上限。
+const PIPE_DRAIN_TIMEOUT_ABORTED: Duration = Duration::from_secs(2);
 
 /// 失败时保留的脱敏日志尾部最大行数。
 const MAX_TAIL_LOG_LINES: usize = 40;
@@ -26,16 +37,26 @@ const MAX_LOG_LINE_BYTES: usize = 4096;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// 作用域结束时自动清理临时工作目录的 RAII 守卫。
+/// 作用域结束时自动清理临时工作目录的 RAII 守卫（在 Tokio 运行时内卸载至阻塞线程池）。
 pub(crate) struct TempWorkDirGuard(pub PathBuf);
 
 impl Drop for TempWorkDirGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let path = std::mem::take(&mut self.0);
+        if path.as_os_str().is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                let _ = fs::remove_dir_all(path);
+            });
+        } else {
+            let _ = fs::remove_dir_all(path);
+        }
     }
 }
 
-/// 运行受控 Java 安装子进程（无黑窗、禁 stdin、取消强杀、UTF-8/GB18030 解码与脱敏尾部采集）。
+/// 运行受控 Java 安装子进程（使用 [`DEFAULT_JAVA_EXEC_TIMEOUT`] 超时上限）。
 pub(crate) async fn run_monitored_java(
     java_executable: &Path,
     args: &[String],
@@ -43,6 +64,28 @@ pub(crate) async fn run_monitored_java(
     label: &str,
     sanitizer: &LogSanitizer,
     cancel: &CancellationToken,
+) -> Result<()> {
+    run_monitored_java_with_timeout(
+        java_executable,
+        args,
+        working_dir,
+        label,
+        sanitizer,
+        cancel,
+        DEFAULT_JAVA_EXEC_TIMEOUT,
+    )
+    .await
+}
+
+/// 运行受控 Java 安装子进程（无黑窗、禁 stdin、取消/超时强杀、有界排空与脱敏尾部采集）。
+pub(crate) async fn run_monitored_java_with_timeout(
+    java_executable: &Path,
+    args: &[String],
+    working_dir: &Path,
+    label: &str,
+    sanitizer: &LogSanitizer,
+    cancel: &CancellationToken,
+    timeout: Duration,
 ) -> Result<()> {
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -82,31 +125,82 @@ pub(crate) async fn run_monitored_java(
     ));
     let err_task = tokio::spawn(capture_tail(stderr, sanitizer_arc, Arc::clone(&tail_logs)));
 
-    let status = tokio::select! {
-        () = cancel.cancelled() => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            let _ = out_task.await;
-            let _ = err_task.await;
-            return Err(CoreError::Cancelled);
-        }
-        res = child.wait() => res.map_err(|source| io_err(java_executable, source))?,
-    };
-
-    let _ = out_task.await;
-    let _ = err_task.await;
-
-    if !status.success() {
-        let lines = tail_logs.lock().await;
-        let detail = lines.iter().cloned().collect::<Vec<_>>().join(" | ");
-        return Err(CoreError::ProcessorFailed {
-            jar: label.to_owned(),
-            exit_code: status.code(),
-            detail,
-        });
+    enum WaitOutcome {
+        Cancelled,
+        TimedOut,
+        Exited(std::io::Result<std::process::ExitStatus>),
     }
 
-    Ok(())
+    let outcome = tokio::select! {
+        () = cancel.cancelled() => WaitOutcome::Cancelled,
+        () = tokio::time::sleep(timeout) => WaitOutcome::TimedOut,
+        res = child.wait() => WaitOutcome::Exited(res),
+    };
+
+    match outcome {
+        WaitOutcome::Cancelled => {
+            kill_and_drain(&mut child, out_task, err_task).await;
+            Err(CoreError::Cancelled)
+        }
+        WaitOutcome::TimedOut => {
+            kill_and_drain(&mut child, out_task, err_task).await;
+            let tail = collect_tail(&tail_logs).await;
+            let detail = if tail.is_empty() {
+                format!("timed out after {}ms", timeout.as_millis())
+            } else {
+                format!("timed out after {}ms: {tail}", timeout.as_millis())
+            };
+            Err(CoreError::ProcessorFailed {
+                jar: label.to_owned(),
+                exit_code: None,
+                detail,
+            })
+        }
+        WaitOutcome::Exited(res) => {
+            let status = match res {
+                Ok(status) => status,
+                Err(source) => {
+                    out_task.abort();
+                    err_task.abort();
+                    return Err(io_err(java_executable, source));
+                }
+            };
+            tokio::join!(
+                drain_task_bounded(out_task, PIPE_DRAIN_TIMEOUT_NORMAL),
+                drain_task_bounded(err_task, PIPE_DRAIN_TIMEOUT_NORMAL),
+            );
+            if !status.success() {
+                let detail = collect_tail(&tail_logs).await;
+                return Err(CoreError::ProcessorFailed {
+                    jar: label.to_owned(),
+                    exit_code: status.code(),
+                    detail,
+                });
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn kill_and_drain(child: &mut Child, out_task: JoinHandle<()>, err_task: JoinHandle<()>) {
+    let _ = child.kill().await;
+    let _ = tokio::time::timeout(PIPE_DRAIN_TIMEOUT_ABORTED, child.wait()).await;
+    tokio::join!(
+        drain_task_bounded(out_task, PIPE_DRAIN_TIMEOUT_ABORTED),
+        drain_task_bounded(err_task, PIPE_DRAIN_TIMEOUT_ABORTED),
+    );
+}
+
+async fn drain_task_bounded(mut handle: JoinHandle<()>, timeout: Duration) {
+    if tokio::time::timeout(timeout, &mut handle).await.is_err() {
+        handle.abort();
+        let _ = handle.await;
+    }
+}
+
+async fn collect_tail(tail_logs: &Arc<Mutex<VecDeque<String>>>) -> String {
+    let lines = tail_logs.lock().await;
+    lines.iter().cloned().collect::<Vec<_>>().join(" | ")
 }
 
 /// 按有界行长读取子进程输出流并经脱敏写入尾部环形队列。

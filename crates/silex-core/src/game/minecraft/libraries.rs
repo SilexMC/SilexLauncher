@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, Result};
-pub use crate::minecraft::maven::MavenCoordinate;
-use crate::minecraft::rules::{RuleContext, evaluate_rules};
-use crate::minecraft::version::{DownloadArtifact, Library};
-use crate::net::{DownloadTask, ExpectedHash, ResourceKind};
+pub use crate::game::minecraft::maven::MavenCoordinate;
+use crate::game::minecraft::rules::{RuleContext, evaluate_rules};
+use crate::game::minecraft::version::{DownloadArtifact, Library};
+use crate::platform::net::{DownloadTask, ExpectedHash, ResourceKind};
 
 /// Mojang 官方依赖库 Maven 仓库基址。
 pub const MOJANG_LIBRARIES_BASE_URL: &str = "https://libraries.minecraft.net";

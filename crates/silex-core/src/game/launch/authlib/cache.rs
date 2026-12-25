@@ -6,7 +6,7 @@ use std::path::Path;
 
 use tracing::warn;
 
-use crate::net::{HashAlgorithm, hash_file};
+use crate::platform::net::{HashAlgorithm, hash_file};
 use crate::platform::fs::write_text_atomic;
 
 use super::{

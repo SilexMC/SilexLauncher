@@ -1,6 +1,16 @@
 //! `silex-core` 强类型错误定义。
 //!
 //! 核心层不直接生成面向终端用户的多语言文案，由上层 `silex-app` 根据错误变体与字段完成本地化渲染。
+//!
+//! ## 分层归属约定
+//! - **身份与凭据层**：[`CoreError::Auth`]、[`CoreError::KeyringUnavailable`]、[`CoreError::Vault`]
+//! - **配置与输入校验层**：[`CoreError::InvalidConfig`]（用户配置、代理 URL、安全 ID、实例参数与内存边界）、
+//!   [`CoreError::DirectoriesUnavailable`]
+//! - **游戏元数据与归档层**：[`CoreError::InvalidMetadata`]（版本清单、版本 JSON、Maven 坐标、安装器归档、
+//!   Processor `Main-Class` / 输出路径边界校验）
+//! - **网络与完整性校验层**：[`CoreError::Mirror`]、[`CoreError::HashMismatch`]、[`CoreError::DownloadFailed`]
+//! - **运行时与执行层**：[`CoreError::JavaVersionMismatch`]、[`CoreError::ProcessorFailed`]、
+//!   [`CoreError::Io`]、[`CoreError::Cancelled`]
 
 use std::path::PathBuf;
 

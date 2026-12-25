@@ -101,7 +101,7 @@ pub(super) async fn install_game_and_loader(
         }
     };
 
-    service.install(request, cancel.clone()).await?;
+    service.install(request, cancel.clone(), None).await?;
     Ok(())
 }
 

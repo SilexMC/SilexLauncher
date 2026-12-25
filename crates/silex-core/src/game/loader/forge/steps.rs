@@ -1,4 +1,4 @@
-//! Forge 安装器阶段辅助函数（父 JAR 校验、依赖解压、Processor 执行与元数据落盘）。
+//! Forge 安装器阶段辅助函数（安装包解包、Processor 执行与元数据落盘）。
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -8,17 +8,22 @@ use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
+use crate::game::loader::common::{
+    bind_instance_loader, prepare_version_metadata, unpack_modern_installer_archive,
+    write_version_metadata_atomic,
+};
 use crate::game::loader::forge::legacy;
 use crate::game::loader::forge::{
-    ForgeInstallMode, ForgeInstallOptions, ForgeProgressCallback, wrap_processor_cb,
+    ForgeInstallEvent, ForgeInstallMode, ForgeInstallOptions, ForgeProgressCallback, emit_event,
+    wrap_processor_cb,
 };
+use crate::game::loader::io_err;
 use crate::game::loader::processor::{
     InstallProfile, ProcessorExecutionReport, ProcessorRunOptions, ProcessorRunner,
-    extract_embedded_maven_paths, join_safe_relative_path, read_zip_entry_string,
+    read_zip_entry_string,
 };
-use crate::game::loader::{io_err, validate_safe_id, write_text_atomic};
-use crate::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
-use crate::minecraft::VersionMetadata;
+use crate::game::minecraft::VersionMetadata;
+use crate::instance::{InstanceRecord, LoaderKind};
 
 /// Forge 安装包解包结果。
 pub(super) struct UnpackedForgeInstaller {
@@ -35,20 +40,6 @@ pub(super) struct ForgeProcessorCtx<'a> {
     pub(super) work_dir: &'a Path,
     pub(super) minecraft_jar_path: &'a Path,
     pub(super) mc_version: &'a str,
-}
-
-/// 校验父原版客户端 JAR 是否存在并返回其路径。
-pub(super) fn ensure_parent_minecraft_jar(shared_dir: &Path, mc_version: &str) -> Result<PathBuf> {
-    let jar = shared_dir
-        .join("versions")
-        .join(mc_version)
-        .join(format!("{mc_version}.jar"));
-    if !jar.is_file() {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("parent minecraft client jar not found: {}", jar.display()),
-        });
-    }
-    Ok(jar)
 }
 
 /// 打开并解包 Forge 安装器 JAR（自动识别经典 1.12.2 与现代 1.13+ 协议）。
@@ -84,22 +75,13 @@ pub(super) fn unpack_forge_installer(
         serde_json::from_value(profile_value).map_err(|err| CoreError::InvalidMetadata {
             detail: format!("failed to deserialize modern forge install_profile.json: {err}"),
         })?;
-    let version_entry_name = profile
-        .json
-        .as_deref()
-        .map(|s| s.strip_prefix('/').unwrap_or(s))
-        .filter(|s| !s.is_empty())
-        .unwrap_or("version.json");
-    let _ = join_safe_relative_path(Path::new("zip_root"), version_entry_name)?;
-    let version_raw = read_zip_entry_string(&mut archive, version_entry_name)?;
-    let version_meta = VersionMetadata::from_json_str(&version_raw)?;
-    let extracted_paths = extract_embedded_maven_paths(&mut archive, libraries_dir)?;
+    let unpacked = unpack_modern_installer_archive(&mut archive, profile, libraries_dir)?;
 
     Ok(UnpackedForgeInstaller {
         mode: ForgeInstallMode::Modern,
-        modern_profile: Some(profile),
-        version_meta,
-        extracted_paths,
+        modern_profile: Some(unpacked.profile),
+        version_meta: unpacked.version_meta,
+        extracted_paths: unpacked.extracted_paths,
     })
 }
 
@@ -131,50 +113,35 @@ pub(super) async fn run_forge_processors(
     }
 }
 
-/// 原子写入 Forge 版本元数据 JSON 并可选绑定至目标独立实例。
-pub(super) fn finalize_forge_metadata(
+/// 异步原子写入 Forge 版本元数据 JSON 并可选绑定至目标独立实例。
+pub(super) async fn finalize_forge_metadata(
     mut version_meta: VersionMetadata,
     mc_version: &str,
     forge_version: &str,
     options: &ForgeInstallOptions,
+    progress: Option<&ForgeProgressCallback>,
 ) -> Result<(String, PathBuf, Option<InstanceRecord>)> {
-    let version_id = match &options.custom_version_id {
-        Some(custom) => custom.clone(),
-        None => {
-            validate_safe_id("forge version id", &version_meta.id)?;
-            version_meta.id.clone()
-        }
-    };
-    version_meta.id = version_id.clone();
-    if version_meta
-        .inherits_from
-        .as_deref()
-        .is_none_or(|p| p.trim().is_empty())
-    {
-        version_meta.inherits_from = Some(mc_version.to_owned());
-    } else if let Some(parent) = version_meta.inherits_from.as_deref() {
-        validate_safe_id("forge inheritsFrom", parent)?;
-    }
-
-    let version_json_path = options
-        .shared_dir
-        .join("versions")
-        .join(&version_id)
-        .join(format!("{version_id}.json"));
-    let serialized =
-        serde_json::to_string_pretty(&version_meta).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to serialize forge version metadata: {err}"),
-        })?;
-    write_text_atomic(&version_json_path, &serialized)?;
-
-    let instance = match &options.bind_instance {
-        Some(binding) => {
-            let manager = InstanceManager::new(binding.layout.clone());
-            let spec =
-                LoaderSpec::new(LoaderKind::Forge, forge_version).with_version_id(&version_id);
-            Some(manager.update_loader(&binding.instance_id, spec)?)
-        }
-        None => None,
-    };
+    let version_id = prepare_version_metadata(
+        &mut version_meta,
+        mc_version,
+        options.custom_version_id.as_deref(),
+        "forge",
+    )?;
+    emit_event(
+        progress,
+        ForgeInstallEvent::WritingVersionMetadata {
+            version_id: version_id.clone(),
+        },
+    );
+    let version_json_path =
+        write_version_metadata_atomic(&options.shared_dir, &version_id, &version_meta, "forge")
+            .await?;
+    let instance = bind_instance_loader(
+        options.bind_instance.as_ref(),
+        LoaderKind::Forge,
+        forge_version,
+        &version_id,
+    )
+    .await?;
     Ok((version_id, version_json_path, instance))
 }

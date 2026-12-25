@@ -179,7 +179,9 @@ async fn run_install(
         optifine_type,
     };
     let request = build_install_request(kind, mc_version, loader_version, ctx)?;
-    let outcome = service.install(request, CancellationToken::new()).await?;
+    let outcome = service
+        .install(request, CancellationToken::new(), None)
+        .await?;
     println!(
         "安装完成: {:?} {} (MC {})",
         outcome.kind, outcome.loader_version, outcome.mc_version
@@ -293,7 +295,7 @@ fn build_install_request(
                     java_executable: java_exe,
                 }
             };
-            let mut opts = OptiFineInstallOptions::for_storage(args.layout, mode, rule_ctx);
+            let mut opts = OptiFineInstallOptions::for_storage(args.layout, mode);
             if let Some(id) = args.version_id {
                 opts = opts.with_custom_version_id(id);
             }

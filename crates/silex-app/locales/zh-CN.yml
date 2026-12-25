@@ -144,7 +144,6 @@ versions:
   singleplayer: "单人世界"
   isolation_inherit: "跟随全局"
   isolation_isolated: "强制隔离"
-  isolation_shared: "强制共享"
   java_follow_global: "跟随全局"
   java_manual: "手动选择"
   browse_java: "浏览..."

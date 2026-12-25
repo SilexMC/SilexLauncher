@@ -13,18 +13,18 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::net::downloader::attempt::download_with_fallback;
-use crate::net::downloader::progress::emit_progress;
-pub use crate::net::downloader::progress::{
+use crate::platform::net::downloader::attempt::download_with_fallback;
+use crate::platform::net::downloader::progress::emit_progress;
+pub use crate::platform::net::downloader::progress::{
     DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback,
 };
-use crate::net::downloader::types::io_err;
-pub use crate::net::downloader::types::{
+use crate::platform::net::downloader::types::io_err;
+pub use crate::platform::net::downloader::types::{
     DEFAULT_INITIAL_BACKOFF, DEFAULT_MAX_BACKOFF, DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_RETRIES,
     DownloadOutcome, DownloadTask, DownloaderConfig, part_file_path,
 };
-use crate::net::hash::verify_file;
-use crate::net::mirror::MirrorProvider;
+use crate::platform::net::hash::verify_file;
+use crate::platform::net::mirror::MirrorProvider;
 
 /// 多源并发 SHA1/SHA256 原子下载器。
 #[derive(Clone)]

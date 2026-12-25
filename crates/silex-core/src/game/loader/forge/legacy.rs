@@ -8,8 +8,8 @@ use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::game::loader::processor::{copy_zip_entry_to_file, join_safe_relative_path};
-use crate::minecraft::VersionMetadata;
-use crate::minecraft::maven::MavenCoordinate;
+use crate::game::minecraft::VersionMetadata;
+use crate::game::minecraft::maven::MavenCoordinate;
 
 /// 经典老版 Forge `http://` 旧仓库地址前缀（规范化为 HTTPS 以便安全下载与镜像重写）。
 const LEGACY_HTTP_MAVEN_REWRITES: &[(&str, &str)] = &[

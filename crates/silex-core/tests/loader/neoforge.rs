@@ -1,14 +1,15 @@
 //! NeoForge 版本列表查询与迷你安装器端到端测试。
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use silex_core::config::{ProxyConfig, StorageLayout};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind};
 use silex_core::launch::build_launch_command;
 use silex_core::loader::{
-    InstanceBinding, NeoForgeInstallOptions, NeoForgeInstaller, filter_neoforge_versions,
-    neoforge_version_prefix,
+    InstanceBinding, NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeInstaller,
+    filter_neoforge_versions, neoforge_version_prefix,
 };
 use silex_core::minecraft::{OsArch, OsName, RuleContext, resolve_version_metadata};
 use silex_core::net::{DownloaderConfig, HashAlgorithm, build_http_client_for_proxy, hash_bytes};
@@ -25,6 +26,10 @@ use super::common::{
 fn filters_modern_and_legacy_neoforge_versions() {
     assert_eq!(neoforge_version_prefix("1.21").as_deref(), Some("21.0."));
     assert_eq!(neoforge_version_prefix("1.21.4").as_deref(), Some("21.4."));
+    assert_eq!(neoforge_version_prefix("1.21.4-rc1"), None);
+    assert_eq!(neoforge_version_prefix("1.21.abc"), None);
+    assert_eq!(neoforge_version_prefix("1.21."), None);
+    assert_eq!(neoforge_version_prefix("1.21.4.1"), None);
 
     let modern_raw = vec![
         "21.0.10-beta".to_owned(),
@@ -206,9 +211,24 @@ async fn list_and_install_neoforge_end_to_end() -> Result<()> {
         .with_maven_base_url(format!("{base}/releases"))
         .with_instance_binding(InstanceBinding::new(layout.clone(), &inst.manifest.id));
 
+    let saw_writing = Arc::new(AtomicBool::new(false));
+    let saw_cb = Arc::clone(&saw_writing);
+    let progress = Arc::new(move |ev: NeoForgeInstallEvent| {
+        if matches!(ev, NeoForgeInstallEvent::WritingVersionMetadata { .. }) {
+            saw_cb.store(true, Ordering::SeqCst);
+        }
+    });
+
     let report = installer
-        .install("1.21.1", "21.1.90", &opts, CancellationToken::new(), None)
+        .install(
+            "1.21.1",
+            "21.1.90",
+            &opts,
+            CancellationToken::new(),
+            Some(progress),
+        )
         .await?;
+    assert!(saw_writing.load(Ordering::SeqCst));
     assert_eq!(report.version_id, "neoforge-21.1.90");
     assert_eq!(report.extracted_maven_files, 1);
     assert_eq!(report.total_libraries, 1);

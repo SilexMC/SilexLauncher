@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use crate::java::model::{JavaArch, JavaInstallation};
+use crate::platform::java::model::{JavaArch, JavaInstallation};
 
 /// 回退执行 `java -version` 探测时的默认超时时间。
 pub const DEFAULT_JAVA_INSPECT_TIMEOUT: Duration = Duration::from_secs(5);

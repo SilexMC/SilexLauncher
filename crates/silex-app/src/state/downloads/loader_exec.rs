@@ -225,7 +225,7 @@ async fn install_optifine(
             java_executable: java,
         }
     };
-    let mut opts = OptiFineInstallOptions::for_storage(layout, mode, RuleContext::current());
+    let mut opts = OptiFineInstallOptions::for_storage(layout, mode);
     if !is_forge_coexist {
         opts = opts.with_instance_binding(binding);
     }
