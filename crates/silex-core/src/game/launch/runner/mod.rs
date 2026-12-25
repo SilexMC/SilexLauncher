@@ -20,9 +20,9 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::error::{CoreError, Result};
-use crate::instance::InstanceManager;
 use crate::game::launch::args::LaunchCommand;
 use crate::game::launch::sanitizer::LogSanitizer;
+use crate::instance::InstanceManager;
 
 use stream::pump_log_stream;
 pub use stream::{GameLogEvent, GameLogLevel, LogStream, MAX_LOG_LINE_BYTES, infer_log_level};

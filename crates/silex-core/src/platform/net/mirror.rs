@@ -2,8 +2,8 @@
 
 use url::Url;
 
-pub use crate::platform::config::MirrorPolicy;
 use crate::error::{CoreError, Result};
+pub use crate::platform::config::MirrorPolicy;
 use crate::platform::config::validate_safe_id;
 
 /// 默认 BMCLAPI 镜像基址。

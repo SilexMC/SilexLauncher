@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::model::AccountSummary;
-use crate::platform::config::LauncherPaths;
 use crate::error::{CoreError, Result};
+use crate::platform::config::LauncherPaths;
 use crate::platform::fs::{
     TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic,
 };

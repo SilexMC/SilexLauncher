@@ -8,7 +8,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use crate::error::{CoreError, Result};
-use crate::platform::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
+use crate::platform::net::downloader::progress::{
+    DownloadProgressEvent, ProgressCallback, emit_progress,
+};
 use crate::platform::net::downloader::types::{
     AttemptError, DownloadOutcome, DownloadTask, DownloaderConfig, backoff_duration,
     is_retryable_status, part_file_path,

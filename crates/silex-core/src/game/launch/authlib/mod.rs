@@ -12,11 +12,11 @@ use url::Url;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
+use crate::platform::net::fetch_text_with_mirror;
 use crate::platform::net::{
     DownloadTask, Downloader, DownloaderConfig, ExpectedHash, MirrorProvider, ProgressCallback,
     ResourceKind,
 };
-use crate::platform::net::fetch_text_with_mirror;
 
 use cache::{load_cached_fallback, persist_sidecar};
 

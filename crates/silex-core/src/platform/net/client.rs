@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::platform::config::{AppConfig, ProxyConfig};
 use crate::error::{CoreError, Result};
+use crate::platform::config::{AppConfig, ProxyConfig};
 
 /// 默认 TCP/TLS 连接超时时长。
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);

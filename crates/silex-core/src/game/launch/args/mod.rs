@@ -12,12 +12,12 @@ use mc_authkit::SecretToken;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
-use crate::instance::{InstanceRecord, ResolvedInstanceSettings};
-use crate::platform::java::JavaInstallation;
 use crate::game::launch::authlib::AuthlibInjectorSpec;
 use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::minecraft::{OsName, RuleContext, VersionMetadata};
+use crate::instance::{InstanceRecord, ResolvedInstanceSettings};
 use crate::platform::config::StorageLayout;
+use crate::platform::java::JavaInstallation;
 
 use template::{
     build_classpath, build_placeholders, expand_template, quote_cli_arg, resolve_access_token,

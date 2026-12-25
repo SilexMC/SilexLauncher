@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::instance::InstanceRecord;
 use crate::game::minecraft::manifest::VERSION_MANIFEST_V2_URL;
 use crate::game::minecraft::rules::RuleContext;
-use crate::platform::net::DownloadProgressEvent;
+use crate::instance::InstanceRecord;
 use crate::platform::config::StorageLayout;
+use crate::platform::net::DownloadProgressEvent;
 
 /// 原版安装过程中的结构化阶段与进度事件（供 UI/CLI 自行本地化渲染）。
 #[derive(Debug, Clone)]

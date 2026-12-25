@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::platform::config::{AppConfig, LauncherPaths};
 use crate::error::Result;
+use crate::platform::config::{AppConfig, LauncherPaths};
 use crate::platform::fs::{
     TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic,
 };

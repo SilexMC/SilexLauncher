@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::{CoreError, Result};
-use crate::game::minecraft::installer::types::{InstallEvent, InstallProgressCallback, InstallReport};
+use crate::game::minecraft::installer::types::{
+    InstallEvent, InstallProgressCallback, InstallReport,
+};
 use crate::game::minecraft::manifest::VersionEntry;
 use crate::game::minecraft::version::VersionMetadata;
 use crate::platform::net::{

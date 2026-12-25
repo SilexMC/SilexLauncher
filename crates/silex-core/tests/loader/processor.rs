@@ -177,10 +177,7 @@ fn expands_processor_tokens_without_double_expansion() -> Result<()> {
         expand_processor_token("{a {SIDE}", &data, libs)?,
         "{a client"
     );
-    assert_eq!(
-        expand_processor_token("{{SIDE}}", &data, libs)?,
-        "{client}"
-    );
+    assert_eq!(expand_processor_token("{{SIDE}}", &data, libs)?, "{client}");
 
     let maven_path = expand_processor_token("[com.example:tool:1.0]", &data, libs)?;
     assert!(
@@ -443,7 +440,10 @@ fn rejects_malicious_manifest_main_class_values() -> Result<()> {
     let jar = temp.0.join("evil.jar");
     write_zip(
         &jar,
-        &[("META-INF/MANIFEST.MF", b"Main-Class: -javaagent:/evil.jar\r\n")],
+        &[(
+            "META-INF/MANIFEST.MF",
+            b"Main-Class: -javaagent:/evil.jar\r\n",
+        )],
     )?;
     assert!(matches!(
         read_jar_main_class(&jar),
@@ -498,8 +498,7 @@ async fn rejects_processor_outputs_escaping_allowed_roots() -> Result<()> {
         }],
         ..Default::default()
     };
-    let abs_err =
-        ProcessorRunner::run(&abs_profile, &opts, CancellationToken::new(), None).await;
+    let abs_err = ProcessorRunner::run(&abs_profile, &opts, CancellationToken::new(), None).await;
     assert!(matches!(abs_err, Err(CoreError::InvalidMetadata { .. })));
 
     let trav_profile = InstallProfile {
@@ -508,12 +507,14 @@ async fn rejects_processor_outputs_escaping_allowed_roots() -> Result<()> {
             jar: "com.example:tool:1.0".to_owned(),
             classpath: Vec::new(),
             args: Vec::new(),
-            outputs: BTreeMap::from([("{ROOT}/../outside.txt".to_owned(), format!("'{outside_sha1}'"))]),
+            outputs: BTreeMap::from([(
+                "{ROOT}/../outside.txt".to_owned(),
+                format!("'{outside_sha1}'"),
+            )]),
         }],
         ..Default::default()
     };
-    let trav_err =
-        ProcessorRunner::run(&trav_profile, &opts, CancellationToken::new(), None).await;
+    let trav_err = ProcessorRunner::run(&trav_profile, &opts, CancellationToken::new(), None).await;
     assert!(matches!(trav_err, Err(CoreError::InvalidMetadata { .. })));
     Ok(())
 }

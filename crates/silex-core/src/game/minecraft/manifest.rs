@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::platform::net::{MirrorProvider, ResourceKind};
 use crate::platform::fs::write_text_atomic;
 use crate::platform::net::fetch_text_with_mirror;
+use crate::platform::net::{MirrorProvider, ResourceKind};
 
 /// Mojang 官方 `version_manifest_v2.json` 地址。
 pub const VERSION_MANIFEST_V2_URL: &str =

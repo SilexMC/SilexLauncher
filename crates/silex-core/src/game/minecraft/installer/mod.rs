@@ -25,7 +25,9 @@ use crate::game::minecraft::manifest::{
     fetch_version_manifest_with_cache_and_cancel,
 };
 use crate::game::minecraft::version::VersionMetadata;
-use crate::platform::net::{DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback};
+use crate::platform::net::{
+    DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback,
+};
 
 /// Minecraft 原版完整下载安装编排器。
 #[derive(Clone)]
