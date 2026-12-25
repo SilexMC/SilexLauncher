@@ -74,10 +74,6 @@ impl AddAccountModal {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(InlineHint::new(
-                Tone::Info,
-                t!("accounts.ms_hint").to_string(),
-            ))
             .when_some(device_code, |col, dc| {
                 col.child(render_device_code_card(dc, tokens, mono_font))
             })
@@ -90,21 +86,34 @@ impl AddAccountModal {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.0))
+                        .gap(px(12.0))
+                        .pt(px(4.0))
                         .child(
-                            Button::new("acct-ms-start-device")
-                                .primary()
-                                .label(t!("accounts.ms_device_code").to_string())
-                                .on_click(|_, _, cx| {
-                                    login_flows::start_microsoft_device_code(cx);
-                                }),
+                            div().flex_1().min_w_0().child(
+                                Button::new("acct-ms-start-device")
+                                    .primary()
+                                    .w_full()
+                                    .h(px(46.0))
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .label(t!("accounts.ms_device_code").to_string())
+                                    .on_click(|_, _, cx| {
+                                        login_flows::start_microsoft_device_code(cx);
+                                    }),
+                            ),
                         )
                         .child(
-                            Button::new("acct-ms-start-pkce")
-                                .label(t!("accounts.ms_pkce").to_string())
-                                .on_click(|_, _, cx| {
-                                    login_flows::start_microsoft_pkce(cx);
-                                }),
+                            div().flex_1().min_w_0().child(
+                                Button::new("acct-ms-start-pkce")
+                                    .w_full()
+                                    .h(px(46.0))
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .label(t!("accounts.ms_pkce").to_string())
+                                    .on_click(|_, _, cx| {
+                                        login_flows::start_microsoft_pkce(cx);
+                                    }),
+                            ),
                         ),
                 )
             })
@@ -181,10 +190,6 @@ impl AddAccountModal {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(InlineHint::new(
-                Tone::Warning,
-                t!("accounts.offline_hint").to_string(),
-            ))
             .child(Input::new(&self.offline_name))
     }
 }

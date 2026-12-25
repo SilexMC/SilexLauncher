@@ -277,12 +277,13 @@ fn render_account_pill(
     div()
         .id("header-account-pill")
         .h(px(32.0))
-        .pl(px(6.0))
-        .pr(px(8.0))
+        .min_w(px(124.0))
+        .pl(px(10.0))
+        .pr(px(12.0))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(8.0))
         .rounded(LayoutTokens::radius_pill())
         .border_1()
         .border_color(border)
@@ -296,7 +297,9 @@ fn render_account_pill(
         .child(avatar)
         .child(
             div()
-                .max_w(px(96.0))
+                .flex_1()
+                .min_w_0()
+                .max_w(px(136.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(12.5))
@@ -307,6 +310,7 @@ fn render_account_pill(
         .child(
             Icon::new(chevron_icon)
                 .size(px(12.0))
+                .flex_shrink_0()
                 .text_color(chevron_fg),
         )
 }
