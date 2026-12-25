@@ -159,7 +159,8 @@ pub(super) fn render_loader_card(
                     .max_h(px(DRAWER_MAX_HEIGHT_PX * expand_progress))
                     .overflow_hidden()
                     .opacity(expand_progress)
-                    .px(px(16.0))
+                    .pl(px(16.0))
+                    .pr(px(6.0))
                     .pb(px(12.0 * expand_progress))
                     .mt(px(-6.0 * (1.0 - expand_progress)))
                     .child(render_drawer_body(

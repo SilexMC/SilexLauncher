@@ -88,7 +88,7 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         })
         .child(
             gpui_kit::img(crate::assets::SILEX_LOGO_PATH)
-                .size(px(30.0))
+                .size(px(32.0))
                 .flex_shrink_0(),
         )
         .child(

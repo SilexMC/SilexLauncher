@@ -1,4 +1,4 @@
-//! 四大 Mod Loader 展开抽屉视图（PCL CE 无缝列表风 + `assets/` 图标 + 稳定/测试分组 + 滚动条）。
+//! 四大 Mod Loader 展开抽屉视图（PCL CE 无缝列表风 + `assets/` 图标 + 全部版本列表 + 滚动条）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -85,31 +85,18 @@ pub(super) fn render_drawer_body(
                 .id(loader_scroll_id(kind))
                 .w_full()
                 .max_h(px(312.0))
-                .pr(px(10.0))
+                .pr(px(20.0))
                 .flex()
                 .flex_col()
                 .gap(px(2.0));
 
             let visible: Vec<&LoaderVersionSummary> =
                 list.iter().take(MAX_VISIBLE_LOADER_VERSIONS).collect();
-            let stable: Vec<(usize, &LoaderVersionSummary)> = visible
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| !item.is_prerelease)
-                .map(|(idx, item)| (idx, *item))
-                .collect();
-            let prerelease: Vec<(usize, &LoaderVersionSummary)> = visible
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| item.is_prerelease)
-                .map(|(idx, item)| (idx, *item))
-                .collect();
 
-            let has_both_channels = !stable.is_empty() && !prerelease.is_empty();
             let featured = if list.len() > 1 {
                 list.iter()
                     .find(|item| item.recommended)
-                    .or_else(|| stable.first().map(|(_, item)| *item))
+                    .or_else(|| list.iter().find(|item| !item.is_prerelease))
                     .or_else(|| list.first())
             } else {
                 None
@@ -139,46 +126,25 @@ pub(super) fn render_drawer_body(
                     )));
             }
 
-            let mut append = |col, items: &[(usize, &LoaderVersionSummary)]| {
-                append_version_group(
-                    col,
-                    kind,
-                    reveal_key,
-                    &mut anim_idx,
-                    items,
-                    selected,
-                    tokens,
-                    window,
-                    cx,
-                )
-            };
-
-            if has_both_channels {
+            if featured.is_some() {
                 scroll_col = scroll_col.child(render_section_header(
-                    t!("downloads.loader_stable_group", count = stable.len()).to_string(),
+                    t!("downloads.loader_all_versions", count = list.len()).to_string(),
                     tokens,
                 ));
-                scroll_col = append(scroll_col, &stable);
-                scroll_col = scroll_col.child(render_section_header(
-                    t!(
-                        "downloads.loader_prerelease_group",
-                        count = prerelease.len()
-                    )
-                    .to_string(),
-                    tokens,
-                ));
-                scroll_col = append(scroll_col, &prerelease);
-            } else {
-                if featured.is_some() {
-                    scroll_col = scroll_col.child(render_section_header(
-                        t!("downloads.loader_all_versions", count = list.len()).to_string(),
-                        tokens,
-                    ));
-                }
-                let indexed: Vec<(usize, &LoaderVersionSummary)> =
-                    visible.into_iter().enumerate().collect();
-                scroll_col = append(scroll_col, &indexed);
             }
+            let indexed: Vec<(usize, &LoaderVersionSummary)> =
+                visible.into_iter().enumerate().collect();
+            scroll_col = append_version_group(
+                scroll_col,
+                kind,
+                reveal_key,
+                &mut anim_idx,
+                &indexed,
+                selected,
+                tokens,
+                window,
+                cx,
+            );
 
             scroll_col
                 .overflow_y_scrollbar()

@@ -1,15 +1,18 @@
 //! 设置页「主题」与「关于」两个外观与信息分区视图。
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, img, px,
+};
 use rust_i18n::t;
+
+use crate::assets::SILEX_LOGO_PATH;
 
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
@@ -282,26 +285,19 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
         .gap(px(14.0))
         .child(
             div()
+                .w_full()
                 .flex()
                 .flex_col()
-                .items_start()
+                .items_center()
                 .gap(px(8.0))
-                .pb(px(6.0))
+                .py(px(8.0))
                 .child(
                     div()
-                        .size(px(52.0))
-                        .rounded(px(13.0))
-                        .bg(tokens.accent_soft)
-                        .border_1()
-                        .border_color(tokens.accent)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            Icon::new(IconName::Shield)
-                                .size(px(28.0))
-                                .text_color(tokens.accent),
-                        ),
+                        .id("set-about-logo-link")
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.82))
+                        .on_click(|_, _, cx| cx.open_url(REPO_URL))
+                        .child(img(SILEX_LOGO_PATH).size(px(72.0)).flex_shrink_0()),
                 )
                 .child(
                     div()
@@ -317,11 +313,6 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_secondary)
                         .child("v0.1.0"),
-                )
-                .child(
-                    Button::new("set-about-github")
-                        .label(t!("settings.about_github").to_string())
-                        .on_click(|_, _, cx| cx.open_url(REPO_URL)),
                 ),
         )
         .child(group_title(
