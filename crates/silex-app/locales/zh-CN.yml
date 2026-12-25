@@ -215,7 +215,16 @@ downloads:
   manifest_empty: "暂未加载到版本清单，请点击刷新重试。"
   community_v02_desc: "Modrinth / CurseForge 社区资源检索与一键安装将在 v0.2 接入。"
   vanilla_install_hint: "将经由 BMCLAPI 镜像与官方源自动回退，并发校验 SHA1 并安装完整原版客户端。"
-  loader_v02: "v0.2 即将支持"
+  loader_select_hint: "点击选择版本"
+  loader_clear: "清除"
+  loader_empty: "该版本暂无可用的加载器构建"
+  loader_recommended: "推荐"
+  loader_prerelease: "测试版"
+  loader_coexist_forge: "可与 Forge 共存（作为模组自动纳管）"
+  loader_conflict_fabric: "与 Fabric 互斥（选中将替换 Fabric）"
+  loader_conflict_neoforge: "与 NeoForge 互斥（选中将替换 NeoForge）"
+  loader_conflict_optifine: "与 OptiFine 互斥（选中将清除 OptiFine）"
+  loader_forge_optifine_note: "OptiFine 将自动以 Forge 模组模式安装，并硬链接纳管至该实例 mods/ 目录。"
 
 settings:
   title: "设置"

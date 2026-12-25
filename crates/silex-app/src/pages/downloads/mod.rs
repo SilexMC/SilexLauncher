@@ -3,6 +3,8 @@
 //! 左侧固定 `192px` 极简窄栏严格对照 `docs/specs/ui-design.md` 与冻结原型实现。
 
 mod install_confirm;
+mod loader_drawer;
+mod loader_picker;
 mod manifest_groups;
 mod minecraft;
 mod tasks;

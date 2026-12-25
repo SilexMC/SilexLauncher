@@ -105,9 +105,10 @@ fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
     for task in &downloads.tasks {
         if task.status == DownloadTaskStatus::Running {
             slides.push(ActivitySlide::Download {
-                version: task.version.clone(),
+                label: task.instance_name.clone(),
                 ratio: task.progress_ratio(),
                 stage: task.stage,
+                stage_detail: task.stage_detail.clone(),
             });
         }
     }
@@ -231,9 +232,13 @@ fn render_slide_body(cx: &App, slide: &ActivitySlide) -> impl IntoElement {
             instance_name,
             ..
         } => render_launch_slide(*phase, *progress, instance_name, tokens).into_any_element(),
-        ActivitySlide::Download { ratio, stage, .. } => {
-            render_download_slide(*ratio, *stage, tokens).into_any_element()
-        }
+        ActivitySlide::Download {
+            ratio,
+            stage,
+            stage_detail,
+            ..
+        } => render_download_slide(*ratio, *stage, stage_detail.as_deref(), tokens)
+            .into_any_element(),
         ActivitySlide::Memory { alloc_mb, .. } => render_memory_slide(*alloc_mb).into_any_element(),
     }
 }

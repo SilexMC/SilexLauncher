@@ -13,6 +13,7 @@ use crate::components::{EmptyState, InlineHint, ProgressBar, ProgressTone, Statu
 use crate::pages::downloads::DownloadsPage;
 use crate::state::downloads::{
     DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, actions as download_actions,
+    loader_actions,
 };
 use crate::state::{AppState, DownloadCategory};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -146,6 +147,8 @@ fn task_status_visuals(task: &DownloadTaskItem, pct: u32) -> (String, Tone, Prog
 fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement + use<> {
     let cancel_id = task.id.clone();
     let retry_ver = task.version.clone();
+    let retry_name = task.instance_name.clone();
+    let retry_sel = task.loader_selection.clone();
     match task.status {
         DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
             .icon(IconName::X)
@@ -160,7 +163,12 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
                 .primary()
                 .label(t!("common.retry").to_string())
                 .on_click(move |_, _, cx| {
-                    download_actions::start_vanilla_install(cx, retry_ver.clone());
+                    loader_actions::start_combined_install(
+                        cx,
+                        retry_ver.clone(),
+                        retry_name.clone(),
+                        retry_sel.clone(),
+                    );
                 })
                 .into_any_element()
         }
@@ -176,7 +184,7 @@ fn render_task_card(
     let ratio = task.progress_ratio();
     let pct = (ratio * 100.0).round() as u32;
     let remaining = task.remaining_files();
-    let stage_text = match task.stage {
+    let stage_base = match task.stage {
         DownloadTaskStage::FetchingManifest => t!("downloads.stage_manifest").to_string(),
         DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
         DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
@@ -186,6 +194,12 @@ fn render_task_card(
         DownloadTaskStage::InstallingContent => t!("downloads.stage_content").to_string(),
         DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
     };
+    let stage_text = match &task.stage_detail {
+        Some(detail) if !detail.is_empty() => format!("{stage_base} · {detail}"),
+        _ => stage_base,
+    };
+    let show_mc_sub = task.instance_name != task.version;
+    let loader_summary = task.loader_selection.summary_label();
     let (status_label, badge_tone, bar_tone) = task_status_visuals(&task, pct);
     let action_btn = render_task_action(idx, &task);
 
@@ -219,8 +233,19 @@ fn render_task_card(
                                 .text_size(px(15.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)
-                                .child(format!("Minecraft {}", task.version)),
+                                .child(task.instance_name.clone()),
                         )
+                        .when(show_mc_sub, |row| {
+                            row.child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(tokens.text_muted)
+                                    .child(format!("MC {}", task.version)),
+                            )
+                        })
+                        .when_some(loader_summary, |row, summary| {
+                            row.child(StatusBadge::new(summary).tone(Tone::Info))
+                        })
                         .child(StatusBadge::new(status_label).tone(badge_tone)),
                 )
                 .child(action_btn),

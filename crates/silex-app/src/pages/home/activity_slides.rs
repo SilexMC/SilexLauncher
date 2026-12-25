@@ -20,9 +20,10 @@ pub(crate) enum ActivitySlide {
         instance_name: String,
     },
     Download {
-        version: String,
+        label: String,
         ratio: f32,
         stage: DownloadTaskStage,
+        stage_detail: Option<String>,
     },
     Memory {
         alloc_mb: u64,
@@ -68,10 +69,10 @@ pub(crate) fn slide_header(slide: &ActivitySlide) -> (String, String) {
                 (t!("home.launching").to_string(), format!("{pct}%"))
             }
         }
-        ActivitySlide::Download { version, ratio, .. } => {
+        ActivitySlide::Download { label, ratio, .. } => {
             let pct = (*ratio * 100.0).round() as u32;
             (
-                format!("{} {}", t!("home.activity_download"), version),
+                format!("{} {}", t!("home.activity_download"), label),
                 format!("{pct}%"),
             )
         }
@@ -171,8 +172,13 @@ pub(crate) fn render_launch_slide(
 pub(crate) fn render_download_slide(
     ratio: f32,
     stage: DownloadTaskStage,
+    stage_detail: Option<&str>,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
+    let stage_text = match stage_detail {
+        Some(detail) if !detail.is_empty() => format!("{} · {detail}", download_stage_label(stage)),
+        _ => download_stage_label(stage),
+    };
     div()
         .flex()
         .flex_col()
@@ -189,11 +195,7 @@ pub(crate) fn render_download_slide(
                 .items_center()
                 .justify_between()
                 .text_size(px(11.5))
-                .child(
-                    div()
-                        .text_color(tokens.text_secondary)
-                        .child(download_stage_label(stage)),
-                )
+                .child(div().text_color(tokens.text_secondary).child(stage_text))
                 .child(
                     div()
                         .text_color(tokens.accent)

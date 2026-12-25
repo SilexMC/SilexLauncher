@@ -20,7 +20,9 @@ pub(crate) use accounts::{AccountMenuView, AccountStoreState, AddAccountTab, Dev
 pub(crate) use app::{AppState, NavRoute, ToastItem, ToastKind};
 #[allow(unused_imports)]
 pub(crate) use downloads::{
-    DownloadCategory, DownloadStoreState, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
+    CONFIGURABLE_LOADERS, DownloadCategory, DownloadStoreState, DownloadTaskItem,
+    DownloadTaskStage, DownloadTaskStatus, InstallTaskEvent, LoaderCompatNote,
+    LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
 #[allow(unused_imports)]
 pub(crate) use logs::{LogEntry, LogFilter, LogRingBuffer, LogStore, MAX_LOG_LINES};

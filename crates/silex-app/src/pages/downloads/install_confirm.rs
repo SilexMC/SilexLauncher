@@ -1,37 +1,52 @@
-//! Minecraft 原版单版本安装配置视图（1:1 对齐冻结原型图 6）。
+//! Minecraft 原版单版本安装配置视图（接入四大 Loader 选择与联合安装队列）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
+use silex_core::instance::LoaderKind;
 
-use crate::components::{PixelBlock, PixelBlockKind};
+use crate::components::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
+use crate::pages::downloads::loader_picker::render_loader_card;
 use crate::state::AppState;
-use crate::state::downloads::actions as download_actions;
+use crate::state::downloads::loader::{CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name};
+use crate::state::downloads::loader_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-const LOADER_ROWS: &[(&str, &str)] = &[
-    ("dl-loader-forge", "Forge"),
-    ("dl-loader-neoforge", "NeoForge"),
-    ("dl-loader-fabric", "Fabric"),
-    ("dl-loader-labymod", "LabyMod"),
-    ("dl-loader-optifine", "OptiFine"),
-];
-
-/// 渲染选中原版版本后的安装配置面板（顶部实例名输入卡 + 5 行加载器卡 + 居中胶囊开始下载钮）。
+/// 渲染选中原版版本后的安装配置面板（实例名卡 + 四大 Loader 折叠选择器 + 居中下载按钮）。
 pub(crate) fn render_install_confirm(
     page: &DownloadsPage,
     version_id: &str,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let (selection, expanded_loader, slots) = {
+        let dl = cx.global::<AppState>().downloads.read(cx);
+        let slots: Vec<(LoaderKind, LoaderListSlot)> = CONFIGURABLE_LOADERS
+            .iter()
+            .copied()
+            .map(|kind| {
+                let slot = dl
+                    .loader_lists
+                    .get(&(version_id.to_owned(), loader_display_name(kind)))
+                    .cloned()
+                    .unwrap_or_default();
+                (kind, slot)
+            })
+            .collect();
+        (dl.loader_selection.clone(), dl.expanded_loader, slots)
+    };
+    let summary_label = selection.summary_label();
+    let is_forge_optifine =
+        matches!(selection.primary, Some((LoaderKind::Forge, _))) && selection.optifine.is_some();
     let ver_for_install = version_id.to_owned();
-    let v02_hint = t!("downloads.loader_v02").to_string();
+    let name_input = page.instance_name_input.clone();
 
     div()
         .id("dl-install-scroll")
@@ -43,14 +58,25 @@ pub(crate) fn render_install_confirm(
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(render_top_name_card(page, tokens))
-        .children(
-            LOADER_ROWS
-                .iter()
-                .map(|(id, name)| render_loader_row(id, name, &v02_hint, tokens)),
-        )
+        .child(render_top_name_card(page, summary_label, tokens))
+        .children(slots.into_iter().map(|(kind, slot)| {
+            render_loader_card(
+                version_id,
+                kind,
+                &slot,
+                &selection,
+                expanded_loader == Some(kind),
+                tokens,
+            )
+        }))
+        .when(is_forge_optifine, |col| {
+            col.child(InlineHint::new(
+                Tone::Success,
+                t!("downloads.loader_forge_optifine_note").to_string(),
+            ))
+        })
         .child(
-            div().flex().flex_row().justify_center().pt(px(16.0)).child(
+            div().flex().flex_row().justify_center().pt(px(12.0)).child(
                 div()
                     .id("dl-start-vanilla-install")
                     .h(px(44.0))
@@ -67,7 +93,19 @@ pub(crate) fn render_install_confirm(
                     .cursor_pointer()
                     .hover(move |s| s.bg(tokens.accent_hover))
                     .on_click(move |_, _, cx| {
-                        download_actions::start_vanilla_install(cx, ver_for_install.clone());
+                        let instance_name = name_input.read(cx).value().to_string();
+                        let current_sel = cx
+                            .global::<AppState>()
+                            .downloads
+                            .read(cx)
+                            .loader_selection
+                            .clone();
+                        loader_actions::start_combined_install(
+                            cx,
+                            ver_for_install.clone(),
+                            instance_name,
+                            current_sel,
+                        );
                     })
                     .child(
                         Icon::new(IconName::Download)
@@ -79,7 +117,11 @@ pub(crate) fn render_install_confirm(
         )
 }
 
-fn render_top_name_card(page: &DownloadsPage, tokens: ThemeTokens) -> impl IntoElement {
+fn render_top_name_card(
+    page: &DownloadsPage,
+    summary_label: Option<String>,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
     div()
         .w_full()
         .px(px(16.0))
@@ -120,52 +162,7 @@ fn render_top_name_card(page: &DownloadsPage, tokens: ThemeTokens) -> impl IntoE
                 .min_w_0()
                 .child(Input::new(&page.instance_name_input)),
         )
-}
-
-fn render_loader_row(
-    id: &'static str,
-    name: &'static str,
-    status_text: &str,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .w_full()
-        .h(px(52.0))
-        .px(px(20.0))
-        .rounded(LayoutTokens::radius_card())
-        .bg(tokens.surface_card)
-        .border_1()
-        .border_color(tokens.border_card)
-        .shadow(tokens.shadow_card())
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(16.0))
-                .child(
-                    div()
-                        .w(px(108.0))
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_secondary)
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(tokens.text_muted)
-                        .child(status_text.to_owned()),
-                ),
-        )
-        .child(
-            Icon::new(IconName::ChevronRight)
-                .size(px(14.0))
-                .text_color(tokens.text_muted.opacity(0.5)),
-        )
+        .when_some(summary_label, |row, label| {
+            row.child(StatusBadge::new(label).tone(Tone::Accent))
+        })
 }
