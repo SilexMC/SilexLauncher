@@ -57,3 +57,10 @@ MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强�
 ## 13. Windows 自定义标题栏严禁将交互控件包在 `WindowControlArea::Drag` 内
 
 在 Windows 平台上，GPUI 会将标注了 `.window_control_area(WindowControlArea::Drag)` 的区域通过 `WM_NCHITTEST` 上报为 `HTCAPTION`。若把该属性直接挂在整个顶栏外层容器上，Windows 会直接把顶栏内所有鼠标点击吞掉转为非客户区拖拽（`WM_NCLBUTTONDOWN`），导致顶栏导航胶囊、日志按钮、账号浮层与窗口控制按钮全部无法触发 `on_click`。必须仅把 `WindowControlArea::Drag` 放在空白拖拽占位块（`flex_1().h_full()`）上，确保所有可点击按钮完全位于 `Drag` 区域之外，且窗口三键直接通过 GPUI `on_click` 响应而非嵌套在 `Drag` 下。
+
+## 14. Windows NTFS 硬链接只读属性、跨卷刷盘与盘符路径穿越
+
+1. **只读硬链接删除与恢复**：Windows NTFS 硬链接共享同一 MFT 记录的 `FILE_ATTRIBUTE_READONLY` 属性。删除实例内指向全局 `blobs/` 的硬链接前需先临时取消只读属性，删除完成后必须立即通过 `unlink_resource(..., Some(blob_path))` 恢复底层 blob 的只读保护；删除整个实例目录前同样需先安全解除全部受管硬链接，避免 `fs::remove_dir_all` 返回 `PermissionDenied`。
+2. **只读句柄 `sync_all()` 报错**：Windows 上 `fs::copy` 会继承只读源文件的只读属性，而对 `File::open`（只读句柄）调用 `sync_all()`（底层 Win32 `FlushFileBuffers`）必然返回 `ERROR_ACCESS_DENIED (os error 5)`。跨卷降级原子复制必须使用 `File::create` 可写句柄配合 `io::copy`、`flush()` 与 `sync_all()` 后再原子重命名。
+3. **盘符路径穿越**：Windows 上 `base.join("C:/...")` 或 `base.join("C:foo")` 会直接忽略 `base` 基准目录，且 `:` 可触发 NTFS Alternate Data Streams（ADS）。所有实例相对路径与单段文件名校验必须使用 `Path::components()` 仅放行 `Component::Normal(_)` 并明确拒绝包含 `:` 的路径。
+4. **Windows GC 外部硬链接限制**：在 `#![forbid(unsafe_code)]` 约束与 Rust 标准库尚未稳定 Windows `number_of_links()` 的前提下，Windows 端 `BlobStore::collect_garbage` 无法查询操作系统级硬链接数，GC 保护完全依赖 `resources/index.db` 的引用记录完整性，执行 GC 前须确保目标实例已完成索引同步。

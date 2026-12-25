@@ -5,7 +5,7 @@ mod transfer;
 mod types;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use silex_core::instance::InstanceManager;
 use silex_core::platform::config::StorageLayout;
@@ -135,6 +135,12 @@ impl ResourceManager {
                     detail: format!("blob not found in store: {sha256}"),
                 })?;
 
+        // 确保 blobs 表存在索引记录，避免硬链接落盘后因外键约束失败残留孤儿文件
+        if self.index.get_blob_by_sha256(sha256)?.is_none() {
+            let hashes = crate::store::blobs::compute_hashes_from_file(&blob_path)?;
+            self.ensure_blob_indexed(&hashes, &blob_path, Path::new(file_name), Some(kind))?;
+        }
+
         let target_path = record.instance_dir.join(subdir).join(file_name);
         let link_mode = link_blob_to_target(&blob_path, &target_path)?;
         let rel_path = format!("{subdir}/{file_name}");
@@ -258,34 +264,61 @@ fn clear_readonly_recursive(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 校验单段安全文件名，防止路径穿越。
+/// 校验单段安全文件名，防止路径穿越、Windows 盘符前缀与 NTFS ADS。
 fn validate_file_name(file_name: &str) -> Result<()> {
     if file_name.is_empty()
-        || file_name == "."
-        || file_name == ".."
         || file_name.contains('/')
         || file_name.contains('\\')
+        || file_name.contains(':')
     {
         return Err(ContentError::InvalidMetadata {
             detail: format!("invalid resource file name: {file_name}"),
         });
     }
-    Ok(())
+    let mut comps = Path::new(file_name).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(ContentError::InvalidMetadata {
+            detail: format!("invalid resource file name: {file_name}"),
+        }),
+    }
 }
 
-/// 规范化实例相对路径并防止路径穿越。
+/// 规范化实例相对路径，严格仅放行 `Component::Normal` 且拦截盘符/绝对路径与 `..`。
 fn normalize_rel_path(rel_path: &str) -> Result<String> {
     let normalized = rel_path.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
-    if trimmed.is_empty()
-        || trimmed.starts_with('/')
-        || trimmed.split('/').any(|seg| seg == ".." || seg.is_empty())
-    {
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains(':') {
         return Err(ContentError::InvalidMetadata {
             detail: format!("invalid instance relative path: {rel_path}"),
         });
     }
-    Ok(trimmed.to_owned())
+
+    let mut segments = Vec::new();
+    for component in Path::new(trimmed).components() {
+        match component {
+            Component::Normal(seg) => {
+                let Some(seg_str) = seg.to_str() else {
+                    return Err(ContentError::InvalidMetadata {
+                        detail: format!("non-utf8 path segment: {rel_path}"),
+                    });
+                };
+                segments.push(seg_str);
+            }
+            _ => {
+                return Err(ContentError::InvalidMetadata {
+                    detail: format!("invalid instance relative path: {rel_path}"),
+                });
+            }
+        }
+    }
+
+    if segments.is_empty() {
+        return Err(ContentError::InvalidMetadata {
+            detail: format!("invalid instance relative path: {rel_path}"),
+        });
+    }
+    Ok(segments.join("/"))
 }
 
 /// 计算目标绝对路径相对于实例根目录的规范 `/` 分隔路径。

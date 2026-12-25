@@ -1,6 +1,6 @@
 # 实现与验证状态看板
 
-本文件实时追踪 `SilexLauncher` v0.1 各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
+本文件实时追踪 `SilexLauncher` 各阶段（v0.1 已归档 / v0.2 进行中）各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
 
 状态图例：`规划中`（仅设计约定） | `已建骨架`（类型/trait/模块已落位且编译通过） | `已实现`（核心运行逻辑完成） | `已验证`（通过自动化测试或端到端联调）
 
@@ -52,3 +52,12 @@
 | 4-Crate 单向 DAG、`silex-core` 4 域收拢与 `silex-content` 建壳 | Workspace / `silex-core` / `silex-content` | 已验证 | 落地 ADR-008：`silex-core` 收拢为 `platform / auth / game / instance` 4 域，建立 `silex-content` 零 `unsafe` 壳 crate，移除全局不隔离策略并验证旧 `config.toml` 平滑升级与方案 A `StorageLayout` 路径解析 |
 | 方案 A 独立实例清单模型与管理器 | `silex-core` / `silex-cli` | 已验证 | 实现 `InstanceManifest`（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD（按最后游玩时间排序、改名不动目录、同名显示名无冲突、损坏清单容错跳过）并接入 `silex-cli instance` |
 | 原版安装器与启动链路方案 A 适配 | `silex-core` | 已验证 | `InstallOptions::for_storage` 将共享资产写入 `shared/{assets,libraries,versions}` 并自动初始化 `instances/<id>/`；`LaunchOptions::for_instance` 与 `spawn_instance_process` 恒定隔离 `--gameDir` / `natives/` 并在退出时自动回写游玩时长与最后游玩时间 |
+
+## v0.2 阶段 B：XMCL 式全局内容寻址资源库与硬链接引擎
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| CAS 全局文件仓库与跨平台硬链接原语 | `silex-content` | 已验证 | `store/{model,blobs,link}.rs` 实现 `resources/blobs/<sha256[0..2]>/<sha256>` 单遍三哈希流式落盘、只读保护与 GC，支持同盘 NTFS/Unix 硬链接、跨卷可写句柄原子降级复制与 `.disabled` 启停 |
+| 6 类本地模组与资源包元数据解析器 | `silex-content` | 已验证 | `store/metadata.rs` 纯 Rust 解析 `fabric.mod.json`、`neoforge.mods.toml`、`mods.toml`、`mcmod.info`、`pack.mcmeta`（自动区分资源包/数据包）与光影包特征，含 2 MiB 读取上限与畸形归档容错回退 |
+| 嵌入式 SQLite 资源索引库（`index.db`） | `silex-content` | 已验证 | `store/index/{mod,schema,refs}.rs` 基于 `rusqlite`（`bundled`，零外部 DLL）实现 WAL 模式、版本化迁移、幂等 upsert、Modrinth 缓存保留、多维检索与 4 线程并发读写测试 |
+| 实例资源自动纳管、秒复制、外部导入与 GC | `silex-content` / `silex-cli` | 已验证 | `store/manager/{mod,sync,transfer,types}.rs` 实现手动拖入自动纳管与原地硬链接去重、启停/移除、全局库复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入、Windows 安全删实例与 GC 闭环，接入 `silex-cli resource` 并通过【防腐体检站 #1】全量审计 |

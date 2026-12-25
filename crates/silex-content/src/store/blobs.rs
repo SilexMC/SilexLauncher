@@ -295,31 +295,9 @@ pub fn compute_hashes_from_bytes(data: &[u8]) -> BlobHashes {
 /// 单遍流式计算本地文件的三合一摘要。
 pub fn compute_hashes_from_file(path: &Path) -> Result<BlobHashes> {
     let mut file = File::open(path).map_err(|source| io_err(path, source))?;
-    let mut sha1 = Sha1::new();
-    let mut sha256 = Sha256::new();
-    let mut sha512 = Sha512::new();
-    let mut buffer = vec![0u8; STREAM_BUFFER_SIZE];
-    let mut size = 0u64;
-
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|source| io_err(path, source))?;
-        if read == 0 {
-            break;
-        }
-        let chunk = &buffer[..read];
-        sha1.update(chunk);
-        sha256.update(chunk);
-        sha512.update(chunk);
-        size += read as u64;
-    }
-
-    Ok(BlobHashes {
-        sha1: encode_lower_hex(&sha1.finalize()),
-        sha256: encode_lower_hex(&sha256.finalize()),
-        sha512: encode_lower_hex(&sha512.finalize()),
-        size,
+    compute_hashes_from_reader(&mut file).map_err(|err| match err {
+        ContentError::Io { source, .. } => io_err(path, source),
+        other => other,
     })
 }
 

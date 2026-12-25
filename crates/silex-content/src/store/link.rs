@@ -1,7 +1,7 @@
 //! 跨平台硬链接原语、只读保护与 `.disabled` 启停切换。
 
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
@@ -125,16 +125,21 @@ pub(crate) fn remove_file_forcing_writable(path: &Path) -> Result<()> {
 }
 
 /// 将源文件通过同目录临时文件原子复制到目标路径。
+///
+/// 使用可写句柄流式写入并调用 `sync_all`，避免 Windows 上 `fs::copy` 继承只读属性后
+/// 对只读句柄调用 `FlushFileBuffers` 触发 `ERROR_ACCESS_DENIED`。
 fn copy_atomically(source_path: &Path, target_path: &Path) -> Result<()> {
     let parent = target_path.parent().unwrap_or_else(|| Path::new("."));
     let temp_path = parent.join(format!(".silex-copy-{}.tmp", Uuid::new_v4()));
 
     let copy_result = (|| -> Result<()> {
-        fs::copy(source_path, &temp_path).map_err(|source| io_err(&temp_path, source))?;
-        let file = fs::File::open(&temp_path).map_err(|source| io_err(&temp_path, source))?;
-        file.sync_all()
+        let mut src = File::open(source_path).map_err(|source| io_err(source_path, source))?;
+        let mut dst = File::create(&temp_path).map_err(|source| io_err(&temp_path, source))?;
+        io::copy(&mut src, &mut dst).map_err(|source| io_err(&temp_path, source))?;
+        dst.flush().map_err(|source| io_err(&temp_path, source))?;
+        dst.sync_all()
             .map_err(|source| io_err(&temp_path, source))?;
-        drop(file);
+        drop(dst);
         fs::rename(&temp_path, target_path).map_err(|source| io_err(target_path, source))?;
         Ok(())
     })();

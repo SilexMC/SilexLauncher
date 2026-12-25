@@ -31,7 +31,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` 分键分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
 | `src/game/minecraft/{mod,manifest,version,rules,maven,libraries,assets,natives}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
 | `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
-| `src/instance/{mod,model,scanner}.rs` | 独立实例清单、扫描、管理与单版本覆写配置 |
+| `src/instance/{mod,model,manifest,manager,scanner}.rs` | 方案 A 独立实例清单（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写与单实例覆写配置 |
 | `tests/{auth,config,instance,java,launch,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
 
 ### `crates/silex-content`（内容生态引擎）
@@ -39,8 +39,11 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖 |
-| `src/error.rs` | 强类型 `ContentError`（透传 `CoreError` 及内容生态专有错误） |
-| `tests/smoke.rs` | 外置冒烟测试（阶段 B–D 将扩展 `store/`、`modrinth/`、`modpack/` 套件） |
+| `src/error.rs` | 强类型 `ContentError`（透传 `CoreError`、I/O、摘要校验、SQLite 索引、元数据与依赖解析错误） |
+| `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
+| `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
+| `src/store/manager/{mod,sync,transfer,types}.rs` | `ResourceManager`：实例资源扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
+| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager}.rs` | 外置集成测试套件（覆盖 CAS 去重、硬链接、6 类元数据、SQLite 并发 WAL、自动纳管、秒复制、外部导入、路径安全与 GC） |
 
 ### `crates/silex-app`
 
@@ -64,7 +67,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize,download,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download list/install` 原版清单与下载安装调试、`auth/` 账号认证调试、`java` Java 探测与匹配调试、`launch` 启动参数预览与子进程托管调试） |
+| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

@@ -215,13 +215,19 @@ fn copy_exclusive_content(
 
     for entry in entries {
         let entry = entry.map_err(|source| io_err(source_dir, source))?;
+        let file_type = entry
+            .file_type()
+            .map_err(|source| io_err(&entry.path(), source))?;
+        if file_type.is_symlink() {
+            continue;
+        }
         let src_path = entry.path();
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
         let lower = name.to_ascii_lowercase();
 
-        if src_path.is_dir() {
+        if file_type.is_dir() {
             if SKIPPED_TOP_DIRS.contains(&lower.as_str()) {
                 continue;
             }
@@ -229,7 +235,7 @@ fn copy_exclusive_content(
                 continue;
             }
             copied_files += copy_dir_recursive(&src_path, &target_dir.join(&name))?;
-        } else if src_path.is_file() {
+        } else if file_type.is_file() {
             if SKIPPED_TOP_FILES.contains(&name.as_str())
                 || name.starts_with(".silex-")
                 || name.ends_with(".tmp")

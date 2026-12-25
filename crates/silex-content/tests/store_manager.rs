@@ -351,3 +351,40 @@ fn import_external_minecraft_and_gc_closure() {
     assert!(gc_after.freed_bytes > 0);
     assert!(mgr.index().list_orphan_blobs().expect("orphans").is_empty());
 }
+
+#[test]
+fn rejects_windows_drive_and_traversal_paths() {
+    let root = TempDirGuard::new("mgr-sec");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+    mgr.instances()
+        .create(CreateInstanceRequest::new("Sec", "1.21.4").with_custom_id("sec"))
+        .expect("create sec");
+
+    let stored = mgr.blobs().put_bytes(b"hello-sec").expect("put blob");
+
+    for bad_rel in [
+        "C:/Windows/System32/cmd.exe",
+        "C:evil.jar",
+        "../outside.jar",
+        "mods/../../outside.jar",
+        "mods/foo.jar:ads",
+    ] {
+        assert!(
+            mgr.remove_resource("sec", bad_rel).is_err(),
+            "expected error for relative path: {bad_rel}"
+        );
+    }
+
+    for bad_name in [
+        "C:evil.jar",
+        "../evil.jar",
+        "sub/evil.jar",
+        "mod.jar:stream",
+    ] {
+        assert!(
+            mgr.install_from_blob("sec", &stored.hashes.sha256, bad_name, ResourceKind::Mod)
+                .is_err(),
+            "expected error for file name: {bad_name}"
+        );
+    }
+}

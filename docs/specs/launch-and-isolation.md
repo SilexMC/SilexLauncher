@@ -1,13 +1,18 @@
 # 版本隔离、Java 探测与启动脱敏规范
 
-## 版本隔离策略（`IsolationPolicy`）
+## 方案 A 存储布局与完全隔离策略（v0.2）
 
-公共大体积资产始终在 `.minecraft` 根目录下全局共享，避免重复占用磁盘；运行时工作目录（`--gameDir`）按三级策略解析：
+自 v0.2（ADR-008）起，启动器全面采用**方案 A（独立实例仓 + XMCL 式全局内容寻址资源库）**并彻底移除“全局不隔离”模式（旧版 `config.toml` 中残留的 `isolation_policy` 字段反序列化时静默忽略，平滑升级）：
 
-- **`Isolated`（全局默认）**：每个版本使用 `<mc_root>/versions/<version_id>/` 作为 `--gameDir`，独立存放 `saves`、`mods`、`config`、`resourcepacks`、`shaderpacks`、`options.txt`、`logs`。
-- **`Shared`（全局不隔离）**：直接使用 `<mc_root>` 作为 `--gameDir`。
-- **单版本覆写（`silex-instance.toml`）**：版本目录内的轻量化实例元数据支持独立覆写全局隔离策略、Java 路径、内存上下限、窗口分辨率与自定义 JVM 参数；写入采用临时文件 + `sync_all` + 原子替换，读取解析时按“单版本覆写优先、未设置项回退全局默认内存/分辨率配置”的规则合并。
-- **既有目录兼容**：不改动标准 `.minecraft` 目录结构，可直接导入 PCL2 / HMCL 已有游戏目录，并对损坏或不完整的版本目录具备容错跳过能力。
+- **全局共享底座（`<silex_root>/shared/`）**：集中存放标准 Mojang 只读共享资产（`assets/`、`libraries/`、`versions/` 与预留 `runtimes/`），同 MC 版本多实例天然零重复占用。
+- **全局内容寻址资源库（`<silex_root>/resources/`）**：
+  - `blobs/<sha256[0..2]>/<sha256>`：按 SHA-256 分桶存放模组、资源包、光影包与数据包原始文件，写入采用临时文件 + `sync_all` + 原子重命名 + 只读属性保护；
+  - `index.db`：嵌入式 SQLite（`rusqlite` bundled，WAL 模式）持久化三哈希、本地归档元数据、Modrinth 缓存与实例引用关系。
+- **独立实例仓（`<silex_root>/instances/<instance_id>/`）**：
+  - 所有 Silex 实例的 `--gameDir` 恒定指向 `instances/<instance_id>/`，`natives/` 恒定解压至 `instances/<instance_id>/natives/`；
+  - 每个实例以稳定目录 ID 标识，实例元数据原子持久化于 `instance.toml`（显示名、MC 版本、`LoaderSpec`、图标、创建时间、最后游玩时间、累计游玩秒数与单实例覆写设置），修改显示名不动目录；
+  - `mods/`、`resourcepacks/`、`shaderpacks/` 优先通过同盘 NTFS / Unix 硬链接挂载全局 `blobs/`（跨卷自动降级为可写句柄原子复制），`saves/`、`config/`、`logs/`、`options.txt` 由实例独占；
+  - 历史 PCL / HMCL / 原版 `.minecraft` 目录通过 `ResourceManager::import_external_instance` 一次性迁移导入（独占配置复制 + 资源自动纳管去重）。
 
 ## Java 自动探测与匹配
 
