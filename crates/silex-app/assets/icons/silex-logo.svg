@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Hexagon Lightning Logo</title>
+  <defs>
+    <!-- Outer regular hexagon clip (center 256, 256; width 281; R = 162.24) -->
+    <clipPath id="hex-clip">
+      <polygon points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
+    </clipPath>
+
+    <!-- Lightning bolt negative-space cutout (180° rotationally symmetric around 256, 256) -->
+    <mask id="bolt-mask">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF" />
+      <polygon fill="#000000" points="333.9,83.9 260.4,239 317.1,239 178.1,428.1 251.6,273 194.9,273" />
+    </mask>
+  </defs>
+
+  <!-- White hexagon backing so the lightning bolt cutout renders white on dark surfaces -->
+  <polygon fill="#FFFFFF" points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
+
+  <!-- Logo group with hexagon clip and transparent lightning bolt cutout -->
+  <g clip-path="url(#hex-clip)" mask="url(#bolt-mask)">
+    <!-- Base dark navy hexagon (forms the dark outer bevels and chevron notches) -->
+    <polygon fill="#1E283A" points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
+
+    <!-- Upper-left bevel facet -->
+    <polygon fill="#526075" points="256,93.76 115.5,174.88 180,210.5" />
+
+    <!-- Center vertical body (top -> inner-left -> bottom -> inner-right) -->
+    <polygon fill="#445066" points="256,93.76 180,210.5 180,301.5 256,418.24 332,301.5 332,210.5" />
+
+    <!-- Top-left highlight triangle (clipped to the top -> inner-right dark bevel edge) -->
+    <polygon fill="#748299" points="256,93.76 180,210.5 292,143.3" />
+
+    <!-- Top-right dark bevel triangle (drawn over highlight so the O0 -> I1 edge is razor-sharp) -->
+    <polygon fill="#1E283A" points="256,93.76 396.5,174.88 332,210.5" />
+
+    <!-- Left mid-slate chevron wing -->
+    <polygon fill="#445066" points="115.5,174.88 180,210.5 180,301.5 115.5,337.12 158,256" />
+
+    <!-- Right mid-slate chevron wing -->
+    <polygon fill="#445066" points="396.5,174.88 332,210.5 332,301.5 396.5,337.12 354,256" />
+
+    <!-- Upper-left electric blue facet -->
+    <polygon fill="#3A7DF2" points="180,210.5 292,143.3 194.9,273 180,301.5" />
+
+    <!-- Lower-right electric blue facet (180° symmetric) -->
+    <polygon fill="#3A7DF2" points="332,301.5 220,368.7 317.1,239 332,210.5" />
+  </g>
+</svg>

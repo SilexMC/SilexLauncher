@@ -46,6 +46,7 @@ pub(super) fn render_loader_card(
     let effective_expanded = is_expanded && !is_unavailable;
     let expand_progress = accordion_progress(loader_anim_id(kind), effective_expanded, window, cx);
     let show_drawer = effective_expanded || expand_progress > 0.01;
+    let card_group = loader_group_id(kind);
 
     let mut header = div()
         .id(row_id)
@@ -60,7 +61,7 @@ pub(super) fn render_loader_card(
         .justify_between()
         .when(!is_unavailable, |el| {
             el.cursor_pointer()
-                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(move |_, _, cx| {
                     let dl = cx.global::<AppState>().downloads.clone();
                     let mut should_fetch = false;
@@ -92,8 +93,13 @@ pub(super) fn render_loader_card(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(if is_unavailable {
                             tokens.text_muted
+                        } else if effective_expanded {
+                            tokens.accent
                         } else {
                             tokens.text_strong
+                        })
+                        .when(!is_unavailable, |el| {
+                            el.group_hover(card_group, move |s| s.text_color(tokens.accent))
                         })
                         .child(name),
                 )
@@ -109,29 +115,37 @@ pub(super) fn render_loader_card(
 
     if !is_unavailable {
         header = header.child(
-            Icon::new(if effective_expanded {
-                IconName::ChevronUp
-            } else {
-                IconName::ChevronRight
-            })
-            .size(px(15.0))
-            .text_color(if effective_expanded {
-                tokens.text_primary
-            } else {
-                tokens.text_muted
-            }),
+            div()
+                .text_color(if effective_expanded {
+                    tokens.accent
+                } else {
+                    tokens.text_muted
+                })
+                .group_hover(card_group, move |s| s.text_color(tokens.accent))
+                .child(
+                    Icon::new(if effective_expanded {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(15.0)),
+                ),
         );
     }
 
     div()
+        .group(card_group)
         .w_full()
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
         .border_color(if effective_expanded || selected.is_some() {
-            tokens.border_strong
+            tokens.accent.opacity(0.45)
         } else {
             tokens.border_card
+        })
+        .when(!is_unavailable, |el| {
+            el.hover(move |s| s.border_color(tokens.accent.opacity(0.55)))
         })
         .shadow(tokens.shadow_card())
         .overflow_hidden()
@@ -266,6 +280,16 @@ const fn loader_anim_id(kind: LoaderKind) -> &'static str {
         LoaderKind::Fabric => "dl-loader-anim-fabric",
         LoaderKind::OptiFine => "dl-loader-anim-optifine",
         LoaderKind::Vanilla => "dl-loader-anim-vanilla",
+    }
+}
+
+const fn loader_group_id(kind: LoaderKind) -> &'static str {
+    match kind {
+        LoaderKind::Forge => "dl-loader-group-forge",
+        LoaderKind::NeoForge => "dl-loader-group-neoforge",
+        LoaderKind::Fabric => "dl-loader-group-fabric",
+        LoaderKind::OptiFine => "dl-loader-group-optifine",
+        LoaderKind::Vanilla => "dl-loader-group-vanilla",
     }
 }
 

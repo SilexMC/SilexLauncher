@@ -1,4 +1,4 @@
-//! 四大 Mod Loader 展开抽屉视图（PCL CE 无缝列表风 + `assets/` SVG 图标 + 稳定/测试分组 + 滚动条）。
+//! 四大 Mod Loader 展开抽屉视图（PCL CE 无缝列表风 + `assets/` 图标 + 稳定/测试分组 + 滚动条）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -275,13 +275,22 @@ fn render_version_item(
         } else {
             gpui_kit::transparent_black()
         })
+        .border_1()
+        .border_color(if is_selected {
+            tokens.accent.opacity(0.45)
+        } else {
+            gpui_kit::transparent_black()
+        })
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
         .gap(px(12.0))
         .cursor_pointer()
-        .hover(move |s| s.bg(tokens.surface_item_hover))
+        .hover(move |s| {
+            s.bg(tokens.surface_item_hover)
+                .border_color(tokens.border_subtle)
+        })
         .on_click(move |_, _, cx| {
             let dl = cx.global::<AppState>().downloads.clone();
             dl.update(cx, |s, cx| {

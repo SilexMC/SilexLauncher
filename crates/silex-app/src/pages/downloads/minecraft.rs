@@ -237,7 +237,17 @@ fn render_accordion_card(
     };
     let max_body_h = (entries.len().min(MAX_GROUP_ROWS) as f32 * 56.0).min(2400.0);
 
+    let card_group: &'static str = match group {
+        ManifestGroup::Release => "dl-acc-release-group",
+        ManifestGroup::Snapshot => "dl-acc-snapshot-group",
+        ManifestGroup::Old => "dl-acc-old-group",
+        ManifestGroup::AprilFools => "dl-acc-april-fools-group",
+    };
+
     card_shell(tokens)
+        .group(card_group)
+        .hover(move |s| s.border_color(tokens.accent.opacity(0.50)))
+        .when(open, |el| el.border_color(tokens.accent.opacity(0.40)))
         .child(
             div()
                 .id(prefix)
@@ -251,7 +261,7 @@ fn render_accordion_card(
                 .items_center()
                 .justify_between()
                 .cursor_pointer()
-                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let slot = match group {
                         ManifestGroup::Release => &mut this.accordions.release,
@@ -266,14 +276,24 @@ fn render_accordion_card(
                     div()
                         .text_size(px(14.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
+                        .text_color(if open {
+                            tokens.accent
+                        } else {
+                            tokens.text_strong
+                        })
+                        .group_hover(card_group, move |s| s.text_color(tokens.accent))
                         .child(title),
                 )
-                .child(Icon::new(chevron).size(px(15.0)).text_color(if open {
-                    tokens.text_primary
-                } else {
-                    tokens.text_muted
-                })),
+                .child(
+                    div()
+                        .text_color(if open {
+                            tokens.accent
+                        } else {
+                            tokens.text_muted
+                        })
+                        .group_hover(card_group, move |s| s.text_color(tokens.accent))
+                        .child(Icon::new(chevron).size(px(15.0))),
+                ),
         )
         .when(show_body, |card| {
             card.child(

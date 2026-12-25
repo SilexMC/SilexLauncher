@@ -1,21 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- 左耳 -->
-  <polygon points="5,13 7,3 14,9" fill="#D96B27"/>
-  <polygon points="7,11 8,5.5 12,9" fill="#1F2937"/>
-  <!-- 右耳 -->
-  <polygon points="27,13 25,3 18,9" fill="#D96B27"/>
-  <polygon points="25,11 24,5.5 20,9" fill="#1F2937"/>
-  <!-- 头部主轮廓 -->
-  <path d="M6,12 C6,9.5 10,8 16,8 C22,8 26,9.5 26,12 L27,19 C27,24.5 21,28 16,28 C11,28 5,24.5 5,19 Z" fill="#D96B27"/>
-  <!-- 额头亮橙高光 -->
-  <path d="M10,9.5 C12,8.8 14,8.5 16,8.5 C18,8.5 20,8.8 22,9.5 L20,16 L12,16 Z" fill="#EA8A3E"/>
-  <!-- 白色脸颊 -->
-  <path d="M5,18.5 C7.5,17 11,17.5 14,20.5 L16,22.5 L18,20.5 C21,17.5 24.5,17 27,18.5 C27,24 21,28 16,28 C11,28 5,24 5,18.5 Z" fill="#F1F5F9"/>
-  <!-- 眼睛 -->
-  <rect x="9.5" y="15" width="3" height="3.2" rx="1" fill="#0F172A"/>
-  <rect x="19.5" y="15" width="3" height="3.2" rx="1" fill="#0F172A"/>
-  <circle cx="10.4" cy="15.8" r="0.7" fill="#FFFFFF"/>
-  <circle cx="20.4" cy="15.8" r="0.7" fill="#FFFFFF"/>
-  <!-- 鼻尖 -->
-  <path d="M13.2,21.2 Q16,20.2 18.8,21.2 Q17.6,24 16,24 Q14.4,24 13.2,21.2 Z" fill="#1E293B"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 13" width="64" height="64" shape-rendering="crispEdges">
+  <rect x="3.5" y="0" width="2" height="1" fill="#66534D"/>
+  <rect x="7.5" y="0" width="2" height="1" fill="#66534D"/>
+  <rect x="2.5" y="1" width="1" height="1" fill="#66534D"/>
+  <rect x="3.5" y="1" width="1" height="1" fill="#8D7168"/>
+  <rect x="4.5" y="1" width="1" height="1" fill="#66534D"/>
+  <rect x="7.5" y="1" width="1" height="1" fill="#66534D"/>
+  <rect x="8.5" y="1" width="1" height="1" fill="#8D7168"/>
+  <rect x="9.5" y="1" width="1" height="1" fill="#66534D"/>
+  <rect x="1.5" y="2" width="1" height="1" fill="#66534D"/>
+  <rect x="2.5" y="2" width="1" height="1" fill="#8D7168"/>
+  <rect x="3.5" y="2" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="4.5" y="2" width="1" height="1" fill="#66534D"/>
+  <rect x="5.5" y="2" width="2" height="1" fill="#A44E37"/>
+  <rect x="7.5" y="2" width="1" height="1" fill="#66534D"/>
+  <rect x="8.5" y="2" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="9.5" y="2" width="1" height="1" fill="#8D7168"/>
+  <rect x="10.5" y="2" width="1" height="1" fill="#66534D"/>
+  <rect x="1.5" y="3" width="1" height="1" fill="#A44E37"/>
+  <rect x="2.5" y="3" width="1" height="1" fill="#66534D"/>
+  <rect x="3.5" y="3" width="1" height="1" fill="#C7A3B9"/>
+  <rect x="4.5" y="3" width="1" height="1" fill="#A44E37"/>
+  <rect x="5.5" y="3" width="2" height="1" fill="#BF6134"/>
+  <rect x="7.5" y="3" width="1" height="1" fill="#A44E37"/>
+  <rect x="8.5" y="3" width="1" height="1" fill="#C7A3B9"/>
+  <rect x="9.5" y="3" width="1" height="1" fill="#66534D"/>
+  <rect x="10.5" y="3" width="1" height="1" fill="#A44E37"/>
+  <rect x="1.5" y="4" width="1" height="1" fill="#A44E37"/>
+  <rect x="2.5" y="4" width="2" height="1" fill="#BF6134"/>
+  <rect x="4.5" y="4" width="1" height="1" fill="#D7742F"/>
+  <rect x="5.5" y="4" width="2" height="1" fill="#E68C37"/>
+  <rect x="7.5" y="4" width="1" height="1" fill="#D7742F"/>
+  <rect x="8.5" y="4" width="2" height="1" fill="#BF6134"/>
+  <rect x="10.5" y="4" width="1" height="1" fill="#A44E37"/>
+  <rect x="1.5" y="5" width="1" height="1" fill="#BF6134"/>
+  <rect x="2.5" y="5" width="3" height="1" fill="#D7742F"/>
+  <rect x="5.5" y="5" width="2" height="1" fill="#E68C37"/>
+  <rect x="7.5" y="5" width="3" height="1" fill="#D7742F"/>
+  <rect x="10.5" y="5" width="1" height="1" fill="#BF6134"/>
+  <rect x="0.5" y="6" width="1" height="1" fill="#BF6134"/>
+  <rect x="1.5" y="6" width="1" height="1" fill="#D7742F"/>
+  <rect x="2.5" y="6" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="3.5" y="6" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="4.5" y="6" width="1" height="1" fill="#D7742F"/>
+  <rect x="5.5" y="6" width="1" height="1" fill="#E68C37"/>
+  <rect x="6.5" y="6" width="2" height="1" fill="#D7742F"/>
+  <rect x="8.5" y="6" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="9.5" y="6" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="10.5" y="6" width="1" height="1" fill="#D7742F"/>
+  <rect x="11.5" y="6" width="1" height="1" fill="#BF6134"/>
+  <rect x="1.5" y="7" width="1" height="1" fill="#BF6134"/>
+  <rect x="2.5" y="7" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="3.5" y="7" width="1" height="1" fill="#262A33"/>
+  <rect x="4.5" y="7" width="4" height="1" fill="#D7742F"/>
+  <rect x="8.5" y="7" width="1" height="1" fill="#262A33"/>
+  <rect x="9.5" y="7" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="10.5" y="7" width="1" height="1" fill="#BF6134"/>
+  <rect x="0.5" y="8" width="1" height="1" fill="#A44E37"/>
+  <rect x="1.5" y="8" width="1" height="1" fill="#D7742F"/>
+  <rect x="2.5" y="8" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="3.5" y="8" width="1" height="1" fill="#13151A"/>
+  <rect x="4.5" y="8" width="1" height="1" fill="#D7742F"/>
+  <rect x="5.5" y="8" width="2" height="1" fill="#BF6134"/>
+  <rect x="7.5" y="8" width="1" height="1" fill="#D7742F"/>
+  <rect x="8.5" y="8" width="1" height="1" fill="#13151A"/>
+  <rect x="9.5" y="8" width="1" height="1" fill="#E7D9D3"/>
+  <rect x="10.5" y="8" width="1" height="1" fill="#D7742F"/>
+  <rect x="11.5" y="8" width="1" height="1" fill="#A44E37"/>
+  <rect x="1.5" y="9" width="1" height="1" fill="#A44E37"/>
+  <rect x="2.5" y="9" width="8" height="1" fill="#D7742F"/>
+  <rect x="10.5" y="9" width="1" height="1" fill="#A44E37"/>
+  <rect x="1.5" y="10" width="1" height="1" fill="#A44E37"/>
+  <rect x="2.5" y="10" width="2" height="1" fill="#BF6134"/>
+  <rect x="4.5" y="10" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="5.5" y="10" width="2" height="1" fill="#13151A"/>
+  <rect x="7.5" y="10" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="8.5" y="10" width="2" height="1" fill="#BF6134"/>
+  <rect x="10.5" y="10" width="1" height="1" fill="#A44E37"/>
+  <rect x="2.5" y="11" width="2" height="1" fill="#A44E37"/>
+  <rect x="4.5" y="11" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="5.5" y="11" width="2" height="1" fill="#E7D9D3"/>
+  <rect x="7.5" y="11" width="1" height="1" fill="#F9F4F4"/>
+  <rect x="8.5" y="11" width="2" height="1" fill="#A44E37"/>
+  <rect x="4.5" y="12" width="4" height="1" fill="#A44E37"/>
 </svg>

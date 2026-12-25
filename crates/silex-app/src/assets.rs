@@ -1,14 +1,13 @@
 //! 应用运行时图标与矢量资产源（`SilexAssets`）。
 //!
-//! 组合内嵌的 `assets/` 静态 SVG（原创燧石徽标与四大 Mod Loader 图标）及
+//! 组合内嵌的 `assets/` 静态资源（启动器徽标与四大 Mod Loader 图标）及
 //! `gpui_kit::assets::AllAssets` 全量图标库，避免精简资产包缺失 Lucide 图标报错。
 
 use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-/// 原创 Silex 燧石晶体徽标资源路径（使用 `currentColor` 以便跟随主题着色）。
-#[allow(dead_code)]
+/// Silex 启动器徽标资源路径（对应 `crates/silex-app/assets/icons/silex-logo.svg`）。
 pub(crate) const SILEX_LOGO_PATH: &str = "icons/silex-logo.svg";
 
 /// Fabric 加载器图标资源路径（对应 `crates/silex-app/assets/icons/loader-fabric.svg`）。
@@ -20,11 +19,11 @@ pub(crate) const LOADER_FORGE_PATH: &str = "icons/loader-forge.svg";
 /// OptiFine 加载器图标资源路径（对应 `crates/silex-app/assets/icons/loader-optifine.svg`）。
 pub(crate) const LOADER_OPTIFINE_PATH: &str = "icons/loader-optifine.svg";
 
-/// 原创 20x20 燧石晶体 SVG（1:1 复刻冻结原型 `DesignPrototype/src/components/topHeader.ts`）。
-const SILEX_LOGO_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2L20 7.5L17 19.5L12 22L7 19.5L4 7.5L12 2Z" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.16"/><path d="M12 2V22M4 7.5L12 12L20 7.5" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.8"/></svg>"#;
-
 const CUSTOM_ASSETS: &[(&str, &[u8])] = &[
-    (SILEX_LOGO_PATH, SILEX_LOGO_SVG),
+    (
+        SILEX_LOGO_PATH,
+        include_bytes!("../assets/icons/silex-logo.svg"),
+    ),
     (
         LOADER_FABRIC_PATH,
         include_bytes!("../assets/icons/loader-fabric.svg"),

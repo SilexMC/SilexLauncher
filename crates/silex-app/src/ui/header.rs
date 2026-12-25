@@ -87,10 +87,9 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
             AppState::set_route(cx, NavRoute::Home);
         })
         .child(
-            gpui_kit::svg()
-                .path(crate::assets::SILEX_LOGO_PATH)
-                .size(px(20.0))
-                .text_color(tokens.accent),
+            gpui_kit::img(crate::assets::SILEX_LOGO_PATH)
+                .size(px(30.0))
+                .flex_shrink_0(),
         )
         .child(
             div()
