@@ -8,9 +8,13 @@ use std::path::Path;
 use crate::error::Result;
 use crate::store::blobs::compute_hashes_from_file;
 use crate::store::link::{is_disabled_path, link_blob_to_target};
-use crate::store::manager::{MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err};
+use crate::store::manager::{
+    MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err, normalize_rel_path,
+};
 use crate::store::metadata::parse_metadata_from_path;
-use crate::store::model::{BlobHashes, IndexedBlob, InstanceResourceRef, LinkMode, ResourceKind};
+use crate::store::model::{
+    BlobHashes, IndexedBlob, InstanceResourceRef, LinkMode, ResourceKind, StoredBlob,
+};
 
 impl ResourceManager {
     /// 扫描指定实例的 `mods/`、`resourcepacks/`、`shaderpacks/` 并执行 XMCL 式自动纳管。
@@ -137,6 +141,65 @@ impl ResourceManager {
             report.copied_fallback += 1;
         }
         Ok(())
+    }
+
+    /// 确保已落盘的 blob 解析元数据写入 `index.db`，并可选写入 Modrinth 项目/版本映射缓存。
+    pub fn register_stored_blob(
+        &self,
+        stored: &StoredBlob,
+        display_name_hint: &Path,
+        hint_kind: Option<ResourceKind>,
+        modrinth: Option<(&str, &str)>,
+    ) -> Result<IndexedBlob> {
+        let mut indexed =
+            self.ensure_blob_indexed(&stored.hashes, &stored.path, display_name_hint, hint_kind)?;
+        if let Some((project_id, version_id)) = modrinth {
+            self.index.update_modrinth_cache(
+                &stored.hashes.sha256,
+                Some(project_id),
+                Some(version_id),
+            )?;
+            if let Some(refreshed) = self.index.get_blob_by_sha256(&stored.hashes.sha256)? {
+                indexed = refreshed;
+            }
+        }
+        Ok(indexed)
+    }
+
+    /// 将仓库内指定 SHA-256 的 blob 硬链接挂载至实例内的任意合法相对路径（如 `mods/a.jar` 或 `saves/<world>/datapacks/b.zip`）。
+    pub fn link_blob_to_relative_path(
+        &self,
+        instance_id: &str,
+        sha256: &str,
+        relative_path: &str,
+        kind: ResourceKind,
+    ) -> Result<InstanceResourceRef> {
+        let record = self.instances.get(instance_id)?;
+        let normalized_rel = normalize_rel_path(relative_path)?;
+        let blob_path = self.blobs.get_path(sha256)?.ok_or_else(|| {
+            crate::error::ContentError::InvalidMetadata {
+                detail: format!("blob not found in store: {sha256}"),
+            }
+        })?;
+
+        if self.index.get_blob_by_sha256(sha256)?.is_none() {
+            let hashes = compute_hashes_from_file(&blob_path)?;
+            self.ensure_blob_indexed(&hashes, &blob_path, Path::new(&normalized_rel), Some(kind))?;
+        }
+
+        let target_path = record.instance_dir.join(&normalized_rel);
+        let link_mode = link_blob_to_target(&blob_path, &target_path)?;
+        let entry = InstanceResourceRef {
+            instance_id: instance_id.to_owned(),
+            relative_path: normalized_rel,
+            blob_sha256: sha256.trim().to_ascii_lowercase(),
+            kind,
+            enabled: !is_disabled_path(&target_path),
+            link_mode,
+            updated_at: 0,
+        };
+        self.index.upsert_instance_resource(&entry)?;
+        Ok(entry)
     }
 
     /// 确保指定 blob 已在 `index.db` 中建立元数据索引（若已存在则直接复用）。

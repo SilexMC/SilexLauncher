@@ -1,0 +1,168 @@
+//! 流式远程文件下载与 SHA-512 / SHA-1 / 字节大小联合校验辅助模块。
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use sha1::{Digest as _, Sha1};
+use sha2::Sha512;
+use silex_core::CoreError;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::error::{ContentError, Result};
+use crate::store::link::remove_file_forcing_writable;
+
+/// 单文件下载的预期完整性约束。
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ExpectedDownload<'a> {
+    /// 可选预期小写十六进制 SHA-512。
+    pub(crate) sha512: Option<&'a str>,
+    /// 可选预期小写十六进制 SHA-1。
+    pub(crate) sha1: Option<&'a str>,
+    /// 可选预期文件字节数。
+    pub(crate) size: Option<u64>,
+}
+
+/// 将远程 URL 流式下载至临时目录并同步校验哈希与字节大小。
+///
+/// 失败或取消时会自动清理 `.part` 临时文件。
+pub(crate) async fn download_url_to_temp_verified(
+    client: &reqwest::Client,
+    url: &str,
+    temp_dir: &Path,
+    expected: ExpectedDownload<'_>,
+    cancel: &CancellationToken,
+) -> Result<PathBuf> {
+    if cancel.is_cancelled() {
+        return Err(ContentError::Core(CoreError::Cancelled));
+    }
+    let parsed_url = url::Url::parse(url).map_err(|err| ContentError::ModrinthApi {
+        status: None,
+        url: url.to_owned(),
+        detail: format!("invalid download url: {err}"),
+    })?;
+    if !matches!(parsed_url.scheme(), "http" | "https") {
+        return Err(ContentError::ModrinthApi {
+            status: None,
+            url: url.to_owned(),
+            detail: format!("unsupported download url scheme '{}'", parsed_url.scheme()),
+        });
+    }
+
+    std::fs::create_dir_all(temp_dir).map_err(|source| ContentError::Io {
+        path: temp_dir.to_path_buf(),
+        source,
+    })?;
+    let temp_path = temp_dir.join(format!("{}.part", Uuid::new_v4()));
+
+    let outcome = stream_and_verify(client, parsed_url, &temp_path, expected, cancel).await;
+    if outcome.is_err() {
+        let _ = remove_file_forcing_writable(&temp_path);
+    }
+    outcome.map(|()| temp_path)
+}
+
+async fn stream_and_verify(
+    client: &reqwest::Client,
+    url: url::Url,
+    temp_path: &Path,
+    expected: ExpectedDownload<'_>,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let mut response = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
+        resp = client.get(url.clone()).send() => resp.map_err(|err| ContentError::ModrinthApi {
+            status: err.status().map(|s| s.as_u16()),
+            url: url.to_string(),
+            detail: err.to_string(),
+        })?,
+    };
+
+    if !response.status().is_success() {
+        return Err(ContentError::ModrinthApi {
+            status: Some(response.status().as_u16()),
+            url: url.to_string(),
+            detail: format!("download failed with status {}", response.status()),
+        });
+    }
+
+    let mut out = std::fs::File::create(temp_path).map_err(|source| ContentError::Io {
+        path: temp_path.to_path_buf(),
+        source,
+    })?;
+    let mut sha1 = Sha1::new();
+    let mut sha512 = Sha512::new();
+    let mut written = 0u64;
+
+    loop {
+        let chunk = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
+            next = response.chunk() => next.map_err(|err| ContentError::ModrinthApi {
+                status: err.status().map(|s| s.as_u16()),
+                url: url.to_string(),
+                detail: err.to_string(),
+            })?,
+        };
+        let Some(bytes) = chunk else {
+            break;
+        };
+        out.write_all(&bytes).map_err(|source| ContentError::Io {
+            path: temp_path.to_path_buf(),
+            source,
+        })?;
+        sha1.update(&bytes);
+        sha512.update(&bytes);
+        written = written.saturating_add(bytes.len() as u64);
+    }
+    out.flush().map_err(|source| ContentError::Io {
+        path: temp_path.to_path_buf(),
+        source,
+    })?;
+    out.sync_all().map_err(|source| ContentError::Io {
+        path: temp_path.to_path_buf(),
+        source,
+    })?;
+
+    if let Some(exp) = expected.sha512 {
+        let actual = encode_lower_hex(&sha512.finalize());
+        if !actual.eq_ignore_ascii_case(exp) {
+            return Err(ContentError::Core(CoreError::HashMismatch {
+                path: temp_path.to_path_buf(),
+                expected: exp.to_ascii_lowercase(),
+                actual,
+            }));
+        }
+    }
+
+    if let Some(exp) = expected.sha1 {
+        let actual = encode_lower_hex(&sha1.finalize());
+        if !actual.eq_ignore_ascii_case(exp) {
+            return Err(ContentError::Core(CoreError::HashMismatch {
+                path: temp_path.to_path_buf(),
+                expected: exp.to_ascii_lowercase(),
+                actual,
+            }));
+        }
+    }
+
+    if let Some(exp_size) = expected.size
+        && written != exp_size
+    {
+        return Err(ContentError::InvalidMetadata {
+            detail: format!("downloaded size mismatch: expected {exp_size}, actual {written}"),
+        });
+    }
+
+    Ok(())
+}
+
+fn encode_lower_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}

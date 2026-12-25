@@ -1,9 +1,15 @@
 //! Modrinth v2 社区生态客户端与强类型数据模型。
 
 pub mod client;
+pub mod installer;
 pub mod model;
 
 pub use client::{DEFAULT_MODRINTH_API_BASE, ModrinthClient, ModrinthClientConfig};
+pub use installer::{
+    BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
+    ModrinthInstallOptions, ModrinthInstallReport, ModrinthInstaller, ResourceUpdateCandidate,
+    UpdatedResourceItem,
+};
 pub use model::{
     DependencyType, FileHashes, HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery,
     ProjectDetail, ProjectGalleryImage, ProjectType, ProjectVersion, SearchHit, SearchQuery,

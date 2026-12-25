@@ -4,3 +4,5 @@
 
 #[path = "modrinth/client.rs"]
 mod client;
+#[path = "modrinth/installer.rs"]
+mod installer;

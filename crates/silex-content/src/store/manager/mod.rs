@@ -264,12 +264,13 @@ fn clear_readonly_recursive(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 校验单段安全文件名，防止路径穿越、Windows 盘符前缀与 NTFS ADS。
-fn validate_file_name(file_name: &str) -> Result<()> {
+/// 校验单段安全文件名，防止路径穿越、Windows 盘符前缀、控制字符与 NTFS ADS。
+pub(crate) fn validate_file_name(file_name: &str) -> Result<()> {
     if file_name.is_empty()
         || file_name.contains('/')
         || file_name.contains('\\')
         || file_name.contains(':')
+        || file_name.chars().any(char::is_control)
     {
         return Err(ContentError::InvalidMetadata {
             detail: format!("invalid resource file name: {file_name}"),
@@ -284,11 +285,15 @@ fn validate_file_name(file_name: &str) -> Result<()> {
     }
 }
 
-/// 规范化实例相对路径，严格仅放行 `Component::Normal` 且拦截盘符/绝对路径与 `..`。
-fn normalize_rel_path(rel_path: &str) -> Result<String> {
+/// 规范化实例相对路径，严格仅放行 `Component::Normal` 且拦截盘符/绝对路径、控制字符与 `..`。
+pub(crate) fn normalize_rel_path(rel_path: &str) -> Result<String> {
     let normalized = rel_path.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
-    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains(':') {
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.contains(':')
+        || trimmed.chars().any(char::is_control)
+    {
         return Err(ContentError::InvalidMetadata {
             detail: format!("invalid instance relative path: {rel_path}"),
         });
