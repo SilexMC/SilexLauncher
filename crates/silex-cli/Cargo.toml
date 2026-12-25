@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 clap.workspace = true
 reqwest.workspace = true
+silex-content.workspace = true
 silex-core.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

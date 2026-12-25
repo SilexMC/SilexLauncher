@@ -1,6 +1,6 @@
 //! `silex-cli`：SilexLauncher 内部调试与核心引擎联调工具。
 //!
-//! 仅依赖 `silex-core`，可在不编译 GPUI 的前提下快速验证配置、镜像路由、认证、下载与启动管线。
+//! 仅依赖 `silex-core` 与 `silex-content`，可在不编译 GPUI 的前提下快速验证配置、镜像路由、认证、下载、启动与全局资源库管线。
 
 #![forbid(unsafe_code)]
 

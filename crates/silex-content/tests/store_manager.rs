@@ -1,0 +1,353 @@
+//! `ResourceManager` 实例资源自动纳管、启停复用、硬链接秒复制、外部导入与 GC 闭环测试。
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::fs;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+
+use silex_content::store::{
+    DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalRequest, LinkMode, ResourceKind,
+    ResourceManager, set_readonly,
+};
+use silex_core::instance::CreateInstanceRequest;
+use uuid::Uuid;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        clear_readonly_tree(&self.path);
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn clear_readonly_tree(dir: &Path) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                clear_readonly_tree(&p);
+            } else {
+                let _ = set_readonly(&p, false);
+            }
+        }
+    }
+}
+
+fn build_zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        let opts = SimpleFileOptions::default();
+        for (name, content) in entries {
+            writer.start_file(*name, opts).expect("start zip entry");
+            writer.write_all(content).expect("write zip entry");
+        }
+        writer.finish().expect("finish zip");
+    }
+    cursor.into_inner()
+}
+
+fn sample_fabric_mod_bytes(id: &str, name: &str, version: &str) -> Vec<u8> {
+    let json = format!(
+        r#"{{"schemaVersion":1,"id":"{id}","version":"{version}","name":"{name}","authors":["Silex"]}}"#
+    );
+    build_zip_bytes(&[("fabric.mod.json", json.as_bytes())])
+}
+
+fn sample_resource_pack_bytes(desc: &str) -> Vec<u8> {
+    let json = format!(r#"{{"pack":{{"pack_format":34,"description":"{desc}"}}}}"#);
+    build_zip_bytes(&[("pack.mcmeta", json.as_bytes())])
+}
+
+#[test]
+fn sync_instance_auto_ingests_deduplicates_and_relinks() {
+    let root = TempDirGuard::new("mgr-sync");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+
+    let inst_a = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("Alpha", "1.21.4").with_custom_id("alpha"))
+        .expect("create alpha");
+    let inst_b = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("Beta", "1.21.4").with_custom_id("beta"))
+        .expect("create beta");
+
+    let mod_bytes = sample_fabric_mod_bytes("sodium", "Sodium", "0.6.0");
+    let mod_a = inst_a.instance_dir.join("mods").join("sodium.jar");
+    let mod_b = inst_b.instance_dir.join("mods").join("sodium-copy.jar");
+    fs::write(&mod_a, &mod_bytes).expect("write mod a");
+    fs::write(&mod_b, &mod_bytes).expect("write mod b");
+
+    // 首次同步 A：新纳管并原地硬链接
+    let report_a = mgr.sync_instance("alpha").expect("sync alpha");
+    assert_eq!(report_a.scanned_files, 1);
+    assert_eq!(report_a.ingested_new, 1);
+    assert_eq!(report_a.deduplicated, 0);
+    assert_eq!(report_a.already_linked, 0);
+
+    // 再次同步 A：幂等识别为已链接
+    let report_a2 = mgr.sync_instance("alpha").expect("sync alpha again");
+    assert_eq!(report_a2.already_linked, 1);
+    assert_eq!(report_a2.ingested_new, 0);
+    assert_eq!(report_a2.deduplicated, 0);
+
+    // 同步 B：命中全局库去重，不重复占用新 blob
+    let report_b = mgr.sync_instance("beta").expect("sync beta");
+    assert_eq!(report_b.ingested_new, 0);
+    assert_eq!(report_b.deduplicated, 1);
+
+    let views_a = mgr
+        .list_instance_resources("alpha", Some(ResourceKind::Mod))
+        .expect("list alpha");
+    let views_b = mgr
+        .list_instance_resources("beta", Some(ResourceKind::Mod))
+        .expect("list beta");
+    assert_eq!(views_a.len(), 1);
+    assert_eq!(views_b.len(), 1);
+    assert_eq!(
+        views_a[0].reference.blob_sha256,
+        views_b[0].reference.blob_sha256
+    );
+    assert_eq!(views_a[0].reference.link_mode, LinkMode::HardLink);
+    assert_eq!(
+        views_a[0].blob.as_ref().map(|b| b.metadata.name.as_str()),
+        Some("Sodium")
+    );
+    assert_eq!(
+        mgr.index()
+            .blob_reference_count(&views_a[0].reference.blob_sha256)
+            .expect("ref count"),
+        2
+    );
+}
+
+#[test]
+fn toggle_remove_and_reuse_from_global_store() {
+    let root = TempDirGuard::new("mgr-ops");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("Main", "1.21.4").with_custom_id("main"))
+        .expect("create main");
+
+    let mod_bytes = sample_fabric_mod_bytes("lithium", "Lithium", "0.14.0");
+    let mod_path = inst.instance_dir.join("mods").join("lithium.jar");
+    fs::write(&mod_path, &mod_bytes).expect("write mod");
+    mgr.sync_instance("main").expect("sync");
+
+    // 禁用 -> .disabled
+    let disabled = mgr
+        .set_resource_enabled("main", "mods/lithium.jar", false)
+        .expect("disable");
+    assert!(!disabled.enabled);
+    assert_eq!(disabled.relative_path, "mods/lithium.jar.disabled");
+    assert!(
+        inst.instance_dir
+            .join("mods/lithium.jar.disabled")
+            .is_file()
+    );
+
+    // 重新启用
+    let enabled = mgr
+        .set_resource_enabled("main", "mods/lithium.jar.disabled", true)
+        .expect("enable");
+    assert!(enabled.enabled);
+    assert_eq!(enabled.relative_path, "mods/lithium.jar");
+    assert!(mod_path.is_file());
+
+    let sha256 = enabled.blob_sha256.clone();
+
+    // 移除实例引用但保留底层 blob（未执行 GC 前可从全局库复用）
+    assert!(
+        mgr.remove_resource("main", "mods/lithium.jar")
+            .expect("remove")
+    );
+    assert!(!mod_path.exists());
+    assert!(mgr.blobs().contains(&sha256).expect("blob exists"));
+
+    // 从全局库一键复用回实例
+    let reused = mgr
+        .install_from_blob("main", &sha256, "lithium-reused.jar", ResourceKind::Mod)
+        .expect("reuse");
+    assert_eq!(reused.relative_path, "mods/lithium-reused.jar");
+    assert_eq!(reused.link_mode, LinkMode::HardLink);
+    assert!(inst.instance_dir.join("mods/lithium-reused.jar").is_file());
+}
+
+#[test]
+fn duplicate_instance_shares_blobs_and_isolates_exclusive_config() {
+    let root = TempDirGuard::new("mgr-dup");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+
+    let src = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("Origin", "1.21.4").with_custom_id("origin"))
+        .expect("create origin");
+
+    fs::write(
+        src.instance_dir.join("mods").join("iris.jar"),
+        sample_fabric_mod_bytes("iris", "Iris Shaders", "1.8.0"),
+    )
+    .expect("write mod");
+    fs::write(src.instance_dir.join("options.txt"), "fov:90\n").expect("write options");
+    fs::write(
+        src.instance_dir.join("config").join("iris.properties"),
+        "enable=true\n",
+    )
+    .expect("write config");
+    fs::create_dir_all(src.instance_dir.join("saves").join("world1")).expect("create save");
+    fs::write(
+        src.instance_dir
+            .join("saves")
+            .join("world1")
+            .join("level.dat"),
+        b"save-data",
+    )
+    .expect("write save");
+
+    let dup = mgr
+        .duplicate_instance(
+            "origin",
+            DuplicateInstanceRequest::new("Clone")
+                .with_custom_id("clone")
+                .with_saves(false),
+        )
+        .expect("duplicate");
+
+    assert_eq!(dup.linked_resources, 1);
+    assert_eq!(dup.copied_fallback_resources, 0);
+    assert!(dup.copied_exclusive_files >= 2);
+    assert!(
+        dup.instance
+            .instance_dir
+            .join("mods")
+            .join("iris.jar")
+            .is_file()
+    );
+    assert!(
+        dup.instance
+            .instance_dir
+            .join("config")
+            .join("iris.properties")
+            .is_file()
+    );
+    assert!(
+        !dup.instance
+            .instance_dir
+            .join("saves")
+            .join("world1")
+            .exists()
+    );
+
+    // 修改克隆体的独占配置不影响源实例
+    fs::write(dup.instance.instance_dir.join("options.txt"), "fov:110\n").expect("edit clone");
+    let src_opts = fs::read_to_string(src.instance_dir.join("options.txt")).expect("read src");
+    assert_eq!(src_opts, "fov:90\n");
+}
+
+#[test]
+fn import_external_minecraft_and_gc_closure() {
+    let root = TempDirGuard::new("mgr-import");
+    let external = TempDirGuard::new("ext-mc");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+
+    // 构造模拟 .minecraft 目录
+    fs::create_dir_all(external.path().join("versions")).expect("versions");
+    fs::create_dir_all(external.path().join("assets")).expect("assets");
+    fs::create_dir_all(external.path().join("mods")).expect("mods");
+    fs::create_dir_all(external.path().join("resourcepacks")).expect("resourcepacks");
+    fs::create_dir_all(external.path().join("config")).expect("config");
+    fs::create_dir_all(external.path().join("logs")).expect("logs");
+    fs::create_dir_all(external.path().join("saves").join("survival")).expect("saves");
+
+    fs::write(
+        external.path().join("mods").join("jei.jar"),
+        sample_fabric_mod_bytes("jei", "Just Enough Items", "19.0"),
+    )
+    .expect("write jei");
+    fs::write(
+        external.path().join("resourcepacks").join("faithful.zip"),
+        sample_resource_pack_bytes("Faithful"),
+    )
+    .expect("write pack");
+    fs::write(
+        external.path().join("config").join("jei.ini"),
+        "cheat=false\n",
+    )
+    .expect("config");
+    fs::write(external.path().join("logs").join("latest.log"), "old log").expect("log");
+    fs::write(
+        external
+            .path()
+            .join("saves")
+            .join("survival")
+            .join("level.dat"),
+        b"nbt",
+    )
+    .expect("save");
+
+    let report = mgr
+        .import_external_instance(
+            ImportExternalRequest::new(external.path(), "Imported MC", "1.21.4")
+                .with_custom_id("imported")
+                .with_saves(true),
+        )
+        .expect("import external");
+
+    assert_eq!(
+        report.detected_layout,
+        ExternalLayoutKind::StandardMinecraft
+    );
+    assert_eq!(report.ingested_new, 2);
+    assert_eq!(report.deduplicated, 0);
+    assert!(
+        report
+            .instance
+            .instance_dir
+            .join("saves")
+            .join("survival")
+            .join("level.dat")
+            .is_file()
+    );
+    assert!(
+        !report
+            .instance
+            .instance_dir
+            .join("logs")
+            .join("latest.log")
+            .exists()
+    );
+    assert!(!report.instance.instance_dir.join("versions").exists());
+
+    // 在用状态下 GC 不应误删任何 blob
+    let gc_active = mgr.collect_garbage().expect("gc active");
+    assert_eq!(gc_active.removed_blobs, 0);
+    assert_eq!(gc_active.skipped_in_use, 2);
+
+    // 安全删除整个实例（含 Windows 只读硬链接），随后 GC 应回收全部 2 个孤儿 blob 并清理索引
+    mgr.remove_instance("imported").expect("remove instance");
+    let gc_after = mgr.collect_garbage().expect("gc after remove");
+    assert_eq!(gc_after.removed_blobs, 2);
+    assert!(gc_after.freed_bytes > 0);
+    assert!(mgr.index().list_orphan_blobs().expect("orphans").is_empty());
+}

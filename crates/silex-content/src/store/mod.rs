@@ -3,6 +3,7 @@
 pub mod blobs;
 pub mod index;
 pub mod link;
+pub mod manager;
 pub mod metadata;
 pub mod model;
 
@@ -13,6 +14,10 @@ pub use index::{ResourceIndex, SCHEMA_VERSION};
 pub use link::{
     DISABLED_SUFFIX, is_disabled_path, link_blob_to_target, set_readonly, toggle_disabled,
     unlink_resource,
+};
+pub use manager::{
+    DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
+    ImportExternalRequest, InstanceResourceView, ResourceManager, SyncInstanceReport,
 };
 pub use metadata::{
     fallback_display_name, parse_metadata_from_bytes, parse_metadata_from_path,

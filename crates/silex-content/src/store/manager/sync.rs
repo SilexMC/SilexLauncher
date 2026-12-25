@@ -1,0 +1,225 @@
+//! 实例目录扫描、XMCL 式自动纳管与原地硬链接去重实现。
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use crate::error::Result;
+use crate::store::blobs::compute_hashes_from_file;
+use crate::store::link::{is_disabled_path, link_blob_to_target};
+use crate::store::manager::{MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err};
+use crate::store::metadata::parse_metadata_from_path;
+use crate::store::model::{BlobHashes, IndexedBlob, InstanceResourceRef, LinkMode, ResourceKind};
+
+impl ResourceManager {
+    /// 扫描指定实例的 `mods/`、`resourcepacks/`、`shaderpacks/` 并执行 XMCL 式自动纳管。
+    ///
+    /// - 全局库已有同内容但当前文件尚未建立硬链接时，原地替换为硬链接去重；
+    /// - 全局库尚无该内容时，先写入 `blobs/` 再原地替换为硬链接，避免双倍磁盘占用；
+    /// - 磁盘已不存在的旧记录会从 `index.db` 中清理。
+    pub fn sync_instance(&self, instance_id: &str) -> Result<SyncInstanceReport> {
+        let record = self.instances.get(instance_id)?;
+        let existing_refs: HashMap<String, InstanceResourceRef> = self
+            .index
+            .list_instance_resources(instance_id, None)?
+            .into_iter()
+            .map(|r| (r.relative_path.clone(), r))
+            .collect();
+
+        let mut report = SyncInstanceReport::default();
+        let mut seen_paths = HashSet::new();
+
+        for &(subdir, default_kind) in MANAGED_RESOURCE_DIRS {
+            let dir_path = record.instance_dir.join(subdir);
+            let entries = match fs::read_dir(&dir_path) {
+                Ok(entries) => entries,
+                Err(err) if err.kind() == ErrorKind::NotFound => continue,
+                Err(source) => return Err(io_err(&dir_path, source)),
+            };
+
+            for entry in entries {
+                let entry = entry.map_err(|source| io_err(&dir_path, source))?;
+                let file_path = entry.path();
+                if !is_scannable_resource_file(&file_path) {
+                    continue;
+                }
+                let Some(file_name) = file_path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                let rel_path = format!("{subdir}/{file_name}");
+                seen_paths.insert(rel_path.clone());
+                report.scanned_files += 1;
+
+                self.ingest_and_relink_instance_file(
+                    instance_id,
+                    &file_path,
+                    &rel_path,
+                    default_kind,
+                    existing_refs.get(&rel_path),
+                    &mut report,
+                )?;
+            }
+        }
+
+        for (rel_path, old_ref) in existing_refs {
+            if is_managed_subdir_kind(old_ref.kind)
+                && !seen_paths.contains(&rel_path)
+                && self
+                    .index
+                    .remove_instance_resource(instance_id, &rel_path)?
+            {
+                report.removed_stale += 1;
+            }
+        }
+
+        Ok(report)
+    }
+
+    /// 处理单个扫描到的实例文件：计算摘要、入库/去重、原地硬链接与索引落盘。
+    fn ingest_and_relink_instance_file(
+        &self,
+        instance_id: &str,
+        file_path: &Path,
+        rel_path: &str,
+        default_kind: ResourceKind,
+        existing_ref: Option<&InstanceResourceRef>,
+        report: &mut SyncInstanceReport,
+    ) -> Result<()> {
+        let hashes = compute_hashes_from_file(file_path)?;
+        let enabled = !is_disabled_path(file_path);
+
+        if let Some(prev) = existing_ref
+            && prev.blob_sha256 == hashes.sha256
+            && prev.link_mode == LinkMode::HardLink
+            && self.blobs.contains(&hashes.sha256)?
+            && is_already_linked_to_blob(file_path, &self.blobs.blob_path(&hashes.sha256)?)
+        {
+            let blob_path = self.blobs.blob_path(&hashes.sha256)?;
+            let indexed =
+                self.ensure_blob_indexed(&hashes, &blob_path, file_path, Some(default_kind))?;
+            let updated = InstanceResourceRef {
+                instance_id: instance_id.to_owned(),
+                relative_path: rel_path.to_owned(),
+                blob_sha256: indexed.hashes.sha256,
+                kind: effective_kind(indexed.metadata.kind, default_kind),
+                enabled,
+                link_mode: LinkMode::HardLink,
+                updated_at: 0,
+            };
+            self.index.upsert_instance_resource(&updated)?;
+            report.already_linked += 1;
+            return Ok(());
+        }
+
+        let stored = self.blobs.put_file(file_path)?;
+        let indexed =
+            self.ensure_blob_indexed(&stored.hashes, &stored.path, file_path, Some(default_kind))?;
+        let link_mode = link_blob_to_target(&stored.path, file_path)?;
+
+        let entry = InstanceResourceRef {
+            instance_id: instance_id.to_owned(),
+            relative_path: rel_path.to_owned(),
+            blob_sha256: stored.hashes.sha256,
+            kind: effective_kind(indexed.metadata.kind, default_kind),
+            enabled,
+            link_mode,
+            updated_at: 0,
+        };
+        self.index.upsert_instance_resource(&entry)?;
+
+        if stored.deduplicated {
+            report.deduplicated += 1;
+        } else {
+            report.ingested_new += 1;
+        }
+        if link_mode == LinkMode::CopiedFallback {
+            report.copied_fallback += 1;
+        }
+        Ok(())
+    }
+
+    /// 确保指定 blob 已在 `index.db` 中建立元数据索引（若已存在则直接复用）。
+    pub(super) fn ensure_blob_indexed(
+        &self,
+        hashes: &BlobHashes,
+        blob_path: &Path,
+        display_source_path: &Path,
+        hint_kind: Option<ResourceKind>,
+    ) -> Result<IndexedBlob> {
+        if let Some(existing) = self.index.get_blob_by_sha256(&hashes.sha256)? {
+            return Ok(existing);
+        }
+
+        let parse_target = if display_source_path.is_file() {
+            display_source_path
+        } else {
+            blob_path
+        };
+        let mut metadata = parse_metadata_from_path(parse_target);
+        if metadata.kind == ResourceKind::Unknown
+            && let Some(hint) = hint_kind
+        {
+            metadata.kind = hint;
+        }
+
+        let record = IndexedBlob {
+            hashes: hashes.clone(),
+            metadata,
+            modrinth_project_id: None,
+            modrinth_version_id: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        self.index.upsert_blob(&record)?;
+        Ok(self
+            .index
+            .get_blob_by_sha256(&hashes.sha256)?
+            .unwrap_or(record))
+    }
+}
+
+/// 判断路径是否为应纳入自动纳管的普通资源文件（跳过目录与内部临时文件）。
+pub(super) fn is_scannable_resource_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    !name.starts_with(".silex-") && !name.ends_with(".tmp") && !name.ends_with(".part")
+}
+
+/// 合并解析类别与目录默认类别。
+pub(super) fn effective_kind(parsed: ResourceKind, default_kind: ResourceKind) -> ResourceKind {
+    if parsed == ResourceKind::Unknown {
+        default_kind
+    } else {
+        parsed
+    }
+}
+
+/// 判断资源类别是否属于实例根下自动扫描的三大目录。
+fn is_managed_subdir_kind(kind: ResourceKind) -> bool {
+    matches!(
+        kind,
+        ResourceKind::Mod | ResourceKind::ResourcePack | ResourceKind::ShaderPack
+    )
+}
+
+/// 判断目标文件是否已与底层 blob 共享硬链接。
+fn is_already_linked_to_blob(target_path: &Path, blob_path: &Path) -> bool {
+    let (Ok(target_meta), Ok(blob_meta)) = (fs::metadata(target_path), fs::metadata(blob_path))
+    else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        target_meta.dev() == blob_meta.dev() && target_meta.ino() == blob_meta.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        target_meta.len() == blob_meta.len() && target_meta.permissions().readonly()
+    }
+}

@@ -1,0 +1,161 @@
+//! `ResourceManager` 请求参数、展示视图与操作报告类型定义。
+
+use std::path::PathBuf;
+
+use silex_core::instance::{InstanceRecord, LoaderSpec};
+
+use crate::store::model::{IndexedBlob, InstanceResourceRef};
+
+/// 单个实例资源的合并展示视图（引用记录 + 全局元数据）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceResourceView {
+    /// 实例与 blob 之间的引用记录。
+    pub reference: InstanceResourceRef,
+    /// 关联的全局 blob 索引与解析元数据（若索引存在）。
+    pub blob: Option<IndexedBlob>,
+}
+
+/// 实例资源目录扫描与自动纳管报告。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncInstanceReport {
+    /// 本次在实例目录中扫描到的资源文件总数。
+    pub scanned_files: usize,
+    /// 新写入全局 `blobs/` 并建立硬链接的资源数。
+    pub ingested_new: usize,
+    /// 全局库已有同内容、已原地替换为硬链接去重的资源数。
+    pub deduplicated: usize,
+    /// 已在索引中且保持有效链接、无需重复替换的资源数。
+    pub already_linked: usize,
+    /// 因磁盘文件已消失而从索引清理的陈旧引用数。
+    pub removed_stale: usize,
+    /// 跨卷或不支持硬链接而降级复制的资源数。
+    pub copied_fallback: usize,
+}
+
+/// 基于硬链接快速复制实例的请求参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateInstanceRequest {
+    /// 新实例显示名称。
+    pub new_name: String,
+    /// 可选显式指定新实例稳定 ID。
+    pub custom_id: Option<String>,
+    /// 是否一并复制单人存档目录 `saves/`（默认 `false`）。
+    pub include_saves: bool,
+}
+
+impl DuplicateInstanceRequest {
+    /// 构造默认不复制存档的快速复制请求。
+    pub fn new(new_name: impl Into<String>) -> Self {
+        Self {
+            new_name: new_name.into(),
+            custom_id: None,
+            include_saves: false,
+        }
+    }
+
+    /// 指定是否一并复制 `saves/` 存档目录。
+    pub fn with_saves(mut self, include_saves: bool) -> Self {
+        self.include_saves = include_saves;
+        self
+    }
+
+    /// 指定自定义新实例 ID。
+    pub fn with_custom_id(mut self, custom_id: impl Into<String>) -> Self {
+        self.custom_id = Some(custom_id.into());
+        self
+    }
+}
+
+/// 快速复制实例的执行报告。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateInstanceReport {
+    /// 新创建的独立实例记录。
+    pub instance: InstanceRecord,
+    /// 通过硬链接复用的资源数。
+    pub linked_resources: usize,
+    /// 降级为复制的资源数。
+    pub copied_fallback_resources: usize,
+    /// 复制的实例独占配置文件数。
+    pub copied_exclusive_files: usize,
+}
+
+/// 外部目录结构自动识别结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalLayoutKind {
+    /// 标准 `.minecraft` 根目录（含 `versions/` 与 `assets/`）。
+    StandardMinecraft,
+    /// PCL / HMCL 风格单版本隔离目录（含 `<ver>.json` 或版本级子目录）。
+    PclOrHmclVersionDir,
+    /// 通用游戏工作目录。
+    GenericDirectory,
+}
+
+/// 从外部 `.minecraft` / PCL / HMCL 目录导入为方案 A 独立实例的请求。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportExternalRequest {
+    /// 外部源目录路径。
+    pub source_dir: PathBuf,
+    /// 导入后新实例的显示名称。
+    pub name: String,
+    /// 目标 Minecraft 原版版本号（例如 `1.21.4`）。
+    pub mc_version: String,
+    /// 可选 Mod Loader 规格（默认原版）。
+    pub loader: LoaderSpec,
+    /// 可选显式指定新实例稳定 ID。
+    pub custom_id: Option<String>,
+    /// 是否一并导入单人存档 `saves/`（默认 `true`）。
+    pub include_saves: bool,
+}
+
+impl ImportExternalRequest {
+    /// 构造默认的外部目录导入请求。
+    pub fn new(
+        source_dir: impl Into<PathBuf>,
+        name: impl Into<String>,
+        mc_version: impl Into<String>,
+    ) -> Self {
+        Self {
+            source_dir: source_dir.into(),
+            name: name.into(),
+            mc_version: mc_version.into(),
+            loader: LoaderSpec::vanilla(),
+            custom_id: None,
+            include_saves: true,
+        }
+    }
+
+    /// 指定 Mod Loader 规格。
+    pub fn with_loader(mut self, loader: LoaderSpec) -> Self {
+        self.loader = loader;
+        self
+    }
+
+    /// 指定是否导入 `saves/` 存档目录。
+    pub fn with_saves(mut self, include_saves: bool) -> Self {
+        self.include_saves = include_saves;
+        self
+    }
+
+    /// 指定自定义新实例 ID。
+    pub fn with_custom_id(mut self, custom_id: impl Into<String>) -> Self {
+        self.custom_id = Some(custom_id.into());
+        self
+    }
+}
+
+/// 导入外部目录的执行报告。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportExternalReport {
+    /// 新创建的独立实例记录。
+    pub instance: InstanceRecord,
+    /// 识别出的源目录布局类型。
+    pub detected_layout: ExternalLayoutKind,
+    /// 新纳管进全局资源库的资源数。
+    pub ingested_new: usize,
+    /// 命中全局资源库去重并硬链接的资源数。
+    pub deduplicated: usize,
+    /// 降级为复制的资源数。
+    pub copied_fallback: usize,
+    /// 复制到新实例的独占文件数量。
+    pub copied_exclusive_files: usize,
+}

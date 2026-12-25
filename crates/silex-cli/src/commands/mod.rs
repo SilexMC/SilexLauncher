@@ -1,6 +1,7 @@
 //! `silex-cli` 子命令定义与分发入口。
 
 mod auth;
+mod content;
 mod download;
 mod info;
 mod instance;
@@ -11,6 +12,7 @@ mod sanitize;
 use clap::Subcommand;
 
 use auth::AuthAction;
+use content::ResourceAction;
 use download::DownloadAction;
 use instance::InstanceAction;
 use java::JavaAction;
@@ -52,17 +54,25 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: InstanceAction,
     },
+    /// 全局内容寻址资源库、自动纳管、实例秒复制、外部导入与 GC 调试。
+    Resource {
+        /// 具体资源库操作。
+        #[command(subcommand)]
+        action: ResourceAction,
+    },
 }
 
 /// 根据解析到的子命令分发执行对应的调试操作。
-pub(crate) async fn dispatch(command: Commands) -> silex_core::Result<()> {
+pub(crate) async fn dispatch(command: Commands) -> silex_content::Result<()> {
     match command {
-        Commands::Info => info::run(),
-        Commands::Sanitize { text } => sanitize::run(&text),
-        Commands::Auth { action } => auth::run(action).await,
-        Commands::Download { action } => download::run(action).await,
-        Commands::Java { action } => java::run(action),
-        Commands::Launch(args) => launch::run(args).await,
-        Commands::Instance { action } => instance::run(action),
+        Commands::Info => info::run()?,
+        Commands::Sanitize { text } => sanitize::run(&text)?,
+        Commands::Auth { action } => auth::run(action).await?,
+        Commands::Download { action } => download::run(action).await?,
+        Commands::Java { action } => java::run(action)?,
+        Commands::Launch(args) => launch::run(args).await?,
+        Commands::Instance { action } => instance::run(action)?,
+        Commands::Resource { action } => content::run_resource(action)?,
     }
+    Ok(())
 }
