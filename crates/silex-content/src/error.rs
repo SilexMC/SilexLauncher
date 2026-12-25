@@ -55,4 +55,29 @@ pub enum ContentError {
         /// 失败原因摘要。
         detail: String,
     },
+
+    /// Modrinth API 请求、限流或响应解析失败。
+    #[error("modrinth api error (status={status:?}) at {url}: {detail}")]
+    ModrinthApi {
+        /// 可选的 HTTP 状态码。
+        status: Option<u16>,
+        /// 触发错误的请求地址。
+        url: String,
+        /// 结构化错误摘要。
+        detail: String,
+    },
+
+    /// `.mrpack` 整合包格式非法、路径越界或超出解压限制。
+    #[error("modpack error: {detail}")]
+    Modpack {
+        /// 失败原因摘要。
+        detail: String,
+    },
+}
+
+impl ContentError {
+    /// 判断当前错误是否由外部取消令牌触发。
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Core(CoreError::Cancelled))
+    }
 }

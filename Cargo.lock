@@ -6556,6 +6556,7 @@ dependencies = [
 name = "silex-content"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
@@ -6563,8 +6564,13 @@ dependencies = [
  "sha2 0.10.9",
  "silex-core",
  "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "url",
  "uuid",
+ "wiremock",
  "zip",
 ]
 
