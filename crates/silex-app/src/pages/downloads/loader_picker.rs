@@ -52,6 +52,8 @@ pub(super) fn render_loader_card(
         .w_full()
         .h(px(56.0))
         .px(px(20.0))
+        .when(show_drawer, |el| el.rounded_t(LayoutTokens::radius_card()))
+        .when(!show_drawer, |el| el.rounded(LayoutTokens::radius_card()))
         .flex()
         .flex_row()
         .items_center()

@@ -207,6 +207,8 @@ fn render_latest_card(
             entry,
             PixelBlockKind::Grass,
             installed,
+            false,
+            true,
             tokens,
         ))
 }
@@ -240,6 +242,8 @@ fn render_accordion_card(
                 .w_full()
                 .px(px(18.0))
                 .py(px(14.0))
+                .when(show_body, |el| el.rounded_t(LayoutTokens::radius_card()))
+                .when(!show_body, |el| el.rounded(LayoutTokens::radius_card()))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -278,12 +282,24 @@ fn render_accordion_card(
                     .opacity(expand_progress)
                     .flex()
                     .flex_col()
-                    .children(entries.into_iter().take(MAX_GROUP_ROWS).enumerate().map(
-                        |(idx, entry)| {
-                            let installed = installed_ids.contains(&entry.id);
-                            render_version_row((prefix, idx), &entry, kind, installed, tokens)
-                        },
-                    )),
+                    .children({
+                        let visible_count = entries.len().min(MAX_GROUP_ROWS);
+                        entries.into_iter().take(MAX_GROUP_ROWS).enumerate().map(
+                            move |(idx, entry)| {
+                                let installed = installed_ids.contains(&entry.id);
+                                let is_last = idx + 1 == visible_count;
+                                render_version_row(
+                                    (prefix, idx),
+                                    &entry,
+                                    kind,
+                                    installed,
+                                    false,
+                                    is_last,
+                                    tokens,
+                                )
+                            },
+                        )
+                    }),
             )
         })
 }
@@ -297,11 +313,20 @@ fn render_search_results(
     if entries.is_empty() {
         return render_empty_manifest(loading, tokens).into_any_element();
     }
+    let total = entries.len();
     card_shell(tokens)
         .children(entries.into_iter().enumerate().map(|(idx, entry)| {
             let installed = installed_ids.contains(&entry.id);
             let (_, _, kind) = classify_version(&entry).meta();
-            render_version_row(("dl-search-row", idx), &entry, kind, installed, tokens)
+            render_version_row(
+                ("dl-search-row", idx),
+                &entry,
+                kind,
+                installed,
+                idx == 0,
+                idx + 1 == total,
+                tokens,
+            )
         }))
         .into_any_element()
 }

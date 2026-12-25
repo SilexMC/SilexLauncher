@@ -2,6 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     div, px,
@@ -11,7 +12,7 @@ use silex_core::minecraft::{VersionEntry, VersionType};
 
 use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::AppState;
-use crate::theme::ThemeTokens;
+use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 原版版本手风琴分组类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,8 @@ pub(crate) fn render_version_row(
     entry: &VersionEntry,
     block_kind: PixelBlockKind,
     installed: bool,
+    is_first: bool,
+    is_last: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let pick_id = entry.id.clone();
@@ -74,8 +77,11 @@ pub(crate) fn render_version_row(
         .w_full()
         .px(px(16.0))
         .py(px(10.0))
-        .border_b_1()
-        .border_color(tokens.border_subtle)
+        .when(is_first, |row| row.rounded_t(LayoutTokens::radius_card()))
+        .when(is_last, |row| row.rounded_b(LayoutTokens::radius_card()))
+        .when(!is_last, |row| {
+            row.border_b_1().border_color(tokens.border_subtle)
+        })
         .flex()
         .flex_row()
         .items_center()
