@@ -3,6 +3,7 @@
 mod launch {
     mod args;
     mod authlib;
+    mod plan_a_e2e;
     mod runner;
     mod unit;
 }

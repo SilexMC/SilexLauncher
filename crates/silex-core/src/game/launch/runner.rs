@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
@@ -17,6 +18,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::error::{CoreError, Result};
+use crate::instance::InstanceManager;
 use crate::launch::args::LaunchCommand;
 use crate::launch::encoding::decode_log_line;
 use crate::launch::sanitizer::LogSanitizer;
@@ -164,12 +166,56 @@ pub fn spawn_game_process(
     command: &LaunchCommand,
     log_channel_capacity: usize,
 ) -> Result<SpawnedGameProcess> {
-    spawn_managed_process(
+    spawn_managed_process_with_session(
         command.program(),
         command.raw_args(),
         command.working_dir(),
         command.sanitizer().clone(),
         log_channel_capacity,
+        None,
+    )
+}
+
+/// 方案 A：拉起绑定到指定独立实例的游戏子进程，并在进程退出时自动回写累计游玩时长与最后游玩时间。
+pub fn spawn_instance_process(
+    command: &LaunchCommand,
+    manager: InstanceManager,
+    instance_id: impl Into<String>,
+    log_channel_capacity: usize,
+) -> Result<SpawnedGameProcess> {
+    spawn_managed_instance_process(
+        command.program(),
+        command.raw_args(),
+        command.working_dir(),
+        command.sanitizer().clone(),
+        manager,
+        instance_id,
+        log_channel_capacity,
+    )
+}
+
+/// 方案 A：拉起任意受托管子进程并绑定独立实例游玩时长回写（供自定义启动或集成测试使用）。
+pub fn spawn_managed_instance_process(
+    program: &Path,
+    args: &[String],
+    working_dir: &Path,
+    sanitizer: LogSanitizer,
+    manager: InstanceManager,
+    instance_id: impl Into<String>,
+    log_channel_capacity: usize,
+) -> Result<SpawnedGameProcess> {
+    let session = PlaySessionTracker {
+        manager,
+        instance_id: instance_id.into(),
+        started_at: Instant::now(),
+    };
+    spawn_managed_process_with_session(
+        program,
+        args,
+        working_dir,
+        sanitizer,
+        log_channel_capacity,
+        Some(session),
     )
 }
 
@@ -180,6 +226,31 @@ pub fn spawn_managed_process(
     working_dir: &Path,
     sanitizer: LogSanitizer,
     log_channel_capacity: usize,
+) -> Result<SpawnedGameProcess> {
+    spawn_managed_process_with_session(
+        program,
+        args,
+        working_dir,
+        sanitizer,
+        log_channel_capacity,
+        None,
+    )
+}
+
+/// 绑定到方案 A 实例的游玩会话追踪器。
+struct PlaySessionTracker {
+    manager: InstanceManager,
+    instance_id: String,
+    started_at: Instant,
+}
+
+fn spawn_managed_process_with_session(
+    program: &Path,
+    args: &[String],
+    working_dir: &Path,
+    sanitizer: LogSanitizer,
+    log_channel_capacity: usize,
+    play_session: Option<PlaySessionTracker>,
 ) -> Result<SpawnedGameProcess> {
     fs::create_dir_all(working_dir).map_err(|source| io_err(working_dir, source))?;
     let mut cmd = Command::new(program);
@@ -221,6 +292,7 @@ pub fn spawn_managed_process(
         program.to_path_buf(),
         (out_task, err_task),
         Arc::clone(&control),
+        play_session,
     ));
 
     Ok(SpawnedGameProcess {
@@ -233,12 +305,13 @@ pub fn spawn_managed_process(
     })
 }
 
-/// 托管子进程退出与强杀信号，并在双流日志采集完成后更新运行状态标志。
+/// 托管子进程退出与强杀信号，并在双流日志采集完成后更新运行状态标志与实例游玩时长。
 async fn supervise_child(
     mut child: Child,
     program: PathBuf,
     readers: (JoinHandle<()>, JoinHandle<()>),
     control: Arc<ControlState>,
+    play_session: Option<PlaySessionTracker>,
 ) -> Result<ProcessExitStatus> {
     let notified = control.kill_notify.notified();
     tokio::pin!(notified);
@@ -259,6 +332,20 @@ async fn supervise_child(
 
     let _ = readers.0.await;
     let _ = readers.1.await;
+    if let Some(tracker) = play_session {
+        let elapsed_secs = tracker.started_at.elapsed().as_secs();
+        let ended_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ =
+                tracker
+                    .manager
+                    .record_play_session(&tracker.instance_id, elapsed_secs, ended_at);
+        })
+        .await;
+    }
     control.running.store(false, Ordering::Release);
 
     let (status, killed) = outcome.map_err(|e| io_err(&program, e))?;

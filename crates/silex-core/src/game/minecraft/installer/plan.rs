@@ -120,6 +120,7 @@ pub(super) fn build_install_report(
         asset_index_id: prepared.asset_index_id,
         is_virtual_assets: prepared.is_virtual_assets,
         map_to_resources: prepared.map_to_resources,
+        instance: None,
     }
 }
 

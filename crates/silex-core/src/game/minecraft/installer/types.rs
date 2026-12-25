@@ -3,9 +3,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::instance::InstanceRecord;
 use crate::minecraft::manifest::VERSION_MANIFEST_V2_URL;
 use crate::minecraft::rules::RuleContext;
 use crate::net::DownloadProgressEvent;
+use crate::platform::config::StorageLayout;
 
 /// 原版安装过程中的结构化阶段与进度事件（供 UI/CLI 自行本地化渲染）。
 #[derive(Debug, Clone)]
@@ -46,8 +48,16 @@ pub type InstallProgressCallback = Arc<dyn Fn(InstallEvent) + Send + Sync>;
 /// 原版安装执行选项。
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
-    /// 目标 `.minecraft` 根目录。
+    /// 共享资产写入根目录（方案 A 下为 `<silex_root>/shared/`；旧版兼容路径为 `.minecraft`）。
     pub minecraft_dir: PathBuf,
+    /// 可选方案 A 存储布局；设置后会在 `shared/` 写入资产并可自动初始化独立实例。
+    pub storage_layout: Option<StorageLayout>,
+    /// 安装完成后是否在 `instances/<id>/` 自动初始化独立实例（仅在设置了 `storage_layout` 时生效）。
+    pub auto_init_instance: bool,
+    /// 自动初始化实例时的显示名称（为空时默认使用 `version_id`）。
+    pub instance_name: Option<String>,
+    /// 自动初始化实例时的自定义稳定 ID（为空时自动生成无冲突 slug）。
+    pub instance_id: Option<String>,
     /// 用于筛选依赖库与 natives 的平台规则上下文。
     pub rule_context: RuleContext,
     /// `version_manifest_v2.json` 官方入口 URL（默认 Mojang 官方地址，测试可覆写）。
@@ -57,14 +67,52 @@ pub struct InstallOptions {
 }
 
 impl InstallOptions {
-    /// 使用指定 `.minecraft` 根目录与当前运行平台构造默认安装选项。
+    /// 使用指定目录与当前运行平台构造默认安装选项（不自动初始化方案 A 实例）。
     pub fn new(minecraft_dir: impl Into<PathBuf>) -> Self {
         Self {
             minecraft_dir: minecraft_dir.into(),
+            storage_layout: None,
+            auto_init_instance: false,
+            instance_name: None,
+            instance_id: None,
             rule_context: RuleContext::current(),
             manifest_url: VERSION_MANIFEST_V2_URL.to_owned(),
             manifest_cache_path: None,
         }
+    }
+
+    /// 构造方案 A 安装选项：资产写入 `<silex_root>/shared/{assets,libraries,versions}`，
+    /// 安装完成后默认在 `<silex_root>/instances/<id>/` 自动初始化独立实例。
+    pub fn for_storage(layout: StorageLayout) -> Self {
+        let shared_dir = layout.shared_dir();
+        Self {
+            minecraft_dir: shared_dir,
+            storage_layout: Some(layout),
+            auto_init_instance: true,
+            instance_name: None,
+            instance_id: None,
+            rule_context: RuleContext::current(),
+            manifest_url: VERSION_MANIFEST_V2_URL.to_owned(),
+            manifest_cache_path: None,
+        }
+    }
+
+    /// 设置方案 A 自动初始化实例的显示名称。
+    pub fn with_instance_name(mut self, name: impl Into<String>) -> Self {
+        self.instance_name = Some(name.into());
+        self
+    }
+
+    /// 设置方案 A 自动初始化实例的自定义稳定 ID。
+    pub fn with_instance_id(mut self, id: impl Into<String>) -> Self {
+        self.instance_id = Some(id.into());
+        self
+    }
+
+    /// 控制安装完成后是否自动在 `instances/` 初始化独立实例。
+    pub fn with_auto_init_instance(mut self, enabled: bool) -> Self {
+        self.auto_init_instance = enabled;
+        self
     }
 
     /// 覆写平台规则上下文（用于交叉测试或指定目标平台）。
@@ -111,4 +159,6 @@ pub struct InstallReport {
     pub is_virtual_assets: bool,
     /// 资源索引是否标记为 `map_to_resources`。
     pub map_to_resources: bool,
+    /// 方案 A 安装模式下自动初始化的独立实例记录（若启用）。
+    pub instance: Option<InstanceRecord>,
 }

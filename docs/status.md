@@ -44,3 +44,11 @@
 | 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 已验证 | 已实现 `pages/accounts/` 244px 账号浮层、`⇄` 原地切号、UUID 复制与微软 Device Code/PKCE、Yggdrasil（多角色）及离线弹窗 |
 | 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 已验证 | 已实现 `pages/versions/` 磁贴网格与四标签详情（内容/世界/单版本设置覆写/导出），以及 `pages/downloads/` 清单筛选与 60 ms 节流并发任务队列 |
 | 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 已验证 | 已实现 `pages/settings/` 7 项分区设置与 `config.toml` 原子落盘，以及 `pages/logs/` 独立 5,000 行虚拟滚动脱敏日志窗口；通过防腐体检站 #3 全量审计 |
+
+## v0.2 阶段 A：架构收拢与方案 A 底座重构
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 4-Crate 单向 DAG、`silex-core` 4 域收拢与 `silex-content` 建壳 | Workspace / `silex-core` / `silex-content` | 已验证 | 落地 ADR-008：`silex-core` 收拢为 `platform / auth / game / instance` 4 域，建立 `silex-content` 零 `unsafe` 壳 crate，移除全局不隔离策略并验证旧 `config.toml` 平滑升级与方案 A `StorageLayout` 路径解析 |
+| 方案 A 独立实例清单模型与管理器 | `silex-core` / `silex-cli` | 已验证 | 实现 `InstanceManifest`（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD（按最后游玩时间排序、改名不动目录、同名显示名无冲突、损坏清单容错跳过）并接入 `silex-cli instance` |
+| 原版安装器与启动链路方案 A 适配 | `silex-core` | 已验证 | `InstallOptions::for_storage` 将共享资产写入 `shared/{assets,libraries,versions}` 并自动初始化 `instances/<id>/`；`LaunchOptions::for_instance` 与 `spawn_instance_process` 恒定隔离 `--gameDir` / `natives/` 并在退出时自动回写游玩时长与最后游玩时间 |

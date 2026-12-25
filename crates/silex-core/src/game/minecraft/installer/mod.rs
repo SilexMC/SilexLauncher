@@ -128,8 +128,22 @@ impl VanillaInstaller {
             .download_batch(tasks, cancel, download_cb)
             .await?;
 
-        let report =
+        let mut report =
             build_install_report(version_id.to_owned(), version_json_path, meta, &outcomes);
+        if options.auto_init_instance
+            && let Some(layout) = &options.storage_layout
+        {
+            let manager = crate::instance::InstanceManager::new(layout.clone());
+            let inst_name = options
+                .instance_name
+                .clone()
+                .unwrap_or_else(|| version_id.to_owned());
+            let mut req = crate::instance::CreateInstanceRequest::new(inst_name, version_id);
+            if let Some(custom_id) = &options.instance_id {
+                req = req.with_custom_id(custom_id.clone());
+            }
+            report.instance = Some(manager.create(req)?);
+        }
         emit_install_event(
             progress.as_ref(),
             InstallEvent::Completed {

@@ -17,9 +17,13 @@ pub use authlib::{
     fetch_latest_artifact_from_url,
 };
 pub use encoding::decode_log_line;
-pub use isolation::{InstanceIsolationOverride, resolve_game_dir};
+pub use isolation::{
+    InstanceIsolationOverride, resolve_game_dir, resolve_instance_game_dir,
+    resolve_instance_natives_dir,
+};
 pub use runner::{
     DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LogStream, ProcessExitStatus,
-    ProcessHandle, SpawnedGameProcess, infer_log_level, spawn_game_process, spawn_managed_process,
+    ProcessHandle, SpawnedGameProcess, infer_log_level, spawn_game_process, spawn_instance_process,
+    spawn_managed_instance_process, spawn_managed_process,
 };
 pub use sanitizer::{LogSanitizer, REDACTED_PLACEHOLDER};

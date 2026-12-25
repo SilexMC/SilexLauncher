@@ -12,11 +12,15 @@ use mc_authkit::SecretToken;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
-use crate::instance::ResolvedInstanceSettings;
+use crate::instance::{
+    DEFAULT_MAX_MEMORY_MB, DEFAULT_MIN_MEMORY_MB, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
+    InstanceRecord, ResolvedInstanceSettings,
+};
 use crate::java::JavaInstallation;
 use crate::launch::authlib::AuthlibInjectorSpec;
 use crate::launch::sanitizer::LogSanitizer;
 use crate::minecraft::{OsName, RuleContext, VersionMetadata};
+use crate::platform::config::StorageLayout;
 
 use template::{
     build_classpath, build_placeholders, expand_template, quote_cli_arg, resolve_access_token,
@@ -58,6 +62,56 @@ pub struct LaunchOptions {
     pub launcher_name: String,
     /// 填充 `${launcher_version}` 的启动器版本号。
     pub launcher_version: String,
+}
+
+impl LaunchOptions {
+    /// 基于方案 A 存储布局与独立实例记录构造启动选项：
+    /// - 公共资产（`assets/`、`libraries/`、`versions/`）统一指向 `<silex_root>/shared/`；
+    /// - `--gameDir` 恒定指向 `instances/<id>/`；
+    /// - `natives_dir` 恒定指向 `instances/<id>/natives/`。
+    pub fn for_instance(
+        layout: &StorageLayout,
+        record: &InstanceRecord,
+        version: VersionMetadata,
+        java: JavaInstallation,
+        auth: LaunchAuthContext,
+        rule_context: RuleContext,
+        launcher_version: impl Into<String>,
+    ) -> Result<Self> {
+        let overrides = &record.manifest.overrides;
+        overrides.validate()?;
+
+        let (min_memory_mb, max_memory_mb) =
+            match (overrides.min_memory_mb, overrides.max_memory_mb) {
+                (Some(min), Some(max)) => (min, max),
+                (Some(min), None) => (min, DEFAULT_MAX_MEMORY_MB.max(min)),
+                (None, Some(max)) => (DEFAULT_MIN_MEMORY_MB.min(max), max),
+                (None, None) => (DEFAULT_MIN_MEMORY_MB, DEFAULT_MAX_MEMORY_MB),
+            };
+
+        let instance = ResolvedInstanceSettings {
+            game_dir: record.instance_dir.clone(),
+            isolated: true,
+            java_path: overrides.java_path.clone(),
+            min_memory_mb,
+            max_memory_mb,
+            window_width: overrides.window_width.unwrap_or(DEFAULT_WINDOW_WIDTH),
+            window_height: overrides.window_height.unwrap_or(DEFAULT_WINDOW_HEIGHT),
+            custom_jvm_args: overrides.custom_jvm_args.clone(),
+        };
+
+        Ok(Self {
+            mc_root: layout.shared_dir(),
+            version,
+            instance,
+            java,
+            auth,
+            natives_dir: record.natives_dir(),
+            rule_context,
+            launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+            launcher_version: launcher_version.into(),
+        })
+    }
 }
 
 /// 组装完成的启动命令与配套会话脱敏器（手动实现 `Debug`，仅输出脱敏参数）。
