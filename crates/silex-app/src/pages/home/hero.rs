@@ -8,12 +8,14 @@ use gpui_kit::{
     Styled, Window, div, px, relative,
 };
 use rust_i18n::t;
-use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceSummary};
+use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceRecord};
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::launch::{focus_log_window_or_toast, start_launch};
-use crate::state::{AppState, LaunchPhase, NavRoute};
+use crate::state::{
+    AppState, LaunchPhase, NavRoute, format_play_time_localized, loader_badge_label,
+};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染左侧 62% 纯净启动舞台大卡。
@@ -127,7 +129,7 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
 
     let (center_opacity, center_offset_y) = keyed_entrance(
         "home-hero-instance",
-        inst.id.clone(),
+        inst.manifest.id.clone(),
         0,
         8.0,
         220,
@@ -163,14 +165,11 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
         )
 }
 
-fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
+fn render_hero_top_bar(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let inst_id = inst.id.clone();
-    let iso_label = if inst.isolated {
-        t!("home.isolated_badge").to_string()
-    } else {
-        t!("home.shared_badge").to_string()
-    };
+    let inst_id = inst.manifest.id.clone();
+    let badge_label = loader_badge_label(&inst.manifest.loader)
+        .unwrap_or_else(|| t!("home.isolated_badge").to_string());
 
     div()
         .flex()
@@ -178,7 +177,7 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
         .items_center()
         .justify_between()
         .gap(px(12.0))
-        .child(StatusBadge::new(iso_label).tone(Tone::Accent))
+        .child(StatusBadge::new(badge_label).tone(Tone::Accent))
         .child(
             div()
                 .id("home-instance-settings")
@@ -196,10 +195,7 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
                         .border_color(tokens.border_strong)
                 })
                 .on_click(move |_, _, cx| {
-                    let versions = cx.global::<AppState>().versions.clone();
-                    versions.update(cx, |state, cx| {
-                        state.open_detail(inst_id.clone(), cx);
-                    });
+                    crate::state::versions::actions::open_instance_detail(cx, inst_id.clone());
                     AppState::set_route(cx, NavRoute::Versions);
                 })
                 .child(
@@ -210,11 +206,21 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
         )
 }
 
-fn render_hero_center(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
+fn render_hero_center(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let mem_mb = inst.config.max_memory_mb.unwrap_or(DEFAULT_MAX_MEMORY_MB);
+    let mem_mb = inst
+        .manifest
+        .overrides
+        .max_memory_mb
+        .unwrap_or(DEFAULT_MAX_MEMORY_MB);
     let mem_gb = mem_mb as f32 / 1024.0;
-    let subtitle = format!("Java {} · {:.1} GB", inst.required_java_major, mem_gb);
+    let subtitle = match format_play_time_localized(inst.manifest.play_time_secs) {
+        Some(play) => format!(
+            "MC {} · {:.1} GB · {play}",
+            inst.manifest.mc_version, mem_gb
+        ),
+        None => format!("MC {} · {:.1} GB", inst.manifest.mc_version, mem_gb),
+    };
 
     div()
         .flex_1()
@@ -224,17 +230,15 @@ fn render_hero_center(cx: &App, inst: &InstanceSummary) -> impl IntoElement {
         .justify_center()
         .gap(px(12.0))
         .py(px(12.0))
-        .child(
-            div().mb(px(4.0)).child(
-                PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 76.0).rounded(px(10.0)),
-            ),
-        )
+        .child(div().mb(px(4.0)).child(
+            PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 76.0).rounded(px(10.0)),
+        ))
         .child(
             div()
                 .text_size(px(28.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens.text_strong)
-                .child(inst.id.clone()),
+                .child(inst.manifest.name.clone()),
         )
         .child(
             div()

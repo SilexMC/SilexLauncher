@@ -6529,6 +6529,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "gpui-kit",
  "rust-i18n",
+ "silex-content",
  "silex-core",
  "tokio",
  "tokio-util",

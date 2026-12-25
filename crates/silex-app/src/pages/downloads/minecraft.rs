@@ -48,7 +48,7 @@ pub(crate) fn render_minecraft_view(
         .read(cx)
         .instances
         .iter()
-        .map(|i| i.id.clone())
+        .map(|i| i.manifest.mc_version.clone())
         .collect();
     let (loading, last_error, search_kw, manifest) = {
         let dl = cx.global::<AppState>().downloads.read(cx);

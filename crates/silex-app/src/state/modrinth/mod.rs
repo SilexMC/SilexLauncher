@@ -1,0 +1,170 @@
+//! Modrinth 社区资源检索、项目详情与依赖安装状态实体。
+
+pub(crate) mod actions;
+
+use gpui_kit::Context;
+use silex_content::modrinth::{
+    DependencyPlan, ProjectDetail, ProjectType, ProjectVersion, SearchHit, SearchQuery, SearchSort,
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::state::downloads::DownloadCategory;
+
+/// 将下载中心左侧分类映射为 Modrinth 项目类型。
+#[allow(dead_code)]
+pub(crate) const fn category_to_project_type(category: DownloadCategory) -> Option<ProjectType> {
+    match category {
+        DownloadCategory::Mods => Some(ProjectType::Mod),
+        DownloadCategory::Modpacks => Some(ProjectType::Modpack),
+        DownloadCategory::Datapacks => Some(ProjectType::DataPack),
+        DownloadCategory::Resourcepacks => Some(ProjectType::ResourcePack),
+        DownloadCategory::Shaders => Some(ProjectType::Shader),
+        DownloadCategory::Minecraft | DownloadCategory::Tasks => None,
+    }
+}
+
+/// Modrinth 社区生态状态实体。
+#[allow(dead_code)]
+pub(crate) struct ModrinthStoreState {
+    /// 当前搜索的项目类型。
+    pub(crate) project_type: ProjectType,
+    /// 搜索关键词。
+    pub(crate) query: String,
+    /// 可选 Minecraft 版本筛选。
+    pub(crate) game_version: Option<String>,
+    /// 可选加载器筛选（如 `fabric` / `neoforge` / `forge`）。
+    pub(crate) loader: Option<String>,
+    /// 可选分类标签筛选。
+    pub(crate) category: Option<String>,
+    /// 排序维度。
+    pub(crate) sort: SearchSort,
+    /// 分页偏移量。
+    pub(crate) offset: u32,
+    /// 单页返回条数。
+    pub(crate) limit: u32,
+    /// 总命中条目数。
+    pub(crate) total_hits: u32,
+    /// 当前页搜索结果。
+    pub(crate) hits: Vec<SearchHit>,
+    /// 是否正在搜索。
+    pub(crate) searching: bool,
+    /// 当前打开详情的项目信息。
+    pub(crate) selected_project: Option<ProjectDetail>,
+    /// 当前打开项目的版本列表。
+    pub(crate) selected_versions: Vec<ProjectVersion>,
+    /// 是否正在加载项目详情与版本列表。
+    pub(crate) detail_loading: bool,
+    /// 目标安装实例稳定 ID。
+    pub(crate) target_instance_id: Option<String>,
+    /// 数据包可选目标存档文件夹名。
+    pub(crate) target_world_folder: Option<String>,
+    /// 最近一次预解析的前置依赖计划。
+    pub(crate) dependency_plan: Option<DependencyPlan>,
+    /// 是否正在预解析前置依赖。
+    pub(crate) planning_deps: bool,
+    /// 是否正在下载并安装资源。
+    pub(crate) installing: bool,
+    /// 最近一次错误信息。
+    pub(crate) last_error: Option<String>,
+    /// 进行中的搜索请求取消令牌。
+    pub(crate) search_cancel: Option<CancellationToken>,
+}
+
+#[allow(dead_code)]
+impl ModrinthStoreState {
+    /// 构造默认 Modrinth 状态实体。
+    pub(crate) fn new() -> Self {
+        Self {
+            project_type: ProjectType::Mod,
+            query: String::new(),
+            game_version: None,
+            loader: None,
+            category: None,
+            sort: SearchSort::Relevance,
+            offset: 0,
+            limit: 20,
+            total_hits: 0,
+            hits: Vec::new(),
+            searching: false,
+            selected_project: None,
+            selected_versions: Vec::new(),
+            detail_loading: false,
+            target_instance_id: None,
+            target_world_folder: None,
+            dependency_plan: None,
+            planning_deps: false,
+            installing: false,
+            last_error: None,
+            search_cancel: None,
+        }
+    }
+
+    /// 根据当前筛选状态构建强类型 [`SearchQuery`]。
+    pub(crate) fn build_search_query(&self) -> SearchQuery {
+        let trimmed = self.query.trim();
+        let query = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+        let game_versions = self
+            .game_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let loaders = self
+            .loader
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let categories = self
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+
+        SearchQuery {
+            query,
+            project_type: Some(self.project_type),
+            game_versions,
+            loaders,
+            categories,
+            extra_facets: Vec::new(),
+            index: self.sort,
+            offset: self.offset,
+            limit: self.limit,
+        }
+    }
+
+    /// 切换项目类型并清空详情态与分页。
+    pub(crate) fn set_project_type(&mut self, project_type: ProjectType, cx: &mut Context<Self>) {
+        if self.project_type != project_type {
+            self.project_type = project_type;
+            self.offset = 0;
+            self.category = None;
+            self.selected_project = None;
+            self.selected_versions.clear();
+            self.dependency_plan = None;
+            cx.notify();
+        }
+    }
+
+    /// 关闭项目详情返回列表视图。
+    pub(crate) fn close_detail(&mut self, cx: &mut Context<Self>) {
+        if self.selected_project.is_some() || !self.selected_versions.is_empty() {
+            self.selected_project = None;
+            self.selected_versions.clear();
+            self.dependency_plan = None;
+            cx.notify();
+        }
+    }
+}

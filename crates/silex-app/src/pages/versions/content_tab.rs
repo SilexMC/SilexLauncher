@@ -1,6 +1,4 @@
-//! 实例详情页「内容」标签视图（模组 / 资源包 / 光影包管理）。
-
-use std::path::PathBuf;
+//! 实例详情页「内容」标签视图（对接 `ResourcesStoreState` 与全局 CAS 自动纳管）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -11,38 +9,38 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::InstanceSummary;
+use silex_content::store::{InstanceResourceView, ResourceKind};
+use silex_core::instance::InstanceRecord;
 
 use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::versions::VersionsPage;
-use crate::state::versions::{InstanceContentFilter, InstanceContentItem, actions};
-use crate::state::{AppState, DownloadCategory, NavRoute};
+use crate::state::resources::actions as res_actions;
+use crate::state::{AppState, DownloadCategory, NavRoute, ResourceFilterKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「内容」标签（模组 / 资源包 / 光影包筛选、启用开关与移除）。
 pub(crate) fn render_content_tab(
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = cx.global::<AppState>().versions.read(cx);
-    let filter = versions.content_filter;
-    let items: Vec<InstanceContentItem> = versions
-        .detail_contents
-        .iter()
-        .filter(|item| filter == InstanceContentFilter::All || item.kind == filter)
-        .cloned()
-        .collect();
+    let (filter, items) = {
+        let res = cx.global::<AppState>().resources.read(cx);
+        (
+            res.filter,
+            res.filtered_items()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    };
+    let inst_id = inst.manifest.id.clone();
 
     div()
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(render_content_toolbar(
-            filter,
-            inst.game_dir.clone(),
-            tokens,
-        ))
+        .child(render_content_toolbar(filter, inst_id.clone(), tokens))
         .child(if items.is_empty() {
             div()
                 .w_full()
@@ -57,7 +55,6 @@ pub(crate) fn render_content_tab(
                 ))
                 .into_any_element()
         } else {
-            let game_dir = inst.game_dir.clone();
             div()
                 .w_full()
                 .rounded(LayoutTokens::radius_card())
@@ -70,26 +67,26 @@ pub(crate) fn render_content_tab(
                     items
                         .into_iter()
                         .enumerate()
-                        .map(|(idx, item)| render_content_row(idx, item, game_dir.clone(), tokens)),
+                        .map(|(idx, view)| render_content_row(idx, view, inst_id.clone(), tokens)),
                 )
                 .into_any_element()
         })
 }
 
 fn render_content_toolbar(
-    filter: InstanceContentFilter,
-    refresh_dir: PathBuf,
+    filter: ResourceFilterKind,
+    instance_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let filters = [
-        (InstanceContentFilter::All, t!("versions.filter_all")),
-        (InstanceContentFilter::Mod, t!("versions.filter_mods")),
+        (ResourceFilterKind::All, t!("versions.filter_all")),
+        (ResourceFilterKind::Mod, t!("versions.filter_mods")),
         (
-            InstanceContentFilter::ResourcePack,
+            ResourceFilterKind::ResourcePack,
             t!("versions.filter_resourcepacks"),
         ),
         (
-            InstanceContentFilter::ShaderPack,
+            ResourceFilterKind::ShaderPack,
             t!("versions.filter_shaders"),
         ),
     ];
@@ -139,8 +136,8 @@ fn render_content_toolbar(
                         })
                         .cursor_pointer()
                         .on_click(move |_, _, cx| {
-                            let v = cx.global::<AppState>().versions.clone();
-                            v.update(cx, |s, cx| s.set_content_filter(kind, cx));
+                            let r = cx.global::<AppState>().resources.clone();
+                            r.update(cx, |s, cx| s.set_filter(kind, cx));
                         })
                         .child(label.to_string())
                 })),
@@ -156,7 +153,7 @@ fn render_content_toolbar(
                         .icon(IconName::RefreshCw)
                         .label(t!("common.refresh").to_string())
                         .on_click(move |_, _, cx| {
-                            actions::refresh_detail_assets(cx, refresh_dir.clone());
+                            res_actions::sync_and_load_instance(cx, instance_id.clone());
                         }),
                 )
                 .child(
@@ -177,19 +174,34 @@ fn render_content_toolbar(
 
 fn render_content_row(
     idx: usize,
-    item: InstanceContentItem,
-    game_dir: PathBuf,
+    view: InstanceResourceView,
+    instance_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let kind_label = match item.kind {
-        InstanceContentFilter::Mod => t!("versions.filter_mods").to_string(),
-        InstanceContentFilter::ResourcePack => t!("versions.filter_resourcepacks").to_string(),
-        InstanceContentFilter::ShaderPack => t!("versions.filter_shaders").to_string(),
-        InstanceContentFilter::All => t!("versions.filter_all").to_string(),
+    let reference = view.reference;
+    let kind_label = match reference.kind {
+        ResourceKind::Mod => t!("versions.filter_mods").to_string(),
+        ResourceKind::ResourcePack => t!("versions.filter_resourcepacks").to_string(),
+        ResourceKind::ShaderPack => t!("versions.filter_shaders").to_string(),
+        _ => t!("versions.filter_all").to_string(),
     };
-    let toggle_path = item.path.clone();
-    let toggle_dir = game_dir.clone();
-    let remove_path = item.path.clone();
+    let file_name = reference
+        .relative_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&reference.relative_path)
+        .to_owned();
+    let display_name = view
+        .blob
+        .as_ref()
+        .map(|b| b.metadata.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| file_name.trim_end_matches(".disabled").to_owned());
+
+    let toggle_rel = reference.relative_path.clone();
+    let toggle_inst = instance_id.clone();
+    let target_enabled = !reference.enabled;
+    let remove_rel = reference.relative_path;
 
     div()
         .id(("inst-content-row", idx))
@@ -211,7 +223,7 @@ fn render_content_row(
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
-                .child(StatusBadge::new(kind_label).tone(if item.enabled {
+                .child(StatusBadge::new(kind_label).tone(if reference.enabled {
                     Tone::Accent
                 } else {
                     Tone::Neutral
@@ -225,18 +237,18 @@ fn render_content_row(
                             div()
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(if item.enabled {
+                                .text_color(if reference.enabled {
                                     tokens.text_strong
                                 } else {
                                     tokens.text_muted
                                 })
-                                .child(item.display_name),
+                                .child(display_name),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
                                 .text_color(tokens.text_muted)
-                                .child(item.file_name),
+                                .child(file_name),
                         ),
                 ),
         )
@@ -248,17 +260,18 @@ fn render_content_row(
                 .gap(px(8.0))
                 .child(
                     Switch::new(("inst-content-toggle", idx))
-                        .checked(item.enabled)
-                        .accessibility_label(if item.enabled {
+                        .checked(reference.enabled)
+                        .accessibility_label(if reference.enabled {
                             t!("versions.enabled").to_string()
                         } else {
                             t!("versions.disabled").to_string()
                         })
                         .on_change(move |_, _, cx| {
-                            actions::toggle_content_enabled(
+                            res_actions::toggle_resource_enabled(
                                 cx,
-                                toggle_path.clone(),
-                                toggle_dir.clone(),
+                                toggle_inst.clone(),
+                                toggle_rel.clone(),
+                                target_enabled,
                             );
                         }),
                 )
@@ -273,7 +286,11 @@ fn render_content_row(
                         .justify_center()
                         .cursor_pointer()
                         .on_click(move |_, _, cx| {
-                            actions::remove_content_item(cx, remove_path.clone(), game_dir.clone());
+                            res_actions::remove_resource(
+                                cx,
+                                instance_id.clone(),
+                                remove_rel.clone(),
+                            );
                         })
                         .child(
                             Icon::new(IconName::Delete)

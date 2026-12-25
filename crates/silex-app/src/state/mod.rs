@@ -1,15 +1,18 @@
 //! `silex-app` 纯状态层与 60 ms 节流桥接器。
 //!
-//! 本模块封装全部与 `silex-core` 交互的异步动作与高频事件合流，严禁包含任何视图渲染代码。
+//! 本模块封装全部与 `silex-core` / `silex-content` 交互的异步动作与高频事件合流，严禁包含任何视图渲染代码。
 
 pub(crate) mod accounts;
 pub(crate) mod app;
 pub(crate) mod downloads;
 pub(crate) mod launch;
 pub(crate) mod logs;
+pub(crate) mod modrinth;
+pub(crate) mod resources;
 pub(crate) mod settings;
 pub(crate) mod throttle;
 pub(crate) mod versions;
+pub(crate) mod worlds;
 
 #[allow(unused_imports)]
 pub(crate) use accounts::{AccountMenuView, AccountStoreState, AddAccountTab, DeviceCodeState};
@@ -22,9 +25,18 @@ pub(crate) use downloads::{
 #[allow(unused_imports)]
 pub(crate) use logs::{LogEntry, LogFilter, LogRingBuffer, LogStore, MAX_LOG_LINES};
 #[allow(unused_imports)]
+pub(crate) use modrinth::{ModrinthStoreState, category_to_project_type};
+#[allow(unused_imports)]
+pub(crate) use resources::{ResourceFilterKind, ResourcesStoreState};
+#[allow(unused_imports)]
 pub(crate) use throttle::{
     DEFAULT_CHANNEL_CAPACITY, DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver,
     ThrottledSender, throttled_channel,
 };
 #[allow(unused_imports)]
-pub(crate) use versions::{InstanceDetailTab, InstanceSort, LaunchPhase, VersionStoreState};
+pub(crate) use versions::{
+    InstanceDetailTab, InstanceSort, LaunchPhase, VersionStoreState, format_play_time_localized,
+    format_play_time_minutes, loader_badge_label,
+};
+#[allow(unused_imports)]
+pub(crate) use worlds::WorldsStoreState;

@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use silex_core::config::InstanceIsolationOverride;
-use silex_core::instance::InstanceSummary;
+use silex_core::instance::InstanceRecord;
 use silex_core::java::JavaInstallation;
 
 use crate::components::{PixelBlock, PixelBlockKind};
@@ -21,12 +21,12 @@ use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 /// 渲染清爽无外框的单版本设置表单。
 pub(crate) fn render_settings_tab(
     page: &VersionsPage,
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let versions = cx.global::<AppState>().versions.read(cx);
     let javas = versions.javas.clone();
-    let confirm_delete = versions.confirm_delete_id.as_deref() == Some(inst.id.as_str());
+    let confirm_delete = versions.confirm_delete_id.as_deref() == Some(inst.manifest.id.as_str());
 
     div()
         .w_full()
@@ -48,10 +48,14 @@ pub(crate) fn render_settings_tab(
                 .child(render_jvm_args_block(page, cx))
                 .child(render_actions_bar(inst, confirm_delete, cx)),
         )
-        .child(render_icon_preview(&inst.id, cx))
+        .child(render_icon_preview(
+            &inst.manifest.id,
+            &inst.manifest.name,
+            cx,
+        ))
 }
 
-fn render_icon_preview(inst_id: &str, cx: &mut Context<VersionsPage>) -> impl IntoElement {
+fn render_icon_preview(id: &str, name: &str, cx: &mut Context<VersionsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     div()
         .flex_shrink_0()
@@ -70,7 +74,7 @@ fn render_icon_preview(inst_id: &str, cx: &mut Context<VersionsPage>) -> impl In
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(PixelBlock::new(PixelBlockKind::from_seed(inst_id), 68.0).rounded(px(12.0))),
+                .child(PixelBlock::new(PixelBlockKind::from_seed(id), 68.0).rounded(px(12.0))),
         )
         .child(
             div()
@@ -78,7 +82,7 @@ fn render_icon_preview(inst_id: &str, cx: &mut Context<VersionsPage>) -> impl In
                 .overflow_hidden()
                 .text_size(px(11.5))
                 .text_color(tokens.text_muted)
-                .child(inst_id.to_owned()),
+                .child(name.to_owned()),
         )
 }
 
@@ -104,13 +108,13 @@ fn render_jvm_args_block(page: &VersionsPage, cx: &mut Context<VersionsPage>) ->
 }
 
 fn render_actions_bar(
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     confirm_delete: bool,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let version_dir = inst.version_dir.clone();
-    let delete_id = inst.id.clone();
+    let save_id = inst.manifest.id.clone();
+    let delete_id = inst.manifest.id.clone();
 
     div()
         .pt(px(6.0))
@@ -143,9 +147,7 @@ fn render_actions_bar(
                         &h_raw,
                         &jvm_raw,
                     ) {
-                        Ok(cfg) => {
-                            version_actions::save_instance_config(cx, version_dir.clone(), cfg)
-                        }
+                        Ok(cfg) => version_actions::save_instance_config(cx, save_id.clone(), cfg),
                         Err(msg) => {
                             AppState::push_toast(cx, ToastKind::Warning, msg);
                         }

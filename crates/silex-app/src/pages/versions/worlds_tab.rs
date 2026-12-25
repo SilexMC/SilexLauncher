@@ -1,4 +1,4 @@
-//! 实例详情页「世界」标签视图（扫描 `saves/` 单人存档与快速启动）。
+//! 实例详情页「世界」标签视图（对接 `WorldsStoreState` NBT 摘要与 QuickPlay 快捷启动）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -7,29 +7,23 @@ use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::InstanceSummary;
+use silex_core::instance::{InstanceRecord, WorldGameMode, WorldSummary};
 
 use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::versions::VersionsPage;
-use crate::state::launch as launch_actions;
-use crate::state::versions::{WorldEntry, actions};
-use crate::state::{AppState, NavRoute};
+use crate::state::AppState;
+use crate::state::worlds::actions as world_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染「世界」标签（扫描 `saves/` 单人存档、一键启动与打开存档目录）。
+/// 渲染「世界」标签（NBT 解析单人存档、QuickPlay 直进与打开存档目录）。
 pub(crate) fn render_worlds_tab(
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let worlds = cx
-        .global::<AppState>()
-        .versions
-        .read(cx)
-        .detail_worlds
-        .clone();
-    let refresh_dir = inst.game_dir.clone();
-    let inst_id = inst.id.clone();
+    let worlds = cx.global::<AppState>().worlds.read(cx).worlds.clone();
+    let inst_id = inst.manifest.id.clone();
+    let refresh_id = inst_id.clone();
 
     div()
         .flex()
@@ -40,7 +34,7 @@ pub(crate) fn render_worlds_tab(
                 Button::new("inst-worlds-refresh")
                     .label(t!("common.refresh").to_string())
                     .on_click(move |_, _, cx| {
-                        actions::refresh_detail_assets(cx, refresh_dir.clone());
+                        world_actions::refresh_instance_worlds(cx, refresh_id.clone());
                     }),
             ),
         )
@@ -74,11 +68,25 @@ pub(crate) fn render_worlds_tab(
 
 fn render_world_card(
     idx: usize,
-    world: WorldEntry,
-    play_id: String,
+    world: WorldSummary,
+    inst_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let world_path = world.path;
+    let world_path = world.world_dir;
+    let folder = world.folder_name;
+    let mode_label = match world.game_mode {
+        WorldGameMode::Survival if world.hardcore => "Hardcore".to_owned(),
+        WorldGameMode::Survival => "Survival".to_owned(),
+        WorldGameMode::Creative => "Creative".to_owned(),
+        WorldGameMode::Adventure => "Adventure".to_owned(),
+        WorldGameMode::Spectator => "Spectator".to_owned(),
+        WorldGameMode::Unknown(_) => t!("versions.singleplayer").to_string(),
+    };
+    let subtitle = match world.version_name {
+        Some(ver) => format!("{folder} · MC {ver}"),
+        None => folder.clone(),
+    };
+
     div()
         .id(("inst-world-card", idx))
         .w_full()
@@ -106,14 +114,24 @@ fn render_world_card(
                 )
                 .child(
                     div()
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
-                        .child(world.name),
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text_strong)
+                                .child(world.level_name),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(tokens.text_muted)
+                                .child(subtitle),
+                        ),
                 )
-                .child(
-                    StatusBadge::new(t!("versions.singleplayer").to_string()).tone(Tone::Neutral),
-                ),
+                .child(StatusBadge::new(mode_label).tone(Tone::Neutral)),
         )
         .child(
             div()
@@ -127,13 +145,7 @@ fn render_world_card(
                         .icon(IconName::Play)
                         .label(t!("versions.play_now").to_string())
                         .on_click(move |_, _, cx| {
-                            let v = cx.global::<AppState>().versions.clone();
-                            v.update(cx, |s, cx| {
-                                s.select_instance(play_id.clone(), cx);
-                                s.close_detail(cx);
-                            });
-                            AppState::set_route(cx, NavRoute::Home);
-                            launch_actions::start_launch(cx);
+                            world_actions::quick_play_world(cx, inst_id.clone(), folder.clone());
                         }),
                 )
                 .child(

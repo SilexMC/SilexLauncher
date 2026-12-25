@@ -9,13 +9,15 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::InstanceSummary;
+use silex_core::instance::InstanceRecord;
 
 use crate::components::motion::stagger_entrance;
 use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::versions::VersionsPage;
 use crate::state::versions::actions as version_actions;
-use crate::state::{AppState, InstanceSort, NavRoute};
+use crate::state::{
+    AppState, InstanceSort, NavRoute, format_play_time_minutes, loader_badge_label,
+};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染实例库顶栏与正方形磁贴网格。
@@ -27,8 +29,8 @@ pub(crate) fn render_instance_grid(
     let tokens = SilexTheme::tokens(cx);
     let versions = cx.global::<AppState>().versions.read(cx);
     let sort = versions.sort;
-    let active_id = versions.active_instance().map(|i| i.id.clone());
-    let list: Vec<InstanceSummary> = versions.filtered_instances().into_iter().cloned().collect();
+    let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
+    let list: Vec<InstanceRecord> = versions.filtered_instances().into_iter().cloned().collect();
 
     div()
         .id("versions-grid-page")
@@ -44,7 +46,7 @@ pub(crate) fn render_instance_grid(
         .child(render_grid_header(page, sort, cx))
         .child(div().flex().flex_row().flex_wrap().gap(px(14.0)).children(
             list.into_iter().enumerate().map(|(idx, inst)| {
-                let is_active = active_id.as_deref() == Some(inst.id.as_str());
+                let is_active = active_id.as_deref() == Some(inst.manifest.id.as_str());
                 let (opacity, offset_y) = stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
                 div()
                     .opacity(opacity)
@@ -160,15 +162,20 @@ fn render_grid_header(
 
 fn render_instance_tile(
     idx: usize,
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     is_active: bool,
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let inst_id = inst.id.clone();
-    let iso_label = if inst.isolated {
-        t!("home.isolated_badge").to_string()
+    let inst_id = inst.manifest.id.clone();
+    let loader_badge = loader_badge_label(&inst.manifest.loader);
+    let badge_text = loader_badge
+        .clone()
+        .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
+    let play_time = format_play_time_minutes(inst.manifest.play_time_secs);
+    let meta_text = if play_time.is_empty() {
+        inst.manifest.mc_version.clone()
     } else {
-        t!("home.shared_badge").to_string()
+        format!("{} · {play_time}", inst.manifest.mc_version)
     };
 
     div()
@@ -218,7 +225,8 @@ fn render_instance_tile(
                 .items_center()
                 .justify_center()
                 .child(
-                    PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 72.0).rounded(px(10.0)),
+                    PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 72.0)
+                        .rounded(px(10.0)),
                 ),
         )
         .child(
@@ -232,7 +240,7 @@ fn render_instance_tile(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_strong)
                         .overflow_hidden()
-                        .child(inst.id.clone()),
+                        .child(inst.manifest.name.clone()),
                 )
                 .child(
                     div()
@@ -245,13 +253,15 @@ fn render_instance_tile(
                             div()
                                 .text_size(px(11.0))
                                 .text_color(tokens.text_muted)
-                                .child(format!("Java {}", inst.required_java_major)),
+                                .child(meta_text),
                         )
-                        .child(StatusBadge::new(iso_label).tone(if inst.isolated {
-                            Tone::Accent
-                        } else {
-                            Tone::Neutral
-                        })),
+                        .child(
+                            StatusBadge::new(badge_text).tone(if loader_badge.is_some() {
+                                Tone::Accent
+                            } else {
+                                Tone::Neutral
+                            }),
+                        ),
                 ),
         )
 }

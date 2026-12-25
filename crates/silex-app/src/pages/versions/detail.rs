@@ -8,20 +8,22 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::InstanceSummary;
+use silex_core::instance::InstanceRecord;
 
 use crate::components::{
     InlineHint, PixelBlock, PixelBlockKind, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone,
 };
 use crate::pages::versions::{VersionsPage, content_tab, settings_tab, worlds_tab};
 use crate::state::launch as launch_actions;
-use crate::state::{AppState, InstanceDetailTab, NavRoute};
+use crate::state::{
+    AppState, InstanceDetailTab, NavRoute, format_play_time_localized, loader_badge_label,
+};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染单个实例的详情页（顶部概览 + 四标签切换 + 当前标签主体）。
 pub(crate) fn render_instance_detail(
     page: &VersionsPage,
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tab = cx.global::<AppState>().versions.read(cx).detail_tab;
@@ -84,10 +86,10 @@ pub(crate) fn render_instance_detail(
         .child(body)
 }
 
-fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) -> impl IntoElement {
+fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<VersionsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let game_dir = inst.game_dir.clone();
-    let launch_id = inst.id.clone();
+    let game_dir = inst.instance_dir.clone();
+    let launch_id = inst.manifest.id.clone();
 
     div()
         .w_full()
@@ -152,13 +154,24 @@ fn render_detail_hero(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) ->
 }
 
 fn render_detail_hero_identity(
-    inst: &InstanceSummary,
+    inst: &InstanceRecord,
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement {
-    let iso_label = if inst.isolated {
-        t!("home.isolated_badge").to_string()
-    } else {
-        t!("home.shared_badge").to_string()
+    let loader_badge = loader_badge_label(&inst.manifest.loader);
+    let badge_text = loader_badge
+        .clone()
+        .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
+    let meta_text = match format_play_time_localized(inst.manifest.play_time_secs) {
+        Some(play) => format!(
+            "MC {} · {play} · {}",
+            inst.manifest.mc_version,
+            inst.instance_dir.display()
+        ),
+        None => format!(
+            "MC {} · {}",
+            inst.manifest.mc_version,
+            inst.instance_dir.display()
+        ),
     };
 
     div()
@@ -189,7 +202,9 @@ fn render_detail_hero_identity(
                         .text_color(tokens.text_primary),
                 ),
         )
-        .child(PixelBlock::new(PixelBlockKind::from_seed(&inst.id), 56.0).rounded(px(10.0)))
+        .child(
+            PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 56.0).rounded(px(10.0)),
+        )
         .child(
             div()
                 .flex()
@@ -206,35 +221,28 @@ fn render_detail_hero_identity(
                                 .text_size(px(17.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)
-                                .child(inst.id.clone()),
+                                .child(inst.manifest.name.clone()),
                         )
-                        .child(StatusBadge::new(iso_label).tone(if inst.isolated {
-                            Tone::Accent
-                        } else {
-                            Tone::Neutral
-                        })),
+                        .child(
+                            StatusBadge::new(badge_text).tone(if loader_badge.is_some() {
+                                Tone::Accent
+                            } else {
+                                Tone::Neutral
+                            }),
+                        ),
                 )
                 .child(
                     div()
                         .text_size(px(11.5))
                         .text_color(tokens.text_muted)
-                        .child(format!(
-                            "Java {} · {}",
-                            inst.required_java_major,
-                            inst.game_dir.display()
-                        )),
+                        .child(meta_text),
                 ),
         )
 }
 
-fn render_export_tab(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) -> impl IntoElement {
+fn render_export_tab(inst: &InstanceRecord, cx: &mut Context<VersionsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let content_count = cx
-        .global::<AppState>()
-        .versions
-        .read(cx)
-        .detail_contents
-        .len();
+    let content_count = cx.global::<AppState>().resources.read(cx).items.len();
 
     div()
         .flex()
@@ -244,7 +252,7 @@ fn render_export_tab(inst: &InstanceSummary, cx: &mut Context<VersionsPage>) -> 
             div().flex_1().child(
                 SectionCard::new()
                     .title(t!("versions.export_format").to_string())
-                    .subtitle(format!("{}-1.0.0.mrpack", inst.id))
+                    .subtitle(format!("{}-1.0.0.mrpack", inst.manifest.id))
                     .child(InlineHint::new(
                         Tone::Info,
                         t!("versions.export_v02_hint").to_string(),

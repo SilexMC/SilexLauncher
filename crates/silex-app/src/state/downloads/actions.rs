@@ -112,10 +112,10 @@ pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
         let _ = tx.try_send(event);
     });
 
-    let mc_dir = config.minecraft_dir.clone();
-    let isolation = silex_core::config::IsolationPolicy::Isolated;
+    let layout = config.storage_layout();
     let ver_for_bg = version_id.clone();
     let cancel_for_bg = cancel_token.clone();
+    let layout_for_bg = layout.clone();
 
     let Some(install_task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_proxy(config.proxy.clone()))?;
@@ -125,7 +125,7 @@ pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
             ..DownloaderConfig::default()
         };
         let installer = VanillaInstaller::new(client, mirror, dl_cfg)?;
-        let mut opts = InstallOptions::new(mc_dir);
+        let mut opts = InstallOptions::for_storage(layout_for_bg);
         if let Some(p) = paths {
             opts = opts.with_manifest_cache_path(p.cache_dir.join("version_manifest_v2.json"));
         }
@@ -157,13 +157,12 @@ pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
     .detach();
 
     // 监听安装任务终态并刷新本地实例列表。
-    let mc_dir_refresh = config.minecraft_dir;
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = install_task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(_report)) => {
                 versions.update(cx, |s, cx| {
-                    s.refresh_instances(mc_dir_refresh, isolation, cx);
+                    s.refresh_instances(layout, cx);
                 });
                 AppState::push_toast(
                     cx,

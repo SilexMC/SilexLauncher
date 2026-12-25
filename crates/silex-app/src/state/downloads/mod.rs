@@ -66,6 +66,15 @@ pub(crate) enum DownloadTaskStage {
     AssetIndex,
     /// 并发下载核心文件与资源对象。
     DownloadingFiles,
+    /// 安装 Mod Loader（Fabric / NeoForge / Forge / OptiFine）。
+    #[allow(dead_code)]
+    InstallingLoader,
+    /// 执行 Loader 后处理器（Java Processor）。
+    #[allow(dead_code)]
+    RunningProcessor,
+    /// 下载并硬链接安装社区资源或整合包。
+    #[allow(dead_code)]
+    InstallingContent,
     /// 安装完成。
     Completed,
 }
@@ -318,6 +327,34 @@ impl DownloadStoreState {
             .insert(0, DownloadTaskItem::new_running(id, version, token.clone()));
         cx.notify();
         token
+    }
+
+    /// 注册一个内容/整合包安装任务并返回其 [`CancellationToken`]。
+    #[allow(dead_code)]
+    pub(crate) fn register_content_task(
+        &mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        stage: DownloadTaskStage,
+        cx: &mut Context<Self>,
+    ) -> CancellationToken {
+        let token = CancellationToken::new();
+        let mut item = DownloadTaskItem::new_running(id, label, token.clone());
+        item.stage = stage;
+        self.tasks.insert(0, item);
+        cx.notify();
+        token
+    }
+
+    /// 标记指定任务成功完成。
+    #[allow(dead_code)]
+    pub(crate) fn complete_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if let Some(task) = self.tasks.iter_mut().find(|item| item.id == task_id) {
+            task.status = DownloadTaskStatus::Completed;
+            task.stage = DownloadTaskStage::Completed;
+            task.speed_bytes_per_sec = 0;
+            cx.notify();
+        }
     }
 
     /// 批量应用节流通道合流后的安装进度事件，仅触发一次 `cx.notify()`。

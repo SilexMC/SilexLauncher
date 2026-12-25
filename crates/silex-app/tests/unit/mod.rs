@@ -163,6 +163,8 @@ fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
     assert!(!exported.contains("line-0\n"));
 }
 
+mod state_v02;
+
 #[test]
 fn download_task_aggregates_install_events_into_progress() {
     let mut task = DownloadTaskItem::new_running("task-1", "1.21.4", CancellationToken::new());
@@ -390,39 +392,6 @@ fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(
         "",
     );
     assert!(bad_zero.is_err());
-    Ok(())
-}
-
-#[test]
-fn scan_instance_contents_and_worlds_detects_disabled_suffix_and_saves() -> std::io::Result<()> {
-    use crate::state::versions::InstanceContentFilter;
-    use crate::state::versions::actions::{scan_instance_contents, scan_instance_worlds};
-
-    let tmp = std::env::temp_dir().join(format!("silex-inst-scan-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(tmp.join("mods"))?;
-    std::fs::create_dir_all(tmp.join("resourcepacks"))?;
-    std::fs::create_dir_all(tmp.join("saves").join("MyWorld"))?;
-    std::fs::write(tmp.join("mods").join("sodium.jar"), b"jar")?;
-    std::fs::write(tmp.join("mods").join("iris.jar.disabled"), b"jar")?;
-    std::fs::write(tmp.join("resourcepacks").join("faithful.zip"), b"zip")?;
-
-    let contents = scan_instance_contents(&tmp);
-    assert_eq!(contents.len(), 3);
-    assert!(contents.iter().any(|c| {
-        c.kind == InstanceContentFilter::Mod && c.display_name == "sodium.jar" && c.enabled
-    }));
-    assert!(contents.iter().any(|c| {
-        c.kind == InstanceContentFilter::Mod && c.display_name == "iris.jar" && !c.enabled
-    }));
-    assert!(contents.iter().any(|c| {
-        c.kind == InstanceContentFilter::ResourcePack && c.display_name == "faithful.zip"
-    }));
-
-    let worlds = scan_instance_worlds(&tmp);
-    assert_eq!(worlds.len(), 1);
-    assert_eq!(worlds[0].name, "MyWorld");
-
-    let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
 

@@ -1,12 +1,11 @@
-//! 本地实例/版本列表、详情资源扫描、Java 探测缓存与启动阶段状态实体。
+//! 独立实例列表、Java 探测缓存与启动阶段状态实体（方案 A）。
 
 pub(crate) mod actions;
 
-use std::path::PathBuf;
-
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
-use silex_core::config::IsolationPolicy;
-use silex_core::instance::{InstanceSummary, scan_instances};
+use rust_i18n::t;
+use silex_core::config::StorageLayout;
+use silex_core::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
 use silex_core::java::{JavaDetector, JavaInstallation, SystemJavaDetector};
 use tokio_util::sync::CancellationToken;
 
@@ -15,10 +14,10 @@ use crate::runtime::TokioRuntime;
 /// 实例库排序方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum InstanceSort {
-    /// 按最后游玩时间/发布顺序排序（默认）。
+    /// 按最后游玩时间降序（默认，与 `InstanceManager::list` 排序一致）。
     #[default]
     LastPlayed,
-    /// 按实例名称字母序排序。
+    /// 按实例显示名称字母序排序。
     Name,
 }
 
@@ -34,44 +33,6 @@ pub(crate) enum InstanceDetailTab {
     Settings,
     /// 整合包导出。
     Export,
-}
-
-/// 实例内容筛选分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum InstanceContentFilter {
-    /// 全部类型。
-    #[default]
-    All,
-    /// 模组（`mods/`）。
-    Mod,
-    /// 资源包（`resourcepacks/`）。
-    ResourcePack,
-    /// 光影包（`shaderpacks/`）。
-    ShaderPack,
-}
-
-/// 单个本地实例内容条目（模组 / 资源包 / 光影包）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InstanceContentItem {
-    /// 条目所属分类。
-    pub(crate) kind: InstanceContentFilter,
-    /// 去除 `.disabled` 后的展示名称。
-    pub(crate) display_name: String,
-    /// 实际磁盘文件名。
-    pub(crate) file_name: String,
-    /// 完整磁盘路径。
-    pub(crate) path: PathBuf,
-    /// 当前是否处于启用状态。
-    pub(crate) enabled: bool,
-}
-
-/// 单个本地单人世界存档条目。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WorldEntry {
-    /// 存档文件夹名。
-    pub(crate) name: String,
-    /// 存档目录完整路径。
-    pub(crate) path: PathBuf,
 }
 
 /// 主页一键启动当前所处阶段。
@@ -90,27 +51,77 @@ pub(crate) enum LaunchPhase {
     Running,
 }
 
-/// 本地实例与启动状态实体。
+/// 将 [`LoaderSpec`] 格式化为简短徽标文案（原版返回 `None`）。
+pub(crate) fn loader_badge_label(spec: &LoaderSpec) -> Option<String> {
+    let prefix = match spec.kind {
+        LoaderKind::Vanilla => return None,
+        LoaderKind::Fabric => "Fabric",
+        LoaderKind::NeoForge => "NeoForge",
+        LoaderKind::Forge => "Forge",
+        LoaderKind::OptiFine => "OptiFine",
+    };
+    match spec
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(ver) => Some(format!("{prefix} {ver}")),
+        None => Some(prefix.to_owned()),
+    }
+}
+
+/// 将累计游玩秒数格式化为简短可读时长（`0` 秒返回空字符串）。
+pub(crate) fn format_play_time_minutes(secs: u64) -> String {
+    if secs == 0 {
+        return String::new();
+    }
+    if secs < 60 {
+        return "<1m".to_owned();
+    }
+    let total_mins = secs / 60;
+    let hours = total_mins / 60;
+    let mins = total_mins % 60;
+    if hours > 0 {
+        format!("{hours}h {mins}m")
+    } else {
+        format!("{mins}m")
+    }
+}
+
+/// 将累计游玩秒数格式化为带本地化标签的展示文本（`0` 秒返回 `None`）。
+pub(crate) fn format_play_time_localized(secs: u64) -> Option<String> {
+    if secs == 0 {
+        return None;
+    }
+    if secs < 60 {
+        return Some(t!("versions.play_time_less_than_min").to_string());
+    }
+    let total_mins = secs / 60;
+    let hours = total_mins / 60;
+    let mins = total_mins % 60;
+    if hours > 0 {
+        Some(t!("versions.play_time_hours", hours = hours, mins = mins).to_string())
+    } else {
+        Some(t!("versions.play_time_minutes", mins = mins).to_string())
+    }
+}
+
+/// 独立实例与启动状态实体。
 pub(crate) struct VersionStoreState {
-    /// 已扫描到的本地实例列表。
-    pub(crate) instances: Vec<InstanceSummary>,
-    /// 主页当前选中的活跃实例 ID。
+    /// 已扫描到的独立实例列表（方案 A）。
+    pub(crate) instances: Vec<InstanceRecord>,
+    /// 主页当前选中的活跃实例稳定 ID。
     pub(crate) active_instance_id: Option<String>,
-    /// 实例页当前进入详情的实例 ID（`None` 时展示磁贴网格）。
+    /// 实例页当前进入详情的实例稳定 ID（`None` 时展示磁贴网格）。
     pub(crate) editing_instance_id: Option<String>,
     /// 实例详情页当前激活标签。
     pub(crate) detail_tab: InstanceDetailTab,
-    /// 当前详情实例已扫描的内容条目。
-    pub(crate) detail_contents: Vec<InstanceContentItem>,
-    /// 当前详情实例已扫描的世界存档列表。
-    pub(crate) detail_worlds: Vec<WorldEntry>,
-    /// 详情页内容筛选分类。
-    pub(crate) content_filter: InstanceContentFilter,
     /// 实例列表搜索关键词。
     pub(crate) search_query: String,
     /// 实例列表排序方式。
     pub(crate) sort: InstanceSort,
-    /// 待二次确认删除的实例 ID。
+    /// 待二次确认删除的实例稳定 ID。
     pub(crate) confirm_delete_id: Option<String>,
     /// 当前启动阶段。
     pub(crate) launch_phase: LaunchPhase,
@@ -137,9 +148,6 @@ impl VersionStoreState {
             active_instance_id: None,
             editing_instance_id: None,
             detail_tab: InstanceDetailTab::Content,
-            detail_contents: Vec::new(),
-            detail_worlds: Vec::new(),
-            content_filter: InstanceContentFilter::All,
             search_query: String::new(),
             sort: InstanceSort::LastPlayed,
             confirm_delete_id: None,
@@ -156,9 +164,9 @@ impl VersionStoreState {
     }
 
     /// 返回当前活跃实例（未显式选中时回落至首项）。
-    pub(crate) fn active_instance(&self) -> Option<&InstanceSummary> {
+    pub(crate) fn active_instance(&self) -> Option<&InstanceRecord> {
         if let Some(active_id) = self.active_instance_id.as_deref()
-            && let Some(found) = self.instances.iter().find(|i| i.id == active_id)
+            && let Some(found) = self.instances.iter().find(|i| i.manifest.id == active_id)
         {
             return Some(found);
         }
@@ -166,21 +174,26 @@ impl VersionStoreState {
     }
 
     /// 返回当前正在详情页查看的实例。
-    pub(crate) fn editing_instance(&self) -> Option<&InstanceSummary> {
+    pub(crate) fn editing_instance(&self) -> Option<&InstanceRecord> {
         let id = self.editing_instance_id.as_deref()?;
-        self.instances.iter().find(|i| i.id == id)
+        self.instances.iter().find(|i| i.manifest.id == id)
     }
 
     /// 返回按当前搜索词与排序方式过滤后的实例列表。
-    pub(crate) fn filtered_instances(&self) -> Vec<&InstanceSummary> {
+    pub(crate) fn filtered_instances(&self) -> Vec<&InstanceRecord> {
         let kw = self.search_query.trim().to_ascii_lowercase();
-        let mut list: Vec<&InstanceSummary> = self
+        let mut list: Vec<&InstanceRecord> = self
             .instances
             .iter()
-            .filter(|inst| kw.is_empty() || inst.id.to_ascii_lowercase().contains(&kw))
+            .filter(|inst| {
+                kw.is_empty()
+                    || inst.manifest.name.to_ascii_lowercase().contains(&kw)
+                    || inst.manifest.id.to_ascii_lowercase().contains(&kw)
+                    || inst.manifest.mc_version.to_ascii_lowercase().contains(&kw)
+            })
             .collect();
         if matches!(self.sort, InstanceSort::Name) {
-            list.sort_by_key(|a| a.id.to_ascii_lowercase());
+            list.sort_by_key(|a| a.manifest.name.to_ascii_lowercase());
         }
         list
     }
@@ -195,10 +208,7 @@ impl VersionStoreState {
     pub(crate) fn open_detail(&mut self, id: impl Into<String>, cx: &mut Context<Self>) {
         self.editing_instance_id = Some(id.into());
         self.detail_tab = InstanceDetailTab::Content;
-        self.content_filter = InstanceContentFilter::All;
         self.confirm_delete_id = None;
-        self.detail_contents.clear();
-        self.detail_worlds.clear();
         cx.notify();
     }
 
@@ -216,18 +226,6 @@ impl VersionStoreState {
         if self.detail_tab != tab {
             self.detail_tab = tab;
             self.confirm_delete_id = None;
-            cx.notify();
-        }
-    }
-
-    /// 切换内容页类型筛选胶囊。
-    pub(crate) fn set_content_filter(
-        &mut self,
-        filter: InstanceContentFilter,
-        cx: &mut Context<Self>,
-    ) {
-        if self.content_filter != filter {
-            self.content_filter = filter;
             cx.notify();
         }
     }
@@ -288,15 +286,10 @@ impl VersionStoreState {
         cx.notify();
     }
 
-    /// 异步扫描指定 `.minecraft` 目录下的本地版本/实例。
-    pub(crate) fn refresh_instances(
-        &mut self,
-        mc_root: PathBuf,
-        isolation: IsolationPolicy,
-        cx: &mut Context<Self>,
-    ) {
+    /// 异步扫描指定方案 A 存储布局下的独立实例列表。
+    pub(crate) fn refresh_instances(&mut self, layout: StorageLayout, cx: &mut Context<Self>) {
         let Some(task) = TokioRuntime::spawn(cx, async move {
-            tokio::task::spawn_blocking(move || scan_instances(&mc_root, isolation)).await
+            tokio::task::spawn_blocking(move || InstanceManager::new(layout).list()).await
         }) else {
             return;
         };
@@ -313,16 +306,14 @@ impl VersionStoreState {
                     match outcome {
                         Ok(Ok(Ok(report))) => {
                             state.instances = report.instances;
-                            if state
-                                .active_instance_id
-                                .as_deref()
-                                .is_none_or(|id| !state.instances.iter().any(|i| i.id == id))
-                            {
+                            if state.active_instance_id.as_deref().is_none_or(|id| {
+                                !state.instances.iter().any(|i| i.manifest.id == id)
+                            }) {
                                 state.active_instance_id =
-                                    state.instances.first().map(|inst| inst.id.clone());
+                                    state.instances.first().map(|inst| inst.manifest.id.clone());
                             }
                             if let Some(edit_id) = state.editing_instance_id.as_deref()
-                                && !state.instances.iter().any(|i| i.id == edit_id)
+                                && !state.instances.iter().any(|i| i.manifest.id == edit_id)
                             {
                                 state.editing_instance_id = None;
                             }

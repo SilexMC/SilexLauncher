@@ -11,7 +11,10 @@ use crate::i18n::{self, AppLocale};
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::logs::LogStore;
+use crate::state::modrinth::ModrinthStoreState;
+use crate::state::resources::ResourcesStoreState;
 use crate::state::versions::VersionStoreState;
+use crate::state::worlds::WorldsStoreState;
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
 /// 顶栏 4 项纯净二字主路由。
@@ -80,6 +83,12 @@ pub(crate) struct AppState {
     pub(crate) versions: Entity<VersionStoreState>,
     /// 下载中心状态实体。
     pub(crate) downloads: Entity<DownloadStoreState>,
+    /// 实例内容与全局资源库状态实体。
+    pub(crate) resources: Entity<ResourcesStoreState>,
+    /// Modrinth 社区资源检索与安装状态实体。
+    pub(crate) modrinth: Entity<ModrinthStoreState>,
+    /// 单人世界存档 NBT 状态实体。
+    pub(crate) worlds: Entity<WorldsStoreState>,
     /// 跨窗口共享的实时脱敏日志实体。
     pub(crate) logs: Entity<LogStore>,
     /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
@@ -112,10 +121,12 @@ impl AppState {
         let accounts = cx.new(|_| AccountStoreState::new());
         let versions = cx.new(|_| VersionStoreState::new());
         let downloads = cx.new(|_| DownloadStoreState::new());
+        let resources = cx.new(|_| ResourcesStoreState::new());
+        let modrinth = cx.new(|_| ModrinthStoreState::new());
+        let worlds = cx.new(|_| WorldsStoreState::new());
         let logs = cx.new(|_| LogStore::new());
 
-        let initial_mc_dir = config.minecraft_dir.clone();
-        let initial_isolation = silex_core::config::IsolationPolicy::Isolated;
+        let initial_layout = config.storage_layout();
 
         let account_service = paths.as_ref().map(|p| {
             Arc::new(Mutex::new(AccountService::with_os_keyring(
@@ -135,13 +146,16 @@ impl AppState {
             accounts,
             versions: versions.clone(),
             downloads,
+            resources,
+            modrinth,
+            worlds,
             logs,
             account_service,
         });
 
         account_actions::load_accounts(cx);
         versions.update(cx, |state, cx| {
-            state.refresh_instances(initial_mc_dir, initial_isolation, cx);
+            state.refresh_instances(initial_layout, cx);
             state.refresh_javas(cx);
         });
     }

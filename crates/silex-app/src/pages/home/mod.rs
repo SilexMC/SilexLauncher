@@ -4,6 +4,7 @@
 //! 左侧 62% 纯净启动岛台 + 右侧 38% 最近实例切卡与右下角「灵动状态岛」。
 
 mod activity_island;
+mod activity_slides;
 mod hero;
 mod side_panel;
 

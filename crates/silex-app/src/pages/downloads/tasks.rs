@@ -181,6 +181,9 @@ fn render_task_card(
         DownloadTaskStage::Metadata => t!("downloads.stage_metadata").to_string(),
         DownloadTaskStage::AssetIndex => t!("downloads.stage_assets").to_string(),
         DownloadTaskStage::DownloadingFiles => t!("downloads.stage_files").to_string(),
+        DownloadTaskStage::InstallingLoader => t!("downloads.stage_loader").to_string(),
+        DownloadTaskStage::RunningProcessor => t!("downloads.stage_processor").to_string(),
+        DownloadTaskStage::InstallingContent => t!("downloads.stage_content").to_string(),
         DownloadTaskStage::Completed => t!("downloads.stage_done").to_string(),
     };
     let (status_label, badge_tone, bar_tone) = task_status_visuals(&task, pct);

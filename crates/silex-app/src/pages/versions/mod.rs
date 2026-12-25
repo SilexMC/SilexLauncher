@@ -69,7 +69,11 @@ impl VersionsPage {
         });
 
         let versions = cx.global::<AppState>().versions.clone();
+        let resources = cx.global::<AppState>().resources.clone();
+        let worlds = cx.global::<AppState>().worlds.clone();
         let versions_sub = cx.observe(&versions, |_, _, cx| cx.notify());
+        let resources_sub = cx.observe(&resources, |_, _, cx| cx.notify());
+        let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
@@ -86,7 +90,7 @@ impl VersionsPage {
             win_h_input,
             jvm_args_input,
             draft: SettingsFormDraft::default(),
-            _subscriptions: vec![versions_sub, search_sub],
+            _subscriptions: vec![versions_sub, resources_sub, worlds_sub, search_sub],
         }
     }
 
@@ -104,13 +108,13 @@ impl VersionsPage {
             return;
         };
 
-        if self.draft.synced_instance_id.as_deref() == Some(inst.id.as_str()) {
+        if self.draft.synced_instance_id.as_deref() == Some(inst.manifest.id.as_str()) {
             return;
         }
 
-        let cfg = &inst.config;
+        let cfg = &inst.manifest.overrides;
         self.draft = SettingsFormDraft {
-            synced_instance_id: Some(inst.id.clone()),
+            synced_instance_id: Some(inst.manifest.id.clone()),
             isolation: cfg.isolation,
             manual_java: cfg.java_path.is_some(),
             java_path: cfg.java_path.clone(),
