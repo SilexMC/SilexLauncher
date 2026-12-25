@@ -2,6 +2,7 @@
 
 pub mod blobs;
 pub mod link;
+pub mod metadata;
 pub mod model;
 
 pub use blobs::{
@@ -11,4 +12,8 @@ pub use link::{
     DISABLED_SUFFIX, is_disabled_path, link_blob_to_target, set_readonly, toggle_disabled,
     unlink_resource,
 };
-pub use model::{BlobHashes, GcReport, LinkMode, ResourceKind, StoredBlob};
+pub use metadata::{
+    fallback_display_name, parse_metadata_from_bytes, parse_metadata_from_path,
+    parse_metadata_from_reader,
+};
+pub use model::{BlobHashes, GcReport, LinkMode, ResourceKind, ResourceMetadata, StoredBlob};

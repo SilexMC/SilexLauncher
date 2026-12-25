@@ -131,3 +131,43 @@ pub struct GcReport {
     /// 因仍被索引引用或存在外部硬链接而跳过的数量。
     pub skipped_in_use: usize,
 }
+
+/// 从本地模组、资源包、数据包或光影包归档中解析出的结构化元数据。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceMetadata {
+    /// 识别出的资源类别。
+    pub kind: ResourceKind,
+    /// 模组 ID 或标准化标识（例如 `sodium`、`create`）。
+    pub id: Option<String>,
+    /// 展示名称（解析缺失或损坏时自动回退为去除后缀的文件名）。
+    pub name: String,
+    /// 资源版本号。
+    pub version: Option<String>,
+    /// 简介描述。
+    pub description: Option<String>,
+    /// 作者列表。
+    pub authors: Vec<String>,
+    /// 识别出的加载器标识（如 `"fabric"`、`"neoforge"`、`"forge"`）。
+    pub loader: Option<String>,
+    /// 归档内嵌图标的相对路径（如 `assets/sodium/icon.png` 或 `pack.png`）。
+    pub icon_path: Option<String>,
+    /// `pack.mcmeta` 中的 `pack_format` 版本号。
+    pub pack_format: Option<i64>,
+}
+
+impl ResourceMetadata {
+    /// 构造仅包含回退名称的兜底元数据。
+    pub fn fallback(kind: ResourceKind, name: impl Into<String>) -> Self {
+        Self {
+            kind,
+            id: None,
+            name: name.into(),
+            version: None,
+            description: None,
+            authors: Vec::new(),
+            loader: None,
+            icon_path: None,
+            pack_format: None,
+        }
+    }
+}

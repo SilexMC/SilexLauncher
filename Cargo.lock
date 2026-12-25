@@ -6495,11 +6495,14 @@ name = "silex-content"
 version = "0.1.0-alpha.0"
 dependencies = [
  "serde",
+ "serde_json",
  "sha1",
  "sha2 0.10.9",
  "silex-core",
  "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
  "uuid",
+ "zip",
 ]
 
 [[package]]
