@@ -37,6 +37,60 @@ impl SilexThemeMode {
     }
 }
 
+/// 窗口级系统毛玻璃材质模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum WindowBackdropMode {
+    /// 关闭（纯色不透明窗口）。
+    #[default]
+    Opaque,
+    /// 系统模糊毛玻璃（Blur / Acrylic）。
+    Blurred,
+    /// Windows 11 Mica 云母材质。
+    Mica,
+    /// Windows 11 Mica Alt 标签页云母材质。
+    MicaAlt,
+}
+
+/// 全部可选窗口材质顺序表。
+pub(crate) const ALL_BACKDROPS: [WindowBackdropMode; 4] = [
+    WindowBackdropMode::Opaque,
+    WindowBackdropMode::Blurred,
+    WindowBackdropMode::Mica,
+    WindowBackdropMode::MicaAlt,
+];
+
+impl WindowBackdropMode {
+    /// 返回全部可选材质列表。
+    pub(crate) const fn all() -> &'static [Self] {
+        &ALL_BACKDROPS
+    }
+
+    /// 是否启用了半透明系统材质。
+    pub(crate) const fn is_translucent(self) -> bool {
+        !matches!(self, Self::Opaque)
+    }
+
+    /// 转换为 GPUI `WindowBackgroundAppearance`。
+    pub(crate) const fn to_gpui(self) -> gpui_kit::WindowBackgroundAppearance {
+        match self {
+            Self::Opaque => gpui_kit::WindowBackgroundAppearance::Opaque,
+            Self::Blurred => gpui_kit::WindowBackgroundAppearance::Blurred,
+            Self::Mica => gpui_kit::WindowBackgroundAppearance::MicaBackdrop,
+            Self::MicaAlt => gpui_kit::WindowBackgroundAppearance::MicaAltBackdrop,
+        }
+    }
+
+    /// 返回对应 `locales/*.yml` 字典键名。
+    pub(crate) const fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Opaque => "settings.theme_backdrop_opaque",
+            Self::Blurred => "settings.theme_backdrop_blurred",
+            Self::Mica => "settings.theme_backdrop_mica",
+            Self::MicaAlt => "settings.theme_backdrop_mica_alt",
+        }
+    }
+}
+
 /// 8 种内置强调色预设标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum AccentId {

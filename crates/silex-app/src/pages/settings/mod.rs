@@ -28,7 +28,7 @@ use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
-use crate::theme::{AccentId, LayoutTokens, SilexTheme};
+use crate::theme::{AccentId, LayoutTokens, SilexTheme, WindowBackdropMode};
 
 /// 全局设置页左侧 7 项分类导航。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -84,6 +84,8 @@ pub(crate) struct SettingsPage {
     // Theme
     pub(crate) follow_system_theme: bool,
     pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) backdrop_opacity_slider: Entity<SliderState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -112,11 +114,17 @@ impl SettingsPage {
             };
             (m_url, m_fb, m_idx, app.locale, app.versions.clone())
         };
-        let cur_accent = SilexTheme::current(cx).accent;
+        let cur_theme = SilexTheme::current(cx);
+        let cur_accent = cur_theme.accent;
         let accent_idx = AccentId::all()
             .iter()
             .position(|a| *a == cur_accent)
             .unwrap_or(0);
+        let backdrop_idx = WindowBackdropMode::all()
+            .iter()
+            .position(|b| *b == cur_theme.backdrop)
+            .unwrap_or(0);
+        let cur_backdrop_opacity = cur_theme.backdrop_opacity;
         let lang_idx = if locale == AppLocale::EnUs { 1 } else { 0 };
 
         let mirror_url_input = cx.new(|cx| {
@@ -213,6 +221,22 @@ impl SettingsPage {
             window,
             cx,
         );
+        let backdrop_select = new_select(
+            WindowBackdropMode::all()
+                .iter()
+                .map(|b| t!(b.i18n_key()).to_string().into())
+                .collect(),
+            backdrop_idx,
+            window,
+            cx,
+        );
+        let backdrop_opacity_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.20)
+                .max(0.95)
+                .step(0.0)
+                .default_value(cur_backdrop_opacity)
+        });
 
         let xmx_slider = cx.new(|_| {
             SliderState::new()
@@ -277,6 +301,24 @@ impl SettingsPage {
                 AppState::set_theme(cx, cur_mode, acc);
             }
         });
+        let backdrop_sub =
+            cx.subscribe(&backdrop_select, |_, entity, event: &SelectEvent<_>, cx| {
+                if matches!(event, SelectEvent::Confirm(_))
+                    && let Some(row) = entity.read(cx).selected_index(cx).map(|ix| ix.row)
+                    && let Some(mode) = WindowBackdropMode::all().get(row).copied()
+                {
+                    let opacity = SilexTheme::current(cx).backdrop_opacity;
+                    AppState::set_backdrop(cx, mode, opacity);
+                }
+            });
+        let backdrop_opacity_sub =
+            cx.subscribe(&backdrop_opacity_slider, |_, _, event: &SliderEvent, cx| {
+                let val = match event {
+                    SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
+                };
+                let mode = SilexTheme::current(cx).backdrop;
+                AppState::set_backdrop(cx, mode, val);
+            });
         let xmx_sub = cx.subscribe(&xmx_slider, |this, _, event: &SliderEvent, cx| {
             let val = match event {
                 SliderEvent::Change(v) | SliderEvent::Release(v) => v.start(),
@@ -325,11 +367,15 @@ impl SettingsPage {
             selected_java_path: None,
             follow_system_theme: false,
             accent_select,
+            backdrop_select,
+            backdrop_opacity_slider,
             _subscriptions: vec![
                 ver_sub,
                 file_src_sub,
                 lang_sub,
                 accent_sub,
+                backdrop_sub,
+                backdrop_opacity_sub,
                 java_mode_sub,
                 xmx_sub,
                 xms_sub,

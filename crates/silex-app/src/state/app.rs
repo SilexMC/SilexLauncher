@@ -12,7 +12,7 @@ use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::logs::LogStore;
 use crate::state::versions::VersionStoreState;
-use crate::theme::{AccentId, SilexTheme, SilexThemeMode};
+use crate::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
 /// 顶栏 4 项纯净二字主路由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -172,6 +172,16 @@ impl AppState {
     /// 热切换明暗主题与强调色，并刷新全部窗口。
     pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
         SilexTheme::apply(cx, mode, accent);
+    }
+
+    /// 热切换窗口级系统毛玻璃材质与背景不透明度，并刷新全部窗口。
+    pub(crate) fn set_backdrop(
+        cx: &mut App,
+        backdrop: WindowBackdropMode,
+        backdrop_opacity: f32,
+    ) {
+        SilexTheme::apply_backdrop(cx, backdrop, backdrop_opacity);
+        cx.refresh_windows();
     }
 
     /// 记录或清理独立日志窗口句柄。

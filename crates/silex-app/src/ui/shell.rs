@@ -15,7 +15,7 @@ use crate::pages::home::render_home_page;
 use crate::pages::settings::SettingsPage;
 use crate::pages::versions::VersionsPage;
 use crate::state::{AppState, NavRoute};
-use crate::theme::SilexTheme;
+use crate::theme::{SilexTheme, WindowBackdropMode};
 use crate::ui::header::render_top_header;
 use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack};
 
@@ -25,12 +25,15 @@ pub(crate) struct LauncherShell {
     versions_page: Entity<VersionsPage>,
     downloads_page: Entity<DownloadsPage>,
     settings_page: Entity<SettingsPage>,
+    applied_backdrop: WindowBackdropMode,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LauncherShell {
     /// 构造根视图并建立对各业务域状态实体的自动重绘订阅。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let initial_backdrop = SilexTheme::current(cx).backdrop;
+        window.set_background_appearance(initial_backdrop.to_gpui());
         let (accounts, versions, downloads, logs) = {
             let app = cx.global::<AppState>();
             (
@@ -57,6 +60,7 @@ impl LauncherShell {
             versions_page,
             downloads_page,
             settings_page,
+            applied_backdrop: initial_backdrop,
             _subscriptions: subscriptions,
         }
     }
@@ -73,7 +77,12 @@ impl LauncherShell {
 
 impl Render for LauncherShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = SilexTheme::tokens(cx);
+        let theme = SilexTheme::current(cx);
+        if self.applied_backdrop != theme.backdrop {
+            window.set_background_appearance(theme.backdrop.to_gpui());
+            self.applied_backdrop = theme.backdrop;
+        }
+        let tokens = theme.tokens;
         let active_route = cx.global::<AppState>().route;
         let (route_opacity, route_offset_y) = keyed_entrance(
             "shell-route-transition",

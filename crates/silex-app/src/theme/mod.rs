@@ -6,8 +6,11 @@ pub(crate) mod tokens;
 use gpui_kit::component::Theme;
 use gpui_kit::{App, BoxShadow, Global};
 
-pub(crate) use palettes::{AccentId, AccentPalette, SilexThemeMode};
+pub(crate) use palettes::{AccentId, AccentPalette, SilexThemeMode, WindowBackdropMode};
 pub(crate) use tokens::{LayoutTokens, ThemeTokens};
+
+/// 默认毛玻璃背景不透明度。
+pub(crate) const DEFAULT_BACKDROP_OPACITY: f32 = 0.72;
 
 /// 注册在 GPUI 全局上下文中的 SilexLauncher 主题状态。
 #[derive(Debug, Clone, Copy)]
@@ -17,6 +20,10 @@ pub(crate) struct SilexTheme {
     pub(crate) mode: SilexThemeMode,
     /// 当前强调色标识。
     pub(crate) accent: AccentId,
+    /// 当前窗口级系统毛玻璃材质。
+    pub(crate) backdrop: WindowBackdropMode,
+    /// 毛玻璃启用时的背景不透明度（`0.20..=0.95`）。
+    pub(crate) backdrop_opacity: f32,
     /// 当前强调色板。
     pub(crate) palette: AccentPalette,
     /// 当前解析后的全量语义化 Token。
@@ -28,11 +35,24 @@ impl Global for SilexTheme {}
 impl SilexTheme {
     /// 构造指定模式与强调色的主题状态。
     pub(crate) fn new(mode: SilexThemeMode, accent: AccentId) -> Self {
+        Self::with_backdrop(mode, accent, WindowBackdropMode::Opaque, DEFAULT_BACKDROP_OPACITY)
+    }
+
+    /// 构造指定模式、强调色与窗口材质的主题状态。
+    pub(crate) fn with_backdrop(
+        mode: SilexThemeMode,
+        accent: AccentId,
+        backdrop: WindowBackdropMode,
+        backdrop_opacity: f32,
+    ) -> Self {
         let palette = accent.palette();
-        let tokens = ThemeTokens::build(mode, palette);
+        let opacity = backdrop_opacity.clamp(0.20, 0.95);
+        let tokens = ThemeTokens::build(mode, palette).with_backdrop(backdrop, opacity);
         Self {
             mode,
             accent,
+            backdrop,
+            backdrop_opacity: opacity,
             palette,
             tokens,
         }
@@ -40,12 +60,40 @@ impl SilexTheme {
 
     /// 初始化 Silex 主题并同步至 `gpui-kit` 全局 `Theme`。
     pub(crate) fn init(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
-        Self::apply(cx, mode, accent);
+        Self::apply_full(
+            cx,
+            mode,
+            accent,
+            WindowBackdropMode::Opaque,
+            DEFAULT_BACKDROP_OPACITY,
+        );
     }
 
-    /// 热切换主题模式或强调色，并同步刷新所有已打开窗口（含独立日志窗）。
+    /// 热切换主题模式或强调色，保留当前窗口材质并同步刷新所有已打开窗口。
     pub(crate) fn apply(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
-        let state = Self::new(mode, accent);
+        let cur = Self::current(cx);
+        Self::apply_full(cx, mode, accent, cur.backdrop, cur.backdrop_opacity);
+    }
+
+    /// 热切换窗口级系统毛玻璃材质与不透明度。
+    pub(crate) fn apply_backdrop(
+        cx: &mut App,
+        backdrop: WindowBackdropMode,
+        backdrop_opacity: f32,
+    ) {
+        let cur = Self::current(cx);
+        Self::apply_full(cx, cur.mode, cur.accent, backdrop, backdrop_opacity);
+    }
+
+    /// 应用完整主题状态并同步至 `gpui-kit` 全局 `Theme`。
+    pub(crate) fn apply_full(
+        cx: &mut App,
+        mode: SilexThemeMode,
+        accent: AccentId,
+        backdrop: WindowBackdropMode,
+        backdrop_opacity: f32,
+    ) {
+        let state = Self::with_backdrop(mode, accent, backdrop, backdrop_opacity);
         cx.set_global(state);
 
         // 先切换 gpui-kit 基底模式，再通过二次 Theme::update 注入 Silex 语义色，

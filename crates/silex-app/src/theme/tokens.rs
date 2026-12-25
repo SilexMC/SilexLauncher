@@ -4,7 +4,7 @@
 
 use gpui_kit::{BoxShadow, Hsla, Pixels, point, px};
 
-use crate::theme::palettes::{AccentPalette, SilexThemeMode, hex, rgba_u8};
+use crate::theme::palettes::{AccentPalette, SilexThemeMode, WindowBackdropMode, hex, rgba_u8};
 
 /// 布局尺度与圆角阶梯常量。
 #[allow(dead_code)]
@@ -182,6 +182,31 @@ impl ThemeTokens {
             SilexThemeMode::Dark => Self::dark(palette),
             SilexThemeMode::Light => Self::light(palette),
         }
+    }
+
+    /// 当启用窗口级系统毛玻璃时，按背景不透明度调整基底与表面色透明度。
+    pub(crate) fn with_backdrop(mut self, backdrop: WindowBackdropMode, opacity: f32) -> Self {
+        if !backdrop.is_translucent() {
+            return self;
+        }
+        let op = opacity.clamp(0.20, 0.95);
+        self.bg_window = gpui_kit::transparent_black();
+        self.bg_header = self.bg_header.opacity((op + 0.06).clamp(0.20, 0.96));
+        self.bg_canvas = self.bg_canvas.opacity(op);
+        self.surface_card = self.surface_card.opacity((op + 0.14).clamp(0.50, 0.96));
+        self.surface_card_elevated = self
+            .surface_card_elevated
+            .opacity((op + 0.16).clamp(0.55, 0.97));
+        self.surface_card_hover = self
+            .surface_card_hover
+            .opacity((op + 0.18).clamp(0.58, 0.98));
+        self.surface_pill_track = self
+            .surface_pill_track
+            .opacity((op + 0.08).clamp(0.45, 0.95));
+        self.surface_pill_active = self
+            .surface_pill_active
+            .opacity((op + 0.16).clamp(0.60, 0.98));
+        self
     }
 
     /// 构造暗色主题（深黑曜石板岩）Token。

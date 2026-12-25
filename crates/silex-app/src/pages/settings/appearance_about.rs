@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Icon;
 use gpui_kit::component::select::Select;
+use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -26,7 +27,10 @@ pub(crate) fn render_theme_section(
     let tokens = theme.tokens;
     let cur_mode = theme.mode;
     let cur_accent = theme.accent;
+    let cur_backdrop = theme.backdrop;
+    let cur_opacity = theme.backdrop_opacity;
     let follow_system = page.follow_system_theme;
+    let mono = cx.theme().mono_font_family.clone();
 
     div()
         .flex()
@@ -162,6 +166,76 @@ pub(crate) fn render_theme_section(
                             ),
                     ),
             ),
+        )
+        .child(group_title(
+            t!("settings.theme_backdrop_group").to_string(),
+            tokens,
+        ))
+        .child(
+            section_card_shell(tokens)
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(16.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text_primary)
+                                .child(t!("settings.theme_backdrop_row").to_string()),
+                        )
+                        .child(
+                            div()
+                                .w(px(210.0))
+                                .flex_shrink_0()
+                                .child(Select::new(&page.backdrop_select).w_full()),
+                        ),
+                )
+                .when(cur_backdrop.is_translucent(), |card| {
+                    let pct = (cur_opacity * 100.0).round() as u32;
+                    card.child(
+                        div()
+                            .w_full()
+                            .pt(px(12.0))
+                            .border_t_1()
+                            .border_color(tokens.border_subtle)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(16.0))
+                            .child(
+                                div()
+                                    .w(px(140.0))
+                                    .flex_shrink_0()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tokens.text_primary)
+                                    .child(t!("settings.theme_backdrop_opacity").to_string()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Slider::new(&page.backdrop_opacity_slider)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(46.0))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .justify_end()
+                                    .font_family(mono)
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens.text_primary)
+                                    .child(format!("{pct}%")),
+                            ),
+                    )
+                }),
         )
 }
 
