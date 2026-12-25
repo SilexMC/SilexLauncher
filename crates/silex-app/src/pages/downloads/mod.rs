@@ -1,7 +1,8 @@
-//! 原版下载中心、社区资源占位页与并发任务队列视图。
+//! 原版下载中心、Modrinth 社区资源检索详情与并发任务队列视图。
 //!
 //! 左侧固定 `192px` 极简窄栏严格对照 `docs/specs/ui-design.md` 与冻结原型实现。
 
+mod community;
 mod install_confirm;
 mod loader_drawer;
 mod loader_picker;
@@ -13,14 +14,16 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, px,
+    div,
 };
 use rust_i18n::t;
+use silex_content::modrinth::ProjectType;
 
-use crate::components::{EmptyState, SectionCard, SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::state::downloads::actions as download_actions;
+use crate::state::modrinth::{actions as modrinth_actions, category_to_project_type};
+use crate::state::worlds::actions as worlds_actions;
 use crate::state::{AppState, DownloadCategory};
-use crate::theme::LayoutTokens;
 
 /// Minecraft 原版清单可折叠手风琴分类展开状态。
 #[derive(Debug, Clone, Copy, Default)]
@@ -39,27 +42,45 @@ pub(crate) struct ManifestAccordions {
 pub(crate) struct DownloadsPage {
     pub(crate) search_input: Entity<InputState>,
     pub(crate) instance_name_input: Entity<InputState>,
+    pub(crate) community_search_input: Entity<InputState>,
+    pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
     last_selected_version: Option<String>,
+    last_modpack_project_id: Option<String>,
     manifest_requested: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl DownloadsPage {
-    /// 构造下载中心视图实体并订阅下载与实例状态更新。
+    /// 构造下载中心视图实体并订阅下载、实例、Modrinth 与世界存档状态更新。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t!("downloads.search").to_string()));
         let instance_name_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("downloads.instance_name").to_string())
         });
+        let community_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("downloads.community_search").to_string())
+        });
+        let modpack_name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("downloads.modpack_instance_name").to_string())
+        });
 
-        let (downloads, versions) = {
+        let (downloads, versions, modrinth, worlds) = {
             let app = cx.global::<AppState>();
-            (app.downloads.clone(), app.versions.clone())
+            (
+                app.downloads.clone(),
+                app.versions.clone(),
+                app.modrinth.clone(),
+                app.worlds.clone(),
+            )
         };
         let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
+        let mr_sub = cx.observe(&modrinth, |_, _, cx| cx.notify());
+        let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
+
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
@@ -67,14 +88,38 @@ impl DownloadsPage {
                 dl.update(cx, |s, cx| s.set_search(query, cx));
             }
         });
+        let community_search_sub = cx.subscribe(
+            &community_search_input,
+            |_, input, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    let mr = cx.global::<AppState>().modrinth.clone();
+                    mr.update(cx, |s, cx| s.set_query(query, cx));
+                }
+                InputEvent::PressEnter { .. } => {
+                    modrinth_actions::search_projects(cx, true);
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            },
+        );
 
         Self {
             search_input,
             instance_name_input,
+            community_search_input,
+            modpack_name_input,
             accordions: ManifestAccordions::default(),
             last_selected_version: None,
+            last_modpack_project_id: None,
             manifest_requested: false,
-            _subscriptions: vec![dl_sub, ver_sub, search_sub],
+            _subscriptions: vec![
+                dl_sub,
+                ver_sub,
+                mr_sub,
+                worlds_sub,
+                search_sub,
+                community_search_sub,
+            ],
         }
     }
 
@@ -88,6 +133,9 @@ impl DownloadsPage {
                 .on_click(move |_, _, cx| {
                     let dl = cx.global::<AppState>().downloads.clone();
                     dl.update(cx, |s, cx| s.set_category(cat, cx));
+                    if let Some(pt) = category_to_project_type(cat) {
+                        modrinth_actions::switch_project_type_and_search(cx, pt);
+                    }
                 })
         };
 
@@ -136,27 +184,54 @@ impl DownloadsPage {
         ])
     }
 
-    fn render_community_placeholder(&self, category: DownloadCategory) -> impl IntoElement {
-        let title = match category {
-            DownloadCategory::Mods => t!("downloads.cat_mods").to_string(),
-            DownloadCategory::Modpacks => t!("downloads.cat_modpacks").to_string(),
-            DownloadCategory::Datapacks => t!("downloads.cat_datapacks").to_string(),
-            DownloadCategory::Resourcepacks => t!("downloads.cat_resourcepacks").to_string(),
-            DownloadCategory::Shaders => t!("downloads.cat_shaders").to_string(),
-            _ => t!("downloads.cat_community").to_string(),
+    fn sync_community_side_effects(
+        &mut self,
+        project_type: ProjectType,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (needs_search, selected_modpack, datapack_world_inst) = {
+            let app = cx.global::<AppState>();
+            let mr = app.modrinth.read(cx);
+            let ver = app.versions.read(cx);
+            let ws = app.worlds.read(cx);
+
+            let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;
+            let modpack_info = if project_type == ProjectType::Modpack {
+                mr.selected_project
+                    .as_ref()
+                    .map(|p| (p.id.clone(), p.title.clone()))
+            } else {
+                None
+            };
+            let dp_inst = if project_type == ProjectType::DataPack && mr.selected_project.is_some()
+            {
+                let target_id = mr
+                    .target_instance_id
+                    .clone()
+                    .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
+                target_id.filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
+            } else {
+                None
+            };
+            (needs_search, modpack_info, dp_inst)
         };
 
-        div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .p(px(LayoutTokens::PAGE_PADDING))
-            .child(
-                SectionCard::new().title(title.clone()).child(
-                    EmptyState::new(IconName::Globe, title)
-                        .description(t!("downloads.community_v02_desc").to_string()),
-                ),
-            )
+        if needs_search {
+            modrinth_actions::switch_project_type_and_search(cx, project_type);
+        }
+        if let Some((pid, title)) = selected_modpack {
+            if self.last_modpack_project_id.as_deref() != Some(pid.as_str()) {
+                self.modpack_name_input
+                    .update(cx, |inp, cx| inp.set_value(title, window, cx));
+                self.last_modpack_project_id = Some(pid);
+            }
+        } else {
+            self.last_modpack_project_id = None;
+        }
+        if let Some(inst_id) = datapack_world_inst {
+            worlds_actions::refresh_instance_worlds(cx, inst_id);
+        }
     }
 }
 
@@ -194,7 +269,11 @@ impl Render for DownloadsPage {
                 minecraft::render_minecraft_view(self, window, cx).into_any_element()
             }
             DownloadCategory::Tasks => tasks::render_tasks_view(cx).into_any_element(),
-            other => self.render_community_placeholder(other).into_any_element(),
+            other => {
+                let pt = category_to_project_type(other).unwrap_or(ProjectType::Mod);
+                self.sync_community_side_effects(pt, window, cx);
+                community::render_community_view(self, pt, window, cx).into_any_element()
+            }
         };
 
         div()

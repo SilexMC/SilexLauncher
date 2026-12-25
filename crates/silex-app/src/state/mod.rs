@@ -27,7 +27,11 @@ pub(crate) use downloads::{
 #[allow(unused_imports)]
 pub(crate) use logs::{LogEntry, LogFilter, LogRingBuffer, LogStore, MAX_LOG_LINES};
 #[allow(unused_imports)]
-pub(crate) use modrinth::{ModrinthStoreState, category_to_project_type};
+pub(crate) use modrinth::{
+    FilterOption, ModrinthStoreState, PaginationInfo, VersionMcGroup, build_install_target,
+    category_options_for, category_to_project_type, compute_pagination, format_compact_count,
+    format_file_size, group_versions_by_mc, loader_options_for, required_dependency_count,
+};
 #[allow(unused_imports)]
 pub(crate) use resources::{ResourceFilterKind, ResourcesStoreState};
 #[allow(unused_imports)]
