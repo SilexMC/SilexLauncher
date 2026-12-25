@@ -4,6 +4,7 @@
 
 mod install_confirm;
 mod loader_drawer;
+mod loader_icons;
 mod loader_picker;
 mod manifest_groups;
 mod minecraft;
@@ -191,7 +192,7 @@ impl Render for DownloadsPage {
         let category = cx.global::<AppState>().downloads.read(cx).category;
         let content = match category {
             DownloadCategory::Minecraft => {
-                minecraft::render_minecraft_view(self, cx).into_any_element()
+                minecraft::render_minecraft_view(self, window, cx).into_any_element()
             }
             DownloadCategory::Tasks => tasks::render_tasks_view(cx).into_any_element(),
             other => self.render_community_placeholder(other).into_any_element(),

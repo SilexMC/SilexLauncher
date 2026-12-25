@@ -1,16 +1,18 @@
-//! 四大 Mod Loader 可展开版本选择卡片视图（头部状态栏、互斥/共存提示与折叠控制）。
+//! 四大 Mod Loader 可展开版本选择卡片视图（PCL CE 风格无缝卡片 + GPUI 弹性折叠动效）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, px,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
+use crate::components::motion::accordion_progress;
 use crate::components::{StatusBadge, Tone};
+use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_drawer::render_drawer_body;
 use crate::state::AppState;
 use crate::state::downloads::loader::{
@@ -19,7 +21,10 @@ use crate::state::downloads::loader::{
 use crate::state::downloads::loader_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
-/// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 可选版本列表抽屉）。
+const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;
+
+/// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 弹性开合无缝版本抽屉）。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_loader_card(
     version_id: &str,
     kind: LoaderKind,
@@ -27,40 +32,49 @@ pub(super) fn render_loader_card(
     selection: &LoaderInstallSelection,
     is_expanded: bool,
     tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
     let row_id = loader_row_id(kind);
     let name = loader_display_name(kind);
     let selected = selection.selected_version(kind).map(str::to_owned);
     let compat_note = selection.compat_note(kind);
+    let is_unavailable = matches!(slot, LoaderListSlot::Loaded(list) if list.is_empty());
     let needs_fetch = matches!(slot, LoaderListSlot::Idle);
     let mc_for_header = version_id.to_owned();
 
-    let header = div()
+    let effective_expanded = is_expanded && !is_unavailable;
+    let expand_progress = accordion_progress(loader_anim_id(kind), effective_expanded, window, cx);
+    let show_drawer = effective_expanded || expand_progress > 0.01;
+
+    let mut header = div()
         .id(row_id)
         .w_full()
-        .h(px(52.0))
+        .h(px(56.0))
         .px(px(20.0))
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
-        .cursor_pointer()
-        .hover(move |s| s.bg(tokens.surface_item_hover))
-        .on_click(move |_, _, cx| {
-            let dl = cx.global::<AppState>().downloads.clone();
-            let mut should_fetch = false;
-            dl.update(cx, |s, cx| {
-                if s.expanded_loader == Some(kind) {
-                    s.expanded_loader = None;
-                } else {
-                    s.expanded_loader = Some(kind);
-                    should_fetch = needs_fetch;
-                }
-                cx.notify();
-            });
-            if should_fetch {
-                loader_actions::fetch_loader_versions(cx, mc_for_header.clone(), kind);
-            }
+        .when(!is_unavailable, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(move |_, _, cx| {
+                    let dl = cx.global::<AppState>().downloads.clone();
+                    let mut should_fetch = false;
+                    dl.update(cx, |s, cx| {
+                        if s.expanded_loader == Some(kind) {
+                            s.expanded_loader = None;
+                        } else {
+                            s.expanded_loader = Some(kind);
+                            should_fetch = needs_fetch;
+                        }
+                        cx.notify();
+                    });
+                    if should_fetch {
+                        loader_actions::fetch_loader_versions(cx, mc_for_header.clone(), kind);
+                    }
+                })
         })
         .child(
             div()
@@ -71,35 +85,48 @@ pub(super) fn render_loader_card(
                 .min_w_0()
                 .child(
                     div()
-                        .w(px(96.0))
-                        .text_size(px(14.0))
+                        .w(px(110.0))
+                        .text_size(px(14.5))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
+                        .text_color(if is_unavailable {
+                            tokens.text_muted
+                        } else {
+                            tokens.text_strong
+                        })
                         .child(name),
                 )
                 .child(render_status_slot(
                     kind,
                     selected.clone(),
                     compat_note,
+                    effective_expanded,
+                    is_unavailable,
                     tokens,
                 )),
-        )
-        .child(
-            Icon::new(if is_expanded {
-                IconName::ChevronDown
+        );
+
+    if !is_unavailable {
+        header = header.child(
+            Icon::new(if effective_expanded {
+                IconName::ChevronUp
             } else {
                 IconName::ChevronRight
             })
-            .size(px(14.0))
-            .text_color(tokens.text_muted),
+            .size(px(15.0))
+            .text_color(if effective_expanded {
+                tokens.text_primary
+            } else {
+                tokens.text_muted
+            }),
         );
+    }
 
     div()
         .w_full()
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
-        .border_color(if is_expanded || selected.is_some() {
+        .border_color(if effective_expanded || selected.is_some() {
             tokens.border_strong
         } else {
             tokens.border_card
@@ -109,21 +136,25 @@ pub(super) fn render_loader_card(
         .flex()
         .flex_col()
         .child(header)
-        .when(is_expanded, |col| {
+        .when(show_drawer, |col| {
             col.child(
                 div()
                     .w_full()
-                    .border_t_1()
-                    .border_color(tokens.border_subtle)
-                    .bg(tokens.surface_card_elevated)
+                    .max_h(px(DRAWER_MAX_HEIGHT_PX * expand_progress))
+                    .overflow_hidden()
+                    .opacity(expand_progress)
                     .px(px(16.0))
-                    .py(px(12.0))
+                    .pb(px(12.0 * expand_progress))
+                    .mt(px(-6.0 * (1.0 - expand_progress)))
                     .child(render_drawer_body(
                         version_id,
                         kind,
                         slot,
                         selected.as_deref(),
+                        effective_expanded,
                         tokens,
+                        window,
+                        cx,
                     )),
             )
         })
@@ -133,6 +164,8 @@ fn render_status_slot(
     kind: LoaderKind,
     selected: Option<String>,
     compat_note: Option<LoaderCompatNote>,
+    is_expanded: bool,
+    is_unavailable: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     if let Some(ver) = selected {
@@ -169,6 +202,14 @@ fn render_status_slot(
             .into_any_element();
     }
 
+    if is_unavailable {
+        return div()
+            .text_size(px(12.5))
+            .text_color(tokens.text_muted)
+            .child(t!("downloads.loader_unavailable").to_string())
+            .into_any_element();
+    }
+
     if let Some(note) = compat_note {
         let (text, color) = match note {
             LoaderCompatNote::CoexistsWithForge => (
@@ -189,14 +230,18 @@ fn render_status_slot(
             ),
         };
         return div()
-            .text_size(px(12.0))
+            .text_size(px(12.5))
             .text_color(color)
             .child(text)
             .into_any_element();
     }
 
+    if is_expanded {
+        return div().into_any_element();
+    }
+
     div()
-        .text_size(px(12.0))
+        .text_size(px(12.5))
         .text_color(tokens.text_muted)
         .child(t!("downloads.loader_select_hint").to_string())
         .into_any_element()
@@ -209,6 +254,16 @@ const fn loader_row_id(kind: LoaderKind) -> &'static str {
         LoaderKind::Fabric => "dl-loader-fabric",
         LoaderKind::OptiFine => "dl-loader-optifine",
         LoaderKind::Vanilla => "dl-loader-vanilla",
+    }
+}
+
+const fn loader_anim_id(kind: LoaderKind) -> &'static str {
+    match kind {
+        LoaderKind::Forge => "dl-loader-anim-forge",
+        LoaderKind::NeoForge => "dl-loader-anim-neoforge",
+        LoaderKind::Fabric => "dl-loader-anim-fabric",
+        LoaderKind::OptiFine => "dl-loader-anim-optifine",
+        LoaderKind::Vanilla => "dl-loader-anim-vanilla",
     }
 }
 

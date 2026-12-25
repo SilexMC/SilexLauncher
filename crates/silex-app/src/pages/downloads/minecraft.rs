@@ -9,11 +9,12 @@ use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionManifest};
 
+use crate::components::motion::accordion_progress;
 use crate::components::{EmptyState, InlineHint, PixelBlockKind, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::install_confirm::render_install_confirm;
@@ -29,6 +30,7 @@ const MAX_GROUP_ROWS: usize = 80;
 /// 渲染 Minecraft 原版下载主区域（最新版本卡 + 手风琴分类或搜索结果，或单版本安装确认视图）。
 pub(crate) fn render_minecraft_view(
     page: &DownloadsPage,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let selected = cx
@@ -38,7 +40,7 @@ pub(crate) fn render_minecraft_view(
         .selected_version_id
         .clone();
     if let Some(version_id) = selected {
-        return render_install_confirm(page, &version_id, cx).into_any_element();
+        return render_install_confirm(page, &version_id, window, cx).into_any_element();
     }
 
     let tokens = SilexTheme::tokens(cx);
@@ -71,7 +73,9 @@ pub(crate) fn render_minecraft_view(
                 .collect();
             render_search_results(matched, &installed_ids, loading, tokens).into_any_element()
         }
-        Some(m) => render_accordions_body(page, m, &installed_ids, tokens, cx).into_any_element(),
+        Some(m) => {
+            render_accordions_body(page, m, &installed_ids, tokens, window, cx).into_any_element()
+        }
     };
 
     div()
@@ -110,6 +114,7 @@ fn render_accordions_body(
     manifest: VersionManifest,
     installed_ids: &HashSet<String>,
     tokens: ThemeTokens,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let latest_entry = manifest
@@ -144,6 +149,7 @@ fn render_accordions_body(
             open,
             installed_ids,
             tokens,
+            window,
             cx,
         ));
     }
@@ -211,23 +217,29 @@ fn render_accordion_card(
     open: bool,
     installed_ids: &HashSet<String>,
     tokens: ThemeTokens,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let (prefix, title_base, kind) = group.meta();
     let title = format!("{title_base} ({})", entries.len());
+    let has_entries = !entries.is_empty();
+    let anim_id = format!("{prefix}-anim");
+    let expand_progress = accordion_progress(anim_id, open && has_entries, window, cx);
+    let show_body = (open || expand_progress > 0.01) && has_entries;
     let chevron = if open {
-        IconName::ChevronDown
+        IconName::ChevronUp
     } else {
         IconName::ChevronRight
     };
+    let max_body_h = (entries.len().min(MAX_GROUP_ROWS) as f32 * 56.0).min(2400.0);
 
     card_shell(tokens)
         .child(
             div()
                 .id(prefix)
                 .w_full()
-                .px(px(16.0))
-                .py(px(13.0))
+                .px(px(18.0))
+                .py(px(14.0))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -246,22 +258,24 @@ fn render_accordion_card(
                 }))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(px(14.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_strong)
                         .child(title),
                 )
-                .child(
-                    Icon::new(chevron)
-                        .size(px(15.0))
-                        .text_color(tokens.text_muted),
-                ),
+                .child(Icon::new(chevron).size(px(15.0)).text_color(if open {
+                    tokens.text_primary
+                } else {
+                    tokens.text_muted
+                })),
         )
-        .when(open && !entries.is_empty(), |card| {
+        .when(show_body, |card| {
             card.child(
                 div()
-                    .border_t_1()
-                    .border_color(tokens.border_subtle)
+                    .w_full()
+                    .max_h(px(max_body_h * expand_progress))
+                    .overflow_hidden()
+                    .opacity(expand_progress)
                     .flex()
                     .flex_col()
                     .children(entries.into_iter().take(MAX_GROUP_ROWS).enumerate().map(

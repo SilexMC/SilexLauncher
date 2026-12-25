@@ -159,3 +159,48 @@ pub(crate) fn smooth_ratio(
     )
     .clamp(0.0, 1.0)
 }
+
+/// 手风琴/抽屉展开折叠的弹性进度（0.0 完全收起 -> 1.0 完全展开）。
+///
+/// 使用稍柔的临界阻尼弹簧，确保展开与收起双向顺滑且可随时中断反转。
+pub(crate) fn accordion_progress(
+    id: impl Into<ElementId>,
+    is_open: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let el_id: ElementId = id.into();
+    let target = if is_open { 1.0_f32 } else { 0.0_f32 };
+    spring(
+        el_id,
+        target,
+        Spring::new(Duration::from_millis(320)).with_damping(0.84),
+        window,
+        cx,
+    )
+    .clamp(0.0, 1.0)
+}
+
+/// 当展开键发生变化时触发的列表行错峰瀑布流入场（最多错峰前 10 项）。
+///
+/// 返回 `(opacity, offset_px)`，适合展开抽屉内的版本列表项。
+pub(crate) fn cascade_row_entrance<K: PartialEq + Clone + 'static>(
+    prefix: &'static str,
+    key: K,
+    index: usize,
+    step_ms: u64,
+    offset_px: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> (f32, Pixels) {
+    let capped_idx = index.min(10) as u64;
+    keyed_entrance(
+        (prefix, index),
+        key,
+        capped_idx * step_ms,
+        offset_px,
+        290,
+        window,
+        cx,
+    )
+}

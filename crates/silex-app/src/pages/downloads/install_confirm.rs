@@ -1,4 +1,4 @@
-//! Minecraft 原版单版本安装配置视图（接入四大 Loader 选择与联合安装队列）。
+//! Minecraft 原版单版本安装配置视图（参考 PCL CE 卡片布局与底部悬浮下载胶囊按钮）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -6,11 +6,12 @@ use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
+use crate::components::motion::mount_entrance;
 use crate::components::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_picker::render_loader_card;
@@ -19,10 +20,11 @@ use crate::state::downloads::loader::{CONFIGURABLE_LOADERS, LoaderListSlot, load
 use crate::state::downloads::loader_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染选中原版版本后的安装配置面板（实例名卡 + 四大 Loader 折叠选择器 + 居中下载按钮）。
+/// 渲染选中原版版本后的安装配置面板（实例名卡 + 四大 Loader 折叠选择器 + 底部悬浮下载胶囊）。
 pub(crate) fn render_install_confirm(
     page: &DownloadsPage,
     version_id: &str,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -48,13 +50,15 @@ pub(crate) fn render_install_confirm(
     let ver_for_install = version_id.to_owned();
     let name_input = page.instance_name_input.clone();
 
-    div()
+    let (btn_opacity, btn_offset) = mount_entrance("dl-float-install-btn", 14.0, 300, window, cx);
+
+    let scroll_body = div()
         .id("dl-install-scroll")
-        .flex_1()
-        .min_h_0()
-        .w_full()
+        .size_full()
         .overflow_y_scroll()
-        .p(px(LayoutTokens::PAGE_PADDING))
+        .px(px(LayoutTokens::PAGE_PADDING))
+        .pt(px(LayoutTokens::PAGE_PADDING))
+        .pb(px(96.0))
         .flex()
         .flex_col()
         .gap(px(12.0))
@@ -67,6 +71,8 @@ pub(crate) fn render_install_confirm(
                 &selection,
                 expanded_loader == Some(kind),
                 tokens,
+                window,
+                cx,
             )
         }))
         .when(is_forge_optifine, |col| {
@@ -74,47 +80,66 @@ pub(crate) fn render_install_confirm(
                 Tone::Success,
                 t!("downloads.loader_forge_optifine_note").to_string(),
             ))
-        })
+        });
+
+    let floating_btn = div()
+        .absolute()
+        .bottom(px(22.0))
+        .left_0()
+        .right_0()
+        .flex()
+        .flex_row()
+        .justify_center()
+        .opacity(btn_opacity)
+        .mb(-btn_offset)
         .child(
-            div().flex().flex_row().justify_center().pt(px(12.0)).child(
-                div()
-                    .id("dl-start-vanilla-install")
-                    .h(px(44.0))
-                    .px(px(32.0))
-                    .rounded_full()
-                    .bg(tokens.accent)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .text_size(px(14.5))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(tokens.accent_fg)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(tokens.accent_hover))
-                    .on_click(move |_, _, cx| {
-                        let instance_name = name_input.read(cx).value().to_string();
-                        let current_sel = cx
-                            .global::<AppState>()
-                            .downloads
-                            .read(cx)
-                            .loader_selection
-                            .clone();
-                        loader_actions::start_combined_install(
-                            cx,
-                            ver_for_install.clone(),
-                            instance_name,
-                            current_sel,
-                        );
-                    })
-                    .child(
-                        Icon::new(IconName::Download)
-                            .size(px(16.0))
-                            .text_color(tokens.accent_fg),
-                    )
-                    .child(t!("downloads.start_download").to_string()),
-            ),
-        )
+            div()
+                .id("dl-start-vanilla-install")
+                .h(px(46.0))
+                .px(px(34.0))
+                .rounded_full()
+                .bg(tokens.accent)
+                .shadow(tokens.shadow_button_glow())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(15.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(tokens.accent_fg)
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.accent_hover))
+                .on_click(move |_, _, cx| {
+                    let instance_name = name_input.read(cx).value().to_string();
+                    let current_sel = cx
+                        .global::<AppState>()
+                        .downloads
+                        .read(cx)
+                        .loader_selection
+                        .clone();
+                    loader_actions::start_combined_install(
+                        cx,
+                        ver_for_install.clone(),
+                        instance_name,
+                        current_sel,
+                    );
+                })
+                .child(
+                    Icon::new(IconName::Download)
+                        .size(px(16.0))
+                        .text_color(tokens.accent_fg),
+                )
+                .child(t!("downloads.start_download").to_string()),
+        );
+
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_hidden()
+        .child(scroll_body)
+        .child(floating_btn)
 }
 
 fn render_top_name_card(
@@ -124,8 +149,8 @@ fn render_top_name_card(
 ) -> impl IntoElement {
     div()
         .w_full()
-        .px(px(16.0))
-        .py(px(12.0))
+        .px(px(18.0))
+        .py(px(14.0))
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
@@ -155,7 +180,7 @@ fn render_top_name_card(
                         .text_color(tokens.text_secondary),
                 ),
         )
-        .child(PixelBlock::new(PixelBlockKind::Grass, 38.0).rounded(px(8.0)))
+        .child(PixelBlock::new(PixelBlockKind::Grass, 38.0).rounded(px(6.0)))
         .child(
             div()
                 .flex_1()
