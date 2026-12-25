@@ -6,16 +6,14 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use uuid::Uuid;
-
 use crate::error::{CoreError, Result};
+use crate::instance::id_alloc::allocate_and_create_dir;
+use crate::instance::lock::with_instance_lock;
 use crate::instance::manifest::{
     INSTANCE_MANIFEST_FILE_NAME, InstanceManifest, InstanceRecord, LoaderSpec,
-    validate_single_segment,
 };
-use crate::instance::model::InstanceConfig;
-use crate::instance::scanner::SkippedInstance;
-use crate::platform::config::StorageLayout;
+use crate::instance::model::{InstanceConfig, SkippedInstance};
+use crate::platform::config::{StorageLayout, validate_safe_id};
 
 /// 实例初始化时自动创建的标准隔离目录名列表。
 const INSTANCE_SUBDIRS: &[&str] = &[
@@ -75,7 +73,7 @@ impl CreateInstanceRequest {
 pub struct ManagedInstancesReport {
     /// 成功加载的独立实例列表（按最后游玩时间降序、创建时间降序、ID 升序排列）。
     pub instances: Vec<InstanceRecord>,
-    /// 缺失或损坏 `instance.toml` 而被跳过的目录列表。
+    /// 缺失、非法目录名或损坏 `instance.toml` 而被跳过的目录列表。
     pub skipped: Vec<SkippedInstance>,
 }
 
@@ -101,7 +99,7 @@ impl InstanceManager {
         &self.layout
     }
 
-    /// 创建一个新的独立实例，初始化隔离目录并原子写入 `instance.toml`。
+    /// 创建一个新的独立实例，通过原子 `create_dir` 消除竞态并写入 `instance.toml`。
     pub fn create(&self, req: CreateInstanceRequest) -> Result<InstanceRecord> {
         let trimmed_name = req.name.trim();
         if trimmed_name.is_empty() {
@@ -109,53 +107,62 @@ impl InstanceManager {
                 detail: "instance name must not be empty".to_owned(),
             });
         }
-        validate_single_segment("mc_version", &req.mc_version)?;
+        validate_safe_id("mc_version", &req.mc_version)?;
         req.loader.validate()?;
         req.overrides.validate()?;
 
         let instances_dir = self.layout.instances_dir();
         fs::create_dir_all(&instances_dir).map_err(|source| io_err(&instances_dir, source))?;
 
-        let id = match req.custom_id {
+        let (id, instance_dir) = match req.custom_id {
             Some(custom) => {
-                validate_single_segment("custom_id", &custom)?;
-                if self.layout.instance_dir(&custom).exists() {
-                    return Err(CoreError::InvalidConfig {
-                        detail: format!("instance id already exists: {custom}"),
-                    });
+                validate_safe_id("custom_id", &custom)?;
+                let dir = self.layout.instance_dir(&custom);
+                match fs::create_dir(&dir) {
+                    Ok(()) => (custom, dir),
+                    Err(err) if err.kind() == ErrorKind::AlreadyExists => {
+                        return Err(CoreError::InvalidConfig {
+                            detail: format!("instance id already exists: {custom}"),
+                        });
+                    }
+                    Err(source) => return Err(io_err(&dir, source)),
                 }
-                custom
             }
-            None => allocate_unique_id(&instances_dir, trimmed_name, &req.mc_version),
+            None => allocate_and_create_dir(&self.layout, trimmed_name, &req.mc_version)?,
         };
 
-        let instance_dir = self.layout.instance_dir(&id);
-        fs::create_dir_all(&instance_dir).map_err(|source| io_err(&instance_dir, source))?;
-        for sub in INSTANCE_SUBDIRS {
-            let sub_path = instance_dir.join(sub);
-            fs::create_dir_all(&sub_path).map_err(|source| io_err(&sub_path, source))?;
+        let setup = (|| -> Result<InstanceRecord> {
+            for sub in INSTANCE_SUBDIRS {
+                let sub_path = instance_dir.join(sub);
+                fs::create_dir_all(&sub_path).map_err(|source| io_err(&sub_path, source))?;
+            }
+
+            let manifest = InstanceManifest {
+                id,
+                name: trimmed_name.to_owned(),
+                mc_version: req.mc_version,
+                loader: req.loader,
+                icon_path: req.icon_path,
+                created_at: now_unix_secs(),
+                last_played_at: None,
+                play_time_secs: 0,
+                overrides: req.overrides,
+            };
+            manifest.save_to_dir(&instance_dir)?;
+
+            Ok(InstanceRecord {
+                manifest,
+                instance_dir: instance_dir.clone(),
+            })
+        })();
+
+        if setup.is_err() {
+            let _ = fs::remove_dir_all(&instance_dir);
         }
-
-        let manifest = InstanceManifest {
-            id,
-            name: trimmed_name.to_owned(),
-            mc_version: req.mc_version,
-            loader: req.loader,
-            icon_path: req.icon_path,
-            created_at: now_unix_secs(),
-            last_played_at: None,
-            play_time_secs: 0,
-            overrides: req.overrides,
-        };
-        manifest.save_to_dir(&instance_dir)?;
-
-        Ok(InstanceRecord {
-            manifest,
-            instance_dir,
-        })
+        setup
     }
 
-    /// 扫描 `instances/` 目录下的全部实例；损坏或缺失清单的目录容错跳过。
+    /// 扫描 `instances/` 目录下的全部实例；非法目录名或损坏清单容错跳过。
     pub fn list(&self) -> Result<ManagedInstancesReport> {
         let instances_dir = self.layout.instances_dir();
         let entries = match fs::read_dir(&instances_dir) {
@@ -176,6 +183,15 @@ impl InstanceManager {
             }
 
             let dir_name = entry.file_name().to_string_lossy().into_owned();
+            if let Err(err) = validate_safe_id("instance_dir", &dir_name) {
+                report.skipped.push(SkippedInstance {
+                    dir_name,
+                    path,
+                    reason: err.to_string(),
+                });
+                continue;
+            }
+
             let manifest_path = path.join(INSTANCE_MANIFEST_FILE_NAME);
             if !manifest_path.is_file() {
                 report.skipped.push(SkippedInstance {
@@ -188,9 +204,7 @@ impl InstanceManager {
 
             match InstanceManifest::load_from_dir(&path) {
                 Ok(mut manifest) => {
-                    if manifest.id != dir_name {
-                        manifest.id = dir_name;
-                    }
+                    manifest.id = dir_name;
                     report.instances.push(InstanceRecord {
                         manifest,
                         instance_dir: path,
@@ -221,18 +235,13 @@ impl InstanceManager {
         Ok(report)
     }
 
-    /// 按稳定 `id` 读取单个独立实例。
+    /// 按稳定 `id` 读取单个独立实例（将返回清单中的 `id` 与目录名对齐）。
     pub fn get(&self, id: &str) -> Result<InstanceRecord> {
-        validate_single_segment("instance_id", id)?;
-        let instance_dir = self.layout.instance_dir(id);
-        let manifest = InstanceManifest::load_from_dir(&instance_dir)?;
-        Ok(InstanceRecord {
-            manifest,
-            instance_dir,
-        })
+        validate_safe_id("instance_id", id)?;
+        self.load_record_unlocked(id)
     }
 
-    /// 修改实例显示名称（不动目录名与 `id`），原子写回 `instance.toml`。
+    /// 修改实例显示名称（不动目录名与 `id`），在实例锁内原子写回 `instance.toml`。
     pub fn rename(&self, id: &str, new_name: &str) -> Result<InstanceRecord> {
         let trimmed = new_name.trim();
         if trimmed.is_empty() {
@@ -240,115 +249,86 @@ impl InstanceManager {
                 detail: "instance name must not be empty".to_owned(),
             });
         }
-        let mut record = self.get(id)?;
-        record.manifest.name = trimmed.to_owned();
-        record.manifest.save_to_dir(&record.instance_dir)?;
-        Ok(record)
+        self.update_manifest(id, |manifest| {
+            manifest.name = trimmed.to_owned();
+        })
     }
 
-    /// 更新指定实例的单实例覆写配置并原子落盘。
+    /// 更新指定实例的单实例覆写配置并在实例锁内原子落盘。
     pub fn update_overrides(&self, id: &str, overrides: InstanceConfig) -> Result<InstanceRecord> {
         overrides.validate()?;
-        let mut record = self.get(id)?;
-        record.manifest.overrides = overrides;
-        record.manifest.save_to_dir(&record.instance_dir)?;
-        Ok(record)
+        self.update_manifest(id, |manifest| {
+            manifest.overrides = overrides;
+        })
     }
 
-    /// 更新指定实例绑定的 Mod Loader 规格并原子落盘。
+    /// 更新指定实例绑定的 Mod Loader 规格并在实例锁内原子落盘。
     pub fn update_loader(&self, id: &str, loader: LoaderSpec) -> Result<InstanceRecord> {
         loader.validate()?;
-        let mut record = self.get(id)?;
-        record.manifest.loader = loader;
-        record.manifest.save_to_dir(&record.instance_dir)?;
-        Ok(record)
+        self.update_manifest(id, |manifest| {
+            manifest.loader = loader;
+        })
     }
 
-    /// 更新指定实例的自定义图标路径并原子落盘。
+    /// 更新指定实例的自定义图标路径并在实例锁内原子落盘。
     pub fn update_icon(&self, id: &str, icon_path: Option<PathBuf>) -> Result<InstanceRecord> {
-        let mut record = self.get(id)?;
-        record.manifest.icon_path = icon_path;
-        record.manifest.save_to_dir(&record.instance_dir)?;
-        Ok(record)
+        self.update_manifest(id, |manifest| {
+            manifest.icon_path = icon_path;
+        })
     }
 
-    /// 记录一次游戏游玩会话，更新 `last_played_at` 与累计 `play_time_secs`。
+    /// 记录一次游戏游玩会话，在实例锁内更新 `last_played_at` 与累计 `play_time_secs`。
     pub fn record_play_session(
         &self,
         id: &str,
         played_secs: u64,
         ended_at: u64,
     ) -> Result<InstanceRecord> {
-        let mut record = self.get(id)?;
-        record.manifest.last_played_at = Some(ended_at);
-        record.manifest.play_time_secs = record.manifest.play_time_secs.saturating_add(played_secs);
-        record.manifest.save_to_dir(&record.instance_dir)?;
-        Ok(record)
+        self.update_manifest(id, |manifest| {
+            manifest.last_played_at = Some(ended_at);
+            manifest.play_time_secs = manifest.play_time_secs.saturating_add(played_secs);
+        })
     }
 
-    /// 删除指定稳定 `id` 对应的独立实例目录。
+    /// 在实例锁内删除指定稳定 `id` 对应的独立实例目录。
     pub fn remove(&self, id: &str) -> Result<()> {
-        validate_single_segment("instance_id", id)?;
+        validate_safe_id("instance_id", id)?;
         let instance_dir = self.layout.instance_dir(id);
-        if !instance_dir.is_dir() {
-            return Err(io_err(
-                &instance_dir,
-                std::io::Error::new(ErrorKind::NotFound, "instance directory not found"),
-            ));
-        }
-        fs::remove_dir_all(&instance_dir).map_err(|source| io_err(&instance_dir, source))
-    }
-}
-
-/// 基于显示名或 MC 版本生成无碰撞的安全稳定目录 ID。
-fn allocate_unique_id(instances_dir: &Path, name: &str, mc_version: &str) -> String {
-    let base = slugify(name);
-    let prefix = if base.is_empty() {
-        let ver_slug = slugify(mc_version);
-        if ver_slug.is_empty() {
-            "instance".to_owned()
-        } else {
-            format!("mc-{ver_slug}")
-        }
-    } else {
-        base
-    };
-
-    if !instances_dir.join(&prefix).exists() {
-        return prefix;
+        with_instance_lock(&instance_dir, || {
+            if !instance_dir.is_dir() {
+                return Err(io_err(
+                    &instance_dir,
+                    std::io::Error::new(ErrorKind::NotFound, "instance directory not found"),
+                ));
+            }
+            fs::remove_dir_all(&instance_dir).map_err(|source| io_err(&instance_dir, source))
+        })
     }
 
-    for suffix in 2..=9999u32 {
-        let candidate = format!("{prefix}-{suffix}");
-        if !instances_dir.join(&candidate).exists() {
-            return candidate;
-        }
+    fn load_record_unlocked(&self, id: &str) -> Result<InstanceRecord> {
+        let instance_dir = self.layout.instance_dir(id);
+        let mut manifest = InstanceManifest::load_from_dir(&instance_dir)?;
+        manifest.id = id.to_owned();
+        Ok(InstanceRecord {
+            manifest,
+            instance_dir,
+        })
     }
 
-    let short_uuid = Uuid::new_v4().simple().to_string();
-    format!("{prefix}-{}", &short_uuid[..8])
-}
-
-/// 将任意显示名转换为跨平台安全的小写 ASCII slug。
-fn slugify(input: &str) -> String {
-    let mut out = String::new();
-    let mut prev_dash = false;
-    for ch in input.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            prev_dash = false;
-        } else if (ch == '-' || ch == '_' || ch == '.' || ch.is_whitespace())
-            && !out.is_empty()
-            && !prev_dash
-        {
-            out.push('-');
-            prev_dash = true;
-        }
-        if out.len() >= 48 {
-            break;
-        }
+    fn update_manifest(
+        &self,
+        id: &str,
+        mutate: impl FnOnce(&mut InstanceManifest),
+    ) -> Result<InstanceRecord> {
+        validate_safe_id("instance_id", id)?;
+        let instance_dir = self.layout.instance_dir(id);
+        with_instance_lock(&instance_dir, || {
+            let mut record = self.load_record_unlocked(id)?;
+            mutate(&mut record.manifest);
+            record.manifest.save_to_dir(&record.instance_dir)?;
+            Ok(record)
+        })
     }
-    out.trim_matches('-').to_owned()
 }
 
 /// 返回当前 Unix Epoch 秒时间戳。

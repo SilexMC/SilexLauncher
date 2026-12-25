@@ -34,7 +34,11 @@ pub fn version_supports_quick_play(version_id: &str) -> bool {
     }
     let minor = parts
         .next()
-        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or("")
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse::<u32>()
         .unwrap_or(0);
     major == 1 && minor >= 20
 }

@@ -11,6 +11,6 @@ pub use inherit::{
 pub use model::{
     ArgumentEntry, ArgumentValue, AssetIndexInfo, DEFAULT_LEGACY_JAVA_MAJOR_VERSION,
     DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract, VersionArguments,
-    VersionDownloads, VersionMetadata, fetch_version_metadata,
+    VersionDownloads, VersionMetadata, fetch_version_metadata, fetch_version_metadata_with_cancel,
 };
 pub use quick_play::version_supports_quick_play;

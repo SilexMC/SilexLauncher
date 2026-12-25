@@ -1,5 +1,7 @@
 //! Mojang `<version>.json` 中的 `rules`（操作系统、架构、系统版本与特性开关）判定引擎。
 
+mod pattern;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -146,9 +148,14 @@ pub struct RuleContext {
 }
 
 impl RuleContext {
-    /// 构建当前宿主机平台对应的默认规则上下文。
+    /// 构建当前宿主机平台对应的默认规则上下文（自动探测操作系统版本号，失败时保持 `None`）。
     pub fn current() -> Self {
-        Self::for_platform(OsName::current(), OsArch::current())
+        Self {
+            os_name: OsName::current(),
+            os_arch: OsArch::current(),
+            os_version: detect_os_version(),
+            features: BTreeMap::new(),
+        }
     }
 
     /// 为指定平台与架构构建规则上下文（便于跨平台解析与单元测试）。
@@ -196,7 +203,7 @@ impl Rule {
                 let Some(actual) = ctx.os_version.as_deref() else {
                     return false;
                 };
-                if !matches_os_version_pattern(actual, pattern) {
+                if !pattern::matches_os_version_pattern(actual, pattern) {
                     return false;
                 }
             }
@@ -223,61 +230,57 @@ pub fn evaluate_rules(rules: &[Rule], ctx: &RuleContext) -> bool {
     allowed
 }
 
-/// 轻量级 `os.version` 表达式匹配器，支持 Mojang 常见的 `^`、`$`、`\.` 与 `\d` 语法。
-fn matches_os_version_pattern(version: &str, pattern: &str) -> bool {
-    let anchored_start = pattern.starts_with('^');
-    let body = pattern.strip_prefix('^').unwrap_or(pattern);
-    let anchored_end = body.ends_with('$');
-    let core = body.strip_suffix('$').unwrap_or(body);
+/// 安全探测当前 Windows 主机的操作系统版本号（优先 `major.minor.build`，回退 `CurrentVersion`）。
+#[cfg(target_os = "windows")]
+fn detect_os_version() -> Option<String> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_LOCAL_MACHINE;
 
-    let tokens = parse_pattern_tokens(core);
-    let bytes = version.as_bytes();
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+        .ok()?;
+    let major: Option<u32> = key.get_value("CurrentMajorVersionNumber").ok();
+    let minor: Option<u32> = key.get_value("CurrentMinorVersionNumber").ok();
+    let build: Option<String> = key.get_value("CurrentBuildNumber").ok();
 
-    if anchored_start {
-        match_tokens_at(bytes, 0, &tokens, anchored_end)
-    } else {
-        (0..=bytes.len()).any(|start| match_tokens_at(bytes, start, &tokens, anchored_end))
-    }
-}
-
-/// 轻量版本模式原子。
-#[derive(Debug, Clone, Copy)]
-enum PatternToken {
-    Literal(u8),
-    Digit,
-    Any,
-}
-
-fn parse_pattern_tokens(raw: &str) -> Vec<PatternToken> {
-    let mut tokens = Vec::with_capacity(raw.len());
-    let mut iter = raw.bytes();
-    while let Some(b) = iter.next() {
-        if b == b'\\' {
-            match iter.next() {
-                Some(b'd') => tokens.push(PatternToken::Digit),
-                Some(escaped) => tokens.push(PatternToken::Literal(escaped)),
-                None => tokens.push(PatternToken::Literal(b'\\')),
-            }
-        } else if b == b'.' {
-            tokens.push(PatternToken::Any);
-        } else {
-            tokens.push(PatternToken::Literal(b));
+    if let (Some(maj), Some(min), Some(bld)) = (major, minor, build) {
+        let trimmed = bld.trim();
+        if !trimmed.is_empty() {
+            return Some(format!("{maj}.{min}.{trimmed}"));
         }
     }
-    tokens
+
+    key.get_value::<String, _>("CurrentVersion")
+        .ok()
+        .map(|val| val.trim().to_owned())
+        .filter(|val| !val.is_empty())
 }
 
-fn match_tokens_at(bytes: &[u8], start: usize, tokens: &[PatternToken], require_end: bool) -> bool {
-    let end = start + tokens.len();
-    if end > bytes.len() || (require_end && end != bytes.len()) {
-        return false;
+/// 安全探测当前 macOS 主机的产品版本号。
+#[cfg(target_os = "macos")]
+fn detect_os_version() -> Option<String> {
+    let output = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
     }
-    tokens.iter().enumerate().all(|(idx, token)| {
-        let ch = bytes[start + idx];
-        match token {
-            PatternToken::Literal(expected) => ch == *expected,
-            PatternToken::Digit => ch.is_ascii_digit(),
-            PatternToken::Any => true,
-        }
-    })
+    let text = String::from_utf8(output.stdout).ok()?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// 安全探测当前 Linux 主机的内核版本字符串。
+#[cfg(target_os = "linux")]
+fn detect_os_version() -> Option<String> {
+    let text = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// 其他目标平台默认返回 `None`。
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn detect_os_version() -> Option<String> {
+    None
 }

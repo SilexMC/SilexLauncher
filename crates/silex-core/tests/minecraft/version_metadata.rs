@@ -2,7 +2,8 @@
 
 use silex_core::error::Result;
 use silex_core::minecraft::{
-    OsArch, OsName, RuleContext, VersionMetadata, VersionType, evaluate_rules,
+    OsArch, OsName, Rule, RuleAction, RuleContext, RuleOs, VersionMetadata, VersionType,
+    evaluate_rules, version_supports_quick_play,
 };
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives` 映射与缺失可选 `sha1`/`size`）。
@@ -197,4 +198,55 @@ fn parses_modern_1_21_4_metadata_and_evaluates_jvm_and_game_rules() -> Result<()
     let x86_jvm = meta.resolved_jvm_arguments(&win_x86);
     assert!(x86_jvm.iter().any(|arg| arg == "-Xss1M"));
     Ok(())
+}
+
+#[test]
+fn rule_context_current_does_not_panic_and_regex_engine_handles_all_operators() {
+    let _current = RuleContext::current();
+
+    let matches_version = |pattern: &str, version: &str| {
+        let ctx = RuleContext::for_platform(OsName::Windows, OsArch::X64).with_os_version(version);
+        let rule = Rule {
+            action: RuleAction::Allow,
+            os: Some(RuleOs {
+                name: None,
+                version: Some(pattern.to_owned()),
+                arch: None,
+            }),
+            features: std::collections::BTreeMap::new(),
+        };
+        rule.matches(&ctx)
+    };
+
+    assert!(matches_version(r"^10\.0\.\d+$", "10.0.22631"));
+    assert!(!matches_version(r"^10\.0\.\d+$", "10.0.22631a"));
+    assert!(matches_version(r"^1[0-9]\.\d*\.?[0-9]+$", "14.2"));
+    assert!(matches_version(r"^1[0-9]\.\d*\.?[0-9]+$", "14..2"));
+    assert!(matches_version(r"^[^0-9]+$", "alpha"));
+    assert!(!matches_version(r"^[^0-9]+$", "a1b"));
+    assert!(matches_version(r"^(?:10|11)\.\d+\.\d+$", "11.0.2"));
+    assert!(!matches_version(r"^(?:10|11)\.\d+\.\d+$", "12.0.2"));
+    assert!(matches_version(r"^(win|mac)-v\w+\s*$", "win-v10_a "));
+
+    // 抗 ReDoS：指数级回溯模式在线性时间内返回 false。
+    assert!(!matches_version(r"^(a+)+b$", &"a".repeat(32)));
+
+    // 畸形表达式安全返回 false，绝不 panic。
+    for bad_pattern in [
+        "(", "[0-9", "[]", "[9-0]", r"10\", "*", "+", "?", "a**", "a)", "(?x)abc",
+    ] {
+        assert!(
+            !matches_version(bad_pattern, "10.0.22631"),
+            "malformed pattern '{bad_pattern}' must return false"
+        );
+    }
+}
+
+#[test]
+fn quick_play_parses_minor_prefix_before_rc_suffix() {
+    assert!(version_supports_quick_play("1.20_rc1"));
+    assert!(!version_supports_quick_play("1.19_rc1"));
+    assert!(version_supports_quick_play("1.21.4"));
+    assert!(version_supports_quick_play("23w14a"));
+    assert!(!version_supports_quick_play("23w13a"));
 }

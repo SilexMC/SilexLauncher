@@ -8,9 +8,10 @@ use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::minecraft::manifest::VersionType;
+use crate::minecraft::manifest::{VersionType, fetch_parsed_with_mirror};
 use crate::minecraft::rules::{Rule, RuleContext, evaluate_rules};
 use crate::net::{MirrorProvider, ResourceKind};
 
@@ -308,53 +309,26 @@ pub async fn fetch_version_metadata(
     mirror: &dyn MirrorProvider,
     official_url: &str,
 ) -> Result<VersionMetadata> {
-    let candidates = mirror.resolve_candidates(ResourceKind::VersionMetadata, official_url)?;
-    if candidates.is_empty() {
-        return Err(CoreError::Mirror {
-            url: official_url.to_owned(),
-            detail: "mirror provider returned no candidate urls".to_owned(),
-        });
-    }
+    fetch_version_metadata_with_cancel(client, mirror, official_url, &CancellationToken::new())
+        .await
+}
 
-    let mut last_url = official_url.to_owned();
-    let mut last_detail = String::new();
-
-    for candidate in candidates {
-        last_url = candidate.clone();
-        let response = match client.get(&candidate).send().await {
-            Ok(resp) => resp,
-            Err(err) => {
-                last_detail = format!("request error: {err}");
-                continue;
-            }
-        };
-
-        let status = response.status();
-        if !status.is_success() {
-            last_detail = format!("unexpected http status {status}");
-            continue;
-        }
-
-        let body = match response.text().await {
-            Ok(text) => text,
-            Err(err) => {
-                last_detail = format!("failed to read response body: {err}");
-                continue;
-            }
-        };
-
-        match VersionMetadata::from_json_str(&body) {
-            Ok(meta) => return Ok(meta),
-            Err(err) => {
-                last_detail = err.to_string();
-            }
-        }
-    }
-
-    Err(CoreError::Mirror {
-        url: last_url,
-        detail: last_detail,
-    })
+/// 支持取消信号的 [`fetch_version_metadata`] 变体。
+pub async fn fetch_version_metadata_with_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    official_url: &str,
+    cancel: &CancellationToken,
+) -> Result<VersionMetadata> {
+    fetch_parsed_with_mirror(
+        client,
+        mirror,
+        ResourceKind::VersionMetadata,
+        official_url,
+        cancel,
+        VersionMetadata::from_json_str,
+    )
+    .await
 }
 
 /// 展开参数条目列表。

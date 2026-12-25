@@ -3,15 +3,16 @@
 //! 每个独立实例以稳定目录名 `id` 存放在 `<silex_root>/instances/<id>/` 下，
 //! 修改显示名称（`name`）仅更新 `instance.toml` 而无需重命名目录。
 
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
 use crate::instance::model::InstanceConfig;
+use crate::platform::config::validate_safe_id;
+use crate::platform::fs::write_text_atomic;
 
 /// 方案 A 独立实例清单文件名（存放于 `instances/<id>/instance.toml`）。
 pub const INSTANCE_MANIFEST_FILE_NAME: &str = "instance.toml";
@@ -82,7 +83,7 @@ impl LoaderSpec {
             }
         }
         if let Some(vid) = &self.version_id {
-            validate_single_segment("loader.version_id", vid)?;
+            validate_safe_id("loader.version_id", vid)?;
         }
         Ok(())
     }
@@ -129,13 +130,13 @@ impl InstanceManifest {
 
     /// 校验清单字段与单实例覆写配置的合法性。
     pub fn validate(&self) -> Result<()> {
-        validate_single_segment("instance.id", &self.id)?;
+        validate_safe_id("instance.id", &self.id)?;
         if self.name.trim().is_empty() {
             return Err(CoreError::InvalidConfig {
                 detail: "instance name must not be empty".to_owned(),
             });
         }
-        validate_single_segment("instance.mc_version", &self.mc_version)?;
+        validate_safe_id("instance.mc_version", &self.mc_version)?;
         self.loader.validate()?;
         self.overrides.validate()?;
         Ok(())
@@ -176,33 +177,8 @@ impl InstanceManifest {
     pub fn save_to_dir(&self, instance_dir: &Path) -> Result<PathBuf> {
         self.validate()?;
         let content = self.to_toml_string()?;
-
-        fs::create_dir_all(instance_dir).map_err(|source| io_err(instance_dir, source))?;
-
         let target_path = instance_dir.join(INSTANCE_MANIFEST_FILE_NAME);
-        let tmp_name = format!(".{INSTANCE_MANIFEST_FILE_NAME}.{}.tmp", Uuid::new_v4());
-        let tmp_path = instance_dir.join(tmp_name);
-
-        let write_result = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-            Ok(())
-        })();
-
-        if let Err(source) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&tmp_path, source));
-        }
-
-        if let Err(source) = fs::rename(&tmp_path, &target_path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&target_path, source));
-        }
-
+        write_text_atomic(&target_path, &content)?;
         Ok(target_path)
     }
 }
@@ -256,31 +232,6 @@ impl InstanceRecord {
     pub fn natives_dir(&self) -> PathBuf {
         self.instance_dir.join("natives")
     }
-}
-
-/// 校验字段值为单个安全的路径片段，杜绝路径穿越。
-pub(crate) fn validate_single_segment(field: &str, value: &str) -> Result<()> {
-    if value.trim().is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("{field} must not be empty"),
-        });
-    }
-    if value.contains('/') || value.contains('\\') || value.contains('\0') {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("{field} contains invalid path characters: {value}"),
-        });
-    }
-    let mut comps = Path::new(value).components();
-    let is_single_normal = matches!(
-        (comps.next(), comps.next()),
-        (Some(Component::Normal(_)), None)
-    );
-    if !is_single_normal {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("{field} must be a single normal path segment: {value}"),
-        });
-    }
-    Ok(())
 }
 
 /// 包装路径相关的标准 I/O 错误。

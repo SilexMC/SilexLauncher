@@ -21,8 +21,8 @@ use crate::minecraft::installer::plan::{
 };
 use crate::minecraft::libraries::{extract_library_download_tasks, resolve_libraries};
 use crate::minecraft::manifest::{
-    VersionEntry, VersionManifest, fetch_version_manifest_from_url,
-    fetch_version_manifest_with_cache,
+    VersionEntry, VersionManifest, fetch_version_manifest_from_url_with_cancel,
+    fetch_version_manifest_with_cache_and_cancel,
 };
 use crate::minecraft::version::VersionMetadata;
 use crate::net::{DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback};
@@ -52,21 +52,33 @@ impl VanillaInstaller {
 
     /// 拉取版本总清单（若配置了缓存路径则自动刷新或离线回退）。
     pub async fn fetch_manifest(&self, options: &InstallOptions) -> Result<VersionManifest> {
+        self.fetch_manifest_with_cancel(options, &CancellationToken::new())
+            .await
+    }
+
+    /// 支持取消信号的 [`Self::fetch_manifest`] 变体。
+    pub async fn fetch_manifest_with_cancel(
+        &self,
+        options: &InstallOptions,
+        cancel: &CancellationToken,
+    ) -> Result<VersionManifest> {
         match &options.manifest_cache_path {
             Some(cache_path) => {
-                fetch_version_manifest_with_cache(
+                fetch_version_manifest_with_cache_and_cancel(
                     &self.client,
                     self.mirror.as_ref(),
                     &options.manifest_url,
                     cache_path,
+                    cancel,
                 )
                 .await
             }
             None => {
-                fetch_version_manifest_from_url(
+                fetch_version_manifest_from_url_with_cancel(
                     &self.client,
                     self.mirror.as_ref(),
                     &options.manifest_url,
+                    cancel,
                 )
                 .await
             }
@@ -87,7 +99,7 @@ impl VanillaInstaller {
         }
 
         emit_install_event(progress.as_ref(), InstallEvent::FetchingManifest);
-        let manifest = self.fetch_manifest(options).await?;
+        let manifest = self.fetch_manifest_with_cancel(options, &cancel).await?;
         let entry =
             manifest
                 .find_version(version_id)
@@ -133,7 +145,7 @@ impl VanillaInstaller {
         if options.auto_init_instance
             && let Some(layout) = &options.storage_layout
         {
-            let manager = crate::instance::InstanceManager::new(layout.clone());
+            let layout_owned = layout.clone();
             let inst_name = options
                 .instance_name
                 .clone()
@@ -142,7 +154,13 @@ impl VanillaInstaller {
             if let Some(custom_id) = &options.instance_id {
                 req = req.with_custom_id(custom_id.clone());
             }
-            report.instance = Some(manager.create(req)?);
+            let fallback_path = layout.instances_dir();
+            let record = tokio::task::spawn_blocking(move || {
+                crate::instance::InstanceManager::new(layout_owned).create(req)
+            })
+            .await
+            .map_err(|err| join_io_err(&fallback_path, err))??;
+            report.instance = Some(record);
         }
         emit_install_event(
             progress.as_ref(),
@@ -175,7 +193,11 @@ impl VanillaInstaller {
         self.downloader
             .download_file(&task, cancel, download_cb)
             .await?;
-        let metadata = VersionMetadata::load_from_file(&version_json_path)?;
+        let load_path = version_json_path.clone();
+        let metadata =
+            tokio::task::spawn_blocking(move || VersionMetadata::load_from_file(&load_path))
+                .await
+                .map_err(|err| join_io_err(&version_json_path, err))??;
         Ok((version_json_path, metadata))
     }
 
@@ -222,7 +244,11 @@ impl VanillaInstaller {
                 .download_file(&index_task, cancel, download_cb)
                 .await?;
 
-            let asset_index = AssetIndex::load_from_file(&index_path)?;
+            let load_path = index_path.clone();
+            let asset_index =
+                tokio::task::spawn_blocking(move || AssetIndex::load_from_file(&load_path))
+                    .await
+                    .map_err(|err| join_io_err(&index_path, err))??;
             asset_index_id = Some(index_info.id.clone());
             is_virtual_assets = asset_index.is_virtual;
             map_to_resources = asset_index.map_to_resources;
@@ -238,5 +264,13 @@ impl VanillaInstaller {
                 map_to_resources,
             },
         ))
+    }
+}
+
+/// 将阻塞任务 Join 错误映射为 [`CoreError::Io`]。
+fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
+    CoreError::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::other(format!("blocking task join error: {err}")),
     }
 }

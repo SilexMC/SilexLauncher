@@ -1,14 +1,15 @@
 //! Mojang `version_manifest_v2.json` 版本总清单解析、筛选、镜像拉取与本地缓存。
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::net::{MirrorProvider, ResourceKind};
+use crate::platform::fs::write_text_atomic;
+use crate::platform::net::fetch_text_with_mirror;
 
 /// Mojang 官方 `version_manifest_v2.json` 地址。
 pub const VERSION_MANIFEST_V2_URL: &str =
@@ -117,52 +118,36 @@ impl VersionManifest {
     /// 以原子临时文件替换方式将版本总清单写入本地缓存文件。
     pub fn save_to_file(&self, path: &Path) -> Result<()> {
         let content = self.to_json_string()?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
-        }
-
-        let tmp_path = temp_file_path(path);
-        let write_result = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-            Ok(())
-        })();
-
-        if let Err(source) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&tmp_path, source));
-        }
-
-        if let Err(source) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(path, source));
-        }
-
-        Ok(())
+        write_text_atomic(path, &content)
     }
 }
 
-/// 通过 [`MirrorProvider`] 从 Mojang 官方/镜像源拉取 `version_manifest_v2.json`。
-pub async fn fetch_version_manifest(
-    client: &reqwest::Client,
-    mirror: &dyn MirrorProvider,
-) -> Result<VersionManifest> {
-    fetch_version_manifest_from_url(client, mirror, VERSION_MANIFEST_V2_URL).await
+/// 包装单一候选 URL 的内部镜像路由器，复用 [`fetch_text_with_mirror`] 的上限与取消保护。
+struct SingleUrlMirror<'a>(&'a str);
+
+impl MirrorProvider for SingleUrlMirror<'_> {
+    fn resolve_candidates(&self, _kind: ResourceKind, _official_url: &str) -> Result<Vec<String>> {
+        Ok(vec![self.0.to_owned()])
+    }
 }
 
-/// 从指定的官方清单 URL 经由 [`MirrorProvider`] 拉取并自动回退解析 `version_manifest_v2.json`。
-pub async fn fetch_version_manifest_from_url(
+/// 经 [`MirrorProvider`] 按候选源依次抓取远程文本并执行解析，抓取或解析失败时自动回退下一候选源。
+pub(crate) async fn fetch_parsed_with_mirror<T, F>(
     client: &reqwest::Client,
     mirror: &dyn MirrorProvider,
+    kind: ResourceKind,
     official_url: &str,
-) -> Result<VersionManifest> {
-    let candidates = mirror.resolve_candidates(ResourceKind::VersionMetadata, official_url)?;
+    cancel: &CancellationToken,
+    parse: F,
+) -> Result<T>
+where
+    F: Fn(&str) -> Result<T>,
+{
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+
+    let candidates = mirror.resolve_candidates(kind, official_url)?;
     if candidates.is_empty() {
         return Err(CoreError::Mirror {
             url: official_url.to_owned(),
@@ -174,31 +159,23 @@ pub async fn fetch_version_manifest_from_url(
     let mut last_detail = String::new();
 
     for candidate in candidates {
-        last_url = candidate.clone();
-        let response = match client.get(&candidate).send().await {
-            Ok(resp) => resp,
-            Err(err) => {
-                last_detail = format!("request error: {err}");
-                continue;
-            }
-        };
-
-        let status = response.status();
-        if !status.is_success() {
-            last_detail = format!("unexpected http status {status}");
-            continue;
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
         }
+        last_url = candidate.clone();
+        let single_mirror = SingleUrlMirror(&candidate);
+        let body =
+            match fetch_text_with_mirror(client, &single_mirror, kind, &candidate, cancel).await {
+                Ok(text) => text,
+                Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
+                Err(err) => {
+                    last_detail = err.to_string();
+                    continue;
+                }
+            };
 
-        let body = match response.text().await {
-            Ok(text) => text,
-            Err(err) => {
-                last_detail = format!("failed to read response body: {err}");
-                continue;
-            }
-        };
-
-        match VersionManifest::from_json_str(&body) {
-            Ok(manifest) => return Ok(manifest),
+        match parse(&body) {
+            Ok(value) => return Ok(value),
             Err(err) => {
                 last_detail = err.to_string();
             }
@@ -211,6 +188,57 @@ pub async fn fetch_version_manifest_from_url(
     })
 }
 
+/// 通过 [`MirrorProvider`] 从 Mojang 官方/镜像源拉取 `version_manifest_v2.json`。
+pub async fn fetch_version_manifest(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+) -> Result<VersionManifest> {
+    fetch_version_manifest_with_cancel(client, mirror, &CancellationToken::new()).await
+}
+
+/// 支持取消信号的 [`fetch_version_manifest`] 变体。
+pub async fn fetch_version_manifest_with_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    cancel: &CancellationToken,
+) -> Result<VersionManifest> {
+    fetch_version_manifest_from_url_with_cancel(client, mirror, VERSION_MANIFEST_V2_URL, cancel)
+        .await
+}
+
+/// 从指定的官方清单 URL 经由 [`MirrorProvider`] 拉取并自动回退解析 `version_manifest_v2.json`。
+pub async fn fetch_version_manifest_from_url(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    official_url: &str,
+) -> Result<VersionManifest> {
+    fetch_version_manifest_from_url_with_cancel(
+        client,
+        mirror,
+        official_url,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// 支持取消信号的 [`fetch_version_manifest_from_url`] 变体。
+pub async fn fetch_version_manifest_from_url_with_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    official_url: &str,
+    cancel: &CancellationToken,
+) -> Result<VersionManifest> {
+    fetch_parsed_with_mirror(
+        client,
+        mirror,
+        ResourceKind::VersionMetadata,
+        official_url,
+        cancel,
+        VersionManifest::from_json_str,
+    )
+    .await
+}
+
 /// 优先联网拉取版本总清单并刷新本地缓存；若网络不可用且本地缓存存在，则回退读取缓存。
 pub async fn fetch_version_manifest_with_cache(
     client: &reqwest::Client,
@@ -218,16 +246,48 @@ pub async fn fetch_version_manifest_with_cache(
     official_url: &str,
     cache_path: &Path,
 ) -> Result<VersionManifest> {
-    match fetch_version_manifest_from_url(client, mirror, official_url).await {
+    fetch_version_manifest_with_cache_and_cancel(
+        client,
+        mirror,
+        official_url,
+        cache_path,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// 支持取消信号的 [`fetch_version_manifest_with_cache`] 变体（取消时不回退缓存）。
+pub async fn fetch_version_manifest_with_cache_and_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    official_url: &str,
+    cache_path: &Path,
+    cancel: &CancellationToken,
+) -> Result<VersionManifest> {
+    match fetch_version_manifest_from_url_with_cancel(client, mirror, official_url, cancel).await {
         Ok(manifest) => {
-            manifest.save_to_file(cache_path)?;
+            let saved = manifest.clone();
+            let target = cache_path.to_path_buf();
+            tokio::task::spawn_blocking(move || saved.save_to_file(&target))
+                .await
+                .map_err(|err| join_io_err(cache_path, err))??;
             Ok(manifest)
         }
+        Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
         Err(remote_err) => {
-            if cache_path.is_file() {
-                VersionManifest::load_from_file(cache_path)
-            } else {
-                Err(remote_err)
+            let target = cache_path.to_path_buf();
+            let cached = tokio::task::spawn_blocking(move || {
+                if target.is_file() {
+                    Some(VersionManifest::load_from_file(&target))
+                } else {
+                    None
+                }
+            })
+            .await
+            .map_err(|err| join_io_err(cache_path, err))?;
+            match cached {
+                Some(result) => result,
+                None => Err(remote_err),
             }
         }
     }
@@ -241,15 +301,10 @@ fn io_err(path: &Path, source: std::io::Error) -> CoreError {
     }
 }
 
-/// 生成同目录下的唯一临时文件路径。
-fn temp_file_path(target: &Path) -> PathBuf {
-    let file_name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("version_manifest_v2.json");
-    let tmp_name = format!(".{file_name}.{}.tmp", Uuid::new_v4());
-    match target.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
-        _ => PathBuf::from(tmp_name),
+/// 将阻塞任务 Join 错误映射为 [`CoreError::Io`]。
+fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
+    CoreError::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::other(format!("blocking task join error: {err}")),
     }
 }

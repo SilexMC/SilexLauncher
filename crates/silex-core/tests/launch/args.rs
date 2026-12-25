@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use mc_authkit::SecretToken;
 use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::error::{CoreError, Result};
-use silex_core::instance::ResolvedInstanceSettings;
+use silex_core::instance::{
+    InstanceConfig, InstanceManifest, InstanceRecord, LoaderSpec, ResolvedInstanceSettings,
+};
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LAUNCHER_NAME, LaunchAuthContext, LaunchOptions,
@@ -17,6 +19,7 @@ use silex_core::launch::{
 use silex_core::minecraft::{
     OsArch, OsName, RuleContext, VersionMetadata, version_supports_quick_play,
 };
+use silex_core::platform::config::StorageLayout;
 use uuid::Uuid;
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives`）。
@@ -210,6 +213,7 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
         assert_eq!(entries.len(), 2, "classpath 应去重且不包含 natives: {cp}");
         assert!(entries[0].contains("netty-1.8.8.jar"));
         assert!(entries[1].ends_with("1.8.9.jar"));
+        assert!(!entries.iter().any(|e| e.contains("natives")));
     }
 
     assert_eq!(arg_value(args, "--username"), Some("OfflineSteve"));
@@ -302,10 +306,15 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
     assert!(cp.is_some());
     if let Some(cp) = cp {
         let entries: Vec<&str> = cp.split(':').collect();
-        assert_eq!(entries.len(), 3, "Linux classpath 应使用 ':' 连接: {cp}");
+        assert_eq!(
+            entries.len(),
+            4,
+            "Linux 1.19+ classpath 应包含 natives-*.jar 并使用 ':' 连接: {cp}"
+        );
         assert!(entries[0].contains("brigadier-1.3.10.jar"));
-        assert!(entries[1].contains("guava-33.3.1-jre.jar"));
-        assert!(entries[2].ends_with("1.21.4.jar"));
+        assert!(entries[1].contains("lwjgl-3.3.3-natives-linux.jar"));
+        assert!(entries[2].contains("guava-33.3.1-jre.jar"));
+        assert!(entries[3].ends_with("1.21.4.jar"));
     }
 
     assert_eq!(arg_value(raw, "--userType"), Some("msa"));
@@ -496,7 +505,17 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
         token_expires_at: None,
     };
 
-    for bad_id in ["../evil", "1.8.9/sub", r"1.8.9\sub", "", ".", "bad\0id"] {
+    for bad_id in [
+        "../evil",
+        "1.8.9/sub",
+        r"1.8.9\sub",
+        "",
+        ".",
+        "bad\0id",
+        "CON",
+        "NUL.txt",
+        "1.21.4.",
+    ] {
         version.id = bad_id.to_owned();
         let options = LaunchOptions {
             mc_root: PathBuf::from("/mc"),
@@ -675,6 +694,75 @@ fn quick_play_singleplayer_supports_rule_expansion_fallback_and_validation() -> 
             "expected rejection for world folder {bad_world:?}"
         );
     }
+
+    Ok(())
+}
+
+#[test]
+fn for_instance_clamps_memory_bounds_consistently() -> Result<()> {
+    let layout = StorageLayout::new("/tmp/silex-clamp-test");
+    let version = VersionMetadata::from_json_str(FIXTURE_1_21_4)?;
+    let auth = LaunchAuthContext {
+        account: AccountSummary {
+            record_id: Uuid::new_v4(),
+            username: "ClampPlayer".to_owned(),
+            profile_uuid: Uuid::nil(),
+            kind: AccountKind::Offline,
+            skin_url: None,
+            token_expires_at: None,
+        },
+        access_token: None,
+        authlib_injector: None,
+    };
+
+    let make_record = |overrides: InstanceConfig| InstanceRecord {
+        manifest: InstanceManifest {
+            id: "clamp-demo".to_owned(),
+            name: "Clamp Demo".to_owned(),
+            mc_version: "1.21.4".to_owned(),
+            loader: LoaderSpec::vanilla(),
+            icon_path: None,
+            created_at: 0,
+            last_played_at: None,
+            play_time_secs: 0,
+            overrides,
+        },
+        instance_dir: layout.instance_dir("clamp-demo"),
+    };
+
+    let high_min = make_record(InstanceConfig {
+        min_memory_mb: Some(4096),
+        max_memory_mb: None,
+        ..InstanceConfig::default()
+    });
+    let high_opts = LaunchOptions::for_instance(
+        &layout,
+        &high_min,
+        version.clone(),
+        sample_java(21, "/usr/bin/java"),
+        auth.clone(),
+        RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        "0.2.0",
+    )?;
+    assert_eq!(high_opts.instance.min_memory_mb, 4096);
+    assert_eq!(high_opts.instance.max_memory_mb, 4096);
+
+    let low_max = make_record(InstanceConfig {
+        min_memory_mb: None,
+        max_memory_mb: Some(256),
+        ..InstanceConfig::default()
+    });
+    let low_opts = LaunchOptions::for_instance(
+        &layout,
+        &low_max,
+        version,
+        sample_java(21, "/usr/bin/java"),
+        auth,
+        RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        "0.2.0",
+    )?;
+    assert_eq!(low_opts.instance.min_memory_mb, 256);
+    assert_eq!(low_opts.instance.max_memory_mb, 256);
 
     Ok(())
 }

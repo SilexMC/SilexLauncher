@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::error::{CoreError, Result};
 use crate::minecraft::maven::MavenCoordinate;
-use crate::minecraft::rules::Rule;
+use crate::minecraft::rules::{Rule, RuleAction, RuleOs};
 use crate::minecraft::version::model::{
     ArgumentEntry, Library, VersionArguments, VersionDownloads, VersionMetadata,
 };
@@ -95,7 +95,7 @@ where
 
     while let Some(parent_id) = current_parent {
         validate_inherit_version_id(&parent_id)?;
-        if chain.len() > MAX_INHERITANCE_DEPTH {
+        if chain.len() >= MAX_INHERITANCE_DEPTH {
             return Err(CoreError::InvalidMetadata {
                 detail: format!(
                     "version inheritance depth exceeded maximum ({MAX_INHERITANCE_DEPTH}) at '{parent_id}'"
@@ -187,21 +187,24 @@ fn merge_arguments(
     (None, legacy)
 }
 
-/// 合并父子依赖库：子库置前，并按 `group:artifact[:classifier]` 覆盖父库。
+/// 合并父子依赖库：子库置前，并按 `(group:artifact[:classifier], has_legacy_natives)` 覆盖父库。
 ///
 /// 若子库无条件（`rules` 为空）则覆盖父库中所有同键条目；若子库带 `rules`，
-/// 仅覆盖父库中同键且 `rules` 相同的条目，保留其他平台规则库。
+/// 仅覆盖父库中同键且规整化规则集合等价的条目，保留其他平台规则库。
 fn merge_libraries(parent_libs: &[Library], child_libs: &[Library]) -> Result<Vec<Library>> {
     struct OverridePolicy {
         unconditional: bool,
-        rule_sets: Vec<Vec<Rule>>,
+        rule_sets: Vec<Vec<CanonicalRule>>,
     }
 
-    let mut overrides: BTreeMap<String, OverridePolicy> = BTreeMap::new();
+    let mut overrides: BTreeMap<(String, bool), OverridePolicy> = BTreeMap::new();
     let mut merged = Vec::with_capacity(child_libs.len() + parent_libs.len());
 
     for lib in child_libs {
-        let key = MavenCoordinate::parse(&lib.name)?.override_key();
+        let key = (
+            MavenCoordinate::parse(&lib.name)?.override_key(),
+            !lib.natives.is_empty(),
+        );
         let policy = overrides.entry(key).or_insert(OverridePolicy {
             unconditional: false,
             rule_sets: Vec::new(),
@@ -209,15 +212,19 @@ fn merge_libraries(parent_libs: &[Library], child_libs: &[Library]) -> Result<Ve
         if lib.rules.is_empty() {
             policy.unconditional = true;
         } else {
-            policy.rule_sets.push(lib.rules.clone());
+            policy.rule_sets.push(canonicalize_rules(&lib.rules));
         }
         merged.push(lib.clone());
     }
 
     for lib in parent_libs {
-        let key = MavenCoordinate::parse(&lib.name)?.override_key();
+        let key = (
+            MavenCoordinate::parse(&lib.name)?.override_key(),
+            !lib.natives.is_empty(),
+        );
+        let parent_rules = canonicalize_rules(&lib.rules);
         let shadowed = overrides.get(&key).is_some_and(|policy| {
-            policy.unconditional || policy.rule_sets.iter().any(|rules| rules == &lib.rules)
+            policy.unconditional || policy.rule_sets.iter().any(|rules| rules == &parent_rules)
         });
         if !shadowed {
             merged.push(lib.clone());
@@ -225,6 +232,66 @@ fn merge_libraries(parent_libs: &[Library], child_libs: &[Library]) -> Result<Ve
     }
 
     Ok(merged)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct CanonicalRuleOs {
+    name: Option<String>,
+    version: Option<String>,
+    arch: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct CanonicalRule {
+    action: u8,
+    os: Option<CanonicalRuleOs>,
+    features: BTreeMap<String, bool>,
+}
+
+fn canonicalize_rules(rules: &[Rule]) -> Vec<CanonicalRule> {
+    let mut out: Vec<CanonicalRule> = rules
+        .iter()
+        .map(|rule| CanonicalRule {
+            action: match rule.action {
+                RuleAction::Allow => 0,
+                RuleAction::Disallow => 1,
+            },
+            os: rule.os.as_ref().and_then(canonicalize_rule_os),
+            features: rule.features.clone(),
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn canonicalize_rule_os(os: &RuleOs) -> Option<CanonicalRuleOs> {
+    let name = os.name.as_deref().map(|raw| {
+        let lower = raw.to_ascii_lowercase();
+        if lower == "macos" {
+            "osx".to_owned()
+        } else {
+            lower
+        }
+    });
+    let arch = os.arch.as_deref().map(|raw| {
+        let lower = raw.to_ascii_lowercase();
+        match lower.as_str() {
+            "i386" | "i686" => "x86".to_owned(),
+            "x86_64" | "amd64" => "x64".to_owned(),
+            "aarch64" => "arm64".to_owned(),
+            _ => lower,
+        }
+    });
+    let version = os.version.clone();
+    if name.is_none() && arch.is_none() && version.is_none() {
+        None
+    } else {
+        Some(CanonicalRuleOs {
+            name,
+            version,
+            arch,
+        })
+    }
 }
 
 /// 逐字段合并 `downloads` 工件信息（子非空覆盖父）。
@@ -258,7 +325,12 @@ fn merge_downloads(
     }
 }
 
-/// 校验继承链中的版本 ID 为安全单段路径（复用 Loader 统一安全校验口径）。
+/// 校验继承链中的版本 ID 为跨平台安全单段路径（映射为 [`CoreError::InvalidMetadata`]）。
 fn validate_inherit_version_id(version_id: &str) -> Result<()> {
-    crate::game::loader::validate_safe_id("inherited version id", version_id)
+    crate::platform::config::validate_safe_id("inherited version id", version_id).map_err(|err| {
+        match err {
+            CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+            other => other,
+        }
+    })
 }

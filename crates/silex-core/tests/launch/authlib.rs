@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::config::LauncherPaths;
-use silex_core::launch::{AuthlibInjectorSpec, ensure_authlib_injector_jar_from_url};
+use silex_core::launch::{
+    AUTHLIB_INJECTOR_JAR_FILENAME, AUTHLIB_INJECTOR_META_FILENAME, AuthlibInjectorSpec,
+    ensure_authlib_injector_jar_from_url,
+};
 use silex_core::net::{
     DownloaderConfig, HashAlgorithm, MirrorProvider, ResourceKind, hash_bytes, part_file_path,
 };
@@ -276,5 +279,181 @@ async fn authlib_injector_corrupted_mirror_falls_back_to_official_and_rejects_al
     let target_jar = cache_dir2.join("authlib-injector.jar");
     assert!(!target_jar.exists());
     assert!(!part_file_path(&target_jar).exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn authlib_injector_cancels_during_latest_fetch_without_fallback() -> Result<()> {
+    let server = MockServer::start().await;
+    let latest_url = format!("{}/artifact/latest.json", server.uri());
+
+    Mock::given(method("GET"))
+        .and(path("/artifact/latest.json"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(5))
+                .set_body_string("{}"),
+        )
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("authlib-cancel")?;
+    let cache_dir = guard.path();
+    let jar_path = cache_dir.join(AUTHLIB_INJECTOR_JAR_FILENAME);
+    fs::write(&jar_path, b"PK\x03\x04valid-cached-jar").map_err(|source| CoreError::Io {
+        path: jar_path.clone(),
+        source,
+    })?;
+
+    let mirror = Arc::new(TestMirrorProvider {
+        mirror_base: server.uri(),
+    });
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        trigger.cancel();
+    });
+
+    let err = ensure_authlib_injector_jar_from_url(
+        cache_dir,
+        &latest_url,
+        reqwest::Client::new(),
+        mirror,
+        fast_downloader_config(),
+        cancel,
+        None,
+    )
+    .await;
+
+    assert!(matches!(err, Err(CoreError::Cancelled)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects_corrupt()
+-> Result<()> {
+    let server = MockServer::start().await;
+    let latest_url = format!("{}/artifact/latest.json", server.uri());
+    let oversized = vec![b'a'; (16 * 1024 * 1024) + 1];
+
+    Mock::given(method("GET"))
+        .and(path("/artifact/latest.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(oversized))
+        .mount(&server)
+        .await;
+
+    let mirror = Arc::new(TestMirrorProvider {
+        mirror_base: server.uri(),
+    });
+    let client = reqwest::Client::new();
+
+    // 1. 无缓存时，超过 16 MiB 上限应返回 Mirror 错误
+    let empty_guard = TempDirGuard::new("authlib-oversize-empty")?;
+    let err = ensure_authlib_injector_jar_from_url(
+        empty_guard.path(),
+        &latest_url,
+        client.clone(),
+        mirror.clone(),
+        fast_downloader_config(),
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    assert!(matches!(err, Err(CoreError::Mirror { .. })));
+
+    // 2. 有合法侧车与匹配 SHA-256 缓存时，应离线回退成功
+    let sidecar_guard = TempDirGuard::new("authlib-fallback-sidecar")?;
+    let jar_bytes = b"PK\x03\x04cached-sidecar-jar";
+    let jar_sha = hash_bytes(HashAlgorithm::Sha256, jar_bytes);
+    let jar_path = sidecar_guard.path().join(AUTHLIB_INJECTOR_JAR_FILENAME);
+    let meta_path = sidecar_guard.path().join(AUTHLIB_INJECTOR_META_FILENAME);
+    fs::write(&jar_path, jar_bytes).map_err(|source| CoreError::Io {
+        path: jar_path.clone(),
+        source,
+    })?;
+    let sidecar_json = serde_json::json!({
+        "build_number": 77,
+        "version": "1.2.7",
+        "download_url": format!("{}/artifact/77/ai.jar", server.uri()),
+        "checksums": { "sha256": jar_sha }
+    })
+    .to_string();
+    fs::write(&meta_path, sidecar_json).map_err(|source| CoreError::Io {
+        path: meta_path.clone(),
+        source,
+    })?;
+
+    let with_sidecar = ensure_authlib_injector_jar_from_url(
+        sidecar_guard.path(),
+        &latest_url,
+        client.clone(),
+        mirror.clone(),
+        fast_downloader_config(),
+        CancellationToken::new(),
+        None,
+    )
+    .await?;
+    assert!(!with_sidecar.downloaded);
+    assert_eq!(with_sidecar.artifact.version, "1.2.7");
+    assert_eq!(with_sidecar.artifact.checksums.sha256, jar_sha);
+
+    // 3. 无侧车但有合法 ZIP 魔数缓存时，应回退并合成 "cached" 元数据
+    let legacy_guard = TempDirGuard::new("authlib-fallback-nosidecar")?;
+    let legacy_jar = legacy_guard.path().join(AUTHLIB_INJECTOR_JAR_FILENAME);
+    fs::write(&legacy_jar, jar_bytes).map_err(|source| CoreError::Io {
+        path: legacy_jar.clone(),
+        source,
+    })?;
+    let without_sidecar = ensure_authlib_injector_jar_from_url(
+        legacy_guard.path(),
+        &latest_url,
+        client.clone(),
+        mirror.clone(),
+        fast_downloader_config(),
+        CancellationToken::new(),
+        None,
+    )
+    .await?;
+    assert!(!without_sidecar.downloaded);
+    assert_eq!(without_sidecar.artifact.version, "cached");
+    assert_eq!(without_sidecar.artifact.checksums.sha256, jar_sha);
+
+    // 4. 侧车 SHA-256 不匹配时，必须拒绝损坏缓存
+    fs::write(&jar_path, b"PK\x03\x04tampered-jar").map_err(|source| CoreError::Io {
+        path: jar_path.clone(),
+        source,
+    })?;
+    let err_tampered = ensure_authlib_injector_jar_from_url(
+        sidecar_guard.path(),
+        &latest_url,
+        client.clone(),
+        mirror.clone(),
+        fast_downloader_config(),
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    assert!(matches!(err_tampered, Err(CoreError::Mirror { .. })));
+
+    // 5. 无侧车但非 ZIP 魔数时，必须拒绝损坏缓存
+    let bad_magic_guard = TempDirGuard::new("authlib-bad-magic")?;
+    let bad_jar = bad_magic_guard.path().join(AUTHLIB_INJECTOR_JAR_FILENAME);
+    fs::write(&bad_jar, b"not-a-zip-file").map_err(|source| CoreError::Io {
+        path: bad_jar.clone(),
+        source,
+    })?;
+    let err_magic = ensure_authlib_injector_jar_from_url(
+        bad_magic_guard.path(),
+        &latest_url,
+        client,
+        mirror,
+        fast_downloader_config(),
+        CancellationToken::new(),
+        None,
+    )
+    .await;
+    assert!(matches!(err_magic, Err(CoreError::Mirror { .. })));
+
     Ok(())
 }

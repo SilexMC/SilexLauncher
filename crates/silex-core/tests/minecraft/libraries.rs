@@ -141,7 +141,9 @@ fn resolves_libraries_across_windows_x64_x86_arm64_macos_and_linux() -> Result<(
         ]
     );
     assert_eq!(win_x64[1].kind, LibraryKind::Classpath);
+    assert!(win_x64[1].on_classpath);
     assert_eq!(win_x64[2].kind, LibraryKind::Native);
+    assert!(!win_x64[2].on_classpath);
     assert_eq!(win_x64[2].extract_exclude, vec!["META-INF/"]);
 
     // 校验缺失 sha1/size 的容错策略：brigadier 有校验，lwjgl-platform 主工件无校验，Fabric 库按自定义基址推算 URL。
@@ -179,16 +181,15 @@ fn resolves_libraries_across_windows_x64_x86_arm64_macos_and_linux() -> Result<(
         );
     }
 
-    // Windows arm64：应命中新版独立 natives-windows-arm64 库。
+    // Windows arm64：应命中新版独立 natives-windows-arm64 库，且必须保留在 Classpath 上。
     let win_arm64 = resolve_libraries(
         &meta.libraries,
         &RuleContext::for_platform(OsName::Windows, OsArch::Arm64),
         root,
     )?;
-    assert!(
-        win_arm64.iter().any(|i| i.kind == LibraryKind::Native
-            && i.relative_path.ends_with("natives-windows-arm64.jar"))
-    );
+    assert!(win_arm64.iter().any(|i| i.kind == LibraryKind::Native
+        && i.on_classpath
+        && i.relative_path.ends_with("natives-windows-arm64.jar")));
 
     // macOS 与 Linux：各自仅命中对应平台 natives。
     let osx = resolve_libraries(

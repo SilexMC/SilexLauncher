@@ -23,17 +23,20 @@ pub use libraries::{
 };
 pub use manifest::{
     LatestVersions, VERSION_MANIFEST_V2_URL, VersionEntry, VersionManifest, VersionType,
-    fetch_version_manifest, fetch_version_manifest_from_url, fetch_version_manifest_with_cache,
+    fetch_version_manifest, fetch_version_manifest_from_url,
+    fetch_version_manifest_from_url_with_cancel, fetch_version_manifest_with_cache,
+    fetch_version_manifest_with_cache_and_cancel, fetch_version_manifest_with_cancel,
 };
 pub use natives::{
-    NativesExtractOptions, NativesExtractReport, extract_native_reader, extract_native_zip,
-    natives_dir, prepare_natives,
+    MAX_NATIVE_ENTRY_BYTES, MAX_NATIVE_TOTAL_BYTES, NativesExtractOptions, NativesExtractReport,
+    extract_native_reader, extract_native_reader_with_limits, extract_native_zip, natives_dir,
+    prepare_natives, prepare_natives_to_dir,
 };
 pub use rules::{OsArch, OsName, Rule, RuleAction, RuleContext, RuleOs, evaluate_rules};
 pub use version::{
     ArgumentEntry, ArgumentValue, AssetIndexInfo, DEFAULT_LEGACY_JAVA_MAJOR_VERSION,
     DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract,
     MAX_INHERITANCE_DEPTH, VersionArguments, VersionDownloads, VersionMetadata,
-    fetch_version_metadata, merge_version_metadata, resolve_version_metadata,
-    resolve_version_with_loader, version_supports_quick_play,
+    fetch_version_metadata, fetch_version_metadata_with_cancel, merge_version_metadata,
+    resolve_version_metadata, resolve_version_with_loader, version_supports_quick_play,
 };

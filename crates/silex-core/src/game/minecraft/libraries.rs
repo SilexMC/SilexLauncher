@@ -32,6 +32,8 @@ pub struct ResolvedLibrary {
     pub local_path: PathBuf,
     /// 依赖库分类（普通 Classpath 或原生 Natives）。
     pub kind: LibraryKind,
+    /// 是否应加入 JVM `-cp`（1.19+ 独立 `natives-*` 仍需保留在 Classpath 上）。
+    pub on_classpath: bool,
     /// 原生库解压时需跳过的路径前缀列表（通常包含 `META-INF/`）。
     pub extract_exclude: Vec<String>,
     /// 映射生成的下载任务（缺失 `sha1`/`size` 时对应字段保持 `None`）。
@@ -66,6 +68,7 @@ pub fn resolve_libraries(
                     &coord,
                     Some(artifact),
                     LibraryKind::Classpath,
+                    true,
                     Vec::new(),
                     libraries_root,
                 )?);
@@ -86,6 +89,7 @@ pub fn resolve_libraries(
                     &native_coord,
                     classifier_artifact,
                     LibraryKind::Native,
+                    false,
                     extract_exclude,
                     libraries_root,
                 )?);
@@ -104,11 +108,13 @@ pub fn resolve_libraries(
         } else {
             Vec::new()
         };
+        // 新版（1.19+）独立 `natives-*` JAR 既需要解压动态库，也需保留在 JVM Classpath 上。
         resolved.push(build_resolved_entry(
             lib,
             &coord,
             artifact,
             kind,
+            true,
             exclude,
             libraries_root,
         )?);
@@ -137,6 +143,7 @@ fn build_resolved_entry(
     coord: &MavenCoordinate,
     artifact: Option<&DownloadArtifact>,
     kind: LibraryKind,
+    on_classpath: bool,
     extract_exclude: Vec<String>,
     libraries_root: &Path,
 ) -> Result<ResolvedLibrary> {
@@ -168,6 +175,7 @@ fn build_resolved_entry(
         relative_path,
         local_path,
         kind,
+        on_classpath,
         extract_exclude,
         download_task,
     })

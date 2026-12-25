@@ -1,5 +1,7 @@
 //! `version.json` `inheritsFrom` 多层继承链合并引擎与启动参数打通测试。
 
+mod edge_cases;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,8 +12,7 @@ use silex_core::instance::ResolvedInstanceSettings;
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{LaunchAuthContext, LaunchOptions, build_launch_command};
 use silex_core::minecraft::{
-    MAX_INHERITANCE_DEPTH, OsArch, OsName, RuleContext, VersionMetadata, merge_version_metadata,
-    resolve_version_metadata, resolve_version_with_loader,
+    OsArch, OsName, RuleContext, VersionMetadata, merge_version_metadata, resolve_version_metadata,
 };
 use uuid::Uuid;
 
@@ -318,62 +319,5 @@ fn resolves_multi_layer_inheritance_chain_from_disk() -> Result<()> {
     );
 
     let _ = fs::remove_dir_all(&versions_dir);
-    Ok(())
-}
-
-#[test]
-fn rejects_cycles_excessive_depth_and_traversal() -> Result<()> {
-    let self_cycle =
-        VersionMetadata::from_json_str(r#"{"id":"a","inheritsFrom":"a","mainClass":"m"}"#)?;
-    let err = resolve_version_with_loader(&self_cycle, |_| Ok(self_cycle.clone()));
-    assert!(matches!(err, Err(CoreError::InvalidMetadata { .. })));
-
-    let node_a =
-        VersionMetadata::from_json_str(r#"{"id":"a","inheritsFrom":"b","mainClass":"m"}"#)?;
-    let node_b =
-        VersionMetadata::from_json_str(r#"{"id":"b","inheritsFrom":"a","mainClass":"m"}"#)?;
-    let err = resolve_version_with_loader(&node_a, |id| {
-        if id == "b" {
-            Ok(node_b.clone())
-        } else {
-            Ok(node_a.clone())
-        }
-    });
-    assert!(matches!(err, Err(CoreError::InvalidMetadata { .. })));
-
-    let root_deep =
-        VersionMetadata::from_json_str(r#"{"id":"v0","inheritsFrom":"v1","mainClass":"m"}"#)?;
-    let err = resolve_version_with_loader(&root_deep, |id| {
-        let num: usize = id.trim_start_matches('v').parse().unwrap_or(0);
-        let next = if num <= MAX_INHERITANCE_DEPTH + 2 {
-            Some(format!("v{}", num + 1))
-        } else {
-            None
-        };
-        Ok(VersionMetadata {
-            id: id.to_owned(),
-            inherits_from: next,
-            jar: None,
-            version_type: None,
-            main_class: "m".to_owned(),
-            minecraft_arguments: None,
-            arguments: None,
-            asset_index: None,
-            assets: None,
-            downloads: None,
-            java_version: None,
-            libraries: Vec::new(),
-            compliance_level: None,
-            time: None,
-            release_time: None,
-        })
-    });
-    assert!(matches!(err, Err(CoreError::InvalidMetadata { .. })));
-
-    let evil = VersionMetadata::from_json_str(
-        r#"{"id":"evil","inheritsFrom":"../secret","mainClass":"m"}"#,
-    )?;
-    let err = resolve_version_with_loader(&evil, |_| Ok(evil.clone()));
-    assert!(matches!(err, Err(CoreError::InvalidMetadata { .. })));
     Ok(())
 }

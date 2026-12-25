@@ -6,23 +6,15 @@
 use std::cmp::Ordering;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use crate::config::IsolationPolicy;
 use crate::error::{CoreError, Result};
 use crate::instance::model::{InstanceConfig, InstanceSummary};
 use crate::minecraft::VersionMetadata;
+use crate::platform::config::validate_safe_id;
 
-/// 扫描过程中被跳过或损坏的版本目录记录。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkippedInstance {
-    /// 被跳过的版本目录名。
-    pub dir_name: String,
-    /// 被跳过的版本目录完整路径。
-    pub path: PathBuf,
-    /// 跳过原因的诊断摘要。
-    pub reason: String,
-}
+pub use crate::instance::model::SkippedInstance;
 
 /// 本地版本目录扫描报告。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -97,7 +89,7 @@ pub fn load_instance(
     version_id: &str,
     global_policy: IsolationPolicy,
 ) -> Result<InstanceSummary> {
-    validate_version_id(version_id)?;
+    validate_safe_id("version_id", version_id)?;
 
     let version_dir = mc_root.join("versions").join(version_id);
     let version_json_path = version_dir.join(format!("{version_id}.json"));
@@ -174,33 +166,6 @@ fn build_instance_summary(
         isolated: resolved.isolated,
         config,
     })
-}
-
-/// 校验 `version_id` 仅为单个安全目录名，防止路径穿越。
-fn validate_version_id(version_id: &str) -> Result<()> {
-    if version_id.trim().is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: "version_id must not be empty".to_owned(),
-        });
-    }
-    if version_id.contains('/') || version_id.contains('\\') || version_id.contains('\0') {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("version_id contains invalid path characters: {version_id}"),
-        });
-    }
-
-    let mut components = Path::new(version_id).components();
-    let is_single_normal = matches!(
-        (components.next(), components.next()),
-        (Some(Component::Normal(_)), None)
-    );
-    if !is_single_normal {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("version_id must be a single normal path segment: {version_id}"),
-        });
-    }
-
-    Ok(())
 }
 
 /// 包装路径相关的标准 I/O 错误。

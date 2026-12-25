@@ -1,6 +1,5 @@
 //! 启动管线后台准备辅助（凭据鉴权、Java 匹配、Natives 解压与进程拉起）。
 
-use std::fs;
 use std::sync::Arc;
 
 use rust_i18n::t;
@@ -17,7 +16,8 @@ use silex_core::launch::{
     SpawnedGameProcess, build_launch_command, ensure_authlib_injector_jar, spawn_instance_process,
 };
 use silex_core::minecraft::{
-    LibraryKind, RuleContext, extract_native_zip, resolve_libraries, resolve_version_metadata,
+    NativesExtractOptions, RuleContext, prepare_natives_to_dir, resolve_libraries,
+    resolve_version_metadata,
 };
 use silex_core::net::{
     DefaultMirrorProvider, DownloaderConfig, HttpClientOptions, MirrorProvider, build_http_client,
@@ -93,17 +93,10 @@ pub(super) fn prepare_and_spawn(
     let version_id = record.manifest.launch_version_id();
     let version_meta = resolve_version_metadata(&layout.shared_versions_dir(), version_id)?;
     let required_java = version_meta.required_java_major_version();
-    let overrides = &record.manifest.overrides;
-    let resolved_preview = ResolvedInstanceSettings {
-        game_dir: record.instance_dir.clone(),
-        isolated: true,
-        java_path: overrides.java_path.clone(),
-        min_memory_mb: overrides.min_memory_mb.unwrap_or(512),
-        max_memory_mb: overrides.max_memory_mb.unwrap_or(2048),
-        window_width: overrides.window_width.unwrap_or(854),
-        window_height: overrides.window_height.unwrap_or(480),
-        custom_jvm_args: overrides.custom_jvm_args.clone(),
-    };
+    let resolved_preview = record
+        .manifest
+        .overrides
+        .resolve_for_instance(record.instance_dir.clone())?;
     let java = resolve_java(&resolved_preview, required_java)?;
 
     if cancel.is_cancelled() {
@@ -112,17 +105,11 @@ pub(super) fn prepare_and_spawn(
     let rule_context = RuleContext::current();
     let libraries_dir = layout.shared_libraries_dir();
     let resolved_libs = resolve_libraries(&version_meta.libraries, &rule_context, &libraries_dir)?;
-    let natives_dir = record.natives_dir();
-    fs::create_dir_all(&natives_dir).map_err(|source| CoreError::Io {
-        path: natives_dir.clone(),
-        source,
-    })?;
-    for lib in resolved_libs
-        .iter()
-        .filter(|lib| lib.kind == LibraryKind::Native)
-    {
-        extract_native_zip(&lib.local_path, &natives_dir, &lib.extract_exclude)?;
-    }
+    prepare_natives_to_dir(
+        &record.natives_dir(),
+        &resolved_libs,
+        NativesExtractOptions::default(),
+    )?;
 
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);

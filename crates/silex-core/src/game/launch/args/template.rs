@@ -7,29 +7,17 @@ use mc_authkit::SecretToken;
 
 use crate::auth::AccountKind;
 use crate::error::{CoreError, Result};
-use crate::minecraft::{LibraryKind, RuleContext, VersionType, resolve_libraries};
+use crate::minecraft::{RuleContext, VersionType, resolve_libraries};
+use crate::platform::config::validate_safe_id;
 
 use super::{LaunchAuthContext, LaunchOptions};
 
-/// 校验版本 ID 为单一安全路径段，防止路径穿越或分隔符注入。
+/// 校验版本 ID 为单一安全路径段，防止路径穿越、分隔符注入或 Windows 保留名。
 pub(super) fn validate_version_id(version_id: &str) -> Result<()> {
-    if version_id.is_empty()
-        || version_id.contains("..")
-        || version_id.contains('/')
-        || version_id.contains('\\')
-        || version_id.contains('\0')
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe version id: '{version_id}'"),
-        });
-    }
-    let mut components = Path::new(version_id).components();
-    match (components.next(), components.next()) {
-        (Some(Component::Normal(_)), None) => Ok(()),
-        _ => Err(CoreError::InvalidMetadata {
-            detail: format!("version id must be a single normal path segment: '{version_id}'"),
-        }),
-    }
+    validate_safe_id("version id", version_id).map_err(|err| match err {
+        CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+        other => other,
+    })
 }
 
 /// 校验单人存档目录名为单个安全路径段，拒绝空值、空白、控制字符与路径穿越。
@@ -88,7 +76,7 @@ pub(super) fn build_classpath(
             entries.push(s);
         }
     };
-    for lib in resolved.iter().filter(|l| l.kind == LibraryKind::Classpath) {
+    for lib in resolved.iter().filter(|l| l.on_classpath) {
         push_unique(&lib.local_path);
     }
     let jar_id = options.version.effective_jar_id();

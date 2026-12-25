@@ -3,6 +3,7 @@
 //! 仅覆盖读取 `level.dat` 等存档元数据所需的核心能力，内置：
 //! - 解压防炸弹上限（[`MAX_LEVEL_DAT_BYTES`] = 16 MiB）；
 //! - 复合/列表递归深度上限（[`MAX_NBT_DEPTH`] = 64）；
+//! - 累计解码节点数量上限（[`MAX_NBT_NODES`] = 250_000），在列表分配前拦截内存放大；
 //! - 分配前剩余字节校验与 `TAG_List(TAG_End, len > 0)` 零字节元素炸弹拦截；
 //! - 标准 UTF-8 与 Java Modified UTF-8（`0xC0 0x80`、CESU-8 代理对）安全解码。
 
@@ -13,7 +14,7 @@ use std::path::Path;
 
 use flate2::read::GzDecoder;
 
-use super::utf8::decode_modified_utf8;
+use super::cursor::Cursor;
 use crate::error::{CoreError, Result};
 
 /// `level.dat` 解压或原始字节最大允许大小（16 MiB）。
@@ -21,6 +22,9 @@ pub const MAX_LEVEL_DAT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// NBT 嵌套容器最大允许递归深度。
 pub const MAX_NBT_DEPTH: usize = 64;
+
+/// 单次 NBT 解析允许的累计节点/元素总数上限（防御空复合列表内存放大）。
+pub const MAX_NBT_NODES: usize = 250_000;
 
 /// NBT 复合标签（键值对映射）。
 pub type NbtCompound = BTreeMap<String, NbtTag>;
@@ -169,99 +173,9 @@ pub fn parse_nbt_bytes(bytes: &[u8]) -> Result<NbtCompound> {
             "expected root TAG_Compound (10), got {root_tag}"
         )));
     }
+    cursor.consume_node()?;
     let _root_name = cursor.read_string()?;
     read_compound(&mut cursor, 0)
-}
-
-/// 轻量只读字节游标，全部切片读取均经过边界检查。
-struct Cursor<'a> {
-    rest: &'a [u8],
-}
-
-impl<'a> Cursor<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { rest: bytes }
-    }
-
-    fn remaining(&self) -> usize {
-        self.rest.len()
-    }
-
-    fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]> {
-        if len > self.rest.len() {
-            return Err(invalid_nbt(format!(
-                "unexpected eof: need {len} bytes, remaining {}",
-                self.rest.len()
-            )));
-        }
-        let (head, tail) = self.rest.split_at(len);
-        self.rest = tail;
-        Ok(head)
-    }
-
-    fn read_u8(&mut self) -> Result<u8> {
-        let slice = self.read_bytes(1)?;
-        Ok(slice[0])
-    }
-
-    fn read_i8(&mut self) -> Result<i8> {
-        Ok(self.read_u8()? as i8)
-    }
-
-    fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let bytes = self.read_bytes(N)?;
-        bytes
-            .try_into()
-            .map_err(|_| invalid_nbt("failed to read fixed-width nbt scalar"))
-    }
-
-    fn read_i16(&mut self) -> Result<i16> {
-        Ok(i16::from_be_bytes(self.read_array::<2>()?))
-    }
-
-    fn read_u16(&mut self) -> Result<u16> {
-        Ok(u16::from_be_bytes(self.read_array::<2>()?))
-    }
-
-    fn read_i32(&mut self) -> Result<i32> {
-        Ok(i32::from_be_bytes(self.read_array::<4>()?))
-    }
-
-    fn read_i64(&mut self) -> Result<i64> {
-        Ok(i64::from_be_bytes(self.read_array::<8>()?))
-    }
-
-    fn read_f32(&mut self) -> Result<f32> {
-        Ok(f32::from_be_bytes(self.read_array::<4>()?))
-    }
-
-    fn read_f64(&mut self) -> Result<f64> {
-        Ok(f64::from_be_bytes(self.read_array::<8>()?))
-    }
-
-    fn read_len(&mut self, elem_size: usize, kind: &str) -> Result<usize> {
-        let raw = self.read_i32()?;
-        if raw < 0 {
-            return Err(invalid_nbt(format!("negative {kind} length: {raw}")));
-        }
-        let count = raw as usize;
-        let needed = count
-            .checked_mul(elem_size)
-            .ok_or_else(|| invalid_nbt(format!("{kind} length overflow: {count}")))?;
-        if needed > self.remaining() {
-            return Err(invalid_nbt(format!(
-                "{kind} length {count} requires {needed} bytes, remaining {}",
-                self.remaining()
-            )));
-        }
-        Ok(count)
-    }
-
-    fn read_string(&mut self) -> Result<String> {
-        let len = usize::from(self.read_u16()?);
-        let raw = self.read_bytes(len)?;
-        Ok(decode_modified_utf8(raw))
-    }
 }
 
 fn read_compound(cursor: &mut Cursor<'_>, depth: usize) -> Result<NbtCompound> {
@@ -276,6 +190,7 @@ fn read_compound(cursor: &mut Cursor<'_>, depth: usize) -> Result<NbtCompound> {
         if tag_id == 0 {
             break;
         }
+        cursor.consume_node()?;
         let name = cursor.read_string()?;
         let value = read_payload(cursor, tag_id, depth + 1)?;
         map.insert(name, value);
@@ -349,6 +264,8 @@ fn read_list(cursor: &mut Cursor<'_>, depth: usize) -> Result<NbtTag> {
             cursor.remaining()
         )));
     }
+    // 在分配 Vec 容量之前预扣累计节点预算，防止空复合标签列表触发数百 MiB 内存放大。
+    cursor.reserve_nodes(count)?;
     let mut items = Vec::with_capacity(count);
     for _ in 0..count {
         items.push(read_payload(cursor, elem_tag, depth + 1)?);
@@ -368,7 +285,7 @@ fn min_tag_payload_size(tag_id: u8) -> Result<usize> {
     }
 }
 
-fn invalid_nbt(detail: impl Into<String>) -> CoreError {
+pub(super) fn invalid_nbt(detail: impl Into<String>) -> CoreError {
     CoreError::InvalidMetadata {
         detail: detail.into(),
     }

@@ -188,3 +188,82 @@ fn sanitizes_launch_arg_slice() {
         ]
     );
 }
+
+#[test]
+fn sanitizes_quoted_flags_escaped_quotes_and_unclosed_quotes() {
+    let sanitizer = LogSanitizer::new();
+
+    assert_eq!(
+        sanitizer.sanitize(r#"--accessToken "tok_double" --next val"#),
+        r#"--accessToken "[REDACTED]" --next val"#
+    );
+    assert_eq!(
+        sanitizer.sanitize(r#"--accessToken="tok_eq_double" ok"#),
+        r#"--accessToken="[REDACTED]" ok"#
+    );
+    assert_eq!(
+        sanitizer.sanitize("--accessToken 'tok_single' ok"),
+        "--accessToken '[REDACTED]' ok"
+    );
+    assert_eq!(
+        sanitizer.sanitize(r#"--accessToken "tok\"inner" after"#),
+        r#"--accessToken "[REDACTED]" after"#
+    );
+    assert_eq!(
+        sanitizer.sanitize(r#"--accessToken "unclosed_secret"#),
+        r#"--accessToken "[REDACTED]"#
+    );
+    assert_eq!(
+        sanitizer.sanitize(r#"--accessToken """#),
+        r#"--accessToken """#
+    );
+    assert_eq!(sanitizer.sanitize("--accessToken ''"), "--accessToken ''");
+}
+
+#[test]
+fn sanitizes_bearer_variants_and_respects_identifier_boundaries() {
+    let sanitizer = LogSanitizer::new();
+
+    assert_eq!(
+        sanitizer.sanitize(r#"Authorization: Bearer "quoted_bearer""#),
+        r#"Authorization: Bearer "[REDACTED]""#
+    );
+    assert_eq!(
+        sanitizer.sanitize("Authorization: Bearer 'single_bearer'"),
+        "Authorization: Bearer '[REDACTED]'"
+    );
+    assert_eq!(
+        sanitizer.sanitize("Authorization: Bearer   multi_space_tok"),
+        "Authorization: Bearer   [REDACTED]"
+    );
+    assert_eq!(
+        sanitizer.sanitize("Authorization: Bearer\ttab_tok"),
+        "Authorization: Bearer\t[REDACTED]"
+    );
+    assert_eq!(
+        sanitizer.sanitize(r#"bEaReR "mixed_case_tok""#),
+        r#"bEaReR "[REDACTED]""#
+    );
+    assert_eq!(sanitizer.sanitize("xBearer keep_me"), "xBearer keep_me");
+    assert_eq!(sanitizer.sanitize("my_bearer keep_me"), "my_bearer keep_me");
+    assert_eq!(sanitizer.sanitize(r#"Bearer """#), r#"Bearer """#);
+}
+
+#[test]
+fn sanitizes_normal_and_escaped_json_credential_fields() {
+    let sanitizer = LogSanitizer::new();
+
+    let normal = r#"{"accessToken":"a1","access_token": "b2","refresh_token": "c\"3","clientToken": "d4","empty":"","already":"[REDACTED]","my_access_token":"keep"}"#;
+    let cleaned = sanitizer.sanitize(normal);
+    assert_eq!(
+        cleaned,
+        r#"{"accessToken":"[REDACTED]","access_token": "[REDACTED]","refresh_token": "[REDACTED]","clientToken": "[REDACTED]","empty":"","already":"[REDACTED]","my_access_token":"keep"}"#
+    );
+
+    let escaped = r#"body="{\"accessToken\":\"ea1\",\"access_token\": \"eb2\",\"refresh_token\":\"ec\\\"3\",\"clientToken\":\"ed4\",\"empty\":\"\"}""#;
+    let escaped_cleaned = sanitizer.sanitize(escaped);
+    assert_eq!(
+        escaped_cleaned,
+        r#"body="{\"accessToken\":\"[REDACTED]\",\"access_token\": \"[REDACTED]\",\"refresh_token\":\"[REDACTED]\",\"clientToken\":\"[REDACTED]\",\"empty\":\"\"}""#
+    );
+}

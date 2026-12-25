@@ -1,4 +1,6 @@
-//! `authlib-injector` 自动获取、SHA-256 完整性校验、本地缓存与 JVM 注入参数构造。
+//! `authlib-injector` 自动获取、SHA-256 校验、离线缓存回退与 JVM 注入参数构造。
+
+mod cache;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +16,9 @@ use crate::net::{
     DownloadTask, Downloader, DownloaderConfig, ExpectedHash, MirrorProvider, ProgressCallback,
     ResourceKind,
 };
+use crate::platform::net::fetch_text_with_mirror;
+
+use cache::{load_cached_fallback, persist_sidecar};
 
 /// `authlib-injector` 官方最新版本元数据地址。
 pub const AUTHLIB_INJECTOR_LATEST_URL: &str =
@@ -21,6 +26,9 @@ pub const AUTHLIB_INJECTOR_LATEST_URL: &str =
 
 /// 本地缓存目录中统一使用的 `authlib-injector` JAR 文件名。
 pub const AUTHLIB_INJECTOR_JAR_FILENAME: &str = "authlib-injector.jar";
+
+/// 本地缓存目录中可选的 `authlib-injector` 元数据侧车文件名。
+pub const AUTHLIB_INJECTOR_META_FILENAME: &str = "authlib-injector.meta.json";
 
 /// `authlib-injector` `latest.json` 中的摘要集合。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,9 +52,6 @@ pub struct AuthlibInjectorArtifact {
 
 impl AuthlibInjectorArtifact {
     /// 从 JSON 字符串解析并校验 `authlib-injector` 元数据。
-    ///
-    /// 强制校验 `download_url` 为合法 HTTP(S) URL 且 `checksums.sha256` 为 64 位十六进制串，
-    /// 防止损坏或恶意响应绕过完整性校验。
     pub fn from_json_str(raw: &str) -> Result<Self> {
         let mut artifact: Self =
             serde_json::from_str(raw).map_err(|err| CoreError::InvalidMetadata {
@@ -73,7 +78,6 @@ impl AuthlibInjectorArtifact {
                 ),
             });
         }
-
         let normalized_sha256 = self.checksums.sha256.trim().to_ascii_lowercase();
         if normalized_sha256.len() != 64
             || !normalized_sha256.bytes().all(|b| b.is_ascii_hexdigit())
@@ -85,7 +89,6 @@ impl AuthlibInjectorArtifact {
                 ),
             });
         }
-
         self.download_url = parsed.to_string();
         self.checksums.sha256 = normalized_sha256;
         Ok(())
@@ -97,9 +100,9 @@ impl AuthlibInjectorArtifact {
 pub struct PreparedAuthlibInjector {
     /// 本地已校验的 `authlib-injector.jar` 路径。
     pub jar_path: PathBuf,
-    /// 对应的远端构建元数据。
+    /// 对应的远端或离线回退构建元数据。
     pub artifact: AuthlibInjectorArtifact,
-    /// 本次是否执行了网络下载（`false` 表示直接命中本地 SHA-256 一致缓存）。
+    /// 本次是否执行了网络下载（`false` 表示命中缓存或离线回退）。
     pub downloaded: bool,
 }
 
@@ -150,12 +153,31 @@ impl AuthlibInjectorSpec {
     }
 }
 
+/// 仅返回单一候选 URL 的内部镜像适配器，复用公共 `fetch_text_with_mirror`。
+struct SingleUrlMirror<'a>(&'a str);
+
+impl MirrorProvider for SingleUrlMirror<'_> {
+    fn resolve_candidates(&self, _kind: ResourceKind, _official_url: &str) -> Result<Vec<String>> {
+        Ok(vec![self.0.to_owned()])
+    }
+}
+
 /// 经由 [`MirrorProvider`] 拉取官方/镜像源的 `authlib-injector` 最新版本元数据。
 pub async fn fetch_latest_artifact(
     client: &reqwest::Client,
     mirror: &dyn MirrorProvider,
 ) -> Result<AuthlibInjectorArtifact> {
-    fetch_latest_artifact_from_url(client, mirror, AUTHLIB_INJECTOR_LATEST_URL).await
+    fetch_latest_artifact_with_cancel(client, mirror, &CancellationToken::new()).await
+}
+
+/// 支持取消令牌的 `authlib-injector` 官方/镜像源最新版本元数据拉取。
+pub async fn fetch_latest_artifact_with_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    cancel: &CancellationToken,
+) -> Result<AuthlibInjectorArtifact> {
+    fetch_latest_artifact_from_url_with_cancel(client, mirror, AUTHLIB_INJECTOR_LATEST_URL, cancel)
+        .await
 }
 
 /// 从指定元数据地址经由 [`MirrorProvider`] 拉取并自动回退解析 `authlib-injector` `latest.json`。
@@ -164,6 +186,26 @@ pub async fn fetch_latest_artifact_from_url(
     mirror: &dyn MirrorProvider,
     official_latest_url: &str,
 ) -> Result<AuthlibInjectorArtifact> {
+    fetch_latest_artifact_from_url_with_cancel(
+        client,
+        mirror,
+        official_latest_url,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// 从指定元数据地址支持取消令牌与 16 MiB 大小限制的 `latest.json` 拉取与自动回退解析。
+pub async fn fetch_latest_artifact_from_url_with_cancel(
+    client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
+    official_latest_url: &str,
+    cancel: &CancellationToken,
+) -> Result<AuthlibInjectorArtifact> {
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+
     let candidates =
         mirror.resolve_candidates(ResourceKind::AuthlibInjector, official_latest_url)?;
     if candidates.is_empty() {
@@ -174,11 +216,32 @@ pub async fn fetch_latest_artifact_from_url(
 
     let mut last_error = String::new();
     for candidate in &candidates {
-        match fetch_single_artifact_candidate(client, candidate).await {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let body = match fetch_text_with_mirror(
+            client,
+            &SingleUrlMirror(candidate),
+            ResourceKind::AuthlibInjector,
+            candidate,
+            cancel,
+        )
+        .await
+        {
+            Ok(text) => text,
+            Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
+            Err(err) => {
+                last_error = err.to_string();
+                warn!(url = %candidate, error = %last_error, "authlib-injector 元数据候选源失败，准备回退");
+                continue;
+            }
+        };
+
+        match AuthlibInjectorArtifact::from_json_str(&body) {
             Ok(artifact) => return Ok(artifact),
-            Err(detail) => {
-                warn!(url = %candidate, error = %detail, "authlib-injector 元数据候选源失败，准备回退");
-                last_error = detail;
+            Err(err) => {
+                last_error = err.to_string();
+                warn!(url = %candidate, error = %last_error, "authlib-injector 元数据解析或校验失败，准备回退");
             }
         }
     }
@@ -190,10 +253,6 @@ pub async fn fetch_latest_artifact_from_url(
 }
 
 /// 确保本地缓存目录中存在最新且通过 SHA-256 校验的 `authlib-injector.jar`。
-///
-/// - 经由 [`MirrorProvider`] 拉取 `latest.json`（镜像失败自动回退官方源）；
-/// - 经由 [`Downloader`] 下载并做强制 SHA-256 校验（本地已存在且摘要一致时直接跳过）；
-/// - 下载使用 `.part` 原子替换，校验失败自动回退并在失败时清理残留文件。
 pub async fn ensure_authlib_injector_jar(
     cache_dir: &Path,
     client: reqwest::Client,
@@ -214,7 +273,7 @@ pub async fn ensure_authlib_injector_jar(
     .await
 }
 
-/// 从指定 `latest.json` 地址确保本地缓存目录中存在已通过 SHA-256 校验的 `authlib-injector.jar`。
+/// 从指定 `latest.json` 地址确保本地缓存目录中存在已校验的 `authlib-injector.jar`（支持离线缓存回退）。
 pub async fn ensure_authlib_injector_jar_from_url(
     cache_dir: &Path,
     official_latest_url: &str,
@@ -228,10 +287,34 @@ pub async fn ensure_authlib_injector_jar_from_url(
         return Err(CoreError::Cancelled);
     }
 
-    let artifact =
-        fetch_latest_artifact_from_url(&client, mirror.as_ref(), official_latest_url).await?;
-    let jar_path = cache_dir.join(AUTHLIB_INJECTOR_JAR_FILENAME);
+    let artifact = match fetch_latest_artifact_from_url_with_cancel(
+        &client,
+        mirror.as_ref(),
+        official_latest_url,
+        &cancel,
+    )
+    .await
+    {
+        Ok(artifact) => artifact,
+        Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
+        Err(remote_err) => {
+            if cancel.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+            if let Some(prepared) = load_cached_fallback(cache_dir, official_latest_url).await {
+                warn!(
+                    path = %prepared.jar_path.display(),
+                    version = %prepared.artifact.version,
+                    error = %remote_err,
+                    "authlib-injector 远端元数据获取失败，已回退使用本地校验缓存"
+                );
+                return Ok(prepared);
+            }
+            return Err(remote_err);
+        }
+    };
 
+    let jar_path = cache_dir.join(AUTHLIB_INJECTOR_JAR_FILENAME);
     let task = DownloadTask {
         kind: ResourceKind::AuthlibInjector,
         official_url: artifact.download_url.clone(),
@@ -243,29 +326,17 @@ pub async fn ensure_authlib_injector_jar_from_url(
     let downloader = Downloader::new(client, mirror, downloader_config)?;
     let outcome = downloader.download_file(&task, cancel, progress).await?;
 
+    let meta_path = cache_dir.join(AUTHLIB_INJECTOR_META_FILENAME);
+    let artifact_for_meta = artifact.clone();
+    if let Err(err) =
+        tokio::task::spawn_blocking(move || persist_sidecar(&meta_path, &artifact_for_meta)).await
+    {
+        warn!(error = %err, "持久化 authlib-injector 侧车元数据任务失败");
+    }
+
     Ok(PreparedAuthlibInjector {
         jar_path,
         artifact,
         downloaded: !outcome.skipped,
     })
-}
-
-async fn fetch_single_artifact_candidate(
-    client: &reqwest::Client,
-    url: &str,
-) -> std::result::Result<AuthlibInjectorArtifact, String> {
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|err| format!("request failed: {err}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("http status {status}"));
-    }
-    let body = response
-        .text()
-        .await
-        .map_err(|err| format!("failed to read response body: {err}"))?;
-    AuthlibInjectorArtifact::from_json_str(&body).map_err(|err| err.to_string())
 }

@@ -3,8 +3,14 @@
 #[path = "instance/manager.rs"]
 mod manager;
 
+#[path = "instance/manager_hardening.rs"]
+mod manager_hardening;
+
 #[path = "instance/world.rs"]
 mod world;
+
+#[path = "instance/world_security.rs"]
+mod world_security;
 
 use std::fs;
 use std::path::{Path, PathBuf};

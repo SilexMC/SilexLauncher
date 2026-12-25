@@ -1,5 +1,6 @@
 //! 单人世界存档（`saves/<folder>/level.dat`）扫描与摘要读取。
 
+mod cursor;
 pub mod model;
 pub mod nbt;
 mod utf8;
@@ -10,14 +11,15 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::error::{CoreError, Result};
-use crate::instance::manifest::{InstanceRecord, validate_single_segment};
+use crate::instance::manifest::InstanceRecord;
+use crate::platform::config::validate_safe_id;
 
 pub use model::{
     LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
     WorldGameMode, WorldSummary,
 };
 pub use nbt::{
-    MAX_LEVEL_DAT_BYTES, MAX_NBT_DEPTH, NbtCompound, NbtTag, parse_nbt_bytes,
+    MAX_LEVEL_DAT_BYTES, MAX_NBT_DEPTH, MAX_NBT_NODES, NbtCompound, NbtTag, parse_nbt_bytes,
     parse_nbt_gzip_or_raw, read_nbt_file,
 };
 
@@ -30,7 +32,7 @@ pub fn load_world(world_dir: &Path) -> Result<WorldSummary> {
             detail: format!("invalid world directory name: {}", world_dir.display()),
         })?
         .to_owned();
-    validate_single_segment("world_folder", &folder_name)?;
+    validate_safe_id("world_folder", &folder_name)?;
 
     let level_dat_path = world_dir.join(LEVEL_DAT_FILE_NAME);
     let root = read_nbt_file(&level_dat_path)?;

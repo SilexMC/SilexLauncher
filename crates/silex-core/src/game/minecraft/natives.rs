@@ -13,6 +13,11 @@ use zip::result::ZipError;
 use crate::error::{CoreError, Result};
 use crate::minecraft::libraries::{LibraryKind, ResolvedLibrary};
 
+/// 单个原生动态库归档条目的默认最大解压字节数（128 MiB）。
+pub const MAX_NATIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+/// 单次或批量原生动态库解压的默认最大累计解压字节数（512 MiB）。
+pub const MAX_NATIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+
 /// 返回指定版本的原生动态库解压目录（`<mc_root>/versions/<version_id>/natives`）。
 pub fn natives_dir(mc_root: &Path, version_id: &str) -> PathBuf {
     mc_root.join("versions").join(version_id).join("natives")
@@ -36,15 +41,54 @@ pub struct NativesExtractReport {
     pub skipped_entries: usize,
 }
 
-/// 从任意可定位读取器安全解压单个原生库 ZIP 归档至 `target_dir`。
-///
-/// 对归档内每一个条目均先执行 Zip Slip 路径校验（包含目录与非动态库条目），
-/// 发现路径穿越、绝对路径或盘符前缀时立即返回 [`CoreError::InvalidMetadata`]。
+/// 从任意可定位读取器按默认上限（单文件 128 MiB / 总计 512 MiB）安全解压单个原生库归档。
 pub fn extract_native_reader<R: Read + Seek>(
     reader: R,
     source_label: &Path,
     target_dir: &Path,
     exclude_prefixes: &[String],
+) -> Result<NativesExtractReport> {
+    extract_native_reader_with_limits(
+        reader,
+        source_label,
+        target_dir,
+        exclude_prefixes,
+        MAX_NATIVE_ENTRY_BYTES,
+        MAX_NATIVE_TOTAL_BYTES,
+    )
+}
+
+/// 从任意可定位读取器按显式单文件与累计字节上限安全解压单个原生库 ZIP 归档至 `target_dir`。
+///
+/// 对归档内每一个条目均先执行 Zip Slip 路径校验（包含目录与非动态库条目），
+/// 并在声明大小与流式读取双重维度拦截 Zip Bomb；超限时删除半成品文件并返回 [`CoreError::InvalidMetadata`]。
+pub fn extract_native_reader_with_limits<R: Read + Seek>(
+    reader: R,
+    source_label: &Path,
+    target_dir: &Path,
+    exclude_prefixes: &[String],
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> Result<NativesExtractReport> {
+    let mut remaining_total = max_total_bytes;
+    extract_native_reader_inner(
+        reader,
+        source_label,
+        target_dir,
+        exclude_prefixes,
+        max_entry_bytes,
+        &mut remaining_total,
+    )
+}
+
+/// 内部解压实现：共享 `remaining_total_bytes` 以跨多个归档累计校验总解压体积。
+fn extract_native_reader_inner<R: Read + Seek>(
+    reader: R,
+    source_label: &Path,
+    target_dir: &Path,
+    exclude_prefixes: &[String],
+    max_entry_bytes: u64,
+    remaining_total_bytes: &mut u64,
 ) -> Result<NativesExtractReport> {
     fs::create_dir_all(target_dir).map_err(|source| CoreError::Io {
         path: target_dir.to_path_buf(),
@@ -56,7 +100,7 @@ pub fn extract_native_reader<R: Read + Seek>(
     let mut skipped_entries = 0usize;
 
     for index in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(index)
             .map_err(|err| map_zip_error(source_label, err))?;
         let raw_name = entry.name().to_owned();
@@ -66,12 +110,10 @@ pub fn extract_native_reader<R: Read + Seek>(
             validate_zip_entry_path(&raw_name, entry.enclosed_name(), source_label)?;
         let normalized = raw_name.replace('\\', "/");
 
-        if entry.is_dir() || normalized.ends_with('/') {
-            skipped_entries += 1;
-            continue;
-        }
-
-        if is_excluded_entry(&normalized, exclude_prefixes) {
+        if entry.is_dir()
+            || normalized.ends_with('/')
+            || is_excluded_entry(&normalized, exclude_prefixes)
+        {
             skipped_entries += 1;
             continue;
         }
@@ -90,15 +132,49 @@ pub fn extract_native_reader<R: Read + Seek>(
             continue;
         }
 
+        let declared_size = entry.size();
+        if declared_size > max_entry_bytes || declared_size > *remaining_total_bytes {
+            return Err(CoreError::InvalidMetadata {
+                detail: format!(
+                    "native archive entry '{raw_name}' in '{}' exceeds extraction size limit ({declared_size} bytes)",
+                    source_label.display()
+                ),
+            });
+        }
+
+        let effective_limit = max_entry_bytes.min(*remaining_total_bytes);
         let output_path = target_dir.join(file_name);
         let mut output_file = File::create(&output_path).map_err(|source| CoreError::Io {
             path: output_path.clone(),
             source,
         })?;
-        io::copy(&mut entry, &mut output_file).map_err(|source| CoreError::Io {
-            path: output_path.clone(),
-            source,
-        })?;
+        let mut limited = entry.take(effective_limit.saturating_add(1));
+        let copy_result = io::copy(&mut limited, &mut output_file);
+        drop(limited);
+        drop(output_file);
+
+        let written = match copy_result {
+            Ok(bytes) => bytes,
+            Err(source) => {
+                let _ = fs::remove_file(&output_path);
+                return Err(CoreError::Io {
+                    path: output_path,
+                    source,
+                });
+            }
+        };
+
+        if written > max_entry_bytes || written > *remaining_total_bytes {
+            let _ = fs::remove_file(&output_path);
+            return Err(CoreError::InvalidMetadata {
+                detail: format!(
+                    "native archive entry '{raw_name}' in '{}' exceeded extraction size limit during streaming",
+                    source_label.display()
+                ),
+            });
+        }
+
+        *remaining_total_bytes = remaining_total_bytes.saturating_sub(written);
         extracted_files.push(output_path);
     }
 
@@ -122,6 +198,54 @@ pub fn extract_native_zip(
     extract_native_reader(file, archive_path, target_dir, exclude_prefixes)
 }
 
+/// 将全部平台原生库（`LibraryKind::Native`）安全解压至指定目标目录，跨归档累计校验总字节上限。
+pub fn prepare_natives_to_dir(
+    target_dir: &Path,
+    libraries: &[ResolvedLibrary],
+    options: NativesExtractOptions,
+) -> Result<NativesExtractReport> {
+    if options.clean_before_extract && target_dir.exists() {
+        fs::remove_dir_all(target_dir).map_err(|source| CoreError::Io {
+            path: target_dir.to_path_buf(),
+            source,
+        })?;
+    }
+    fs::create_dir_all(target_dir).map_err(|source| CoreError::Io {
+        path: target_dir.to_path_buf(),
+        source,
+    })?;
+
+    let mut extracted_files = Vec::new();
+    let mut skipped_entries = 0usize;
+    let mut remaining_total = MAX_NATIVE_TOTAL_BYTES;
+
+    for lib in libraries
+        .iter()
+        .filter(|lib| lib.kind == LibraryKind::Native)
+    {
+        let file = File::open(&lib.local_path).map_err(|source| CoreError::Io {
+            path: lib.local_path.clone(),
+            source,
+        })?;
+        let report = extract_native_reader_inner(
+            file,
+            &lib.local_path,
+            target_dir,
+            &lib.extract_exclude,
+            MAX_NATIVE_ENTRY_BYTES,
+            &mut remaining_total,
+        )?;
+        extracted_files.extend(report.extracted_files);
+        skipped_entries += report.skipped_entries;
+    }
+
+    Ok(NativesExtractReport {
+        natives_dir: target_dir.to_path_buf(),
+        extracted_files,
+        skipped_entries,
+    })
+}
+
 /// 为指定 Minecraft 版本准备 `natives/` 目录并批量解压全部平台原生库。
 pub fn prepare_natives(
     mc_root: &Path,
@@ -130,53 +254,15 @@ pub fn prepare_natives(
     options: NativesExtractOptions,
 ) -> Result<NativesExtractReport> {
     validate_version_id(version_id)?;
-
-    let target_dir = natives_dir(mc_root, version_id);
-    if options.clean_before_extract && target_dir.exists() {
-        fs::remove_dir_all(&target_dir).map_err(|source| CoreError::Io {
-            path: target_dir.clone(),
-            source,
-        })?;
-    }
-    fs::create_dir_all(&target_dir).map_err(|source| CoreError::Io {
-        path: target_dir.clone(),
-        source,
-    })?;
-
-    let mut extracted_files = Vec::new();
-    let mut skipped_entries = 0usize;
-
-    for lib in libraries
-        .iter()
-        .filter(|lib| lib.kind == LibraryKind::Native)
-    {
-        let report = extract_native_zip(&lib.local_path, &target_dir, &lib.extract_exclude)?;
-        extracted_files.extend(report.extracted_files);
-        skipped_entries += report.skipped_entries;
-    }
-
-    Ok(NativesExtractReport {
-        natives_dir: target_dir,
-        extracted_files,
-        skipped_entries,
-    })
+    prepare_natives_to_dir(&natives_dir(mc_root, version_id), libraries, options)
 }
 
-/// 校验版本标识为单一安全目录段，防止路径穿越。
+/// 校验版本标识为跨平台安全单段路径标识符（映射为 [`CoreError::InvalidMetadata`]）。
 fn validate_version_id(version_id: &str) -> Result<()> {
-    if version_id.is_empty()
-        || version_id == "."
-        || version_id == ".."
-        || version_id.contains('/')
-        || version_id.contains('\\')
-        || version_id.contains(':')
-        || version_id.contains('\0')
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe version id '{version_id}'"),
-        });
-    }
-    Ok(())
+    crate::platform::config::validate_safe_id("version id", version_id).map_err(|err| match err {
+        CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+        other => other,
+    })
 }
 
 /// 校验归档条目路径是否存在 Zip Slip 风险并返回安全相对路径。

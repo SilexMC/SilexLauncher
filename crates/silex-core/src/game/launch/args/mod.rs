@@ -12,10 +12,7 @@ use mc_authkit::SecretToken;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
-use crate::instance::{
-    DEFAULT_MAX_MEMORY_MB, DEFAULT_MIN_MEMORY_MB, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
-    InstanceRecord, ResolvedInstanceSettings,
-};
+use crate::instance::{InstanceRecord, ResolvedInstanceSettings};
 use crate::java::JavaInstallation;
 use crate::launch::authlib::AuthlibInjectorSpec;
 use crate::launch::sanitizer::LogSanitizer;
@@ -80,27 +77,10 @@ impl LaunchOptions {
         rule_context: RuleContext,
         launcher_version: impl Into<String>,
     ) -> Result<Self> {
-        let overrides = &record.manifest.overrides;
-        overrides.validate()?;
-
-        let (min_memory_mb, max_memory_mb) =
-            match (overrides.min_memory_mb, overrides.max_memory_mb) {
-                (Some(min), Some(max)) => (min, max),
-                (Some(min), None) => (min, DEFAULT_MAX_MEMORY_MB.max(min)),
-                (None, Some(max)) => (DEFAULT_MIN_MEMORY_MB.min(max), max),
-                (None, None) => (DEFAULT_MIN_MEMORY_MB, DEFAULT_MAX_MEMORY_MB),
-            };
-
-        let instance = ResolvedInstanceSettings {
-            game_dir: record.instance_dir.clone(),
-            isolated: true,
-            java_path: overrides.java_path.clone(),
-            min_memory_mb,
-            max_memory_mb,
-            window_width: overrides.window_width.unwrap_or(DEFAULT_WINDOW_WIDTH),
-            window_height: overrides.window_height.unwrap_or(DEFAULT_WINDOW_HEIGHT),
-            custom_jvm_args: overrides.custom_jvm_args.clone(),
-        };
+        let instance = record
+            .manifest
+            .overrides
+            .resolve_for_instance(record.instance_dir.clone())?;
 
         Ok(Self {
             mc_root: layout.shared_dir(),

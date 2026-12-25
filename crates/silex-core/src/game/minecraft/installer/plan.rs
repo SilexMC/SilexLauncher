@@ -20,24 +20,14 @@ pub(super) struct PreparedInstallMeta {
     pub(super) map_to_resources: bool,
 }
 
-/// 校验版本 ID 不含路径穿越、盘符冒号或控制字符。
+/// 校验版本 ID 为跨平台安全的单段路径标识符（映射为 [`CoreError::InvalidMetadata`]）。
 pub(super) fn validate_version_id(version_id: &str) -> Result<()> {
-    let trimmed = version_id.trim();
-    if trimmed.is_empty()
-        || trimmed != version_id
-        || trimmed == "."
-        || trimmed == ".."
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
-        || trimmed.contains(':')
-        || trimmed.contains('\0')
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!("unsafe minecraft version id '{version_id}'"),
-        });
-    }
-    Ok(())
+    crate::platform::config::validate_safe_id("minecraft version id", version_id).map_err(|err| {
+        match err {
+            CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+            other => other,
+        }
+    })
 }
 
 /// 构建目标版本 `<version>.json` 的落盘路径与下载任务。

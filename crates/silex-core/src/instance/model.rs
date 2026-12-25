@@ -3,16 +3,16 @@
 //! 轻量覆写配置以 `silex-instance.toml` 形式存放在各版本目录 `<mc_root>/versions/<id>/` 下，
 //! 仅记录与全局策略不同的覆写项，保持与 PCL2 / HMCL 既有目录结构完全兼容。
 
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
 use crate::error::{CoreError, Result};
 use crate::minecraft::VersionType;
+use crate::platform::fs::write_text_atomic;
 
 /// 单版本覆写配置文件名（存放于 `<mc_root>/versions/<id>/` 目录下）。
 pub const INSTANCE_CONFIG_FILE_NAME: &str = "silex-instance.toml";
@@ -121,41 +121,47 @@ impl InstanceConfig {
             Err(source) => return Err(io_err(&config_path, source)),
         };
 
-        let config = Self::from_toml_str(&raw)?;
-        config.validate()?;
-        Ok(config)
+        Self::from_toml_str(&raw)
     }
 
     /// 校验并以“临时文件写入 + `sync_all` + 原子重命名”方式持久化 `silex-instance.toml`。
     pub fn save_to_dir(&self, version_dir: &Path) -> Result<PathBuf> {
         self.validate()?;
         let content = self.to_toml_string()?;
-
-        fs::create_dir_all(version_dir).map_err(|source| io_err(version_dir, source))?;
-
         let target_path = version_dir.join(INSTANCE_CONFIG_FILE_NAME);
-        let tmp_path = temp_file_path(version_dir);
-        let write_result = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-            Ok(())
-        })();
-
-        if let Err(source) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&tmp_path, source));
-        }
-
-        if let Err(source) = fs::rename(&tmp_path, &target_path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&target_path, source));
-        }
-
+        write_text_atomic(&target_path, &content)?;
         Ok(target_path)
+    }
+
+    /// 按默认上下界解析最终生效的 `(min_memory_mb, max_memory_mb)`。
+    ///
+    /// - 仅覆写 `min_memory_mb` 且大于默认最大值时，自动提升 `max_memory_mb` 至 `min_memory_mb`。
+    /// - 仅覆写 `max_memory_mb` 且小于默认最小值时，自动将 `min_memory_mb` 下调至 `max_memory_mb`。
+    #[must_use]
+    pub fn resolve_memory_bounds(&self) -> (u32, u32) {
+        match (self.min_memory_mb, self.max_memory_mb) {
+            (Some(min), Some(max)) => (min, max),
+            (Some(min), None) => (min, DEFAULT_MAX_MEMORY_MB.max(min)),
+            (None, Some(max)) => (DEFAULT_MIN_MEMORY_MB.min(max), max),
+            (None, None) => (DEFAULT_MIN_MEMORY_MB, DEFAULT_MAX_MEMORY_MB),
+        }
+    }
+
+    /// 为方案 A 独立实例生成最终生效设置（始终启用隔离并使用传入的 `game_dir`）。
+    pub fn resolve_for_instance(&self, game_dir: PathBuf) -> Result<ResolvedInstanceSettings> {
+        self.validate()?;
+        let (min_memory_mb, max_memory_mb) = self.resolve_memory_bounds();
+
+        Ok(ResolvedInstanceSettings {
+            game_dir,
+            isolated: true,
+            java_path: self.java_path.clone(),
+            min_memory_mb,
+            max_memory_mb,
+            window_width: self.window_width.unwrap_or(DEFAULT_WINDOW_WIDTH),
+            window_height: self.window_height.unwrap_or(DEFAULT_WINDOW_HEIGHT),
+            custom_jvm_args: self.custom_jvm_args.clone(),
+        })
     }
 
     /// 合并全局隔离策略、默认启动参数与当前单版本覆写配置，生成最终生效设置。
@@ -178,13 +184,7 @@ impl InstanceConfig {
             InstanceIsolationOverride::ForceShared => false,
         };
         let game_dir = resolve_game_dir(mc_root, version_id, global_policy, self.isolation);
-
-        let (min_memory_mb, max_memory_mb) = match (self.min_memory_mb, self.max_memory_mb) {
-            (Some(min), Some(max)) => (min, max),
-            (Some(min), None) => (min, DEFAULT_MAX_MEMORY_MB.max(min)),
-            (None, Some(max)) => (DEFAULT_MIN_MEMORY_MB.min(max), max),
-            (None, None) => (DEFAULT_MIN_MEMORY_MB, DEFAULT_MAX_MEMORY_MB),
-        };
+        let (min_memory_mb, max_memory_mb) = self.resolve_memory_bounds();
 
         Ok(ResolvedInstanceSettings {
             game_dir,
@@ -251,16 +251,21 @@ pub struct InstanceSummary {
     pub config: InstanceConfig,
 }
 
+/// 扫描过程中被跳过或损坏的实例/版本目录记录。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedInstance {
+    /// 被跳过的目录名。
+    pub dir_name: String,
+    /// 被跳过的目录完整路径。
+    pub path: PathBuf,
+    /// 跳过原因的诊断摘要。
+    pub reason: String,
+}
+
 /// 包装路径相关的标准 I/O 错误。
 fn io_err(path: &Path, source: std::io::Error) -> CoreError {
     CoreError::Io {
         path: path.to_path_buf(),
         source,
     }
-}
-
-/// 在版本目录下生成唯一的临时文件路径。
-fn temp_file_path(version_dir: &Path) -> PathBuf {
-    let tmp_name = format!(".{INSTANCE_CONFIG_FILE_NAME}.{}.tmp", Uuid::new_v4());
-    version_dir.join(tmp_name)
 }

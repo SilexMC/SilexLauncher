@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use silex_core::error::CoreError;
 use silex_core::minecraft::{
-    LibraryKind, NativesExtractOptions, ResolvedLibrary, extract_native_reader, natives_dir,
-    prepare_natives,
+    LibraryKind, NativesExtractOptions, ResolvedLibrary, extract_native_reader,
+    extract_native_reader_with_limits, natives_dir, prepare_natives, prepare_natives_to_dir,
 };
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -191,6 +191,7 @@ fn prepare_natives_supports_clean_and_reuse_and_rejects_unsafe_version_id() {
             relative_path: "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar".to_owned(),
             local_path: classpath_jar_path,
             kind: LibraryKind::Classpath,
+            on_classpath: true,
             extract_exclude: Vec::new(),
             download_task: None,
         },
@@ -199,6 +200,7 @@ fn prepare_natives_supports_clean_and_reuse_and_rejects_unsafe_version_id() {
             relative_path: "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar".to_owned(),
             local_path: native_zip_path,
             kind: LibraryKind::Native,
+            on_classpath: true,
             extract_exclude: vec!["META-INF/".to_owned()],
             download_task: None,
         },
@@ -245,8 +247,19 @@ fn prepare_natives_supports_clean_and_reuse_and_rejects_unsafe_version_id() {
     assert!(!stale_file.exists(), "clean mode should remove stale files");
     assert!(target_dir.join("lwjgl.dll").exists());
 
-    // 3. 拦截非法 version_id
-    for bad_id in ["", ".", "..", "../escape", "a/b", "a\\b", "C:1.21"] {
+    // 3. 拦截非法 version_id（含 Windows 保留设备名与尾部点号）
+    for bad_id in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "a/b",
+        "a\\b",
+        "C:1.21",
+        "CON",
+        "NUL.txt",
+        "1.21.4.",
+    ] {
         let err = prepare_natives(
             &mc_root,
             bad_id,
@@ -259,6 +272,67 @@ fn prepare_natives_supports_clean_and_reuse_and_rejects_unsafe_version_id() {
             "expected InvalidMetadata for version_id '{bad_id}', got {err:?}"
         );
     }
+
+    // 4. Plan A: prepare_natives_to_dir 直接解压至实例 natives 目录并跳过非原生库
+    let instance_natives = temp.join("instance").join("natives");
+    let dir_report = prepare_natives_to_dir(
+        &instance_natives,
+        &libraries,
+        NativesExtractOptions {
+            clean_before_extract: true,
+        },
+    )
+    .expect("prepare_natives_to_dir should succeed");
+    assert_eq!(dir_report.natives_dir, instance_natives);
+    assert_eq!(
+        dir_report.extracted_files,
+        vec![instance_natives.join("lwjgl.dll")]
+    );
+    assert!(instance_natives.join("lwjgl.dll").exists());
+
+    let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn extract_rejects_single_entry_and_cumulative_zip_bombs() {
+    let temp = unique_temp_dir("zipbomb");
+    let target = temp.join("natives");
+
+    // 单文件超限（声明大小超出 max_entry_bytes）
+    let single_payload = vec![b'A'; 1024];
+    let single_zip = build_zip_bytes(&[("windows/x64/huge.dll", Some(&single_payload))]);
+    let single_err = extract_native_reader_with_limits(
+        Cursor::new(single_zip),
+        Path::new("bomb-single.jar"),
+        &target,
+        &[],
+        512,
+        4096,
+    )
+    .expect_err("single entry exceeding limit must fail");
+    assert!(matches!(single_err, CoreError::InvalidMetadata { .. }));
+    assert!(!target.join("huge.dll").exists());
+
+    // 累计大小超限（单文件均合规，但两文件合计超出 max_total_bytes）
+    let part = vec![b'B'; 600];
+    let multi_zip = build_zip_bytes(&[
+        ("windows/x64/part1.dll", Some(&part)),
+        ("windows/x64/part2.dll", Some(&part)),
+    ]);
+    let total_err = extract_native_reader_with_limits(
+        Cursor::new(multi_zip),
+        Path::new("bomb-total.jar"),
+        &target,
+        &[],
+        1024,
+        1000,
+    )
+    .expect_err("cumulative size exceeding limit must fail");
+    assert!(matches!(total_err, CoreError::InvalidMetadata { .. }));
+    assert!(
+        !target.join("part2.dll").exists(),
+        "overflowing partial file must be removed"
+    );
 
     let _ = fs::remove_dir_all(&temp);
 }

@@ -1,12 +1,12 @@
 //! `launch::runner` 真实子进程集成测试：双流采集脱敏、GBK 容错解码与强制终止控制。
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use silex_core::Result;
 use silex_core::launch::{
-    DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LogSanitizer, LogStream,
-    REDACTED_PLACEHOLDER, spawn_managed_process,
+    DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LOG_DRAIN_TIMEOUT, LogSanitizer,
+    LogStream, MAX_LOG_LINE_BYTES, REDACTED_PLACEHOLDER, spawn_managed_process,
 };
 
 /// 构造跨平台测试命令（Windows 使用 PowerShell，Unix 使用 sh）。
@@ -187,5 +187,76 @@ async fn kills_long_running_process_and_updates_running_state() -> Result<()> {
     let status = spawned.handle.wait().await?;
     assert!(status.killed);
     assert!(!status.success);
+    Ok(())
+}
+
+#[tokio::test]
+async fn truncates_oversized_log_line_and_continues_reading() -> Result<()> {
+    let oversized_len = MAX_LOG_LINE_BYTES + 4096;
+    let win_script = format!(
+        "[Console]::Out.WriteLine('A' * {oversized_len}); \
+         [Console]::Out.WriteLine('after-huge-line');"
+    );
+    let unix_script = format!(
+        "head -c {oversized_len} < /dev/zero | tr '\\0' 'A'; printf '\\nafter-huge-line\\n'"
+    );
+    let (program, args) = shell_command(&win_script, &unix_script);
+
+    let spawned = spawn_managed_process(
+        &program,
+        &args,
+        Path::new(&test_working_dir()),
+        LogSanitizer::new(),
+        DEFAULT_LOG_CHANNEL_CAPACITY,
+    )?;
+
+    let events = drain_logs(spawned.logs).await;
+    let status = spawned.handle.wait().await?;
+    assert!(status.success);
+
+    let truncated = events
+        .iter()
+        .find(|e| e.stream == LogStream::Stdout && e.message.ends_with("... [truncated]"));
+    assert!(truncated.is_some(), "超长单行应被截断并附带提示后缀");
+    if let Some(ev) = truncated {
+        assert!(ev.message.len() <= MAX_LOG_LINE_BYTES + 32);
+    }
+    assert!(
+        events
+            .iter()
+            .any(|e| e.stream == LogStream::Stdout && e.message == "after-huge-line"),
+        "超长单行之后的正常日志必须继续被采集: {events:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn wait_times_out_when_grandchild_holds_pipe_open() -> Result<()> {
+    let win_script = concat!(
+        "Start-Process -NoNewWindow -FilePath powershell.exe ",
+        "-ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 15'; ",
+        "[Console]::Out.WriteLine('parent-done');"
+    );
+    let unix_script = "(sleep 15) & echo parent-done";
+    let (program, args) = shell_command(win_script, unix_script);
+
+    let started = Instant::now();
+    let spawned = spawn_managed_process(
+        &program,
+        &args,
+        Path::new(&test_working_dir()),
+        LogSanitizer::new(),
+        DEFAULT_LOG_CHANNEL_CAPACITY,
+    )?;
+    drop(spawned.logs);
+
+    let status = spawned.handle.wait().await?;
+    let elapsed = started.elapsed();
+
+    assert!(status.success);
+    assert!(
+        elapsed < LOG_DRAIN_TIMEOUT + Duration::from_secs(5),
+        "held pipe grandchild must not hang wait() indefinitely, elapsed={elapsed:?}"
+    );
     Ok(())
 }
