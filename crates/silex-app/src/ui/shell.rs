@@ -102,7 +102,7 @@ impl Render for LauncherShell {
             .bg(tokens.bg_window)
             .text_color(tokens.text_primary)
             .overflow_hidden()
-            .child(render_top_header(cx))
+            .child(render_top_header(window, cx))
             .child(
                 div()
                     .flex_1()

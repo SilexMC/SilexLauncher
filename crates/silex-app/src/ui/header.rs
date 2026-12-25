@@ -25,7 +25,8 @@ fn drag_spacer() -> gpui_kit::Div {
 }
 
 /// 渲染 56px 顶部一体化胶囊标题导航栏。
-pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
+pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl IntoElement {
+    let is_maximized = window.is_maximized() || window.is_fullscreen();
     let tokens = SilexTheme::tokens(cx);
     let app_state = cx.global::<AppState>();
     let active_route = app_state.route;
@@ -63,6 +64,7 @@ pub(crate) fn render_top_header(cx: &App) -> impl IntoElement {
             cx,
             log_open,
             game_running,
+            is_maximized,
             account_menu_open,
             account_seed,
             account_name,
@@ -152,6 +154,7 @@ fn render_right_controls(
     cx: &App,
     log_open: bool,
     game_running: bool,
+    is_maximized: bool,
     account_menu_open: bool,
     account_seed: Option<SharedString>,
     account_name: SharedString,
@@ -178,7 +181,7 @@ fn render_right_controls(
                 .mx(px(4.0))
                 .bg(tokens.border_subtle),
         )
-        .child(render_window_controls(cx))
+        .child(render_window_controls(cx, is_maximized))
 }
 
 fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoElement {
@@ -315,8 +318,13 @@ fn render_account_pill(
         )
 }
 
-fn render_window_controls(cx: &App) -> impl IntoElement {
+fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let (max_icon, max_px) = if is_maximized {
+        (IconName::WindowRestore, 13.0)
+    } else {
+        (IconName::Square, 11.0)
+    };
     div()
         .flex()
         .flex_row()
@@ -332,8 +340,8 @@ fn render_window_controls(cx: &App) -> impl IntoElement {
         ))
         .child(render_win_btn(
             "win-maximize",
-            IconName::Square,
-            11.0,
+            max_icon,
+            max_px,
             false,
             tokens,
             |window, _| window.zoom_window(),
