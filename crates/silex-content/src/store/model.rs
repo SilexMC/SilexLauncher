@@ -171,3 +171,50 @@ impl ResourceMetadata {
         }
     }
 }
+
+/// 持久化在 `index.db` 中的全局资源索引记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexedBlob {
+    /// 内容三合一摘要与字节大小。
+    pub hashes: BlobHashes,
+    /// 从归档解析出的结构化元数据。
+    pub metadata: ResourceMetadata,
+    /// 可选缓存的 Modrinth 项目 ID。
+    pub modrinth_project_id: Option<String>,
+    /// 可选缓存的 Modrinth 版本 ID。
+    pub modrinth_version_id: Option<String>,
+    /// 首次入库时间戳（Unix 秒）。
+    pub created_at: i64,
+    /// 最近更新时间戳（Unix 秒）。
+    pub updated_at: i64,
+}
+
+/// 单个独立实例与全局 blob 之间的引用挂载记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceResourceRef {
+    /// 所属独立实例的稳定 ID。
+    pub instance_id: String,
+    /// 相对于实例根目录的规范路径（统一使用 `/` 分隔，如 `mods/sodium.jar`）。
+    pub relative_path: String,
+    /// 指向 `blobs.sha256` 的小写 64 位十六进制摘要。
+    pub blob_sha256: String,
+    /// 资源类别。
+    pub kind: ResourceKind,
+    /// 当前是否处于启用状态（未带 `.disabled` 后缀）。
+    pub enabled: bool,
+    /// 实际挂载方式（硬链接或跨卷降级复制）。
+    pub link_mode: LinkMode,
+    /// 最近同步时间戳（Unix 秒）。
+    pub updated_at: i64,
+}
+
+/// 全局资源库检索条件。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BlobSearchQuery {
+    /// 可选按资源类别过滤。
+    pub kind: Option<ResourceKind>,
+    /// 可选按关键词模糊匹配（名称、模组 ID、简介或 SHA-256 前缀）。
+    pub keyword: Option<String>,
+    /// 可选最大返回条数限制。
+    pub limit: Option<usize>,
+}

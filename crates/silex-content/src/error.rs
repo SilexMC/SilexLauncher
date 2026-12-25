@@ -34,6 +34,14 @@ pub enum ContentError {
         value: String,
     },
 
+    /// 资源索引数据库（SQLite）操作失败。
+    #[error("content index database error: {0}")]
+    Database(#[from] rusqlite::Error),
+
+    /// 资源索引数据库连接锁不可用（发生中毒）。
+    #[error("content index database lock poisoned")]
+    DatabaseLock,
+
     /// 资源元数据解析失败或归档结构非法。
     #[error("invalid content metadata: {detail}")]
     InvalidMetadata {
