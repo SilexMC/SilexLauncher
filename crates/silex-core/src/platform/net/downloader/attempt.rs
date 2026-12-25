@@ -48,6 +48,17 @@ pub(super) async fn download_with_fallback(
             {
                 Ok(outcome) => return Ok(outcome),
                 Err(AttemptError::Cancelled) => return Err(CoreError::Cancelled),
+                Err(AttemptError::Io { path, source }) => {
+                    warn!(
+                        url = %candidate_url,
+                        destination = %task.destination.display(),
+                        io_path = %path.display(),
+                        attempt = attempt_count,
+                        error = %source,
+                        "本地文件系统 I/O 失败，立即中止下载且不回退或重试"
+                    );
+                    return Err(CoreError::Io { path, source });
+                }
                 Err(err) => {
                     let retryable = err.is_retryable();
                     any_retryable |= retryable;
@@ -219,7 +230,10 @@ async fn stream_response_to_part(
             .map_err(|source| io_attempt_err(parent, source))?;
     }
 
-    let mut file = tokio::fs::File::create(part_path)
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(part_path)
         .await
         .map_err(|source| io_attempt_err(part_path, source))?;
     let mut hasher = task

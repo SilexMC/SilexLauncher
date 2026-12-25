@@ -6,7 +6,7 @@
 use mc_authkit::yggdrasil::{
     AliServerMetadata, PendingProfileSelection, YggdrasilAuthOutcome, YggdrasilClient,
 };
-use mc_authkit::{Profile, SecretToken, YggdrasilAccount};
+use mc_authkit::{Profile, SecretToken, Skin, YggdrasilAccount};
 use uuid::Uuid;
 
 use super::AccountService;
@@ -81,7 +81,7 @@ impl AccountService {
         let (yggdrasil, metadata) = YggdrasilClient::discover(client, server_url).await?;
         match yggdrasil.authenticate(username, password, None).await? {
             YggdrasilAuthOutcome::Authenticated(account) => {
-                let summary = self.save_yggdrasil_account(&account, set_active)?;
+                let summary = self.save_yggdrasil_account(&account, set_active).await?;
                 Ok(YggdrasilLoginOutcome::Authenticated(summary))
             }
             YggdrasilAuthOutcome::NeedsProfileSelection(pending) => {
@@ -101,7 +101,7 @@ impl AccountService {
         set_active: bool,
     ) -> Result<AccountSummary> {
         let account = selection.pending.select_profile(client, profile_id).await?;
-        self.save_yggdrasil_account(&account, set_active)
+        self.save_yggdrasil_account(&account, set_active).await
     }
 
     /// 启动前校验指定 Yggdrasil 账号的会话令牌有效性；若已失效则自动调用 `/authserver/refresh` 续期并回写凭据库。
@@ -113,7 +113,7 @@ impl AccountService {
         record_id: Uuid,
         client: reqwest::Client,
     ) -> Result<AccountSummary> {
-        let Some(summary) = self.get_account(record_id)? else {
+        let Some(summary) = self.get_account_async(record_id).await? else {
             return Err(CoreError::InvalidConfig {
                 detail: format!("account record '{record_id}' not found"),
             });
@@ -130,11 +130,12 @@ impl AccountService {
             }
         };
 
-        let secrets = self
-            .load_secrets(record_id)?
-            .ok_or_else(|| CoreError::Vault {
-                detail: format!("missing credentials for Yggdrasil account '{record_id}'"),
-            })?;
+        let secrets =
+            self.load_secrets_async(record_id)
+                .await?
+                .ok_or_else(|| CoreError::Vault {
+                    detail: format!("missing credentials for Yggdrasil account '{record_id}'"),
+                })?;
         let access_token = secrets.access_token.ok_or_else(|| CoreError::Vault {
             detail: format!("missing access token for Yggdrasil account '{record_id}'"),
         })?;
@@ -159,24 +160,33 @@ impl AccountService {
             profile: Profile {
                 id: summary.profile_uuid,
                 name: summary.username.clone(),
-                skin: None,
+                skin: summary.skin_url.clone().map(|url| Skin {
+                    id: None,
+                    url,
+                    variant: None,
+                }),
             },
             access_token,
             client_token: client_token.expose_secret().to_owned(),
             prefetched_metadata: prefetched_base64,
         };
 
-        let refreshed = yggdrasil.refresh(&existing).await?;
+        let mut refreshed = yggdrasil.refresh(&existing).await?;
+        // 外置登录刷新响应通常不回传材质信息，缺失时保留既有皮肤 URL。
+        if refreshed.profile.skin.is_none() {
+            refreshed.profile.skin = existing.profile.skin;
+        }
         self.save_yggdrasil_account_with_id(record_id, &refreshed, false)
+            .await
     }
 
     /// 将 `mc-authkit` 返回的 Yggdrasil 账号按 `(api_root, profile_uuid)` 去重写入索引与凭据库。
-    fn save_yggdrasil_account(
+    async fn save_yggdrasil_account(
         &mut self,
         account: &YggdrasilAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
-        let index = self.load_index()?.index;
+        let index = self.load_index_async().await?.index;
         let record_id = index
             .accounts
             .iter()
@@ -189,10 +199,11 @@ impl AccountService {
             .map_or_else(Uuid::new_v4, |item| item.record_id);
 
         self.save_yggdrasil_account_with_id(record_id, account, set_active)
+            .await
     }
 
     /// 使用指定 `record_id` 写入 Yggdrasil 账号的非敏感摘要与敏感令牌。
-    fn save_yggdrasil_account_with_id(
+    async fn save_yggdrasil_account_with_id(
         &mut self,
         record_id: Uuid,
         account: &YggdrasilAccount,
@@ -214,6 +225,7 @@ impl AccountService {
             refresh_token: None,
             client_token: Some(SecretToken::new(account.client_token.clone())),
         };
-        self.upsert_account(summary, Some(&secrets), set_active)
+        self.upsert_account_async(summary, Some(secrets), set_active)
+            .await
     }
 }

@@ -5,16 +5,22 @@
 //!   严禁回退到任何明文磁盘文件；
 //! - 针对 Windows Credential Manager 单条 `CredentialBlob` 的 2560 字节硬上限，
 //!   将 `access_token`、`refresh_token`、`client_token` 按字段独立分键并按定长分片存储；
-//! - 覆写或删除账号凭据时自动清理全部历史分片与元数据条目，防止孤儿凭据残留。
+//! - 采用 v2 分代两阶段提交与字段级回滚：先写入新分代全部 chunk，再原子式切换各字段 `meta`，
+//!   任一步失败均回滚已写变更并尽力清理临时分代，避免新旧分片混合损坏；
+//! - 读取与拼接缓冲区通过 `zeroize::Zeroizing` 在离开作用域时自动清零；
+//! - 兼容读取历史 v1 元数据与分片，覆写后自动升级为 v2 并尽力清理旧分片。
 
 mod backend;
+mod meta;
 
 use std::sync::Arc;
 
 use mc_authkit::SecretToken;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
-use self::backend::{KeyringBackend, NativeKeyringBackend, sanitize_keyring_error};
+use self::backend::{KeyringBackend, NativeKeyringBackend};
+use self::meta::{ChunkMeta, MAX_CHUNKS_PER_FIELD, SecretField, new_generation, parse_chunk_meta};
 use super::model::{KEYRING_SERVICE_NAME, StoredSecrets};
 use super::vault::CredentialVault;
 use crate::error::{CoreError, Result};
@@ -22,44 +28,19 @@ use crate::error::{CoreError, Result};
 /// 单个 Keyring 条目的默认最大分片字节数（Windows 凭据管理器上限 2560 字节，取 1024 保留安全余量）。
 pub const DEFAULT_MAX_CHUNK_BYTES: usize = 1024;
 
-/// 分片元数据版本号前缀。
-const META_PREFIX: &str = "v1:";
-
-/// 单个字段最大允许分片数上限（防止元数据损坏时出现异常循环读取）。
-const MAX_CHUNKS_PER_FIELD: usize = 256;
-
-/// 分键存储的敏感令牌字段标识。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SecretField {
-    Access,
-    Refresh,
-    Client,
-}
-
-impl SecretField {
-    const ALL: [Self; 3] = [Self::Access, Self::Refresh, Self::Client];
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Access => "access_token",
-            Self::Refresh => "refresh_token",
-            Self::Client => "client_token",
-        }
-    }
-
-    fn meta_key(self, record_id: Uuid) -> String {
-        format!("{record_id}:{}:meta", self.as_str())
-    }
-
-    fn chunk_key(self, record_id: Uuid, index: usize) -> String {
-        format!("{record_id}:{}:{index}", self.as_str())
-    }
+/// 单个字段在两阶段提交中的写入计划与回滚快照。
+struct FieldWritePlan<'a> {
+    field: SecretField,
+    old_meta_raw: Option<Vec<u8>>,
+    old_meta: Option<ChunkMeta>,
+    new_meta: Option<ChunkMeta>,
+    token: Option<&'a SecretToken>,
 }
 
 /// 基于操作系统原生凭据服务的 [`CredentialVault`] 实现。
 ///
 /// 使用固定服务名 [`KEYRING_SERVICE_NAME`]（`org.silexmc.SilexLauncher`），
-/// 并通过“分字段 + 定长分片”机制规避 Windows 凭据管理器 2560 字节单条上限。
+/// 并通过“分字段 + 分代定长分片”机制规避 Windows 凭据管理器 2560 字节单条上限。
 #[derive(Clone)]
 pub struct OsKeyringVault {
     service_name: String,
@@ -95,12 +76,7 @@ impl OsKeyringVault {
 
     /// 检查当前运行环境的操作系统凭据服务是否已初始化可用。
     pub fn check_availability(&self) -> Result<()> {
-        if let Err(err) = keyring::Entry::store_status() {
-            return Err(CoreError::KeyringUnavailable {
-                detail: sanitize_keyring_error(err),
-            });
-        }
-        Ok(())
+        self.backend.check_availability()
     }
 
     /// 返回当前使用的 Keyring 服务标识名。
@@ -109,41 +85,151 @@ impl OsKeyringVault {
         &self.service_name
     }
 
-    /// 写入或清空单个令牌字段，并自动清理不再使用的历史分片。
-    fn store_field(&self, id: Uuid, field: SecretField, token: Option<&SecretToken>) -> Result<()> {
-        let Some(secret) = token else {
-            return self.delete_field(id, field);
-        };
+    /// 预检各字段分片上限并读取旧 `meta` 快照（不读取明文分片）。
+    fn build_write_plans<'a>(
+        &self,
+        record_id: Uuid,
+        secrets: &'a StoredSecrets,
+    ) -> Result<Vec<FieldWritePlan<'a>>> {
+        let fields = [
+            (SecretField::Access, secrets.access_token.as_ref()),
+            (SecretField::Refresh, secrets.refresh_token.as_ref()),
+            (SecretField::Client, secrets.client_token.as_ref()),
+        ];
 
-        let old_count = self.read_chunk_count_lenient(id, field)?;
-        let chunks: Vec<&[u8]> = secret
-            .expose_secret()
-            .as_bytes()
-            .chunks(self.max_chunk_bytes)
-            .collect();
-        if chunks.len() > MAX_CHUNKS_PER_FIELD {
-            let name = field.as_str();
-            let detail = format!(
-                "secret field '{name}' exceeded maximum chunk limit ({MAX_CHUNKS_PER_FIELD})"
-            );
-            return Err(CoreError::Vault { detail });
+        let mut plans = Vec::with_capacity(fields.len());
+        for (field, token) in fields {
+            let new_meta = if let Some(secret) = token {
+                let count = secret.expose_secret().len().div_ceil(self.max_chunk_bytes);
+                if count > MAX_CHUNKS_PER_FIELD {
+                    let name = field.as_str();
+                    return Err(CoreError::Vault {
+                        detail: format!(
+                            "secret field '{name}' exceeded maximum chunk limit ({MAX_CHUNKS_PER_FIELD})"
+                        ),
+                    });
+                }
+                Some(ChunkMeta::V2 {
+                    generation: new_generation(),
+                    count,
+                })
+            } else {
+                None
+            };
+
+            let (old_meta_raw, old_meta) = self.read_meta_lenient(record_id, field)?;
+            plans.push(FieldWritePlan {
+                field,
+                old_meta_raw,
+                old_meta,
+                new_meta,
+                token,
+            });
         }
+        Ok(plans)
+    }
 
-        for (index, chunk) in chunks.iter().enumerate() {
-            let key = field.chunk_key(id, index);
-            self.backend.set_secret(&self.service_name, &key, chunk)?;
+    /// 写入全部新分代 chunk；若任意分片失败则尽力清理已写入的新分代 chunk。
+    fn write_new_generation_chunks(
+        &self,
+        record_id: Uuid,
+        plans: &[FieldWritePlan<'_>],
+    ) -> Result<Vec<String>> {
+        let mut written_keys = Vec::new();
+        for plan in plans {
+            let (Some(secret), Some(meta)) = (plan.token, &plan.new_meta) else {
+                continue;
+            };
+            for (index, chunk) in secret
+                .expose_secret()
+                .as_bytes()
+                .chunks(self.max_chunk_bytes)
+                .enumerate()
+            {
+                let key = meta.chunk_key(record_id, plan.field, index);
+                if let Err(err) = self.backend.set_secret(&self.service_name, &key, chunk) {
+                    self.cleanup_keys_best_effort(record_id, &written_keys);
+                    return Err(err);
+                }
+                written_keys.push(key);
+            }
         }
+        Ok(written_keys)
+    }
 
-        let meta_value = format!("{META_PREFIX}{}", chunks.len());
-        let meta_key = field.meta_key(id);
-        self.backend
-            .set_secret(&self.service_name, &meta_key, meta_value.as_bytes())?;
+    /// 依次提交各字段的 `meta`；若第 `idx` 个字段失败，则尽力回滚已修改的 `meta` 并清理新分代 chunk。
+    fn commit_metas(
+        &self,
+        record_id: Uuid,
+        plans: &[FieldWritePlan<'_>],
+        written_keys: &[String],
+    ) -> Result<()> {
+        for (idx, plan) in plans.iter().enumerate() {
+            let meta_key = plan.field.meta_key(record_id);
+            let result = match &plan.new_meta {
+                Some(meta) => self.backend.set_secret(
+                    &self.service_name,
+                    &meta_key,
+                    meta.format_value().as_bytes(),
+                ),
+                None => self.backend.delete_secret(&self.service_name, &meta_key),
+            };
 
-        for stale_index in chunks.len()..old_count {
-            let key = field.chunk_key(id, stale_index);
-            self.backend.delete_secret(&self.service_name, &key)?;
+            if let Err(err) = result {
+                for prev in plans[..idx].iter().rev() {
+                    self.restore_meta_best_effort(record_id, prev);
+                }
+                self.cleanup_keys_best_effort(record_id, written_keys);
+                return Err(err);
+            }
         }
         Ok(())
+    }
+
+    /// 恢复单个字段的旧 `meta` 原始字节（原本不存在则删除）；失败仅记警告。
+    fn restore_meta_best_effort(&self, record_id: Uuid, plan: &FieldWritePlan<'_>) {
+        let meta_key = plan.field.meta_key(record_id);
+        let result = match &plan.old_meta_raw {
+            Some(old_bytes) => self
+                .backend
+                .set_secret(&self.service_name, &meta_key, old_bytes),
+            None => self.backend.delete_secret(&self.service_name, &meta_key),
+        };
+        if let Err(err) = result {
+            tracing::warn!(
+                %record_id,
+                field = plan.field.as_str(),
+                error = %err,
+                "Keyring 事务回滚时恢复字段元数据失败"
+            );
+        }
+    }
+
+    /// 尽力清理指定键名列表；失败仅记警告，不掩盖主错误或已提交成功结果。
+    fn cleanup_keys_best_effort(&self, record_id: Uuid, keys: &[String]) {
+        for key in keys {
+            if let Err(err) = self.backend.delete_secret(&self.service_name, key) {
+                tracing::warn!(
+                    %record_id,
+                    error = %err,
+                    "Keyring 尽力清理分片失败"
+                );
+            }
+        }
+    }
+
+    /// 在全部 `meta` 提交成功后，尽力清理各字段的旧分代 chunk（兼容 v1 与旧 v2）。
+    fn cleanup_old_chunks_best_effort(&self, record_id: Uuid, plans: &[FieldWritePlan<'_>]) {
+        let mut stale_keys = Vec::new();
+        for plan in plans {
+            let Some(old_meta) = &plan.old_meta else {
+                continue;
+            };
+            for index in 0..old_meta.count() {
+                stale_keys.push(old_meta.chunk_key(record_id, plan.field, index));
+            }
+        }
+        self.cleanup_keys_best_effort(record_id, &stale_keys);
     }
 
     /// 读取并重组单个令牌字段的分片；条目不存在时返回 `Ok(None)`。
@@ -153,59 +239,70 @@ impl OsKeyringVault {
             return Ok(None);
         };
 
-        let chunk_count = parse_chunk_meta(&meta_bytes, field)?;
+        let meta = parse_chunk_meta(&meta_bytes, field)?;
+        let chunk_count = meta.count();
         if chunk_count == 0 {
             return Ok(Some(SecretToken::new(String::new())));
         }
 
         let name = field.as_str();
-        let mut assembled = Vec::with_capacity(chunk_count.saturating_mul(self.max_chunk_bytes));
+        let mut assembled = Zeroizing::new(Vec::with_capacity(
+            chunk_count.saturating_mul(self.max_chunk_bytes),
+        ));
         for index in 0..chunk_count {
-            let key = field.chunk_key(record_id, index);
-            let Some(chunk) = self.backend.get_secret(&self.service_name, &key)? else {
+            let key = meta.chunk_key(record_id, field, index);
+            let Some(raw_chunk) = self.backend.get_secret(&self.service_name, &key)? else {
                 let detail =
                     format!("missing chunk {index} of {chunk_count} for secret field '{name}'");
                 return Err(CoreError::Vault { detail });
             };
+            let chunk = Zeroizing::new(raw_chunk);
             assembled.extend_from_slice(&chunk);
         }
 
-        let text = String::from_utf8(assembled).map_err(|_| CoreError::Vault {
-            detail: format!("assembled secret field '{name}' is not valid UTF-8"),
-        })?;
+        // 通过借用校验后再拷贝为 String，确保 assembled 在任何退出路径均由 Zeroizing 清零。
+        let text = std::str::from_utf8(&assembled)
+            .map_err(|_| CoreError::Vault {
+                detail: format!("assembled secret field '{name}' is not valid UTF-8"),
+            })?
+            .to_owned();
         Ok(Some(SecretToken::new(text)))
     }
 
-    /// 删除单个令牌字段的元数据与全部分片。
+    /// 删除单个令牌字段的元数据与全部分片（兼容 v1 与 v2）。
     fn delete_field(&self, record_id: Uuid, field: SecretField) -> Result<()> {
-        let old_count = self.read_chunk_count_lenient(record_id, field)?;
-        for index in 0..old_count {
-            let key = field.chunk_key(record_id, index);
-            self.backend.delete_secret(&self.service_name, &key)?;
+        let meta_key = field.meta_key(record_id);
+        let (_, old_meta) = self.read_meta_lenient(record_id, field)?;
+        if let Some(meta) = old_meta {
+            for index in 0..meta.count() {
+                let key = meta.chunk_key(record_id, field, index);
+                self.backend.delete_secret(&self.service_name, &key)?;
+            }
         }
-        self.backend
-            .delete_secret(&self.service_name, &field.meta_key(record_id))
+        self.backend.delete_secret(&self.service_name, &meta_key)
     }
 
-    /// 读取已有分片数量用于清理旧数据；若元数据缺失或损坏则返回 0，但透传底层不可用错误。
-    fn read_chunk_count_lenient(&self, record_id: Uuid, field: SecretField) -> Result<usize> {
+    /// 读取旧 `meta` 原始字节并宽松解析；底层不可用错误透传，格式损坏仅返回 `None` 供清理。
+    fn read_meta_lenient(
+        &self,
+        record_id: Uuid,
+        field: SecretField,
+    ) -> Result<(Option<Vec<u8>>, Option<ChunkMeta>)> {
         let meta_key = field.meta_key(record_id);
         let Some(meta_bytes) = self.backend.get_secret(&self.service_name, &meta_key)? else {
-            return Ok(0);
+            return Ok((None, None));
         };
-        Ok(parse_chunk_meta(&meta_bytes, field).unwrap_or(0))
+        let parsed = parse_chunk_meta(&meta_bytes, field).ok();
+        Ok((Some(meta_bytes), parsed))
     }
 }
 
 impl CredentialVault for OsKeyringVault {
     fn store(&self, record_id: Uuid, secrets: &StoredSecrets) -> Result<()> {
-        for (field, token) in [
-            (SecretField::Access, secrets.access_token.as_ref()),
-            (SecretField::Refresh, secrets.refresh_token.as_ref()),
-            (SecretField::Client, secrets.client_token.as_ref()),
-        ] {
-            self.store_field(record_id, field, token)?;
-        }
+        let plans = self.build_write_plans(record_id, secrets)?;
+        let written_keys = self.write_new_generation_chunks(record_id, &plans)?;
+        self.commit_metas(record_id, &plans, &written_keys)?;
+        self.cleanup_old_chunks_best_effort(record_id, &plans);
         Ok(())
     }
 
@@ -224,26 +321,6 @@ impl CredentialVault for OsKeyringVault {
         }
         Ok(())
     }
-}
-
-/// 解析分片元数据内容（格式：`v1:<count>`）。
-fn parse_chunk_meta(bytes: &[u8], field: SecretField) -> Result<usize> {
-    let name = field.as_str();
-    let err = |msg: &str| CoreError::Vault {
-        detail: format!("{msg} for field '{name}'"),
-    };
-    let text = std::str::from_utf8(bytes).map_err(|_| err("corrupted chunk metadata"))?;
-    let raw = text
-        .strip_prefix(META_PREFIX)
-        .ok_or_else(|| err("unsupported chunk metadata format"))?;
-    let count = raw
-        .parse::<usize>()
-        .map_err(|_| err("invalid chunk count in metadata"))?;
-    if count > MAX_CHUNKS_PER_FIELD {
-        let detail = format!("chunk count {count} exceeds safety limit for field '{name}'");
-        return Err(CoreError::Vault { detail });
-    }
-    Ok(count)
 }
 
 #[cfg(test)]

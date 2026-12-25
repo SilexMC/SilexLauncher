@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::platform::config::IsolationPolicy;
+use crate::error::Result;
+use crate::platform::config::{IsolationPolicy, validate_safe_id};
 
 /// 单个版本/实例对隔离策略的覆写选项（保留以兼容既有 v0.1 实例配置读取）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -39,4 +40,20 @@ pub fn resolve_game_dir(
     } else {
         mc_root.to_path_buf()
     }
+}
+
+/// 校验 `version_id` 为跨平台安全单段标识符后，按策略解析 `--gameDir` 工作目录。
+pub fn resolve_game_dir_checked(
+    mc_root: &Path,
+    version_id: &str,
+    global_policy: IsolationPolicy,
+    override_policy: InstanceIsolationOverride,
+) -> Result<PathBuf> {
+    validate_safe_id("version_id", version_id)?;
+    Ok(resolve_game_dir(
+        mc_root,
+        version_id,
+        global_policy,
+        override_policy,
+    ))
 }

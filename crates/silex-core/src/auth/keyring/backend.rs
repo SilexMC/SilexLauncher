@@ -4,6 +4,9 @@ use crate::error::{CoreError, Result};
 
 /// 底层 Keyring 读写抽象，用于隔离原生 OS 后端与确定性单元测试替身。
 pub(super) trait KeyringBackend: Send + Sync {
+    /// 检查当前 Keyring 后端是否可用。
+    fn check_availability(&self) -> Result<()>;
+
     /// 写入原始字节凭据。
     fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()>;
 
@@ -19,6 +22,15 @@ pub(super) trait KeyringBackend: Send + Sync {
 pub(super) struct NativeKeyringBackend;
 
 impl KeyringBackend for NativeKeyringBackend {
+    fn check_availability(&self) -> Result<()> {
+        if let Err(err) = keyring::Entry::store_status() {
+            return Err(CoreError::KeyringUnavailable {
+                detail: sanitize_keyring_error(err),
+            });
+        }
+        Ok(())
+    }
+
     fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()> {
         let entry = open_native_entry(service, key)?;
         entry.set_secret(secret).map_err(map_keyring_error)
@@ -89,7 +101,7 @@ fn map_keyring_error(err: keyring::Error) -> CoreError {
 }
 
 /// 提取安全的错误摘要，避免在错误消息中打印原始凭据内容。
-pub(super) fn sanitize_keyring_error(err: &keyring::Error) -> String {
+fn sanitize_keyring_error(err: &keyring::Error) -> String {
     match err {
         keyring::Error::BadEncoding(_) | keyring::Error::BadDataFormat(_, _) => {
             "malformed keyring payload".to_owned()

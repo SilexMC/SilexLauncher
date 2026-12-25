@@ -100,3 +100,127 @@ fn in_memory_vault_roundtrip_and_redaction() -> Result<()> {
     assert!(vault.load(id)?.is_none());
     Ok(())
 }
+
+fn write_accounts_file(path: &Path, content: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    fs::write(path, content).map_err(|source| CoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+#[test]
+fn accounts_store_quarantines_sensitive_file_without_leaking_plaintext_backup() -> Result<()> {
+    let guard = TempDirGuard::new("accounts-store-sensitive")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let store = AccountStore::from_paths(&paths);
+    let secret_marker = "PLAINTEXT_LEAK_MUST_NOT_STAY_IN_BACKUP";
+    let leaky_toml = format!(
+        r#"
+[[accounts]]
+record_id = "550e8400-e29b-41d4-a716-446655440000"
+username = "Leaky"
+profile_uuid = "5627dd98-e6be-3c21-b8a8-e92344183641"
+access_token = "{secret_marker}"
+[accounts.kind]
+kind = "microsoft"
+"#
+    );
+    write_accounts_file(store.accounts_path(), &leaky_toml)?;
+
+    let outcome = store.load()?;
+    assert!(outcome.index.accounts.is_empty());
+    assert!(!store.accounts_path().exists());
+
+    match outcome.status {
+        AccountLoadStatus::RecoveredFromCorruption { backup_path, .. } => {
+            let backup_text = fs::read_to_string(&backup_path).map_err(|source| CoreError::Io {
+                path: backup_path,
+                source,
+            })?;
+            assert!(!backup_text.contains(secret_marker));
+            assert!(backup_text.contains("Redacted"));
+        }
+        other => {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("expected RecoveredFromCorruption, got {other:?}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn accounts_store_backs_up_corrupted_toml_verbatim() -> Result<()> {
+    let guard = TempDirGuard::new("accounts-store-corrupted")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let store = AccountStore::from_paths(&paths);
+    let broken_toml = "[[accounts\nmissing_bracket = true";
+    write_accounts_file(store.accounts_path(), broken_toml)?;
+
+    let outcome = store.load()?;
+    assert!(outcome.index.accounts.is_empty());
+    match outcome.status {
+        AccountLoadStatus::RecoveredFromCorruption { backup_path, .. } => {
+            let backup_text = fs::read_to_string(&backup_path).map_err(|source| CoreError::Io {
+                path: backup_path,
+                source,
+            })?;
+            assert_eq!(backup_text, broken_toml);
+        }
+        other => {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("expected RecoveredFromCorruption, got {other:?}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn accounts_store_load_readonly_never_writes_or_creates_backup() -> Result<()> {
+    let guard = TempDirGuard::new("accounts-store-readonly")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let store = AccountStore::from_paths(&paths);
+    let mut backup_os = store.accounts_path().as_os_str().to_os_string();
+    backup_os.push(".corrupted.bak");
+    let backup_path = PathBuf::from(backup_os);
+
+    assert!(store.load_readonly()?.is_none());
+    assert!(!store.accounts_path().exists());
+    assert!(!backup_path.exists());
+
+    // 常规损坏返回 Err 且不生成备份
+    let broken_toml = "not valid = [toml";
+    write_accounts_file(store.accounts_path(), broken_toml)?;
+    assert!(matches!(
+        store.load_readonly(),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+    assert!(!backup_path.exists());
+    assert!(store.accounts_path().exists());
+
+    // 含敏感字段返回 Err 且不生成备份、不删除原文件
+    let sensitive_toml = r#"
+[[accounts]]
+record_id = "550e8400-e29b-41d4-a716-446655440000"
+username = "Leaky"
+profile_uuid = "5627dd98-e6be-3c21-b8a8-e92344183641"
+access_token = "still-there"
+[accounts.kind]
+kind = "microsoft"
+"#;
+    write_accounts_file(store.accounts_path(), sensitive_toml)?;
+    assert!(matches!(
+        store.load_readonly(),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+    assert!(!backup_path.exists());
+    assert!(store.accounts_path().exists());
+    Ok(())
+}

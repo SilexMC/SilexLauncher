@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use silex_core::error::{CoreError, Result};
 use silex_core::platform::config::{
     AppConfig, ConfigLoadStatus, ConfigStore, InstanceIsolationOverride, IsolationPolicy,
-    LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir,
+    LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir, resolve_game_dir_checked,
+    validate_safe_id,
 };
 use silex_core::platform::net::MirrorPolicy;
 use uuid::Uuid;
@@ -250,5 +251,114 @@ fn load_recovers_from_corrupted_toml_and_creates_backup() -> Result<()> {
     let reloaded = store.load()?;
     assert_eq!(reloaded.status, ConfigLoadStatus::Loaded);
     assert_eq!(reloaded.config, outcome.config);
+    Ok(())
+}
+
+#[test]
+fn validate_safe_id_enforces_cross_platform_rules() {
+    let rejected = [
+        "",
+        "   ",
+        " abc",
+        "abc ",
+        ".",
+        "..",
+        "a..b",
+        "abc.",
+        "a/b",
+        "a\\b",
+        "a\0b",
+        "a\nb",
+        "a:b",
+        "a*b",
+        "a?b",
+        "a\"b",
+        "a<b>b",
+        "a|b",
+        "CON",
+        "con",
+        "nul.txt",
+        "COM1",
+        "com9.log",
+        "LPT1.json",
+        "lpt9",
+        "AUX .txt",
+        "prn   ",
+    ];
+    for value in rejected {
+        let res = validate_safe_id("test_id", value);
+        assert!(
+            matches!(res, Err(CoreError::InvalidConfig { .. })),
+            "expected InvalidConfig for '{value:?}', got {res:?}"
+        );
+    }
+
+    let accepted = [
+        "console",
+        "com10",
+        "lpt0",
+        "fabric-1.21.4",
+        "1.21.4",
+        "my_instance-01",
+    ];
+    for value in accepted {
+        assert!(
+            validate_safe_id("test_id", value).is_ok(),
+            "expected Ok for '{value}'"
+        );
+    }
+}
+
+#[test]
+fn try_instance_dir_and_resolve_game_dir_checked_validate_ids() -> Result<()> {
+    let paths = LauncherPaths::from_root("sandbox");
+    let layout = paths.storage_layout();
+
+    assert_eq!(
+        layout.try_instance_dir("fabric-1.21.4")?,
+        layout.instance_dir("fabric-1.21.4")
+    );
+    assert_eq!(
+        paths.try_instance_dir("fabric-1.21.4")?,
+        paths.instance_dir("fabric-1.21.4")
+    );
+
+    for bad in ["", "../escape", "CON", "a/b", "nul.txt"] {
+        assert!(matches!(
+            layout.try_instance_dir(bad),
+            Err(CoreError::InvalidConfig { .. })
+        ));
+        assert!(matches!(
+            paths.try_instance_dir(bad),
+            Err(CoreError::InvalidConfig { .. })
+        ));
+    }
+
+    let mc_root = Path::new("mc_root");
+    assert_eq!(
+        resolve_game_dir_checked(
+            mc_root,
+            "1.21.4",
+            IsolationPolicy::Isolated,
+            InstanceIsolationOverride::Inherit
+        )?,
+        resolve_game_dir(
+            mc_root,
+            "1.21.4",
+            IsolationPolicy::Isolated,
+            InstanceIsolationOverride::Inherit
+        )
+    );
+    for bad in ["", "../escape", "NUL.txt", "1.21.4/"] {
+        assert!(matches!(
+            resolve_game_dir_checked(
+                mc_root,
+                bad,
+                IsolationPolicy::Isolated,
+                InstanceIsolationOverride::ForceShared
+            ),
+            Err(CoreError::InvalidConfig { .. })
+        ));
+    }
     Ok(())
 }

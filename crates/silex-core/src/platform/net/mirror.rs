@@ -4,6 +4,7 @@ use url::Url;
 
 pub use crate::config::MirrorPolicy;
 use crate::error::{CoreError, Result};
+use crate::platform::config::validate_safe_id;
 
 /// 默认 BMCLAPI 镜像基址。
 pub const DEFAULT_BMCLAPI_BASE: &str = "https://bmclapi2.bangbang93.com";
@@ -76,14 +77,9 @@ impl MirrorProvider for DefaultMirrorProvider {
                 base_url,
                 fallback_official,
             } => {
-                let trimmed = base_url.trim_end_matches('/');
-                if trimmed.is_empty() {
-                    return Err(CoreError::InvalidConfig {
-                        detail: "custom mirror base_url must not be empty".to_owned(),
-                    });
-                }
+                let trimmed = validate_custom_mirror_base(base_url)?;
                 let mut candidates = Vec::with_capacity(2);
-                if let Some(mirrored) = rewrite_for_bmclapi_compatible(kind, &parsed, trimmed)?
+                if let Some(mirrored) = rewrite_for_bmclapi_compatible(kind, &parsed, &trimmed)?
                     && mirrored != official_url
                 {
                     candidates.push(mirrored);
@@ -135,11 +131,9 @@ fn rewrite_for_bmclapi_compatible(
             "libraries.minecraft.net" | "maven.fabricmc.net" | "maven.minecraftforge.net" => {
                 Some(format!("{mirror_base}/maven{path_and_query}"))
             }
-            "files.minecraftforge.net" => path_and_query
-                .strip_prefix("/maven")
+            "files.minecraftforge.net" => strip_path_segment_prefix(&path_and_query, "/maven")
                 .map(|rest| format!("{mirror_base}/maven{rest}")),
-            "maven.neoforged.net" => path_and_query
-                .strip_prefix("/releases")
+            "maven.neoforged.net" => strip_path_segment_prefix(&path_and_query, "/releases")
                 .map(|rest| format!("{mirror_base}/maven{rest}")),
             "bmclapi2.bangbang93.com" => {
                 if path_and_query.starts_with("/optifine/") && mirror_base != DEFAULT_BMCLAPI_BASE {
@@ -152,15 +146,14 @@ fn rewrite_for_bmclapi_compatible(
         },
         ResourceKind::LoaderMetadata => match host {
             "meta.fabricmc.net" => Some(format!("{mirror_base}/fabric-meta{path_and_query}")),
-            "maven.neoforged.net" => path_and_query
-                .strip_prefix("/api")
+            "maven.neoforged.net" => strip_path_segment_prefix(&path_and_query, "/api")
                 .map(|rest| format!("{mirror_base}/neoforge/meta/api{rest}")),
             "files.minecraftforge.net" => {
                 if official.path() == "/net/minecraftforge/forge/maven-metadata.json" {
-                    official
-                        .fragment()
-                        .filter(|mc| !mc.trim().is_empty())
-                        .map(|mc| format!("{mirror_base}/forge/minecraft/{mc}"))
+                    match official.fragment() {
+                        Some(mc) => Some(build_forge_metadata_url(mirror_base, mc)?),
+                        None => None,
+                    }
                 } else {
                     None
                 }
@@ -192,4 +185,88 @@ fn rewrite_for_bmclapi_compatible(
     }
 
     Ok(rewritten)
+}
+
+/// 仅在路径前缀精确匹配、后接 `/` 或后接 `?` 时剥离前缀并返回剩余部分。
+fn strip_path_segment_prefix<'a>(path_and_query: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = path_and_query.strip_prefix(prefix)?;
+    if rest.is_empty() || rest.starts_with('/') || rest.starts_with('?') {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+/// 校验自定义镜像基址合法性并去除尾随 `/`。
+fn validate_custom_mirror_base(base_url: &str) -> Result<String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: "custom mirror base_url must not be empty".to_owned(),
+        });
+    }
+    if trimmed.contains('?') || trimmed.contains('#') {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "custom mirror base_url '{trimmed}' must not contain query or fragment"
+            ),
+        });
+    }
+
+    let parsed = Url::parse(trimmed).map_err(|err| CoreError::InvalidConfig {
+        detail: format!("invalid custom mirror base_url '{trimmed}': {err}"),
+    })?;
+    let scheme = parsed.scheme();
+    if !matches!(scheme, "http" | "https") {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsupported custom mirror scheme '{scheme}': expected http or https"),
+        });
+    }
+
+    let authority_prefix = trimmed
+        .get(scheme.len()..)
+        .and_then(|rest| rest.strip_prefix("://"));
+    if !authority_prefix.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        || !parsed.host_str().is_some_and(|host| !host.is_empty())
+    {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("custom mirror base_url '{trimmed}' is missing host"),
+        });
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "custom mirror base_url '{trimmed}' must not contain query or fragment"
+            ),
+        });
+    }
+
+    Ok(trimmed.to_owned())
+}
+
+/// 校验 Forge `mc` 版本号并使用 `path_segments_mut` 安全拼接镜像元数据地址。
+fn build_forge_metadata_url(mirror_base: &str, mc: &str) -> Result<String> {
+    validate_safe_id("forge minecraft version", mc)?;
+    if mc
+        .chars()
+        .any(|ch| matches!(ch, '?' | '#' | '&' | '%') || ch.is_whitespace())
+    {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsafe forge minecraft version '{mc}': contains forbidden characters"),
+        });
+    }
+
+    let mut url = Url::parse(mirror_base).map_err(|err| CoreError::InvalidConfig {
+        detail: format!("invalid mirror base url '{mirror_base}': {err}"),
+    })?;
+    {
+        let mut segments = url
+            .path_segments_mut()
+            .map_err(|()| CoreError::InvalidConfig {
+                detail: format!("mirror base url '{mirror_base}' cannot be a base"),
+            })?;
+        segments.pop_if_empty();
+        segments.extend(["forge", "minecraft", mc]);
+    }
+    Ok(url.into())
 }

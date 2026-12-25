@@ -65,17 +65,6 @@ pub struct JavaInstallation {
 }
 
 impl JavaInstallation {
-    /// 校验当前 Java 是否满足目标 Minecraft 版本的最低主版本要求。
-    pub fn ensure_meets_minimum(&self, required_major: u32) -> Result<()> {
-        if self.major_version < required_major {
-            return Err(CoreError::JavaVersionMismatch {
-                required: required_major,
-                found: self.major_version,
-            });
-        }
-        Ok(())
-    }
-
     /// 判断当前 Java 是否与目标 Minecraft 所需的 Java 主版本兼容。
     ///
     /// - 当要求 Java 8 时，仅允许主版本精确为 8（禁止使用 Java 17/21 启动 1.8.9 导致崩溃）；

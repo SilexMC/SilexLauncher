@@ -228,7 +228,7 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
     };
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let mut svc = service.lock().await;
-        svc.switch_to_in_memory_session();
+        svc.switch_to_in_memory_session()?;
         snapshot_from_service(&svc)
     }) else {
         return;
@@ -236,8 +236,8 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
 
     accounts.update(cx, |_, cx| {
         cx.spawn(
-            async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| {
-                if let Ok(Ok((list, active, mode))) = task.await {
+            async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
+                Ok(Ok((list, active, mode))) => {
                     let _ = weak.update(cx, |s, cx| {
                         s.apply_snapshot(list, active, mode, cx);
                         s.last_error = None;
@@ -250,6 +250,22 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
                             t!("accounts.keyring_unavailable").to_string(),
                         );
                     });
+                }
+                Ok(Err(err)) => {
+                    let msg = localize_auth_error(&err);
+                    let _ = weak.update(cx, |s, cx| {
+                        s.last_error = Some(msg.clone());
+                        cx.notify();
+                    });
+                    push_error_toast(cx, msg);
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    let _ = weak.update(cx, |s, cx| {
+                        s.last_error = Some(msg.clone());
+                        cx.notify();
+                    });
+                    push_error_toast(cx, msg);
                 }
             },
         )

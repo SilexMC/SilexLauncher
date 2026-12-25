@@ -14,6 +14,7 @@ pub use detect::{
 };
 pub use model::{JavaArch, JavaDetector, JavaInstallation};
 pub use version::{
-    JavaReleaseInfo, inspect_java_executable, parse_java_major_version, parse_java_version_output,
+    DEFAULT_JAVA_INSPECT_TIMEOUT, JavaReleaseInfo, inspect_java_executable,
+    inspect_java_executable_with_timeout, parse_java_major_version, parse_java_version_output,
     parse_release_file_content,
 };

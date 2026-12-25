@@ -1,12 +1,27 @@
 //! Java 版本字符串、`release` 文件与 `java -version` 输出解析工具。
 
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 use crate::java::model::{JavaArch, JavaInstallation};
+
+/// 回退执行 `java -version` 探测时的默认超时时间。
+pub const DEFAULT_JAVA_INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 单个输出管道的最大保留字节数（64 KiB），超出部分继续排空丢弃以防死锁。
+const MAX_VERSION_OUTPUT_BYTES: usize = 64 * 1024;
+
+/// 轮询探测子进程退出状态的间隔时间。
+const INSPECT_POLL_INTERVAL: Duration = Duration::from_millis(15);
+
+/// 子进程退出后收割输出管道线程的宽限时间。
+const PIPE_DRAIN_GRACE: Duration = Duration::from_millis(200);
 
 /// Windows 平台禁止弹出控制台黑窗的进程创建标志（`CREATE_NO_WINDOW`）。
 #[cfg(windows)]
@@ -91,17 +106,25 @@ pub fn parse_java_version_output(output: &str) -> Option<JavaReleaseInfo> {
     })
 }
 
-/// 检查给定的 Java 可执行文件并提取安装信息。
+/// 检查给定的 Java 可执行文件并提取安装信息（使用 [`DEFAULT_JAVA_INSPECT_TIMEOUT`] 超时）。
 ///
 /// 优先读取 `<java_home>/release` 零开销解析；若文件不存在或解析失败，
 /// 则回退执行 `java -version`（Windows 下附带 `CREATE_NO_WINDOW` 避免黑窗闪烁）。
 pub fn inspect_java_executable(executable: &Path) -> Option<JavaInstallation> {
+    inspect_java_executable_with_timeout(executable, DEFAULT_JAVA_INSPECT_TIMEOUT)
+}
+
+/// 检查给定的 Java 可执行文件并提取安装信息，回退执行 `java -version` 时受 `timeout` 约束。
+pub fn inspect_java_executable_with_timeout(
+    executable: &Path,
+    timeout: Duration,
+) -> Option<JavaInstallation> {
     if !executable.is_file() {
         return None;
     }
 
     let release_info = try_read_release_file(executable)
-        .or_else(|| try_inspect_via_version_command(executable))?;
+        .or_else(|| try_inspect_via_version_command_with_timeout(executable, timeout))?;
 
     Some(JavaInstallation {
         executable: executable.to_path_buf(),
@@ -221,16 +244,88 @@ fn try_read_release_file(executable: &Path) -> Option<JavaReleaseInfo> {
     parse_release_file_content(&content)
 }
 
-/// 回退执行 `java -version` 并合并标准输出与标准错误流进行解析。
-fn try_inspect_via_version_command(executable: &Path) -> Option<JavaReleaseInfo> {
+/// 带超时与输出限额地回退执行 `java -version`，合并 stdout/stderr 进行解析。
+fn try_inspect_via_version_command_with_timeout(
+    executable: &Path,
+    timeout: Duration,
+) -> Option<JavaReleaseInfo> {
     let mut cmd = Command::new(executable);
-    cmd.arg("-version");
+    cmd.arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let output = cmd.output().ok()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let combined = format!("{stdout}\n{stderr}");
+    let mut child = cmd.spawn().ok()?;
+    let stdout_rx = spawn_pipe_drain(child.stdout.take());
+    let stderr_rx = spawn_pipe_drain(child.stderr.take());
+    let deadline = Instant::now().checked_add(timeout);
+
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                let sleep_for = match deadline {
+                    Some(limit) => {
+                        let now = Instant::now();
+                        if now >= limit {
+                            // 超时不 join 读线程，防止孙进程持有管道句柄导致卡死。
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return None;
+                        }
+                        (limit - now).min(INSPECT_POLL_INTERVAL)
+                    }
+                    None => INSPECT_POLL_INTERVAL,
+                };
+                std::thread::sleep(sleep_for);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+
+    let drain_deadline = Instant::now() + PIPE_DRAIN_GRACE;
+    let stdout = stdout_rx
+        .recv_timeout(drain_deadline.saturating_duration_since(Instant::now()))
+        .unwrap_or_default();
+    let stderr = stderr_rx
+        .recv_timeout(drain_deadline.saturating_duration_since(Instant::now()))
+        .unwrap_or_default();
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    );
     parse_java_version_output(&combined)
+}
+
+/// 启动后台线程排空子进程管道，最多保留前 [`MAX_VERSION_OUTPUT_BYTES`] 字节。
+fn spawn_pipe_drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    if let Some(mut reader) = pipe {
+        let _ = std::thread::Builder::new()
+            .name("silex-java-probe-drain".to_owned())
+            .spawn(move || {
+                let mut collected = Vec::new();
+                let mut buf = [0u8; 4096];
+                while let Ok(read) = reader.read(&mut buf) {
+                    if read == 0 {
+                        break;
+                    }
+                    if collected.len() < MAX_VERSION_OUTPUT_BYTES {
+                        let take = (MAX_VERSION_OUTPUT_BYTES - collected.len()).min(read);
+                        collected.extend_from_slice(&buf[..take]);
+                    }
+                }
+                let _ = tx.send(collected);
+            });
+    } else {
+        let _ = tx.send(Vec::new());
+    }
+    rx
 }

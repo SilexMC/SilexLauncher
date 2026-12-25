@@ -1,13 +1,23 @@
 //! Java 探测、模型校验与版本解析集成单元测试。
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use silex_core::error::CoreError;
 use silex_core::java::{
-    JavaArch, JavaInstallation, JavaReleaseInfo, deduplicate_and_sort, inspect_java_executable,
+    DEFAULT_JAVA_INSPECT_TIMEOUT, JavaArch, JavaInstallation, JavaReleaseInfo,
+    deduplicate_and_sort, inspect_java_executable, inspect_java_executable_with_timeout,
     parse_java_major_version, parse_java_version_output, parse_release_file_content,
     required_java_major_for_version, select_java_for_version,
 };
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 fn make_java(path: &str, major: u32, raw: &str, arch: JavaArch) -> JavaInstallation {
     JavaInstallation {
@@ -194,16 +204,132 @@ fn selects_java_for_mc_1_21_and_rejects_empty_list() {
 }
 
 #[test]
-fn validates_minimum_major_version() {
-    let java17 = sample_java(17, "17.0.12");
-    assert!(java17.ensure_meets_minimum(17).is_ok());
-    assert!(matches!(
-        java17.ensure_meets_minimum(21),
-        Err(CoreError::JavaVersionMismatch {
-            required: 21,
-            found: 17
-        })
-    ));
+fn sorts_same_major_versions_numerically_and_prefers_stable_releases() {
+    let host = JavaArch::current_host();
+
+    let java21_cases = vec![
+        make_java("/jdks/21-ea/bin/java", 21, "21.0.0-ea+5", host),
+        make_java("/jdks/21-rc/bin/java", 21, "21.0.0-rc.10", host),
+        make_java("/jdks/21-rc2/bin/java", 21, "21.0.0-rc.2", host),
+        make_java("/jdks/21-0-9/bin/java", 21, "21.0.9", host),
+        make_java("/jdks/21-0-10/bin/java", 21, "21.0.10", host),
+        make_java("/jdks/21-b7/bin/java", 21, "21.0.4+7", host),
+        make_java("/jdks/21-b10/bin/java", 21, "21.0.4+10", host),
+        make_java("/jdks/21-stable/bin/java", 21, "21", host),
+    ];
+
+    let sorted_21 = deduplicate_and_sort(java21_cases.clone());
+    let versions_21: Vec<&str> = sorted_21
+        .iter()
+        .map(|item| item.raw_version.as_str())
+        .collect();
+    assert_eq!(
+        versions_21,
+        vec![
+            "21.0.10",
+            "21.0.9",
+            "21.0.4+10",
+            "21.0.4+7",
+            "21",
+            "21.0.0-rc.10",
+            "21.0.0-rc.2",
+            "21.0.0-ea+5",
+        ]
+    );
+
+    let selected_21 = select_java_for_version(&java21_cases, 21);
+    assert!(selected_21.is_ok());
+    if let Ok(java) = selected_21 {
+        assert_eq!(java.raw_version, "21.0.10");
+    }
+
+    // 验证稳定版优先于预发布版（即使预发布版在输入顺序中更靠前）
+    let stable_vs_pre = vec![
+        make_java("/jdks/21-pre/bin/java", 21, "21.0.0-alpha", host),
+        make_java("/jdks/21-rel/bin/java", 21, "21.0.0", host),
+    ];
+    let selected_stable = select_java_for_version(&stable_vs_pre, 21);
+    assert!(selected_stable.is_ok());
+    if let Ok(java) = selected_stable {
+        assert_eq!(java.raw_version, "21.0.0");
+    }
+
+    // 验证 Java 8 更新号（1.8.0_402 > 1.8.0_92）及构建号（-b12 > -b06）
+    let java8_cases = vec![
+        make_java("/jdks/8-92/bin/java", 8, "1.8.0_92", host),
+        make_java("/jdks/8-402-b06/bin/java", 8, "1.8.0_402-b06", host),
+        make_java("/jdks/8-402-b12/bin/java", 8, "1.8.0_402-b12", host),
+    ];
+    let sorted_8 = deduplicate_and_sort(java8_cases.clone());
+    assert_eq!(
+        sorted_8
+            .iter()
+            .map(|item| item.raw_version.as_str())
+            .collect::<Vec<_>>(),
+        vec!["1.8.0_402-b12", "1.8.0_402-b06", "1.8.0_92"]
+    );
+    let selected_8 = select_java_for_version(&java8_cases, 8);
+    assert!(selected_8.is_ok());
+    if let Ok(java) = selected_8 {
+        assert_eq!(java.raw_version, "1.8.0_402-b12");
+    }
+
+    // 验证 Java 17 补丁号（17.0.12 > 17.0.2）
+    let java17_cases = vec![
+        make_java("/jdks/17-2/bin/java", 17, "17.0.2", host),
+        make_java("/jdks/17-12/bin/java", 17, "17.0.12", host),
+    ];
+    let sorted_17 = deduplicate_and_sort(java17_cases.clone());
+    assert_eq!(
+        sorted_17
+            .iter()
+            .map(|item| item.raw_version.as_str())
+            .collect::<Vec<_>>(),
+        vec!["17.0.12", "17.0.2"]
+    );
+    let selected_17 = select_java_for_version(&java17_cases, 17);
+    assert!(selected_17.is_ok());
+    if let Ok(java) = selected_17 {
+        assert_eq!(java.raw_version, "17.0.12");
+    }
+}
+
+#[test]
+fn inspect_java_executable_times_out_on_hanging_process() {
+    assert_eq!(DEFAULT_JAVA_INSPECT_TIMEOUT, Duration::from_secs(5));
+
+    let base =
+        std::env::temp_dir().join(format!("silex-java-timeout-test-{}", uuid::Uuid::new_v4()));
+    let _guard = TempDirGuard(base.clone());
+    let bin_dir = base.join("bin");
+    let created = std::fs::create_dir_all(&bin_dir);
+    assert!(created.is_ok());
+
+    #[cfg(windows)]
+    let script_path = {
+        let path = bin_dir.join("java.cmd");
+        let written = std::fs::write(&path, "@echo off\r\n:loop\r\ngoto loop\r\n");
+        assert!(written.is_ok());
+        path
+    };
+
+    #[cfg(unix)]
+    let script_path = {
+        use std::os::unix::fs::PermissionsExt;
+        let path = bin_dir.join("java");
+        let written = std::fs::write(&path, "#!/bin/sh\nsleep 30\n");
+        assert!(written.is_ok());
+        let perms = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        assert!(perms.is_ok());
+        path
+    };
+
+    let started = Instant::now();
+    let result = inspect_java_executable_with_timeout(&script_path, Duration::from_millis(200));
+    let elapsed = started.elapsed();
+
+    assert_eq!(result, None);
+    assert!(elapsed < Duration::from_secs(2));
 }
 
 #[test]

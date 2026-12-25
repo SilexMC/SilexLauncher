@@ -63,6 +63,54 @@ impl HttpClientOptions {
     }
 }
 
+/// 将代理 URL 中的用户名与密码脱敏为 `[REDACTED]`，避免错误日志泄露凭据。
+pub fn redact_proxy_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(parsed) = Url::parse(trimmed) {
+        if parsed.username().is_empty() && parsed.password().is_none() {
+            return trimmed.to_owned();
+        }
+        if let Some(redacted) = redact_authority_userinfo(trimmed) {
+            return redacted;
+        }
+        let host = parsed.host_str().unwrap_or("");
+        let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+        let query = parsed.query().map(|q| format!("?{q}")).unwrap_or_default();
+        let fragment = parsed
+            .fragment()
+            .map(|f| format!("#{f}"))
+            .unwrap_or_default();
+        return format!(
+            "{}://[REDACTED]@{host}{port}{}{query}{fragment}",
+            parsed.scheme(),
+            parsed.path()
+        );
+    }
+
+    if let Some(redacted) = redact_authority_userinfo(trimmed) {
+        return redacted;
+    }
+    if let Some((_before, after)) = trimmed.rsplit_once('@') {
+        return format!("[REDACTED]@{after}");
+    }
+    trimmed.to_owned()
+}
+
+/// 在 `://` 后的 authority 段定位最后一个 `@`，将其之前的凭据替换为 `[REDACTED]`。
+fn redact_authority_userinfo(raw: &str) -> Option<String> {
+    let scheme_end = raw.find("://")?;
+    let authority_start = scheme_end + 3;
+    let after_scheme = raw.get(authority_start..)?;
+    let authority_len = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = after_scheme.get(..authority_len)?;
+    let at_pos = authority.rfind('@')?;
+    let rest = after_scheme.get(at_pos + 1..)?;
+    let prefix = raw.get(..authority_start)?;
+    Some(format!("{prefix}[REDACTED]@{rest}"))
+}
+
 /// 校验自定义代理 URL 的合法性。
 ///
 /// 仅允许 `http`、`https`、`socks5`、`socks5h` 四种协议，且必须包含非空主机名。
@@ -73,9 +121,10 @@ pub fn validate_proxy_url(raw: &str) -> Result<Url> {
             detail: "proxy url must not be empty".to_owned(),
         });
     }
+    let redacted = redact_proxy_url(trimmed);
 
     let parsed = Url::parse(trimmed).map_err(|err| CoreError::InvalidConfig {
-        detail: format!("invalid proxy url '{trimmed}': {err}"),
+        detail: format!("invalid proxy url '{redacted}': {err}"),
     })?;
 
     let scheme = parsed.scheme();
@@ -94,14 +143,14 @@ pub fn validate_proxy_url(raw: &str) -> Result<Url> {
         .and_then(|rest| rest.strip_prefix("://"));
     if !authority_prefix.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')) {
         return Err(CoreError::InvalidConfig {
-            detail: format!("proxy url '{trimmed}' is missing host"),
+            detail: format!("proxy url '{redacted}' is missing host"),
         });
     }
 
     let has_host = parsed.host_str().is_some_and(|host| !host.is_empty());
     if !has_host {
         return Err(CoreError::InvalidConfig {
-            detail: format!("proxy url '{trimmed}' is missing host"),
+            detail: format!("proxy url '{redacted}' is missing host"),
         });
     }
 
@@ -151,9 +200,13 @@ pub fn build_http_client(options: &HttpClientOptions) -> Result<reqwest::Client>
         ProxyConfig::Direct => builder.no_proxy(),
         ProxyConfig::Custom { url } => {
             let validated = validate_proxy_url(url)?;
+            let redacted = redact_proxy_url(url);
             let proxy = reqwest::Proxy::all(validated.as_str()).map_err(|err| {
                 CoreError::InvalidConfig {
-                    detail: format!("failed to configure proxy '{url}': {err}"),
+                    detail: format!(
+                        "failed to configure proxy '{redacted}': {}",
+                        err.without_url()
+                    ),
                 }
             })?;
             builder.proxy(proxy)

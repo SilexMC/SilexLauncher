@@ -3,8 +3,8 @@
 //! 本模块仅持久化账号公开元数据（ID、用户名、UUID、类型、皮肤 URL、令牌过期时间戳与选中态），
 //! 在序列化与反序列化两端均强制校验，严禁任何敏感令牌字段落盘。
 
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,9 @@ use uuid::Uuid;
 use super::model::AccountSummary;
 use crate::config::LauncherPaths;
 use crate::error::{CoreError, Result};
+use crate::platform::fs::{
+    TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic,
+};
 
 /// 禁止出现在 `accounts.toml` 中的敏感字段名黑名单。
 const FORBIDDEN_SECRET_KEYS: [&str; 5] = [
@@ -37,16 +40,11 @@ pub struct AccountsIndex {
 impl AccountsIndex {
     /// 从 TOML 文本解析账号索引，并拒绝包含敏感令牌字段的文件。
     pub fn from_toml_str(raw: &str) -> Result<Self> {
-        let value: toml::Value = toml::from_str(raw).map_err(|err| CoreError::InvalidConfig {
-            detail: format!("failed to parse accounts.toml: {err}"),
-        })?;
-        ensure_no_forbidden_keys(&value)?;
-
-        let mut index: Self = value.try_into().map_err(|err| CoreError::InvalidConfig {
-            detail: format!("failed to decode accounts index: {err}"),
-        })?;
-        index.normalize_active_account();
-        Ok(index)
+        parse_accounts_toml_classified(raw).map_err(|err| match err {
+            TomlParseError::Corrupted(detail) | TomlParseError::SensitiveViolation(detail) => {
+                CoreError::InvalidConfig { detail }
+            }
+        })
     }
 
     /// 将账号索引序列化为格式化 TOML，并在落盘前再次校验不含敏感字段。
@@ -61,7 +59,7 @@ impl AccountsIndex {
             toml::from_str(&rendered).map_err(|err| CoreError::InvalidConfig {
                 detail: format!("failed to verify serialized accounts index: {err}"),
             })?;
-        ensure_no_forbidden_keys(&value)?;
+        ensure_no_forbidden_keys(&value).map_err(|detail| CoreError::InvalidConfig { detail })?;
         Ok(rendered)
     }
 
@@ -91,6 +89,25 @@ impl AccountsIndex {
     }
 }
 
+/// 将 `accounts.toml` 文本解析并按常规损坏 / 敏感字段违规分类。
+///
+/// 命中 [`FORBIDDEN_SECRET_KEYS`] 时返回 [`TomlParseError::SensitiveViolation`]，
+/// 以便损坏恢复机制执行脱敏隔离并清除原文件，严禁原样备份明文密钥。
+pub fn parse_accounts_toml_classified(
+    raw: &str,
+) -> std::result::Result<AccountsIndex, TomlParseError> {
+    let value: toml::Value = toml::from_str(raw).map_err(|err| {
+        TomlParseError::Corrupted(format!("failed to parse accounts.toml: {err}"))
+    })?;
+    ensure_no_forbidden_keys(&value).map_err(TomlParseError::SensitiveViolation)?;
+
+    let mut index: AccountsIndex = value.try_into().map_err(|err| {
+        TomlParseError::Corrupted(format!("failed to decode accounts index: {err}"))
+    })?;
+    index.normalize_active_account();
+    Ok(index)
+}
+
 /// `accounts.toml` 加载结果状态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountLoadStatus {
@@ -98,9 +115,9 @@ pub enum AccountLoadStatus {
     Loaded,
     /// 索引文件不存在，返回空索引（不自动写盘）。
     CreatedDefault,
-    /// 索引文件损坏，已备份至 `.corrupted.bak` 并回退为空索引。
+    /// 索引文件损坏或含敏感字段，已执行恢复并回退为空索引。
     RecoveredFromCorruption {
-        /// 损坏文件的备份路径。
+        /// 损坏备份或脱敏占位文件的路径。
         backup_path: PathBuf,
         /// 触发恢复的诊断原因。
         reason: String,
@@ -141,99 +158,71 @@ impl AccountStore {
         &self.accounts_path
     }
 
-    /// 加载非敏感账号索引；文件缺失时返回空索引，内容损坏时备份至 `.corrupted.bak` 并回退。
+    /// 加载非敏感账号索引；文件缺失时返回空索引，常规损坏原样备份，敏感违规脱敏隔离并删除原文件。
     pub fn load(&self) -> Result<AccountLoadOutcome> {
-        let raw = match fs::read_to_string(&self.accounts_path) {
-            Ok(content) => content,
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                return Ok(AccountLoadOutcome {
-                    index: AccountsIndex::default(),
-                    status: AccountLoadStatus::CreatedDefault,
-                });
-            }
-            Err(err) if err.kind() == ErrorKind::InvalidData => {
-                return self.recover_from_corruption(err.to_string());
-            }
-            Err(source) => return Err(io_err(&self.accounts_path, source)),
-        };
-
-        match AccountsIndex::from_toml_str(&raw) {
-            Ok(index) => Ok(AccountLoadOutcome {
+        match load_toml_with_recovery(
+            &self.accounts_path,
+            parse_accounts_toml_classified,
+            AccountsIndex::default,
+        )? {
+            TomlLoadResult::Loaded(index) => Ok(AccountLoadOutcome {
                 index,
                 status: AccountLoadStatus::Loaded,
             }),
-            Err(err) => self.recover_from_corruption(err.to_string()),
+            TomlLoadResult::CreatedDefault(index) => Ok(AccountLoadOutcome {
+                index,
+                status: AccountLoadStatus::CreatedDefault,
+            }),
+            TomlLoadResult::Recovered {
+                value,
+                backup_path,
+                reason,
+            } => Ok(AccountLoadOutcome {
+                index: value,
+                status: AccountLoadStatus::RecoveredFromCorruption {
+                    backup_path,
+                    reason,
+                },
+            }),
         }
+    }
+
+    /// 只读加载账号索引：绝不写盘，也不创建 `.corrupted.bak`。
+    ///
+    /// - 文件不存在返回 `Ok(None)`；
+    /// - 文件存在且合法返回 `Ok(Some(index))`；
+    /// - 文件不可读、损坏或含禁止敏感键时直接返回 `Err`。
+    pub fn load_readonly(&self) -> Result<Option<AccountsIndex>> {
+        let raw = match fs::read_to_string(&self.accounts_path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(CoreError::Io {
+                    path: self.accounts_path.clone(),
+                    source,
+                });
+            }
+        };
+        AccountsIndex::from_toml_str(&raw).map(Some)
     }
 
     /// 以“临时文件写入 + `sync_all` + 原子重命名”的方式持久化账号索引。
     pub fn save(&self, index: &AccountsIndex) -> Result<()> {
         let content = index.to_toml_string()?;
-
-        if let Some(parent) = self.accounts_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
-        }
-
-        let tmp_path = temp_file_path(&self.accounts_path);
-        let write_result = (|| -> std::io::Result<()> {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-            Ok(())
-        })();
-
-        if let Err(source) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&tmp_path, source));
-        }
-
-        if let Err(source) = fs::rename(&tmp_path, &self.accounts_path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(io_err(&self.accounts_path, source));
-        }
-
-        Ok(())
-    }
-
-    /// 将损坏或违规的索引文件备份为 `<原文件名>.corrupted.bak` 并回退为空索引。
-    fn recover_from_corruption(&self, reason: String) -> Result<AccountLoadOutcome> {
-        let backup_path = corrupted_backup_path(&self.accounts_path);
-        if let Err(source) = fs::remove_file(&backup_path)
-            && source.kind() != ErrorKind::NotFound
-        {
-            return Err(io_err(&backup_path, source));
-        }
-
-        fs::rename(&self.accounts_path, &backup_path)
-            .map_err(|source| io_err(&self.accounts_path, source))?;
-
-        Ok(AccountLoadOutcome {
-            index: AccountsIndex::default(),
-            status: AccountLoadStatus::RecoveredFromCorruption {
-                backup_path,
-                reason,
-            },
-        })
+        write_text_atomic(&self.accounts_path, &content)
     }
 }
 
 /// 递归扫描 TOML 树，确保不存在任何禁止落盘的敏感令牌键名。
-fn ensure_no_forbidden_keys(value: &toml::Value) -> Result<()> {
+fn ensure_no_forbidden_keys(value: &toml::Value) -> std::result::Result<(), String> {
     match value {
         toml::Value::Table(table) => {
             for (key, child) in table {
                 let lowered = key.to_ascii_lowercase();
                 if FORBIDDEN_SECRET_KEYS.contains(&lowered.as_str()) {
-                    return Err(CoreError::InvalidConfig {
-                        detail: format!(
-                            "forbidden sensitive field '{key}' is not allowed in accounts.toml"
-                        ),
-                    });
+                    return Err(format!(
+                        "forbidden sensitive field '{key}' is not allowed in accounts.toml"
+                    ));
                 }
                 ensure_no_forbidden_keys(child)?;
             }
@@ -246,29 +235,4 @@ fn ensure_no_forbidden_keys(value: &toml::Value) -> Result<()> {
         _ => {}
     }
     Ok(())
-}
-
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}
-
-fn temp_file_path(path: &Path) -> PathBuf {
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("accounts.toml");
-    let tmp_name = format!(".{file_name}.{}.tmp", Uuid::new_v4());
-    match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
-        _ => PathBuf::from(tmp_name),
-    }
-}
-
-fn corrupted_backup_path(path: &Path) -> PathBuf {
-    let mut backup = path.as_os_str().to_os_string();
-    backup.push(".corrupted.bak");
-    PathBuf::from(backup)
 }

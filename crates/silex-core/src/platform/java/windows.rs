@@ -151,7 +151,7 @@ fn scan_scoop_apps(apps_dir: &Path, candidates: &mut Vec<PathBuf>) {
     }
 }
 
-/// 从给定的 Java 安装根目录定位并收集 `java.exe`（优先 `bin\java.exe`）。
+/// 从给定的 Java 安装根目录定位并收集 `java.exe`（优先 `bin\java.exe`，其次 `jre\bin\java.exe`）。
 fn push_java_from_home(candidates: &mut Vec<PathBuf>, home: &Path) {
     if home.as_os_str().is_empty() {
         return;
@@ -159,6 +159,11 @@ fn push_java_from_home(candidates: &mut Vec<PathBuf>, home: &Path) {
     let bin_java = home.join("bin").join("java.exe");
     if bin_java.is_file() {
         candidates.push(bin_java);
+        return;
+    }
+    let jre_java = home.join("jre").join("bin").join("java.exe");
+    if jre_java.is_file() {
+        candidates.push(jre_java);
         return;
     }
     let direct_java = home.join("java.exe");

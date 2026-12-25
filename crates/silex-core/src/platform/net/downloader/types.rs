@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reqwest::StatusCode;
+use uuid::Uuid;
 
 use crate::error::CoreError;
 pub use crate::net::downloader::progress::{
@@ -108,10 +109,10 @@ pub struct DownloadOutcome {
     pub source_url: Option<String>,
 }
 
-/// 生成目标文件对应的 `.part` 临时落盘路径。
+/// 生成目标文件对应的唯一 `.part` 临时落盘路径。
 pub fn part_file_path(destination: &Path) -> PathBuf {
     let mut os = destination.as_os_str().to_os_string();
-    os.push(".part");
+    os.push(format!(".{}.part", Uuid::new_v4()));
     PathBuf::from(os)
 }
 

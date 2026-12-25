@@ -9,9 +9,11 @@ use silex_core::config::ProxyConfig;
 use silex_core::error::{CoreError, Result};
 use silex_core::net::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, ExpectedHash, HashAlgorithm,
-    MirrorProvider, ProgressCallback, ResourceKind, build_http_client_for_proxy, hash_bytes,
-    part_file_path,
+    MirrorProvider, ProgressCallback, ResourceKind, build_http_client_for_proxy,
+    fetch_text_with_mirror, fetch_text_with_mirror_limited, hash_bytes, part_file_path,
 };
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -94,6 +96,31 @@ fn snapshot_events(
         })
 }
 
+/// 递归扫描目录，断言不存在任何 `.part` 临时文件残留。
+fn assert_no_part_files(dir: &Path) -> Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir).map_err(|source| CoreError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })? {
+        let entry = entry.map_err(|source| CoreError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let entry_path = entry.path();
+        if entry_path.is_dir() {
+            assert_no_part_files(&entry_path)?;
+        } else {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            assert!(!name.ends_with(".part"), "unexpected .part file: {name}");
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn direct_download_succeeds_with_sha256_and_progress() -> Result<()> {
     let server = MockServer::start().await;
@@ -124,7 +151,7 @@ async fn direct_download_succeeds_with_sha256_and_progress() -> Result<()> {
     assert!(!outcome.skipped);
     assert_eq!(outcome.bytes, payload.len() as u64);
     assert_eq!(outcome.source_url.as_deref(), Some(url.as_str()));
-    assert!(!part_file_path(&dest).exists());
+    assert_no_part_files(guard.path())?;
     let disk = tokio::fs::read(&dest)
         .await
         .map_err(|source| CoreError::Io { path: dest, source })?;
@@ -184,7 +211,7 @@ async fn mirror_500_falls_back_to_official_and_succeeds() -> Result<()> {
 
     assert!(!outcome.skipped);
     assert_eq!(outcome.source_url.as_deref(), Some(official_url.as_str()));
-    assert!(!part_file_path(&dest).exists());
+    assert_no_part_files(guard.path())?;
 
     let recorded = snapshot_events(&events)?;
     assert!(recorded.iter().any(|e| matches!(
@@ -229,7 +256,7 @@ async fn sha1_mismatch_falls_back_and_removes_corrupted_part_file() -> Result<()
         .download_file(&task, CancellationToken::new(), None)
         .await?;
     assert_eq!(outcome.source_url.as_deref(), Some(official_url.as_str()));
-    assert!(!part_file_path(&dest).exists());
+    assert_no_part_files(guard.path())?;
 
     // 校验所有源均摘要不匹配时返回 HashMismatch 且不残留目标文件或 .part。
     let bad_server = MockServer::start().await;
@@ -250,7 +277,7 @@ async fn sha1_mismatch_falls_back_and_removes_corrupted_part_file() -> Result<()
         .await;
     assert!(matches!(err, Err(CoreError::HashMismatch { .. })));
     assert!(!bad_dest.exists());
-    assert!(!part_file_path(&bad_dest).exists());
+    assert_no_part_files(guard.path())?;
     Ok(())
 }
 
@@ -409,6 +436,258 @@ async fn cancellation_aborts_in_flight_download_and_cleans_part() -> Result<()> 
         "cancellation took too long: {elapsed:?}"
     );
     assert!(!dest.exists());
-    assert!(!part_file_path(&dest).exists());
+    assert_no_part_files(guard.path())?;
+    Ok(())
+}
+
+#[test]
+fn part_file_path_returns_unique_part_suffix_each_call() {
+    let dest = Path::new("dir").join("client.jar");
+    let first = part_file_path(&dest);
+    let second = part_file_path(&dest);
+    assert_ne!(first, second);
+    assert!(first.to_string_lossy().ends_with(".part"));
+    assert!(second.to_string_lossy().ends_with(".part"));
+}
+
+#[tokio::test]
+async fn batch_download_deduplicates_compatible_destinations() -> Result<()> {
+    let server = MockServer::start().await;
+    let payload_a = b"shared-resource-a".to_vec();
+    let payload_b = b"unique-resource-b".to_vec();
+    let sha1_a = hash_bytes(HashAlgorithm::Sha1, &payload_a);
+    let sha1_b = hash_bytes(HashAlgorithm::Sha1, &payload_b);
+
+    Mock::given(method("GET"))
+        .and(path("/a.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(payload_a.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/b.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(payload_b.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("batch-dedup")?;
+    let dest_a = guard.path().join("a.jar");
+    let dest_a_alias = if cfg!(windows) {
+        PathBuf::from(dest_a.to_string_lossy().replace('\\', "/").to_uppercase())
+    } else {
+        dest_a.clone()
+    };
+    let dest_b = guard.path().join("b.jar");
+
+    let url_a = format!("{}/a.jar", server.uri());
+    let url_b = format!("{}/b.jar", server.uri());
+    let tasks = vec![
+        DownloadTask::new(ResourceKind::Library, url_a.clone(), dest_a.clone())
+            .with_size(payload_a.len() as u64),
+        DownloadTask::new(ResourceKind::Library, url_b, dest_b.clone())
+            .with_hash(ExpectedHash::sha1(sha1_b)),
+        DownloadTask::new(ResourceKind::Library, url_a, dest_a_alias.clone())
+            .with_hash(ExpectedHash::sha1(sha1_a)),
+    ];
+
+    let downloader = build_test_downloader(Vec::new(), fast_config(4, 0))?;
+    let outcomes = downloader
+        .download_batch(tasks, CancellationToken::new(), None)
+        .await?;
+
+    assert_eq!(outcomes.len(), 3);
+    assert_eq!(outcomes[0].destination, dest_a);
+    assert_eq!(outcomes[1].destination, dest_b);
+    assert_eq!(outcomes[2].destination, dest_a_alias);
+    assert_eq!(outcomes[0].bytes, payload_a.len() as u64);
+    assert_eq!(outcomes[2].bytes, payload_a.len() as u64);
+    assert_no_part_files(guard.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn batch_download_rejects_conflicting_duplicate_destinations() -> Result<()> {
+    let guard = TempDirGuard::new("batch-conflict")?;
+    let dest = guard.path().join("dup.jar");
+    let downloader = build_test_downloader(Vec::new(), fast_config(2, 0))?;
+
+    let size_conflict = vec![
+        DownloadTask::new(ResourceKind::Library, "https://example.com/a", &dest).with_size(10),
+        DownloadTask::new(ResourceKind::Library, "https://example.com/a", &dest).with_size(20),
+    ];
+    let size_err = downloader
+        .download_batch(size_conflict, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(size_err, Err(CoreError::InvalidConfig { .. })));
+
+    let hash_conflict = vec![
+        DownloadTask::new(ResourceKind::Library, "https://example.com/a", &dest).with_hash(
+            ExpectedHash::sha1("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        ),
+        DownloadTask::new(ResourceKind::Library, "https://example.com/a", &dest).with_hash(
+            ExpectedHash::sha1("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+        ),
+    ];
+    let hash_err = downloader
+        .download_batch(hash_conflict, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(hash_err, Err(CoreError::InvalidConfig { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn local_io_error_aborts_without_fallback_or_retry() -> Result<()> {
+    let mirror_server = MockServer::start().await;
+    let official_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/item.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"payload".to_vec()))
+        .expect(1)
+        .mount(&mirror_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/item.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"payload".to_vec()))
+        .expect(0)
+        .mount(&official_server)
+        .await;
+
+    let guard = TempDirGuard::new("io-abort")?;
+    let dest = guard.path().join("occupied-dir");
+    tokio::fs::create_dir_all(&dest)
+        .await
+        .map_err(|source| CoreError::Io {
+            path: dest.clone(),
+            source,
+        })?;
+
+    let mirror_url = format!("{}/item.jar", mirror_server.uri());
+    let official_url = format!("{}/item.jar", official_server.uri());
+    let downloader =
+        build_test_downloader(vec![mirror_url, official_url.clone()], fast_config(2, 2))?;
+    let task = DownloadTask::new(ResourceKind::Library, official_url, dest);
+
+    let err = downloader
+        .download_file(&task, CancellationToken::new(), None)
+        .await;
+    assert!(matches!(err, Err(CoreError::Io { .. })));
+    assert_no_part_files(guard.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn fetch_text_with_mirror_falls_back_and_respects_cancel() -> Result<()> {
+    let mirror_server = MockServer::start().await;
+    let official_server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/meta.json"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .mount(&mirror_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/meta.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok-metadata"))
+        .expect(1)
+        .mount(&official_server)
+        .await;
+
+    let client = build_http_client_for_proxy(&ProxyConfig::Direct)?;
+    let mirror_url = format!("{}/meta.json", mirror_server.uri());
+    let official_url = format!("{}/meta.json", official_server.uri());
+    let provider = StaticMirrorProvider {
+        candidates: vec![mirror_url, official_url.clone()],
+    };
+
+    let body = fetch_text_with_mirror(
+        &client,
+        &provider,
+        ResourceKind::VersionMetadata,
+        &official_url,
+        &CancellationToken::new(),
+    )
+    .await?;
+    assert_eq!(body, "ok-metadata");
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let cancel_err = fetch_text_with_mirror(
+        &client,
+        &provider,
+        ResourceKind::VersionMetadata,
+        &official_url,
+        &cancelled,
+    )
+    .await;
+    assert!(matches!(cancel_err, Err(CoreError::Cancelled)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn fetch_text_with_mirror_limited_rejects_oversized_content_length_and_stream() -> Result<()>
+{
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/large.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("0123456789abcdef"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = build_http_client_for_proxy(&ProxyConfig::Direct)?;
+    let url = format!("{}/large.txt", server.uri());
+    let provider = StaticMirrorProvider {
+        candidates: vec![url.clone()],
+    };
+    let len_err = fetch_text_with_mirror_limited(
+        &client,
+        &provider,
+        ResourceKind::VersionMetadata,
+        &url,
+        8,
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(len_err, Err(CoreError::Mirror { .. })));
+
+    // 启动仅返回 Transfer-Encoding: chunked 的本地 TCP 服务，验证流式累计上限拦截。
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|source| CoreError::Io {
+            path: PathBuf::from("127.0.0.1:0"),
+            source,
+        })?;
+    let addr = listener.local_addr().map_err(|source| CoreError::Io {
+        path: PathBuf::from("127.0.0.1:0"),
+        source,
+    })?;
+    let server_task = tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 512];
+            let _ = socket.read(&mut req_buf).await;
+            let resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+            let _ = socket.write_all(resp).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+
+    let chunked_url = format!("http://{addr}/chunked.txt");
+    let chunked_provider = StaticMirrorProvider {
+        candidates: vec![chunked_url.clone()],
+    };
+    let chunk_err = fetch_text_with_mirror_limited(
+        &client,
+        &chunked_provider,
+        ResourceKind::VersionMetadata,
+        &chunked_url,
+        8,
+        &CancellationToken::new(),
+    )
+    .await;
+    let _ = server_task.await;
+    assert!(matches!(chunk_err, Err(CoreError::Mirror { .. })));
     Ok(())
 }

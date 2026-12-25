@@ -44,7 +44,7 @@ impl AccountService {
             .complete_with_oauth_token(&oauth_token, on_progress)
             .await?;
 
-        self.save_microsoft_account(&ms_account, set_active)
+        self.save_microsoft_account(&ms_account, set_active).await
     }
 
     /// 执行微软正版 Authorization Code + PKCE（本地 `127.0.0.1` 回环回调）登录并入库。
@@ -79,7 +79,7 @@ impl AccountService {
             .complete_with_oauth_token(&oauth_token, on_progress)
             .await?;
 
-        self.save_microsoft_account(&ms_account, set_active)
+        self.save_microsoft_account(&ms_account, set_active).await
     }
 
     /// 判断给定微软账号摘要的访问令牌是否已过期或即将在 `leeway` 内过期。
@@ -121,7 +121,7 @@ impl AccountService {
         leeway: Duration,
         on_progress: impl FnMut(MicrosoftAuthStep),
     ) -> Result<AccountSummary> {
-        let Some(summary) = self.get_account(record_id)? else {
+        let Some(summary) = self.get_account_async(record_id).await? else {
             return Err(CoreError::InvalidConfig {
                 detail: format!("account record '{record_id}' not found"),
             });
@@ -132,11 +132,12 @@ impl AccountService {
             });
         }
 
-        let secrets = self
-            .load_secrets(record_id)?
-            .ok_or_else(|| CoreError::Vault {
-                detail: format!("missing credentials for Microsoft account '{record_id}'"),
-            })?;
+        let secrets =
+            self.load_secrets_async(record_id)
+                .await?
+                .ok_or_else(|| CoreError::Vault {
+                    detail: format!("missing credentials for Microsoft account '{record_id}'"),
+                })?;
         let access_token = secrets.access_token.ok_or_else(|| CoreError::Vault {
             detail: format!("missing access token for Microsoft account '{record_id}'"),
         })?;
@@ -170,15 +171,16 @@ impl AccountService {
         let auth = MicrosoftAuth::new(client, config);
         let refreshed = auth.refresh_account(&existing, on_progress).await?;
         self.save_microsoft_account_with_id(record_id, &refreshed, false)
+            .await
     }
 
     /// 将 `mc-authkit` 返回的微软账号按 `profile_uuid` 去重写入索引与凭据库。
-    fn save_microsoft_account(
+    async fn save_microsoft_account(
         &mut self,
         account: &MicrosoftAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
-        let index = self.load_index()?.index;
+        let index = self.load_index_async().await?.index;
         let record_id = index
             .accounts
             .iter()
@@ -189,10 +191,11 @@ impl AccountService {
             .map_or_else(Uuid::new_v4, |item| item.record_id);
 
         self.save_microsoft_account_with_id(record_id, account, set_active)
+            .await
     }
 
     /// 使用指定 `record_id` 写入微软账号的非敏感摘要与敏感令牌。
-    fn save_microsoft_account_with_id(
+    async fn save_microsoft_account_with_id(
         &mut self,
         record_id: Uuid,
         account: &MicrosoftAccount,
@@ -211,7 +214,8 @@ impl AccountService {
             refresh_token: account.refresh_token.clone(),
             client_token: None,
         };
-        self.upsert_account(summary, Some(&secrets), set_active)
+        self.upsert_account_async(summary, Some(secrets), set_active)
+            .await
     }
 }
 

@@ -6598,6 +6598,7 @@ dependencies = [
  "uuid",
  "winreg 0.55.0",
  "wiremock",
+ "zeroize",
  "zip",
 ]
 

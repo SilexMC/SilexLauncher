@@ -4,9 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use silex_core::auth::mc_authkit::SecretToken;
 use silex_core::auth::mc_authkit::yggdrasil::ali::encode_prefetched_metadata;
 use silex_core::auth::{
-    AccountKind, AccountService, AccountStore, InMemoryVault, YggdrasilLoginOutcome,
+    AccountKind, AccountService, AccountStore, AccountSummary, InMemoryVault, StoredSecrets,
+    YggdrasilLoginOutcome,
 };
 use silex_core::config::LauncherPaths;
 use silex_core::{CoreError, Result};
@@ -299,5 +301,65 @@ async fn yggdrasil_multi_profile_selection_and_dedup_upsert() -> Result<()> {
 
     assert_eq!(second_summary.record_id, first_summary.record_id);
     assert_eq!(service.list_accounts()?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn yggdrasil_refresh_preserves_existing_skin_url_when_response_omits_skin() -> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/yggdrasil/authserver/validate"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/yggdrasil/authserver/refresh"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "accessToken": "ygg-access-refreshed",
+            "clientToken": "ygg-client-skin",
+            "selectedProfile": {
+                "id": "069a79f444e94726a5befca90e38aaf5",
+                "name": "SkinPlayer"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let guard = TempDirGuard::new("ygg-skin-preserve")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let mut service = AccountService::with_vault(
+        AccountStore::from_paths(&paths),
+        Arc::new(InMemoryVault::new()),
+    );
+
+    let record_id = Uuid::new_v4();
+    let expected_skin = "https://textures.example.invalid/skin/keep-me.png";
+    let api_root = format!("{}/api/yggdrasil/", server.uri());
+    let summary = AccountSummary {
+        record_id,
+        username: "SkinPlayer".to_owned(),
+        profile_uuid: Uuid::parse_str("069a79f4-44e9-4726-a5be-fca90e38aaf5").map_err(|err| {
+            CoreError::InvalidConfig {
+                detail: err.to_string(),
+            }
+        })?,
+        kind: AccountKind::Yggdrasil {
+            api_root,
+            prefetched_base64: None,
+        },
+        skin_url: Some(expected_skin.to_owned()),
+        token_expires_at: None,
+    };
+    let secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("ygg-access-old")),
+        refresh_token: None,
+        client_token: Some(SecretToken::new("ygg-client-skin")),
+    };
+    service.upsert_account(summary, Some(&secrets), true)?;
+
+    let refreshed = service
+        .ensure_yggdrasil_session_fresh(record_id, reqwest::Client::new())
+        .await?;
+    assert_eq!(refreshed.skin_url.as_deref(), Some(expected_skin));
     Ok(())
 }

@@ -17,11 +17,18 @@ impl OsKeyringVault {
     }
 }
 
-/// 模拟具备单条字节上限与不可用开关的 Keyring 后端。
+/// 单次写入故障注入规则。
+struct FailSetRule {
+    needle: String,
+    skip_remaining: usize,
+}
+
+/// 模拟具备单条字节上限、不可用开关与确定性故障注入的 Keyring 后端。
 struct MockKeyringBackend {
     max_blob_bytes: usize,
     unavailable: bool,
     entries: RwLock<HashMap<(String, String), Vec<u8>>>,
+    fail_rule: RwLock<Option<FailSetRule>>,
 }
 
 impl MockKeyringBackend {
@@ -30,6 +37,7 @@ impl MockKeyringBackend {
             max_blob_bytes,
             unavailable: false,
             entries: RwLock::new(HashMap::new()),
+            fail_rule: RwLock::new(None),
         }
     }
 
@@ -38,6 +46,7 @@ impl MockKeyringBackend {
             max_blob_bytes: 2560,
             unavailable: true,
             entries: RwLock::new(HashMap::new()),
+            fail_rule: RwLock::new(None),
         }
     }
 
@@ -45,18 +54,79 @@ impl MockKeyringBackend {
         self.entries.read().map(|guard| guard.len()).unwrap_or(0)
     }
 
+    fn insert_raw_key(&self, service: &str, key: &str, value: &[u8]) {
+        if let Ok(mut guard) = self.entries.write() {
+            guard.insert((service.to_owned(), key.to_owned()), value.to_vec());
+        }
+    }
+
+    fn get_raw_key(&self, service: &str, key: &str) -> Option<Vec<u8>> {
+        self.entries
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(&(service.to_owned(), key.to_owned())).cloned())
+    }
+
+    fn contains_raw_key(&self, service: &str, key: &str) -> bool {
+        self.entries
+            .read()
+            .map(|guard| guard.contains_key(&(service.to_owned(), key.to_owned())))
+            .unwrap_or(false)
+    }
+
     fn remove_raw_key(&self, service: &str, key: &str) {
         if let Ok(mut guard) = self.entries.write() {
             guard.remove(&(service.to_owned(), key.to_owned()));
         }
     }
+
+    fn fail_next_set_containing(&self, needle: &str, skip: usize) {
+        if let Ok(mut guard) = self.fail_rule.write() {
+            *guard = Some(FailSetRule {
+                needle: needle.to_owned(),
+                skip_remaining: skip,
+            });
+        }
+    }
+
+    fn should_inject_set_failure(&self, key: &str) -> bool {
+        let Ok(mut guard) = self.fail_rule.write() else {
+            return false;
+        };
+        let Some(rule) = guard.as_mut() else {
+            return false;
+        };
+        if !key.contains(&rule.needle) {
+            return false;
+        }
+        if rule.skip_remaining > 0 {
+            rule.skip_remaining -= 1;
+            return false;
+        }
+        *guard = None;
+        true
+    }
 }
 
 impl KeyringBackend for MockKeyringBackend {
+    fn check_availability(&self) -> Result<()> {
+        if self.unavailable {
+            return Err(CoreError::KeyringUnavailable {
+                detail: "mock keyring service offline".to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     fn set_secret(&self, service: &str, key: &str, secret: &[u8]) -> Result<()> {
         if self.unavailable {
             return Err(CoreError::KeyringUnavailable {
                 detail: "mock keyring service offline".to_owned(),
+            });
+        }
+        if self.should_inject_set_failure(key) {
+            return Err(CoreError::Vault {
+                detail: format!("injected write failure on key '{key}'"),
             });
         }
         if secret.len() > self.max_blob_bytes {
@@ -181,6 +251,7 @@ fn load_missing_returns_none_and_unavailable_propagates_error() -> Result<()> {
         DEFAULT_MAX_CHUNK_BYTES,
         Arc::new(MockKeyringBackend::new(2560)),
     );
+    missing_vault.check_availability()?;
     assert!(missing_vault.load(Uuid::new_v4())?.is_none());
 
     let unavailable_vault = OsKeyringVault::with_backend(
@@ -188,6 +259,10 @@ fn load_missing_returns_none_and_unavailable_propagates_error() -> Result<()> {
         DEFAULT_MAX_CHUNK_BYTES,
         Arc::new(MockKeyringBackend::unavailable()),
     );
+    assert!(matches!(
+        unavailable_vault.check_availability(),
+        Err(CoreError::KeyringUnavailable { .. })
+    ));
     let err = unavailable_vault.load(Uuid::new_v4());
     assert!(matches!(err, Err(CoreError::KeyringUnavailable { .. })));
     Ok(())
@@ -209,9 +284,20 @@ fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
         },
     )?;
 
+    let meta_bytes = backend
+        .get_raw_key(
+            KEYRING_SERVICE_NAME,
+            &SecretField::Access.meta_key(record_id),
+        )
+        .ok_or_else(|| CoreError::Vault {
+            detail: "expected access meta key".to_owned(),
+        })?;
+    let meta = parse_chunk_meta(&meta_bytes, SecretField::Access)?;
+    assert!(matches!(meta, ChunkMeta::V2 { .. }));
+
     backend.remove_raw_key(
         KEYRING_SERVICE_NAME,
-        &SecretField::Access.chunk_key(record_id, 1),
+        &meta.chunk_key(record_id, SecretField::Access, 1),
     );
 
     let err = vault.load(record_id);
@@ -226,6 +312,157 @@ fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
             });
         }
     }
+    Ok(())
+}
+
+#[test]
+fn v2_chunk_write_failure_rolls_back_new_chunks_and_preserves_old_secrets() -> Result<()> {
+    let backend = Arc::new(MockKeyringBackend::new(2560));
+    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let record_id = Uuid::new_v4();
+
+    let old_secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("OLD_ACCESS_TOKEN_1234567890_ABCDEF")),
+        refresh_token: Some(SecretToken::new("OLD_REFRESH_TOKEN_1234567890")),
+        client_token: None,
+    };
+    vault.store(record_id, &old_secrets)?;
+    let stable_count = backend.entry_count();
+
+    // 模拟写入新分代 access_token 第 2 个分片时失败
+    backend.fail_next_set_containing(":access_token:gen:", 1);
+    let new_secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("NEW_ACCESS_TOKEN_9999999999_ZYXWVU")),
+        refresh_token: Some(SecretToken::new("NEW_REFRESH_TOKEN_9999999999")),
+        client_token: None,
+    };
+    let err = vault.store(record_id, &new_secrets);
+    assert!(matches!(err, Err(CoreError::Vault { .. })));
+
+    // 临时新分代分片已被清理，旧凭据完整无损
+    assert_eq!(backend.entry_count(), stable_count);
+    let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected preserved old secrets".to_owned(),
+    })?;
+    assert_eq!(
+        loaded.access_token.as_ref().map(SecretToken::expose_secret),
+        Some("OLD_ACCESS_TOKEN_1234567890_ABCDEF")
+    );
+    assert_eq!(
+        loaded
+            .refresh_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some("OLD_REFRESH_TOKEN_1234567890")
+    );
+    Ok(())
+}
+
+#[test]
+fn v2_meta_commit_failure_rolls_back_previous_meta_and_new_chunks() -> Result<()> {
+    let backend = Arc::new(MockKeyringBackend::new(2560));
+    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let record_id = Uuid::new_v4();
+
+    let old_secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("OLD_ACCESS_META_TEST_1234567890")),
+        refresh_token: Some(SecretToken::new("OLD_REFRESH_META_TEST_1234567890")),
+        client_token: None,
+    };
+    vault.store(record_id, &old_secrets)?;
+    let stable_count = backend.entry_count();
+
+    // 第 1 个字段 meta 已切换后，第 2 个字段 refresh_token:meta 写入失败
+    backend.fail_next_set_containing(":refresh_token:meta", 0);
+    let new_secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("NEW_ACCESS_META_TEST_0987654321")),
+        refresh_token: Some(SecretToken::new("NEW_REFRESH_META_TEST_0987654321")),
+        client_token: Some(SecretToken::new("NEW_CLIENT_META_TEST")),
+    };
+    let err = vault.store(record_id, &new_secrets);
+    assert!(matches!(err, Err(CoreError::Vault { .. })));
+
+    // 第 1 个字段 meta 已回滚为旧值，全部新分代 chunk 已被清理
+    assert_eq!(backend.entry_count(), stable_count);
+    let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected rolled back secrets".to_owned(),
+    })?;
+    assert_eq!(
+        loaded.access_token.as_ref().map(SecretToken::expose_secret),
+        Some("OLD_ACCESS_META_TEST_1234567890")
+    );
+    assert_eq!(
+        loaded
+            .refresh_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some("OLD_REFRESH_META_TEST_1234567890")
+    );
+    assert!(loaded.client_token.is_none());
+
+    // 全新记录在提交第 2 个字段失败时，第 1 个字段新建的 meta 也会被删除
+    let fresh_id = Uuid::new_v4();
+    backend.fail_next_set_containing(":refresh_token:meta", 0);
+    let err2 = vault.store(fresh_id, &new_secrets);
+    assert!(matches!(err2, Err(CoreError::Vault { .. })));
+    assert_eq!(backend.entry_count(), stable_count);
+    assert!(vault.load(fresh_id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn legacy_v1_metadata_is_readable_and_upgraded_to_v2_on_store() -> Result<()> {
+    let backend = Arc::new(MockKeyringBackend::new(2560));
+    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let record_id = Uuid::new_v4();
+
+    let v1_meta_key = SecretField::Access.meta_key(record_id);
+    let v1_chunk0 = SecretField::Access.v1_chunk_key(record_id, 0);
+    let v1_chunk1 = SecretField::Access.v1_chunk_key(record_id, 1);
+
+    backend.insert_raw_key(KEYRING_SERVICE_NAME, &v1_meta_key, b"v1:2");
+    backend.insert_raw_key(KEYRING_SERVICE_NAME, &v1_chunk0, b"LEGACY_V1_PART1_");
+    backend.insert_raw_key(KEYRING_SERVICE_NAME, &v1_chunk1, b"LEGACY_V1_PART2");
+
+    let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected legacy v1 secret".to_owned(),
+    })?;
+    assert_eq!(
+        loaded.access_token.as_ref().map(SecretToken::expose_secret),
+        Some("LEGACY_V1_PART1_LEGACY_V1_PART2")
+    );
+
+    // 再次写入后应自动升级为 v2 并清理旧 v1 分片
+    vault.store(
+        record_id,
+        &StoredSecrets {
+            access_token: Some(SecretToken::new("UPGRADED_V2")),
+            refresh_token: None,
+            client_token: None,
+        },
+    )?;
+
+    let new_meta_bytes = backend
+        .get_raw_key(KEYRING_SERVICE_NAME, &v1_meta_key)
+        .ok_or_else(|| CoreError::Vault {
+            detail: "expected upgraded meta key".to_owned(),
+        })?;
+    let new_meta = parse_chunk_meta(&new_meta_bytes, SecretField::Access)?;
+    assert!(matches!(new_meta, ChunkMeta::V2 { count: 1, .. }));
+    assert!(!backend.contains_raw_key(KEYRING_SERVICE_NAME, &v1_chunk0));
+    assert!(!backend.contains_raw_key(KEYRING_SERVICE_NAME, &v1_chunk1));
+    assert_eq!(backend.entry_count(), 2);
+
+    let reloaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        detail: "expected upgraded v2 secret".to_owned(),
+    })?;
+    assert_eq!(
+        reloaded
+            .access_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some("UPGRADED_V2")
+    );
     Ok(())
 }
 

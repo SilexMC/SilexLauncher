@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 
+use crate::config::validate_safe_id;
 use crate::error::{CoreError, Result};
 
 /// 方案 A 统一存储根布局（`<silex_root>/{shared,resources,instances}`）。
@@ -77,6 +78,12 @@ impl StorageLayout {
     /// 返回指定稳定 ID 对应的独立实例目录（`<silex_root>/instances/<instance_id>`）。
     pub fn instance_dir(&self, instance_id: &str) -> PathBuf {
         self.instances_dir().join(instance_id)
+    }
+
+    /// 校验 `instance_id` 为安全单段标识符后返回独立实例目录。
+    pub fn try_instance_dir(&self, instance_id: &str) -> Result<PathBuf> {
+        validate_safe_id("instance_id", instance_id)?;
+        Ok(self.instances_dir().join(instance_id))
     }
 }
 
@@ -174,6 +181,11 @@ impl LauncherPaths {
     /// 返回指定稳定 ID 的独立实例目录（`<data_dir>/instances/<instance_id>`）。
     pub fn instance_dir(&self, instance_id: &str) -> PathBuf {
         self.storage_layout().instance_dir(instance_id)
+    }
+
+    /// 校验 `instance_id` 为安全单段标识符后返回独立实例目录。
+    pub fn try_instance_dir(&self, instance_id: &str) -> Result<PathBuf> {
+        self.storage_layout().try_instance_dir(instance_id)
     }
 
     /// 返回配置文件路径（`<config_dir>/config.toml`）。

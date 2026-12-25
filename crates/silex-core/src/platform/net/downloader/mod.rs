@@ -4,7 +4,8 @@ mod attempt;
 pub mod progress;
 pub mod types;
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
@@ -119,6 +120,7 @@ impl Downloader {
 
     /// 并发下载一批文件，按 `max_concurrency` 限流并按输入顺序返回结果。
     ///
+    /// 对规范化后指向同一目标路径的任务自动去重并校验摘要/大小兼容性；
     /// 任意单任务失败或外部取消时，会立即取消其余在途任务并等待它们清理 `.part` 临时文件。
     pub async fn download_batch(
         &self,
@@ -134,11 +136,15 @@ impl Downloader {
         }
 
         let total = tasks.len();
+        let DeduplicatedBatch {
+            tasks: unique_tasks,
+            groups: unique_groups,
+        } = deduplicate_tasks(tasks)?;
         let semaphore = Arc::new(Semaphore::new(self.config.max_concurrency));
         let batch_cancel = cancel.child_token();
         let mut join_set = JoinSet::new();
 
-        for (index, task) in tasks.into_iter().enumerate() {
+        for (unique_idx, task) in unique_tasks.into_iter().enumerate() {
             let downloader = self.clone();
             let permit_pool = Arc::clone(&semaphore);
             let task_cancel = batch_cancel.clone();
@@ -155,7 +161,7 @@ impl Downloader {
                 let outcome = downloader
                     .download_file(&task, task_cancel, task_progress)
                     .await?;
-                Ok::<(usize, DownloadOutcome), CoreError>((index, outcome))
+                Ok::<(usize, DownloadOutcome), CoreError>((unique_idx, outcome))
             });
         }
 
@@ -164,9 +170,18 @@ impl Downloader {
 
         while let Some(joined) = join_set.join_next().await {
             match joined {
-                Ok(Ok((index, outcome))) => {
-                    if let Some(slot) = results.get_mut(index) {
-                        *slot = Some(outcome);
+                Ok(Ok((unique_idx, outcome))) => {
+                    if let Some(group) = unique_groups.get(unique_idx) {
+                        for (orig_idx, orig_dest) in group {
+                            if let Some(slot) = results.get_mut(*orig_idx) {
+                                *slot = Some(DownloadOutcome {
+                                    destination: orig_dest.clone(),
+                                    bytes: outcome.bytes,
+                                    skipped: outcome.skipped,
+                                    source_url: outcome.source_url.clone(),
+                                });
+                            }
+                        }
                     }
                 }
                 Ok(Err(err)) => {
@@ -192,5 +207,79 @@ impl Downloader {
             return Err(err);
         }
         Ok(results.into_iter().flatten().collect())
+    }
+}
+
+/// 批量下载去重结果：唯一任务列表与其对应的原始下标及目标路径分组。
+struct DeduplicatedBatch {
+    tasks: Vec<DownloadTask>,
+    groups: Vec<Vec<(usize, PathBuf)>>,
+}
+
+/// 按规范化目标路径对批量下载任务去重，并校验重复项的大小与摘要是否兼容。
+fn deduplicate_tasks(tasks: Vec<DownloadTask>) -> Result<DeduplicatedBatch> {
+    let mut key_to_idx: HashMap<String, usize> = HashMap::new();
+    let mut unique_tasks: Vec<DownloadTask> = Vec::new();
+    let mut unique_groups: Vec<Vec<(usize, PathBuf)>> = Vec::new();
+
+    for (orig_idx, task) in tasks.into_iter().enumerate() {
+        let key = normalize_destination_key(&task.destination);
+        let orig_dest = task.destination.clone();
+
+        if let Some(&existing_idx) = key_to_idx.get(&key) {
+            let existing = &mut unique_tasks[existing_idx];
+            if let (Some(left), Some(right)) = (existing.expected_size, task.expected_size)
+                && left != right
+            {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!(
+                        "conflicting expected_size for duplicate destination '{}': {left} != {right}",
+                        orig_dest.display()
+                    ),
+                });
+            }
+            if existing.expected_size.is_none() {
+                existing.expected_size = task.expected_size;
+            }
+
+            if let (Some(left), Some(right)) = (&existing.expected_hash, &task.expected_hash)
+                && (left.algorithm != right.algorithm || !left.matches(&right.hex))
+            {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!(
+                        "conflicting expected_hash for duplicate destination '{}'",
+                        orig_dest.display()
+                    ),
+                });
+            }
+            if existing.expected_hash.is_none() {
+                existing.expected_hash = task.expected_hash;
+            }
+
+            unique_groups[existing_idx].push((orig_idx, orig_dest));
+        } else {
+            let new_idx = unique_tasks.len();
+            key_to_idx.insert(key, new_idx);
+            unique_tasks.push(task);
+            unique_groups.push(vec![(orig_idx, orig_dest)]);
+        }
+    }
+
+    Ok(DeduplicatedBatch {
+        tasks: unique_tasks,
+        groups: unique_groups,
+    })
+}
+
+/// 生成用于去重的规范化目标路径键（Windows 下统一分隔符并忽略大小写）。
+fn normalize_destination_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        raw.replace('/', "\\").to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        raw.into_owned()
     }
 }
