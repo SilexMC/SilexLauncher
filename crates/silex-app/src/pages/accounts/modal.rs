@@ -176,13 +176,38 @@ impl AddAccountModal {
                 }));
         }
 
+        let field = |label: String, input: Input| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(5.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens.text_secondary)
+                        .child(label),
+                )
+                .child(input)
+        };
+
         div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
-            .child(Input::new(&self.ygg_server))
-            .child(Input::new(&self.ygg_user))
-            .child(Input::new(&self.ygg_pass).mask_toggle())
+            .gap(px(12.0))
+            .pt(px(2.0))
+            .child(field(
+                t!("accounts.yggdrasil_server").to_string(),
+                Input::new(&self.ygg_server),
+            ))
+            .child(field(
+                t!("accounts.yggdrasil_user").to_string(),
+                Input::new(&self.ygg_user),
+            ))
+            .child(field(
+                t!("accounts.yggdrasil_pass").to_string(),
+                Input::new(&self.ygg_pass).mask_toggle(),
+            ))
     }
 
     fn render_offline_tab(&self) -> impl IntoElement {
