@@ -1,7 +1,7 @@
 //! Minecraft 单版本元数据（`<version>.json`）强类型模型与镜像拉取。
 //!
 //! 完整兼容老版 `minecraftArguments`（如 1.8.9）与新版 `arguments.{jvm,game}`（如 1.21.4），
-//! 并为 v0.2 Mod Loader 继承字段 `inheritsFrom` 预留反序列化支持。
+//! 并支持 `inheritsFrom` 与 `jar` 字段供 Mod Loader 继承链解析。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,14 +22,17 @@ pub const DEFAULT_LEGACY_JAVA_MAJOR_VERSION: u32 = 8;
 pub struct VersionMetadata {
     /// 版本唯一 ID（如 `1.21.4`、`1.8.9`）。
     pub id: String,
-    /// 继承的父版本 ID（预留给 v0.2 Fabric / NeoForge / Forge 等 Mod Loader）。
+    /// 继承的父版本 ID（供 Fabric / NeoForge / Forge / OptiFine 等 Mod Loader 继承）。
     #[serde(rename = "inheritsFrom", default)]
     pub inherits_from: Option<String>,
+    /// 实际客户端本体 JAR 所属的版本 ID（未指定时回退为 `id`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jar: Option<String>,
     /// 版本类型（如 `release` / `snapshot`）。
     #[serde(rename = "type", default)]
     pub version_type: Option<VersionType>,
-    /// 游戏主入口类名（如 `net.minecraft.client.main.Main`）。
-    #[serde(rename = "mainClass")]
+    /// 游戏主入口类名（子版本可省略以继承父版本）。
+    #[serde(rename = "mainClass", default)]
     pub main_class: String,
     /// 老版（1.12.2 及以前）空格分隔的游戏参数模板字符串。
     #[serde(rename = "minecraftArguments", default)]
@@ -78,6 +81,14 @@ impl VersionMetadata {
             source,
         })?;
         Self::from_json_str(&raw)
+    }
+
+    /// 返回实际应加载的客户端本体 JAR 所属版本 ID（优先返回非空 `jar`，否则回退为 `id`）。
+    pub fn effective_jar_id(&self) -> &str {
+        self.jar
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or(&self.id)
     }
 
     /// 返回当前版本要求的最低 Java 主版本号（缺失 `javaVersion` 时默认返回 8）。

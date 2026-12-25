@@ -69,9 +69,9 @@ pub(super) fn build_classpath(
     for lib in resolved.iter().filter(|l| l.kind == LibraryKind::Classpath) {
         push_unique(&lib.local_path);
     }
-    let id = &options.version.id;
-    let client_jar = options.mc_root.join("versions").join(id);
-    push_unique(&client_jar.join(format!("{id}.jar")));
+    let jar_id = options.version.effective_jar_id();
+    let client_jar = options.mc_root.join("versions").join(jar_id);
+    push_unique(&client_jar.join(format!("{jar_id}.jar")));
     Ok(entries.join(sep))
 }
 

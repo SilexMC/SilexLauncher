@@ -177,7 +177,13 @@ impl LaunchCommand {
 /// 根据 [`LaunchOptions`] 校验前置条件并构建完整的 [`LaunchCommand`]。
 pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
     let (ver, inst, auth) = (&options.version, &options.instance, &options.auth);
+    if ver.inherits_from.is_some() {
+        return Err(CoreError::InvalidMetadata {
+            detail: "unresolved version inheritance: resolve inheritsFrom before building launch command".to_owned(),
+        });
+    }
     validate_version_id(&ver.id)?;
+    validate_version_id(ver.effective_jar_id())?;
     options
         .java
         .ensure_compatible_with(ver.required_java_major_version())?;

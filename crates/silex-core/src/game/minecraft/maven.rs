@@ -95,6 +95,14 @@ impl MavenCoordinate {
         )
     }
 
+    /// 返回用于版本继承覆盖与去重的 Maven 键（`group:artifact[:classifier]`）。
+    pub fn override_key(&self) -> String {
+        match &self.classifier {
+            Some(cls) => format!("{}:{}:{cls}", self.group, self.artifact),
+            None => format!("{}:{}", self.group, self.artifact),
+        }
+    }
+
     /// 判断当前坐标的 `classifier` 是否属于新版独立 natives 库（如 `natives-windows`）。
     pub fn is_native_classifier(&self) -> bool {
         self.classifier

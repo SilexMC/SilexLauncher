@@ -32,6 +32,8 @@ pub use natives::{
 pub use rules::{OsArch, OsName, Rule, RuleAction, RuleContext, RuleOs, evaluate_rules};
 pub use version::{
     ArgumentEntry, ArgumentValue, AssetIndexInfo, DEFAULT_LEGACY_JAVA_MAJOR_VERSION,
-    DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract, VersionArguments,
-    VersionDownloads, VersionMetadata, fetch_version_metadata,
+    DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract,
+    MAX_INHERITANCE_DEPTH, VersionArguments, VersionDownloads, VersionMetadata,
+    fetch_version_metadata, merge_version_metadata, resolve_version_metadata,
+    resolve_version_with_loader,
 };

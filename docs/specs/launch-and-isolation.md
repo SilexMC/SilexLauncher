@@ -35,6 +35,13 @@
 2. **跨平台动态库过滤**：仅提取合法的本地动态库文件（Windows `.dll`、Linux `.so` / `.so.<ver>`、macOS `.dylib` / `.jnilib`），自动忽略 `META-INF` 及无关文件。
 3. **清理与复用控制**：支持 `clean_before_extract` 开关——启用时在解压前清空目标 natives 目录以防止历史残留冲突，关闭时允许直接复用已解压的有效文件。
 
+## 版本 `inheritsFrom` 继承链与 Classpath 解析
+
+1. **拍平前置约束**：Fabric / NeoForge / Forge / OptiFine 等子版本 JSON 通过 `inheritsFrom` 继承基础原版元数据。调用 `build_launch_command` 前必须先经 `resolve_version_metadata` 或 `resolve_version_with_loader` 拍平继承链；未拍平（`inherits_from.is_some()`）时直接返回 `CoreError::InvalidMetadata`。
+2. **安全防线**：继承链解析强制拦截自引用/环路、超深链（上限 `MAX_INHERITANCE_DEPTH = 8`）与任意非法父版本 ID（拒绝空、`.`、`..`、`/`、`\`、`:`、`\0`）。
+3. **合并规则**：`mainClass`、`version_type`、`assetIndex`、`assets`、`javaVersion`、`downloads` 子非空覆盖父；`arguments.{jvm,game}` 父前子后拼接（若仅含老版 `minecraftArguments` 则子覆盖父）；`libraries` 子库置前并按 Maven `group:artifact[:classifier]` 覆盖父库（无条件子库覆盖全部同键父库，带 `rules` 子库仅覆盖同键且 `rules` 相同的父库，避免误删其他平台库）。
+4. **共享本体 JAR 引用**：`effective_jar_id()` 优先返回非空 `jar` 字段（合并后默认回退父版本 ID），Classpath 主 JAR 指向 `shared/versions/<jar_id>/<jar_id>.jar`，而 `--version`（`${version_name}`）保持子版本 `id`。
+
 ## `authlib-injector` 自动注入
 
 使用 Yggdrasil 账号启动时，启动器自动：
