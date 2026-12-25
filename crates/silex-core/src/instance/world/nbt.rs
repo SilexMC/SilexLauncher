@@ -7,12 +7,13 @@
 //! - 标准 UTF-8 与 Java Modified UTF-8（`0xC0 0x80`、CESU-8 代理对）安全解码。
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
 use flate2::read::GzDecoder;
 
+use super::utf8::decode_modified_utf8;
 use crate::error::{CoreError, Result};
 
 /// `level.dat` 解压或原始字节最大允许大小（16 MiB）。
@@ -103,12 +104,35 @@ impl NbtTag {
     }
 }
 
-/// 从本地文件读取并解析 GZip 压缩或未压缩的根 `TAG_Compound`。
+/// 从本地文件读取并解析 GZip 压缩或未压缩的根 `TAG_Compound`（带预检与流式上限防 OOM）。
 pub fn read_nbt_file(path: &Path) -> Result<NbtCompound> {
-    let raw = fs::read(path).map_err(|source| CoreError::Io {
+    let file = File::open(path).map_err(|source| CoreError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    let meta = file.metadata().map_err(|source| CoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if meta.len() > MAX_LEVEL_DAT_BYTES {
+        return Err(invalid_nbt(format!(
+            "nbt file {} exceeds limit of {MAX_LEVEL_DAT_BYTES} bytes",
+            path.display()
+        )));
+    }
+    let mut raw = Vec::new();
+    file.take(MAX_LEVEL_DAT_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|source| CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    if raw.len() as u64 > MAX_LEVEL_DAT_BYTES {
+        return Err(invalid_nbt(format!(
+            "nbt file {} exceeds limit of {MAX_LEVEL_DAT_BYTES} bytes",
+            path.display()
+        )));
+    }
     parse_nbt_gzip_or_raw(&raw)
 }
 
@@ -342,57 +366,6 @@ fn min_tag_payload_size(tag_id: u8) -> Result<usize> {
         10 => Ok(1),
         other => Err(invalid_nbt(format!("unknown list element tag id: {other}"))),
     }
-}
-
-/// 解码标准 UTF-8 或 Java Modified UTF-8（兼容 `0xC0 0x80` 空字符与 CESU-8 代理对）。
-fn decode_modified_utf8(bytes: &[u8]) -> String {
-    if let Ok(valid) = std::str::from_utf8(bytes) {
-        return valid.to_owned();
-    }
-
-    let mut out = String::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let b0 = bytes[i];
-        if b0 < 0x80 {
-            out.push(b0 as char);
-            i += 1;
-        } else if (b0 & 0xE0) == 0xC0 && i + 1 < bytes.len() && (bytes[i + 1] & 0xC0) == 0x80 {
-            let cp = u32::from(b0 & 0x1F) << 6 | u32::from(bytes[i + 1] & 0x3F);
-            out.push(char::from_u32(cp).unwrap_or(char::REPLACEMENT_CHARACTER));
-            i += 2;
-        } else if (b0 & 0xF0) == 0xE0
-            && i + 2 < bytes.len()
-            && (bytes[i + 1] & 0xC0) == 0x80
-            && (bytes[i + 2] & 0xC0) == 0x80
-        {
-            let cp = (u32::from(b0 & 0x0F) << 12)
-                | (u32::from(bytes[i + 1] & 0x3F) << 6)
-                | u32::from(bytes[i + 2] & 0x3F);
-            if (0xD800..=0xDBFF).contains(&cp)
-                && i + 5 < bytes.len()
-                && (bytes[i + 3] & 0xF0) == 0xE0
-                && (bytes[i + 4] & 0xC0) == 0x80
-                && (bytes[i + 5] & 0xC0) == 0x80
-            {
-                let low = (u32::from(bytes[i + 3] & 0x0F) << 12)
-                    | (u32::from(bytes[i + 4] & 0x3F) << 6)
-                    | u32::from(bytes[i + 5] & 0x3F);
-                if (0xDC00..=0xDFFF).contains(&low) {
-                    let combined = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-                    out.push(char::from_u32(combined).unwrap_or(char::REPLACEMENT_CHARACTER));
-                    i += 6;
-                    continue;
-                }
-            }
-            out.push(char::from_u32(cp).unwrap_or(char::REPLACEMENT_CHARACTER));
-            i += 3;
-        } else {
-            out.push(char::REPLACEMENT_CHARACTER);
-            i += 1;
-        }
-    }
-    out
 }
 
 fn invalid_nbt(detail: impl Into<String>) -> CoreError {

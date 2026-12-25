@@ -29,10 +29,10 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/platform/net/{mod,client,mirror,hash}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、`MirrorProvider` 域级镜像路由、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
 | `src/platform/java/{mod,model,version,detect,windows,unix}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows 注册表/常见路径与 Unix 目录扫描探测实现 |
 | `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` 分键分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
-| `src/game/minecraft/{mod,manifest,rules,maven,libraries,assets,natives}.rs` + `version/{mod,model,inherit}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
-| `src/game/loader/{mod,exec,fabric,service}.rs` + `processor/{mod,profile}.rs` + `neoforge/{mod,types}.rs` + `forge/{mod,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge（1.20.1 过渡版与 1.20.2+ 现代版）/ Forge（现代 Processor 与经典 1.12.2 `versionInfo`）/ OptiFine（独立补丁与 Forge 共存）、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
-| `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
-| `src/instance/{mod,model,manifest,manager,scanner}.rs` | 方案 A 独立实例清单（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写与单实例覆写配置 |
+| `src/game/minecraft/{mod,manifest,rules,maven,libraries,assets,natives}.rs` + `version/{mod,model,inherit,quick_play}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`version_supports_quick_play` 兼容性判定、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
+| `src/game/loader/{mod,exec,fabric,service}.rs` + `processor/{mod,profile}.rs` + `neoforge/{mod,steps,types}.rs` + `forge/{mod,steps,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge（1.20.1 过渡版与 1.20.2+ 现代版）/ Forge（现代 Processor 与经典 1.12.2 `versionInfo`）/ OptiFine（独立补丁与 Forge 共存）、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
+| `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎与 1.20+ QuickPlay 单人快捷启动（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
+| `src/instance/{mod,model,manifest,manager,scanner}.rs` + `world/{mod,model,nbt,utf8}.rs` | 方案 A 独立实例清单（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写、单实例覆写配置，以及单人存档 GZip/原始 NBT 安全解析（含 Modified UTF-8 解码）与扫描摘要 |
 | `tests/{auth,config,instance,java,launch,loader,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
 
 ### `crates/silex-content`（内容生态引擎）
@@ -44,7 +44,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
 | `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
 | `src/store/manager/{mod,sync,transfer,types}.rs` | `ResourceManager`：实例资源扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
-| `src/modrinth/{mod,model}.rs` + `client/{mod,http}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
+| `src/modrinth/{mod,client/}` + `model/{mod,project,search,version}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
 | `src/modpack/{mod,model,extract,loader,mrpack,export}.rs` | `.mrpack` 整合包格式解析、防 Zip Slip / Zip Bomb 安全解压、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、以及命中 Modrinth 自动瘦身导出 |
 | `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/modrinth/` | 外置集成测试套件（覆盖 CAS 去重、硬链接、6 类元数据、SQLite 并发 WAL、自动纳管、秒复制、外部导入、Modrinth 客户端/依赖/CoW 更新、`.mrpack` 往返闭环与路径安全） |
 

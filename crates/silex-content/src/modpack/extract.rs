@@ -1,7 +1,7 @@
 //! `.mrpack` 清单读取与防 Zip Slip / Zip Bomb 安全解压工具。
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 
 use zip::ZipArchive;
@@ -203,7 +203,6 @@ fn copy_bounded<R: Read>(
         path: dest_path.to_path_buf(),
         source,
     })?;
-    let _ = io::sink();
     Ok(written)
 }
 

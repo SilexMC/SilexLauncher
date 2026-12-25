@@ -107,161 +107,207 @@ pub(crate) async fn run(action: LoaderAction) -> silex_content::Result<()> {
             kind,
             mc_version,
             limit,
-        } => {
-            let list = service
-                .list_versions(kind.into(), &mc_version, CancellationToken::new())
-                .await?;
-            println!(
-                "共查询到 {} 个 {:?} ({}) 版本，展示前 {} 条：",
-                list.len(),
-                LoaderKind::from(kind),
-                mc_version,
-                limit
-            );
-            for item in list.into_iter().take(limit) {
-                let tag = if item.recommended {
-                    "推荐"
-                } else if item.is_prerelease {
-                    "测试"
-                } else {
-                    "常规"
-                };
-                println!(
-                    "  {:<22} [{}] {}",
-                    item.version,
-                    tag,
-                    item.detail.unwrap_or_default()
-                );
-            }
-            Ok(())
-        }
-        LoaderAction::Install {
-            kind,
-            mc_version,
-            loader_version,
-            root,
-            instance,
-            java,
-            version_id,
-            branch,
-            forge_mod,
-            optifine_type,
-        } => {
-            let layout = root
-                .map(StorageLayout::new)
-                .unwrap_or_else(|| config.storage_layout());
-            let rule_ctx = RuleContext::current();
-            let binding = instance
-                .as_deref()
-                .map(|id| InstanceBinding::new(layout.clone(), id));
+        } => run_list(&service, kind, &mc_version, limit).await,
+        install @ LoaderAction::Install { .. } => run_install(&service, &config, install).await,
+    }
+}
 
-            let request = match kind {
-                CliLoaderKind::Fabric => {
-                    let mut opts = FabricInstallOptions::for_storage(&layout, rule_ctx);
-                    if let Some(id) = version_id {
-                        opts = opts.with_custom_version_id(id);
-                    }
-                    if let Some(b) = binding {
-                        opts = opts.with_instance_binding(b);
-                    }
-                    LoaderInstallRequest::Fabric {
-                        mc_version,
-                        loader_version,
-                        options: opts,
-                    }
-                }
-                CliLoaderKind::Neoforge => {
-                    let java_exe = resolve_java_for_mc(java, &layout, &mc_version)?;
-                    let mut opts = NeoForgeInstallOptions::for_storage(&layout, java_exe, rule_ctx);
-                    if let Some(id) = version_id {
-                        opts = opts.with_custom_version_id(id);
-                    }
-                    if let Some(b) = binding {
-                        opts = opts.with_instance_binding(b);
-                    }
-                    LoaderInstallRequest::NeoForge {
-                        mc_version,
-                        loader_version,
-                        options: opts,
-                    }
-                }
-                CliLoaderKind::Forge => {
-                    let java_exe = resolve_java_for_mc(java, &layout, &mc_version)?;
-                    let mut opts = ForgeInstallOptions::for_storage(&layout, java_exe, rule_ctx);
-                    if let Some(id) = version_id {
-                        opts = opts.with_custom_version_id(id);
-                    }
-                    if let Some(br) = branch {
-                        opts = opts.with_branch(br);
-                    }
-                    if let Some(b) = binding {
-                        opts = opts.with_instance_binding(b);
-                    }
-                    LoaderInstallRequest::Forge {
-                        mc_version,
-                        loader_version,
-                        options: opts,
-                    }
-                }
-                CliLoaderKind::Optifine => {
-                    let (of_type, patch) = match optifine_type {
-                        Some(t) => (t, loader_version),
-                        None => LoaderService::parse_optifine_version(&loader_version)?,
-                    };
-                    let mode = if forge_mod {
-                        let inst_id = instance.as_deref().ok_or_else(|| {
-                            silex_core::CoreError::InvalidConfig {
-                                detail: "--forge-mod requires --instance <id>".to_owned(),
-                            }
+async fn run_list(
+    service: &LoaderService,
+    kind: CliLoaderKind,
+    mc_version: &str,
+    limit: usize,
+) -> silex_content::Result<()> {
+    let list = service
+        .list_versions(kind.into(), mc_version, CancellationToken::new())
+        .await?;
+    println!(
+        "共查询到 {} 个 {:?} ({}) 版本，展示前 {} 条：",
+        list.len(),
+        LoaderKind::from(kind),
+        mc_version,
+        limit
+    );
+    for item in list.into_iter().take(limit) {
+        let tag = if item.recommended {
+            "推荐"
+        } else if item.is_prerelease {
+            "测试"
+        } else {
+            "常规"
+        };
+        println!(
+            "  {:<22} [{}] {}",
+            item.version,
+            tag,
+            item.detail.unwrap_or_default()
+        );
+    }
+    Ok(())
+}
+
+async fn run_install(
+    service: &LoaderService,
+    config: &AppConfig,
+    action: LoaderAction,
+) -> silex_content::Result<()> {
+    let LoaderAction::Install {
+        kind,
+        mc_version,
+        loader_version,
+        root,
+        instance,
+        java,
+        version_id,
+        branch,
+        forge_mod,
+        optifine_type,
+    } = action
+    else {
+        return Ok(());
+    };
+    let layout = root
+        .map(StorageLayout::new)
+        .unwrap_or_else(|| config.storage_layout());
+    let ctx = InstallRequestArgs {
+        layout: &layout,
+        instance: instance.as_deref(),
+        java,
+        version_id,
+        branch,
+        forge_mod,
+        optifine_type,
+    };
+    let request = build_install_request(kind, mc_version, loader_version, ctx)?;
+    let outcome = service.install(request, CancellationToken::new()).await?;
+    println!(
+        "安装完成: {:?} {} (MC {})",
+        outcome.kind, outcome.loader_version, outcome.mc_version
+    );
+    if let Some(vid) = &outcome.version_id {
+        println!("版本 ID: {vid}");
+    }
+    if let Some(json_path) = &outcome.version_json_path {
+        println!("版本元数据: {}", json_path.display());
+    }
+    if let Some(mod_path) = &outcome.mod_jar_path {
+        println!("Mod JAR: {}", mod_path.display());
+        if let Some(inst_id) = instance.as_deref() {
+            let sync_report = ResourceManager::open(layout)?.sync_instance(inst_id)?;
+            println!(
+                "已纳管至全局资源库并硬链接: 新纳管 {} | 去重 {}",
+                sync_report.ingested_new, sync_report.deduplicated
+            );
+        }
+    }
+    Ok(())
+}
+
+struct InstallRequestArgs<'a> {
+    layout: &'a StorageLayout,
+    instance: Option<&'a str>,
+    java: Option<PathBuf>,
+    version_id: Option<String>,
+    branch: Option<String>,
+    forge_mod: bool,
+    optifine_type: Option<String>,
+}
+
+fn build_install_request(
+    kind: CliLoaderKind,
+    mc_version: String,
+    loader_version: String,
+    args: InstallRequestArgs<'_>,
+) -> silex_core::Result<LoaderInstallRequest> {
+    let rule_ctx = RuleContext::current();
+    let binding = args
+        .instance
+        .map(|id| InstanceBinding::new(args.layout.clone(), id));
+
+    match kind {
+        CliLoaderKind::Fabric => {
+            let mut opts = FabricInstallOptions::for_storage(args.layout, rule_ctx);
+            if let Some(id) = args.version_id {
+                opts = opts.with_custom_version_id(id);
+            }
+            if let Some(b) = binding {
+                opts = opts.with_instance_binding(b);
+            }
+            Ok(LoaderInstallRequest::Fabric {
+                mc_version,
+                loader_version,
+                options: opts,
+            })
+        }
+        CliLoaderKind::Neoforge => {
+            let java_exe = resolve_java_for_mc(args.java, args.layout, &mc_version)?;
+            let mut opts = NeoForgeInstallOptions::for_storage(args.layout, java_exe, rule_ctx);
+            if let Some(id) = args.version_id {
+                opts = opts.with_custom_version_id(id);
+            }
+            if let Some(b) = binding {
+                opts = opts.with_instance_binding(b);
+            }
+            Ok(LoaderInstallRequest::NeoForge {
+                mc_version,
+                loader_version,
+                options: opts,
+            })
+        }
+        CliLoaderKind::Forge => {
+            let java_exe = resolve_java_for_mc(args.java, args.layout, &mc_version)?;
+            let mut opts = ForgeInstallOptions::for_storage(args.layout, java_exe, rule_ctx);
+            if let Some(id) = args.version_id {
+                opts = opts.with_custom_version_id(id);
+            }
+            if let Some(br) = args.branch {
+                opts = opts.with_branch(br);
+            }
+            if let Some(b) = binding {
+                opts = opts.with_instance_binding(b);
+            }
+            Ok(LoaderInstallRequest::Forge {
+                mc_version,
+                loader_version,
+                options: opts,
+            })
+        }
+        CliLoaderKind::Optifine => {
+            let (of_type, patch) = match args.optifine_type {
+                Some(t) => (t, loader_version),
+                None => LoaderService::parse_optifine_version(&loader_version)?,
+            };
+            let mode = if args.forge_mod {
+                let inst_id =
+                    args.instance
+                        .ok_or_else(|| silex_core::CoreError::InvalidConfig {
+                            detail: "--forge-mod requires --instance <id>".to_owned(),
                         })?;
-                        let inst = InstanceManager::new(layout.clone()).get(inst_id)?;
-                        OptiFineInstallMode::ForgeMod {
-                            mods_dir: inst.mods_dir(),
-                        }
-                    } else {
-                        let java_exe = resolve_java_for_mc(java, &layout, &mc_version)?;
-                        OptiFineInstallMode::Standalone {
-                            java_executable: java_exe,
-                        }
-                    };
-                    let mut opts = OptiFineInstallOptions::for_storage(&layout, mode, rule_ctx);
-                    if let Some(id) = version_id {
-                        opts = opts.with_custom_version_id(id);
-                    }
-                    if !forge_mod && let Some(b) = binding {
-                        opts = opts.with_instance_binding(b);
-                    }
-                    LoaderInstallRequest::OptiFine {
-                        mc_version,
-                        optifine_type: of_type,
-                        patch,
-                        options: opts,
-                    }
+                let inst = InstanceManager::new(args.layout.clone()).get(inst_id)?;
+                OptiFineInstallMode::ForgeMod {
+                    mods_dir: inst.mods_dir(),
+                }
+            } else {
+                let java_exe = resolve_java_for_mc(args.java, args.layout, &mc_version)?;
+                OptiFineInstallMode::Standalone {
+                    java_executable: java_exe,
                 }
             };
-
-            let outcome = service.install(request, CancellationToken::new()).await?;
-            println!(
-                "安装完成: {:?} {} (MC {})",
-                outcome.kind, outcome.loader_version, outcome.mc_version
-            );
-            if let Some(vid) = &outcome.version_id {
-                println!("版本 ID: {vid}");
+            let mut opts = OptiFineInstallOptions::for_storage(args.layout, mode, rule_ctx);
+            if let Some(id) = args.version_id {
+                opts = opts.with_custom_version_id(id);
             }
-            if let Some(json_path) = &outcome.version_json_path {
-                println!("版本元数据: {}", json_path.display());
+            if !args.forge_mod
+                && let Some(b) = binding
+            {
+                opts = opts.with_instance_binding(b);
             }
-            if let Some(mod_path) = &outcome.mod_jar_path {
-                println!("Mod JAR: {}", mod_path.display());
-                if let Some(inst_id) = instance.as_deref() {
-                    let sync_report = ResourceManager::open(layout)?.sync_instance(inst_id)?;
-                    println!(
-                        "已纳管至全局资源库并硬链接: 新纳管 {} | 去重 {}",
-                        sync_report.ingested_new, sync_report.deduplicated
-                    );
-                }
-            }
-            Ok(())
+            Ok(LoaderInstallRequest::OptiFine {
+                mc_version,
+                optifine_type: of_type,
+                patch,
+                options: opts,
+            })
         }
     }
 }

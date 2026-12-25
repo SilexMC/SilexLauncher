@@ -245,40 +245,13 @@ impl OptiFineInstaller {
                 ctx.mc_version, ctx.optifine_type, ctx.patch
             )
         });
-        emit_event(
-            ctx.progress,
-            OptiFineInstallEvent::WritingVersionMetadata {
-                version_id: version_id.clone(),
-            },
-        );
-
-        let version_meta = build_standalone_metadata(
+        let (version_json_path, instance) = finalize_standalone_metadata(
+            ctx,
+            options,
             &version_id,
-            ctx.mc_version,
             &optifine_lib_coord,
             &launchwrapper_coord,
-        );
-        let version_json_path = options
-            .shared_dir
-            .join("versions")
-            .join(&version_id)
-            .join(format!("{version_id}.json"));
-        let serialized = serde_json::to_string_pretty(&version_meta).map_err(|err| {
-            CoreError::InvalidMetadata {
-                detail: format!("failed to serialize optifine version metadata: {err}"),
-            }
-        })?;
-        write_text_atomic(&version_json_path, &serialized)?;
-
-        let instance = match &options.bind_instance {
-            Some(binding) => {
-                let manager = InstanceManager::new(binding.layout.clone());
-                let spec = LoaderSpec::new(LoaderKind::OptiFine, ctx.version_label)
-                    .with_version_id(&version_id);
-                Some(manager.update_loader(&binding.instance_id, spec)?)
-            }
-            None => None,
-        };
+        )?;
 
         emit_event(
             ctx.progress,
@@ -349,6 +322,47 @@ struct OptiFineInstallCtx<'a> {
     cancel: CancellationToken,
     dl_cb: Option<ProgressCallback>,
     progress: Option<&'a OptiFineProgressCallback>,
+}
+
+fn finalize_standalone_metadata(
+    ctx: &OptiFineInstallCtx<'_>,
+    options: &OptiFineInstallOptions,
+    version_id: &str,
+    optifine_lib_coord: &str,
+    launchwrapper_coord: &str,
+) -> Result<(std::path::PathBuf, Option<crate::instance::InstanceRecord>)> {
+    emit_event(
+        ctx.progress,
+        OptiFineInstallEvent::WritingVersionMetadata {
+            version_id: version_id.to_owned(),
+        },
+    );
+    let version_meta = build_standalone_metadata(
+        version_id,
+        ctx.mc_version,
+        optifine_lib_coord,
+        launchwrapper_coord,
+    );
+    let version_json_path = options
+        .shared_dir
+        .join("versions")
+        .join(version_id)
+        .join(format!("{version_id}.json"));
+    let serialized =
+        serde_json::to_string_pretty(&version_meta).map_err(|err| CoreError::InvalidMetadata {
+            detail: format!("failed to serialize optifine version metadata: {err}"),
+        })?;
+    write_text_atomic(&version_json_path, &serialized)?;
+    let instance = match &options.bind_instance {
+        Some(binding) => {
+            let manager = InstanceManager::new(binding.layout.clone());
+            let spec = LoaderSpec::new(LoaderKind::OptiFine, ctx.version_label)
+                .with_version_id(version_id);
+            Some(manager.update_loader(&binding.instance_id, spec)?)
+        }
+        None => None,
+    };
+    Ok((version_json_path, instance))
 }
 
 fn emit_event(callback: Option<&OptiFineProgressCallback>, event: OptiFineInstallEvent) {

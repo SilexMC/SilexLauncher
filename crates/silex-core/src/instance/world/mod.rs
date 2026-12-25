@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod nbt;
+mod utf8;
 
 use std::cmp::Ordering;
 use std::fs;

@@ -1,5 +1,6 @@
 //! NeoForge 安装器（支持 1.20.1 过渡版与 1.20.2+ 现代版）。
 
+mod steps;
 mod types;
 
 use std::collections::BTreeSet;
@@ -18,21 +19,21 @@ use crate::game::loader::processor::{
     InstallProfile, ProcessorEvent, ProcessorProgressCallback, ProcessorRunOptions,
     ProcessorRunner, extract_embedded_maven_paths, join_safe_relative_path, read_zip_entry_string,
 };
-use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id, write_text_atomic};
-use crate::instance::{InstanceManager, LoaderKind, LoaderSpec};
+use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
 use crate::minecraft::{VersionMetadata, extract_library_download_tasks, resolve_libraries};
 use crate::net::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
     ProgressCallback, ResourceKind,
 };
 
+use steps::{finalize_neoforge_metadata, validate_and_locate_parent_jar};
 pub use types::{
     NEOFORGE_API_BASE_URL, NEOFORGE_MAVEN_BASE_URL, NeoForgeInstallEvent, NeoForgeInstallOptions,
     NeoForgeInstallReport, NeoForgeProgressCallback, NeoForgeVersionEntry,
     filter_neoforge_versions, neoforge_version_prefix,
 };
 
-use types::{BROKEN_LEGACY_VERSION, build_installer_url};
+use types::build_installer_url;
 
 /// NeoForge 安装器。
 #[derive(Clone)]
@@ -114,39 +115,10 @@ impl NeoForgeInstaller {
         cancel: CancellationToken,
         progress: Option<NeoForgeProgressCallback>,
     ) -> Result<NeoForgeInstallReport> {
-        validate_safe_id("minecraft version", mc_version)?;
-        validate_safe_id("neoforge version", neoforge_version)?;
-        if mc_version == "1.20.1"
-            && neoforge_version
-                .strip_prefix("1.20.1-")
-                .unwrap_or(neoforge_version)
-                == BROKEN_LEGACY_VERSION
-        {
-            return Err(CoreError::InvalidConfig {
-                detail: format!(
-                    "neoforge legacy version '{BROKEN_LEGACY_VERSION}' is known broken and unavailable"
-                ),
-            });
-        }
-        if let Some(custom_id) = &options.custom_version_id {
-            validate_safe_id("custom neoforge version id", custom_id)?;
-        }
+        let minecraft_jar_path =
+            validate_and_locate_parent_jar(mc_version, neoforge_version, options)?;
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
-        }
-
-        let minecraft_jar_path = options
-            .shared_dir
-            .join("versions")
-            .join(mc_version)
-            .join(format!("{mc_version}.jar"));
-        if !minecraft_jar_path.is_file() {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!(
-                    "parent minecraft client jar not found: {}",
-                    minecraft_jar_path.display()
-                ),
-            });
         }
 
         let work_dir =
@@ -154,27 +126,20 @@ impl NeoForgeInstaller {
         fs::create_dir_all(&work_dir).map_err(|source| io_err(&work_dir, source))?;
         let _cleanup = TempWorkDirGuard(work_dir.clone());
 
-        let installer_url = build_installer_url(
-            mc_version,
-            neoforge_version,
-            options.maven_base_url.trim_end_matches('/'),
-        );
-        let installer_jar_path = work_dir.join("installer.jar");
-        emit_event(
-            progress.as_ref(),
-            NeoForgeInstallEvent::DownloadingInstaller {
-                version: neoforge_version.to_owned(),
-            },
-        );
         let dl_cb = wrap_download_cb(progress.as_ref());
-        let installer_task =
-            DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
-        self.downloader
-            .download_file(&installer_task, cancel.clone(), dl_cb.clone())
+        let installer_jar_path = self
+            .download_installer(
+                mc_version,
+                neoforge_version,
+                options,
+                &work_dir,
+                &cancel,
+                progress.as_ref(),
+            )
             .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
-        let (profile, mut version_meta, extracted_paths) =
+        let (profile, version_meta, extracted_paths) =
             unpack_installer(&installer_jar_path, &libraries_root)?;
         let extracted_maven_files = extracted_paths.len();
         emit_event(
@@ -184,31 +149,21 @@ impl NeoForgeInstaller {
             },
         );
 
-        let mut all_libs = profile.libraries.clone();
-        all_libs.extend(version_meta.libraries.iter().cloned());
-        let resolved_libs = resolve_libraries(&all_libs, &options.rule_context, &libraries_root)?;
-        let extracted_set: BTreeSet<PathBuf> = extracted_paths.into_iter().collect();
-        let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
-            .into_iter()
-            .filter(|task| !extracted_set.contains(&task.destination))
-            .collect();
-        let total_libraries = tasks.len();
-        emit_event(
-            progress.as_ref(),
-            NeoForgeInstallEvent::DownloadingLibraries { total_libraries },
-        );
-        let outcomes = self
-            .downloader
-            .download_batch(tasks, cancel.clone(), dl_cb)
+        let unpacked = UnpackedNeoForgeInstaller {
+            profile,
+            version_meta,
+            extracted_paths,
+        };
+        let (total_libraries, downloaded_libraries, skipped_libraries) = self
+            .download_neoforge_libraries(
+                &unpacked,
+                &libraries_root,
+                &options.rule_context,
+                &cancel,
+                dl_cb,
+                progress.as_ref(),
+            )
             .await?;
-        let (mut downloaded_libraries, mut skipped_libraries) = (0usize, 0usize);
-        for outcome in &outcomes {
-            if outcome.skipped {
-                skipped_libraries += 1;
-            } else {
-                downloaded_libraries += 1;
-            }
-        }
 
         let proc_opts = ProcessorRunOptions {
             shared_dir: options.shared_dir.clone(),
@@ -219,48 +174,20 @@ impl NeoForgeInstaller {
             java_executable: options.java_executable.clone(),
             sanitizer: options.sanitizer.clone(),
         };
-        let proc_cb = wrap_processor_cb(progress.as_ref());
-        let processor_report = ProcessorRunner::run(&profile, &proc_opts, cancel, proc_cb).await?;
+        let processor_report = ProcessorRunner::run(
+            &unpacked.profile,
+            &proc_opts,
+            cancel,
+            wrap_processor_cb(progress.as_ref()),
+        )
+        .await?;
 
-        let version_id = match &options.custom_version_id {
-            Some(custom) => custom.clone(),
-            None => {
-                validate_safe_id("neoforge version id", &version_meta.id)?;
-                version_meta.id.clone()
-            }
-        };
-        version_meta.id = version_id.clone();
-        if version_meta
-            .inherits_from
-            .as_deref()
-            .is_none_or(|p| p.trim().is_empty())
-        {
-            version_meta.inherits_from = Some(mc_version.to_owned());
-        } else if let Some(parent) = version_meta.inherits_from.as_deref() {
-            validate_safe_id("neoforge inheritsFrom", parent)?;
-        }
-
-        let version_json_path = options
-            .shared_dir
-            .join("versions")
-            .join(&version_id)
-            .join(format!("{version_id}.json"));
-        let serialized = serde_json::to_string_pretty(&version_meta).map_err(|err| {
-            CoreError::InvalidMetadata {
-                detail: format!("failed to serialize neoforge version metadata: {err}"),
-            }
-        })?;
-        write_text_atomic(&version_json_path, &serialized)?;
-
-        let instance = match &options.bind_instance {
-            Some(binding) => {
-                let manager = InstanceManager::new(binding.layout.clone());
-                let spec = LoaderSpec::new(LoaderKind::NeoForge, neoforge_version)
-                    .with_version_id(&version_id);
-                Some(manager.update_loader(&binding.instance_id, spec)?)
-            }
-            None => None,
-        };
+        let (version_id, version_json_path, instance) = finalize_neoforge_metadata(
+            unpacked.version_meta,
+            mc_version,
+            neoforge_version,
+            options,
+        )?;
 
         emit_event(
             progress.as_ref(),
@@ -283,6 +210,72 @@ impl NeoForgeInstaller {
             instance,
         })
     }
+
+    async fn download_installer(
+        &self,
+        mc_version: &str,
+        neoforge_version: &str,
+        options: &NeoForgeInstallOptions,
+        work_dir: &Path,
+        cancel: &CancellationToken,
+        progress: Option<&NeoForgeProgressCallback>,
+    ) -> Result<PathBuf> {
+        let installer_url = build_installer_url(
+            mc_version,
+            neoforge_version,
+            options.maven_base_url.trim_end_matches('/'),
+        );
+        let installer_jar_path = work_dir.join("installer.jar");
+        emit_event(
+            progress,
+            NeoForgeInstallEvent::DownloadingInstaller {
+                version: neoforge_version.to_owned(),
+            },
+        );
+        let task = DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
+        self.downloader
+            .download_file(&task, cancel.clone(), wrap_download_cb(progress))
+            .await?;
+        Ok(installer_jar_path)
+    }
+
+    async fn download_neoforge_libraries(
+        &self,
+        unpacked: &UnpackedNeoForgeInstaller,
+        libraries_root: &Path,
+        rule_context: &crate::minecraft::RuleContext,
+        cancel: &CancellationToken,
+        dl_cb: Option<ProgressCallback>,
+        progress: Option<&NeoForgeProgressCallback>,
+    ) -> Result<(usize, usize, usize)> {
+        let mut all_libs = unpacked.profile.libraries.clone();
+        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
+        let resolved_libs = resolve_libraries(&all_libs, rule_context, libraries_root)?;
+        let extracted_set: BTreeSet<PathBuf> = unpacked.extracted_paths.iter().cloned().collect();
+        let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
+            .into_iter()
+            .filter(|task| !extracted_set.contains(&task.destination))
+            .collect();
+        let total = tasks.len();
+        emit_event(
+            progress,
+            NeoForgeInstallEvent::DownloadingLibraries {
+                total_libraries: total,
+            },
+        );
+        let outcomes = self
+            .downloader
+            .download_batch(tasks, cancel.clone(), dl_cb)
+            .await?;
+        let skipped = outcomes.iter().filter(|o| o.skipped).count();
+        Ok((total, outcomes.len() - skipped, skipped))
+    }
+}
+
+struct UnpackedNeoForgeInstaller {
+    profile: InstallProfile,
+    version_meta: VersionMetadata,
+    extracted_paths: Vec<PathBuf>,
 }
 
 fn unpack_installer(

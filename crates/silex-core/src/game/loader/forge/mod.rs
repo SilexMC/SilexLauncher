@@ -1,31 +1,30 @@
 //! Forge 安装器（兼容现代 1.13+ Processor 协议与经典 1.12.2 及以下 `versionInfo` 协议）。
 
 mod legacy;
+mod steps;
 mod types;
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::game::loader::exec::TempWorkDirGuard;
-use crate::game::loader::processor::{
-    InstallProfile, ProcessorEvent, ProcessorExecutionReport, ProcessorProgressCallback,
-    ProcessorRunOptions, ProcessorRunner, extract_embedded_maven_paths, join_safe_relative_path,
-    read_zip_entry_string,
-};
-use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id, write_text_atomic};
-use crate::instance::{InstanceManager, LoaderKind, LoaderSpec};
-use crate::minecraft::{VersionMetadata, extract_library_download_tasks, resolve_libraries};
+use crate::game::loader::processor::{ProcessorEvent, ProcessorProgressCallback};
+use crate::game::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
+use crate::minecraft::{RuleContext, extract_library_download_tasks, resolve_libraries};
 use crate::net::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
     ProgressCallback, ResourceKind,
+};
+
+use steps::{
+    ForgeProcessorCtx, UnpackedForgeInstaller, ensure_parent_minecraft_jar,
+    finalize_forge_metadata, run_forge_processors, unpack_forge_installer,
 };
 
 pub use types::{
@@ -107,43 +106,21 @@ impl ForgeInstaller {
             return Err(CoreError::Cancelled);
         }
 
-        let minecraft_jar_path = options
-            .shared_dir
-            .join("versions")
-            .join(mc_version)
-            .join(format!("{mc_version}.jar"));
-        if !minecraft_jar_path.is_file() {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!(
-                    "parent minecraft client jar not found: {}",
-                    minecraft_jar_path.display()
-                ),
-            });
-        }
-
+        let minecraft_jar_path = ensure_parent_minecraft_jar(&options.shared_dir, mc_version)?;
         let work_dir =
             std::env::temp_dir().join(format!("silex-forge-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(&work_dir).map_err(|source| io_err(&work_dir, source))?;
         let _cleanup = TempWorkDirGuard(work_dir.clone());
 
-        let installer_url = build_forge_installer_url(
-            mc_version,
-            forge_version,
-            options.branch.as_deref(),
-            &options.maven_base_url,
-        );
-        let installer_jar_path = work_dir.join("installer.jar");
-        emit_event(
-            progress.as_ref(),
-            ForgeInstallEvent::DownloadingInstaller {
-                version: forge_version.to_owned(),
-            },
-        );
-        let dl_cb = wrap_download_cb(progress.as_ref());
-        let installer_task =
-            DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
-        self.downloader
-            .download_file(&installer_task, cancel.clone(), dl_cb.clone())
+        let installer_jar_path = self
+            .download_installer(
+                mc_version,
+                forge_version,
+                options,
+                &work_dir,
+                &cancel,
+                progress.as_ref(),
+            )
             .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
@@ -157,98 +134,34 @@ impl ForgeInstaller {
             },
         );
 
-        let mut all_libs = match &unpacked.modern_profile {
-            Some(profile) => profile.libraries.clone(),
-            None => Vec::new(),
-        };
-        let mut version_meta = unpacked.version_meta;
-        all_libs.extend(version_meta.libraries.iter().cloned());
-
-        let resolved_libs = resolve_libraries(&all_libs, &options.rule_context, &libraries_root)?;
-        let extracted_set: BTreeSet<PathBuf> = unpacked.extracted_paths.into_iter().collect();
-        let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
-            .into_iter()
-            .filter(|task| !extracted_set.contains(&task.destination))
-            .collect();
-        let total_libraries = tasks.len();
-
-        emit_event(
-            progress.as_ref(),
-            ForgeInstallEvent::DownloadingLibraries { total_libraries },
-        );
-        let outcomes = self
-            .downloader
-            .download_batch(tasks, cancel.clone(), dl_cb)
+        let dl_cb = wrap_download_cb(progress.as_ref());
+        let (total_libraries, downloaded_libraries, skipped_libraries) = self
+            .download_forge_libraries(
+                &unpacked,
+                &libraries_root,
+                &options.rule_context,
+                &cancel,
+                dl_cb,
+                progress.as_ref(),
+            )
             .await?;
-        let (mut downloaded_libraries, mut skipped_libraries) = (0usize, 0usize);
-        for outcome in &outcomes {
-            if outcome.skipped {
-                skipped_libraries += 1;
-            } else {
-                downloaded_libraries += 1;
-            }
-        }
 
-        let processor_report = match unpacked.modern_profile {
-            Some(profile) => {
-                let proc_opts = ProcessorRunOptions {
-                    shared_dir: options.shared_dir.clone(),
-                    installer_jar_path,
-                    work_dir: work_dir.join("data"),
-                    minecraft_jar_path,
-                    minecraft_version: mc_version.to_owned(),
-                    java_executable: options.java_executable.clone(),
-                    sanitizer: options.sanitizer.clone(),
-                };
-                let proc_cb = wrap_processor_cb(progress.as_ref());
-                ProcessorRunner::run(&profile, &proc_opts, cancel, proc_cb).await?
-            }
-            None => ProcessorExecutionReport {
-                total_steps: 0,
-                executed_steps: 0,
-                skipped_steps: 0,
+        let processor_report = run_forge_processors(
+            unpacked.modern_profile,
+            ForgeProcessorCtx {
+                options,
+                installer_jar_path: &installer_jar_path,
+                work_dir: &work_dir,
+                minecraft_jar_path: &minecraft_jar_path,
+                mc_version,
             },
-        };
+            cancel,
+            progress.as_ref(),
+        )
+        .await?;
 
-        let version_id = match &options.custom_version_id {
-            Some(custom) => custom.clone(),
-            None => {
-                validate_safe_id("forge version id", &version_meta.id)?;
-                version_meta.id.clone()
-            }
-        };
-        version_meta.id = version_id.clone();
-        if version_meta
-            .inherits_from
-            .as_deref()
-            .is_none_or(|p| p.trim().is_empty())
-        {
-            version_meta.inherits_from = Some(mc_version.to_owned());
-        } else if let Some(parent) = version_meta.inherits_from.as_deref() {
-            validate_safe_id("forge inheritsFrom", parent)?;
-        }
-
-        let version_json_path = options
-            .shared_dir
-            .join("versions")
-            .join(&version_id)
-            .join(format!("{version_id}.json"));
-        let serialized = serde_json::to_string_pretty(&version_meta).map_err(|err| {
-            CoreError::InvalidMetadata {
-                detail: format!("failed to serialize forge version metadata: {err}"),
-            }
-        })?;
-        write_text_atomic(&version_json_path, &serialized)?;
-
-        let instance = match &options.bind_instance {
-            Some(binding) => {
-                let manager = InstanceManager::new(binding.layout.clone());
-                let spec =
-                    LoaderSpec::new(LoaderKind::Forge, forge_version).with_version_id(&version_id);
-                Some(manager.update_loader(&binding.instance_id, spec)?)
-            }
-            None => None,
-        };
+        let (version_id, version_json_path, instance) =
+            finalize_forge_metadata(unpacked.version_meta, mc_version, forge_version, options)?;
 
         emit_event(
             progress.as_ref(),
@@ -273,64 +186,70 @@ impl ForgeInstaller {
             instance,
         })
     }
-}
 
-struct UnpackedForgeInstaller {
-    mode: ForgeInstallMode,
-    modern_profile: Option<InstallProfile>,
-    version_meta: VersionMetadata,
-    extracted_paths: Vec<PathBuf>,
-}
-
-fn unpack_forge_installer(
-    installer_jar: &Path,
-    libraries_dir: &Path,
-) -> Result<UnpackedForgeInstaller> {
-    let file = File::open(installer_jar).map_err(|source| io_err(installer_jar, source))?;
-    let mut archive = ZipArchive::new(file).map_err(|err| CoreError::InvalidMetadata {
-        detail: format!("failed to open forge installer jar: {err}"),
-    })?;
-
-    let profile_raw = read_zip_entry_string(&mut archive, "install_profile.json")?;
-    let profile_value: Value =
-        serde_json::from_str(&profile_raw).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to parse forge install_profile.json: {err}"),
-        })?;
-
-    let is_legacy =
-        profile_value.get("install").is_some() && profile_value.get("versionInfo").is_some();
-    if is_legacy {
-        let (version_meta, universal_jar_path) =
-            legacy::unpack_legacy_installer(&mut archive, &profile_value, libraries_dir)?;
-        return Ok(UnpackedForgeInstaller {
-            mode: ForgeInstallMode::Legacy,
-            modern_profile: None,
-            version_meta,
-            extracted_paths: vec![universal_jar_path],
-        });
+    async fn download_installer(
+        &self,
+        mc_version: &str,
+        forge_version: &str,
+        options: &ForgeInstallOptions,
+        work_dir: &Path,
+        cancel: &CancellationToken,
+        progress: Option<&ForgeProgressCallback>,
+    ) -> Result<PathBuf> {
+        let installer_url = build_forge_installer_url(
+            mc_version,
+            forge_version,
+            options.branch.as_deref(),
+            &options.maven_base_url,
+        );
+        let installer_jar_path = work_dir.join("installer.jar");
+        emit_event(
+            progress,
+            ForgeInstallEvent::DownloadingInstaller {
+                version: forge_version.to_owned(),
+            },
+        );
+        let task = DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
+        self.downloader
+            .download_file(&task, cancel.clone(), wrap_download_cb(progress))
+            .await?;
+        Ok(installer_jar_path)
     }
 
-    let profile: InstallProfile =
-        serde_json::from_value(profile_value).map_err(|err| CoreError::InvalidMetadata {
-            detail: format!("failed to deserialize modern forge install_profile.json: {err}"),
-        })?;
-    let version_entry_name = profile
-        .json
-        .as_deref()
-        .map(|s| s.strip_prefix('/').unwrap_or(s))
-        .filter(|s| !s.is_empty())
-        .unwrap_or("version.json");
-    let _ = join_safe_relative_path(Path::new("zip_root"), version_entry_name)?;
-    let version_raw = read_zip_entry_string(&mut archive, version_entry_name)?;
-    let version_meta = VersionMetadata::from_json_str(&version_raw)?;
-    let extracted_paths = extract_embedded_maven_paths(&mut archive, libraries_dir)?;
-
-    Ok(UnpackedForgeInstaller {
-        mode: ForgeInstallMode::Modern,
-        modern_profile: Some(profile),
-        version_meta,
-        extracted_paths,
-    })
+    async fn download_forge_libraries(
+        &self,
+        unpacked: &UnpackedForgeInstaller,
+        libraries_root: &Path,
+        rule_context: &RuleContext,
+        cancel: &CancellationToken,
+        dl_cb: Option<ProgressCallback>,
+        progress: Option<&ForgeProgressCallback>,
+    ) -> Result<(usize, usize, usize)> {
+        let mut all_libs = match &unpacked.modern_profile {
+            Some(profile) => profile.libraries.clone(),
+            None => Vec::new(),
+        };
+        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
+        let resolved_libs = resolve_libraries(&all_libs, rule_context, libraries_root)?;
+        let extracted_set: BTreeSet<PathBuf> = unpacked.extracted_paths.iter().cloned().collect();
+        let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
+            .into_iter()
+            .filter(|task| !extracted_set.contains(&task.destination))
+            .collect();
+        let total = tasks.len();
+        emit_event(
+            progress,
+            ForgeInstallEvent::DownloadingLibraries {
+                total_libraries: total,
+            },
+        );
+        let outcomes = self
+            .downloader
+            .download_batch(tasks, cancel.clone(), dl_cb)
+            .await?;
+        let skipped = outcomes.iter().filter(|o| o.skipped).count();
+        Ok((total, outcomes.len() - skipped, skipped))
+    }
 }
 
 fn emit_event(callback: Option<&ForgeProgressCallback>, event: ForgeInstallEvent) {
@@ -348,7 +267,7 @@ fn wrap_download_cb(callback: Option<&ForgeProgressCallback>) -> Option<Progress
     })
 }
 
-fn wrap_processor_cb(
+pub(super) fn wrap_processor_cb(
     callback: Option<&ForgeProgressCallback>,
 ) -> Option<ProcessorProgressCallback> {
     callback.map(|cb| {

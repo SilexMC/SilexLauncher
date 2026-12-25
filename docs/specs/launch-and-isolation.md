@@ -58,3 +58,15 @@
   - 精确替换当前会话注册的 `access_token`、`refresh_token`、`client_token`；
   - 规则兜底拦截 `--accessToken <value>`、`Bearer <token>` 与标准三段式 JWT（`eyJ...`）；
   - 启动命令预览、实时日志面板、崩溃日志导出与 `tracing` 诊断输出必须全部经由 `LogSanitizer` 过滤。
+
+## 单人世界存档 NBT 解析与 1.20+ QuickPlay 快捷启动
+
+1. **轻量安全 NBT 解析（`silex-core/src/instance/world/`）**：
+   - 自动识别 GZip（`0x1f 0x8b`）与未压缩原始 NBT，文件读取前预检 `metadata().len()` 并对文件与解压流均施加 `MAX_LEVEL_DAT_BYTES = 16 MiB` 上限防 OOM 与压缩炸弹；
+   - 嵌套深度上限 `MAX_NBT_DEPTH = 64`；所有数组/列表分配前校验剩余字节数；显式拒绝 `TAG_List(TAG_End, len > 0)` 零字节元素炸弹；
+   - 字符串支持标准 UTF-8 与 Java Modified UTF-8（`0xC0 0x80`、CESU-8 代理对），异常字节安全降级为替换字符；
+   - 扫描 `saves/` 时容错跳过缺失或损坏 `level.dat` 的目录，按 `last_played_ms` 降序、`level_name` 升序、`folder_name` 升序排列。
+2. **1.20+ QuickPlay Singleplayer（`--quickPlaySingleplayer`）**：
+   - `LaunchOptions::quick_play_singleplayer` 支持指定目标单人存档目录名，经 `validate_world_folder` 校验（拒绝空值、纯空白、控制字符、`..`、`/`、`\`、`\0` 并强制单段 `Component::Normal`）；
+   - 通过 `VersionMetadata::supports_quick_play()` / `version_supports_quick_play()` 校验版本兼容性（`1.20+`、`26.1+` 与 `23w14a+` 快照，或元数据显式声明 `is_quick_play_singleplayer` / `${quickPlaySingleplayer}`）；老版本拒绝并报错；
+   - 若元数据规则已展开 `--quickPlaySingleplayer`，绝不重复追加；若自定义 1.20+ JSON 缺失该规则块，则自动兜底追加 `["--quickPlaySingleplayer", world_folder]`。

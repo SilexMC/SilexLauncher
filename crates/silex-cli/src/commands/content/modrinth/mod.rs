@@ -161,50 +161,18 @@ pub(crate) async fn run(action: ModrinthAction) -> silex_content::Result<()> {
             sort,
             limit,
         } => {
-            let res = client
-                .search(
-                    &SearchQuery {
-                        query,
-                        project_type: project_type.map(Into::into),
-                        game_versions: mc_version.into_iter().collect(),
-                        loaders: loader.into_iter().collect(),
-                        index: sort.into(),
-                        limit,
-                        ..SearchQuery::default()
-                    },
-                    CancellationToken::new(),
-                )
-                .await?;
-            println!(
-                "Modrinth 搜索命中 {} 条（展示 {} 条）：",
-                res.total_hits,
-                res.hits.len()
-            );
-            for hit in res.hits {
-                println!(
-                    "  [{}] {} ({}) | 下载 {}",
-                    hit.project_type.map(|t| t.as_str()).unwrap_or("-"),
-                    hit.title,
-                    hit.slug,
-                    hit.downloads
-                );
-            }
-            Ok(())
+            run_search(
+                &client,
+                query,
+                project_type,
+                mc_version,
+                loader,
+                sort,
+                limit,
+            )
+            .await
         }
-        ModrinthAction::Info { id_or_slug } => {
-            let detail = client
-                .get_project(&id_or_slug, CancellationToken::new())
-                .await?;
-            println!(
-                "{} ({}) | ID={} | 类型={:?}",
-                detail.title, detail.slug, detail.id, detail.project_type
-            );
-            println!("简介: {}", detail.description);
-            println!("支持加载器: {}", detail.loaders.join(", "));
-            println!("下载量: {} | 关注: {}", detail.downloads, detail.followers);
-            println!("版本数: {}", detail.versions.len());
-            Ok(())
-        }
+        ModrinthAction::Info { id_or_slug } => run_info(&client, &id_or_slug).await,
         ModrinthAction::Install {
             id_or_slug,
             instance,
@@ -217,70 +185,16 @@ pub(crate) async fn run(action: ModrinthAction) -> silex_content::Result<()> {
         } => {
             let mgr = resolve_manager(&config, root)?;
             let installer = ModrinthInstaller::new(client.clone(), mgr);
-            let target_ver = match version {
-                Some(vid) => client.get_version(&vid, CancellationToken::new()).await?,
-                None => {
-                    let list = client
-                        .list_project_versions(
-                            &id_or_slug,
-                            &silex_content::modrinth::ListVersionsQuery {
-                                loaders: loader.clone().into_iter().collect(),
-                                game_versions: mc_version.clone().into_iter().collect(),
-                                featured: None,
-                            },
-                            CancellationToken::new(),
-                        )
-                        .await?;
-                    list.into_iter().next().ok_or_else(|| {
-                        silex_content::ContentError::DependencyResolution {
-                            detail: format!("no compatible version found for '{id_or_slug}'"),
-                        }
-                    })?
-                }
+            let opts = InstallCliArgs {
+                id_or_slug: &id_or_slug,
+                instance,
+                version,
+                mc_version,
+                loader,
+                world,
+                no_deps,
             };
-            let target = if let Some(world_folder) = world {
-                InstallTarget::WorldDataPack {
-                    instance_id: instance,
-                    world_folder,
-                }
-            } else {
-                let detail = client
-                    .get_project(&target_ver.project_id, CancellationToken::new())
-                    .await?;
-                let kind = detail
-                    .project_type
-                    .and_then(ProjectType::to_resource_kind)
-                    .unwrap_or(ResourceKind::Mod);
-                InstallTarget::InstanceDir {
-                    instance_id: instance,
-                    kind,
-                }
-            };
-            let report = installer
-                .install_version(
-                    &target_ver,
-                    &target,
-                    &ModrinthInstallOptions {
-                        game_version: mc_version,
-                        loader,
-                        resolve_required_dependencies: !no_deps,
-                        lookup_existing_hashes_online: true,
-                    },
-                    CancellationToken::new(),
-                )
-                .await?;
-            println!(
-                "安装完成: {} ({}) | 前置依赖 {} | 跳过已存在 {}",
-                report.root.file_name,
-                if report.root.deduplicated {
-                    "复用"
-                } else {
-                    "新下载"
-                },
-                report.dependencies.len(),
-                report.skipped_existing_projects.len()
-            );
-            Ok(())
+            run_install(&client, &installer, opts).await
         }
         ModrinthAction::Updates {
             instance,
@@ -291,47 +205,179 @@ pub(crate) async fn run(action: ModrinthAction) -> silex_content::Result<()> {
         } => {
             let mgr = resolve_manager(&config, root)?;
             let installer = ModrinthInstaller::new(client, mgr);
-            if apply {
-                let report = installer
-                    .update_instance_resources(
-                        &instance,
-                        None,
-                        &mc_version,
-                        loader.as_deref(),
-                        CancellationToken::new(),
-                    )
-                    .await?;
-                println!(
-                    "批量更新完成: 检查 {} | 更新 {} | 已最新 {}",
-                    report.checked,
-                    report.updated.len(),
-                    report.up_to_date
-                );
-            } else {
-                let candidates = installer
-                    .check_instance_updates(
-                        &instance,
-                        None,
-                        &mc_version,
-                        loader.as_deref(),
-                        CancellationToken::new(),
-                    )
-                    .await?;
-                println!("可更新资源: {} 项", candidates.len());
-                for c in candidates {
-                    println!(
-                        "  {} -> {} ({})",
-                        c.reference.relative_path,
-                        c.latest_file.filename,
-                        c.latest_version.version_number
-                    );
-                }
-            }
-            Ok(())
+            run_updates(&installer, &instance, &mc_version, loader.as_deref(), apply).await
         }
         ModrinthAction::ImportPack(args) => pack::run_import(args, &config, &http_client).await,
         ModrinthAction::ExportPack(args) => pack::run_export(args, &config, &client).await,
     }
+}
+
+async fn run_search(
+    client: &ModrinthClient,
+    query: Option<String>,
+    project_type: Option<CliProjectType>,
+    mc_version: Option<String>,
+    loader: Option<String>,
+    sort: CliSearchSort,
+    limit: u32,
+) -> silex_content::Result<()> {
+    let res = client
+        .search(
+            &SearchQuery {
+                query,
+                project_type: project_type.map(Into::into),
+                game_versions: mc_version.into_iter().collect(),
+                loaders: loader.into_iter().collect(),
+                index: sort.into(),
+                limit,
+                ..SearchQuery::default()
+            },
+            CancellationToken::new(),
+        )
+        .await?;
+    println!(
+        "Modrinth 搜索命中 {} 条（展示 {} 条）：",
+        res.total_hits,
+        res.hits.len()
+    );
+    for hit in res.hits {
+        println!(
+            "  [{}] {} ({}) | 下载 {}",
+            hit.project_type.map(|t| t.as_str()).unwrap_or("-"),
+            hit.title,
+            hit.slug,
+            hit.downloads
+        );
+    }
+    Ok(())
+}
+
+async fn run_info(client: &ModrinthClient, id_or_slug: &str) -> silex_content::Result<()> {
+    let detail = client
+        .get_project(id_or_slug, CancellationToken::new())
+        .await?;
+    println!(
+        "{} ({}) | ID={} | 类型={:?}",
+        detail.title, detail.slug, detail.id, detail.project_type
+    );
+    println!("简介: {}", detail.description);
+    println!("支持加载器: {}", detail.loaders.join(", "));
+    println!("下载量: {} | 关注: {}", detail.downloads, detail.followers);
+    println!("版本数: {}", detail.versions.len());
+    Ok(())
+}
+
+struct InstallCliArgs<'a> {
+    id_or_slug: &'a str,
+    instance: String,
+    version: Option<String>,
+    mc_version: Option<String>,
+    loader: Option<String>,
+    world: Option<String>,
+    no_deps: bool,
+}
+
+async fn run_install(
+    client: &ModrinthClient,
+    installer: &ModrinthInstaller,
+    args: InstallCliArgs<'_>,
+) -> silex_content::Result<()> {
+    let target_ver = match args.version {
+        Some(vid) => client.get_version(&vid, CancellationToken::new()).await?,
+        None => {
+            let list = client
+                .list_project_versions(
+                    args.id_or_slug,
+                    &silex_content::modrinth::ListVersionsQuery {
+                        loaders: args.loader.clone().into_iter().collect(),
+                        game_versions: args.mc_version.clone().into_iter().collect(),
+                        featured: None,
+                    },
+                    CancellationToken::new(),
+                )
+                .await?;
+            list.into_iter().next().ok_or_else(|| {
+                silex_content::ContentError::DependencyResolution {
+                    detail: format!("no compatible version found for '{}'", args.id_or_slug),
+                }
+            })?
+        }
+    };
+    let target = if let Some(world_folder) = args.world {
+        InstallTarget::WorldDataPack {
+            instance_id: args.instance,
+            world_folder,
+        }
+    } else {
+        let detail = client
+            .get_project(&target_ver.project_id, CancellationToken::new())
+            .await?;
+        let kind = detail
+            .project_type
+            .and_then(ProjectType::to_resource_kind)
+            .unwrap_or(ResourceKind::Mod);
+        InstallTarget::InstanceDir {
+            instance_id: args.instance,
+            kind,
+        }
+    };
+    let report = installer
+        .install_version(
+            &target_ver,
+            &target,
+            &ModrinthInstallOptions {
+                game_version: args.mc_version,
+                loader: args.loader,
+                resolve_required_dependencies: !args.no_deps,
+                lookup_existing_hashes_online: true,
+            },
+            CancellationToken::new(),
+        )
+        .await?;
+    println!(
+        "安装完成: {} ({}) | 前置依赖 {} | 跳过已存在 {}",
+        report.root.file_name,
+        if report.root.deduplicated {
+            "复用"
+        } else {
+            "新下载"
+        },
+        report.dependencies.len(),
+        report.skipped_existing_projects.len()
+    );
+    Ok(())
+}
+
+async fn run_updates(
+    installer: &ModrinthInstaller,
+    instance: &str,
+    mc_version: &str,
+    loader: Option<&str>,
+    apply: bool,
+) -> silex_content::Result<()> {
+    if apply {
+        let report = installer
+            .update_instance_resources(instance, None, mc_version, loader, CancellationToken::new())
+            .await?;
+        println!(
+            "批量更新完成: 检查 {} | 更新 {} | 已最新 {}",
+            report.checked,
+            report.updated.len(),
+            report.up_to_date
+        );
+    } else {
+        let candidates = installer
+            .check_instance_updates(instance, None, mc_version, loader, CancellationToken::new())
+            .await?;
+        println!("可更新资源: {} 项", candidates.len());
+        for c in candidates {
+            println!(
+                "  {} -> {} ({})",
+                c.reference.relative_path, c.latest_file.filename, c.latest_version.version_number
+            );
+        }
+    }
+    Ok(())
 }
 
 fn load_http_context() -> silex_content::Result<(AppConfig, reqwest::Client)> {
