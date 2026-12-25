@@ -72,3 +72,11 @@
 | Forge 安装器（现代 + 经典 1.12.2） | `silex-core` | 已验证 | 扩展 `files.minecraftforge.net` `#<mc>` 镜像路由；实现 `game/loader/forge/{mod,types,legacy}.rs`，兼容 BMCLAPI 与官方列表、现代 1.13+ Processor 与经典 1.12.2 `versionInfo` universal JAR 提取（含 `clientreq: false` 过滤、HTTP 升级 HTTPS 与防 Zip Slip），通过端到端测试 |
 | OptiFine 安装器、统一 `LoaderService` 门面与 `silex-cli loader` | `silex-core` / `silex-cli` | 已验证 | 实现 `game/loader/optifine/{mod,types,metadata,patcher}.rs`（独立补丁模式与 Forge 共存模组模式）、`game/loader/service.rs` 统一门面与 `silex-cli loader list/install`（支持 `--forge-mod` 自动纳管硬链接）；端到端单测与 BMCLAPI 真实列表联调全通 |
 | 防腐体检站 #2（阶段 C 审计收口） | `silex-core` / `silex-cli` | 已验证 | 完成独立只读审计并清零全部 P0/P1 阻断项：NeoForge 过滤已解压内嵌库并双重拒绝 `47.1.82`、抽取 `loader::exec` 共享无黑窗脱敏子进程（含 4 KiB 行截断）与 `TempWorkDirGuard`、强化 `validate_safe_id` 与路径控制字符/保留字符校验、增加 16 MiB 元数据响应体与 512 MiB 累计解压上限、拆分 `optifine/metadata.rs` 与 `tests/loader/common.rs` 使全部文件 ≤ 400 行 |
+
+## v0.2 阶段 D：Modrinth 社区生态、整合包与世界 NBT
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| Modrinth v2 强类型 API 客户端 | `silex-content` | 已验证 | 实现 `modrinth/{mod,model}.rs` 与 `client/{mod,http}.rs`，支持 5 类搜索与 facets、详情/版本筛选、批量 SHA-512 反查与更新检测、`429`/`5xx` 限流感知重试、取消与 16 MiB 响应体上限；通过 `wiremock` 单测 |
+| Modrinth 安装器、前置依赖解析与 CoW 更新 | `silex-content` | 已验证 | 实现 `modrinth/installer/{mod,types,deps,download,update}.rs`，支持流式 SHA-512/SHA-1 校验入库、传递 `required` 依赖解析（防环/菱形去重/跳过已存在）、存档数据包挂载与不污染其他实例的写时复制更新；通过 `wiremock` 端到端测试 |
+| `.mrpack` 整合包导入导出与 `silex-cli modrinth` | `silex-content` / `silex-cli` | 已验证 | 实现 `modpack/{mod,model,extract,mrpack,export}.rs`（防 Zip Slip / Zip Bomb、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、Modrinth 反查自动瘦身导出与原子写盘）并接入 `silex-cli modrinth` 全套子命令；通过往返闭环与安全边界测试 |

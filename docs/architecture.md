@@ -44,7 +44,9 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
 | `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
 | `src/store/manager/{mod,sync,transfer,types}.rs` | `ResourceManager`：实例资源扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
-| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager}.rs` | 外置集成测试套件（覆盖 CAS 去重、硬链接、6 类元数据、SQLite 并发 WAL、自动纳管、秒复制、外部导入、路径安全与 GC） |
+| `src/modrinth/{mod,model}.rs` + `client/{mod,http}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
+| `src/modpack/{mod,model,extract,loader,mrpack,export}.rs` | `.mrpack` 整合包格式解析、防 Zip Slip / Zip Bomb 安全解压、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、以及命中 Modrinth 自动瘦身导出 |
+| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/modrinth/` | 外置集成测试套件（覆盖 CAS 去重、硬链接、6 类元数据、SQLite 并发 WAL、自动纳管、秒复制、外部导入、Modrinth 客户端/依赖/CoW 更新、`.mrpack` 往返闭环与路径安全） |
 
 ### `crates/silex-app`
 
@@ -68,7 +70,7 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC、`loader` 四大 Mod Loader 列表查询与安装） |
+| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `content/modrinth/{mod,pack}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC、`modrinth` 社区检索/安装/更新与 `.mrpack` 导入导出、`loader` 四大 Mod Loader 列表查询与安装） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod modpack;
 pub mod modrinth;
 pub mod store;
 

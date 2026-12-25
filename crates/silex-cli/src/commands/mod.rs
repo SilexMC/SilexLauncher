@@ -13,7 +13,7 @@ mod sanitize;
 use clap::Subcommand;
 
 use auth::AuthAction;
-use content::ResourceAction;
+use content::{ModrinthAction, ResourceAction};
 use download::DownloadAction;
 use instance::InstanceAction;
 use java::JavaAction;
@@ -62,6 +62,12 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: ResourceAction,
     },
+    /// Modrinth 社区资源检索、安装、更新与 `.mrpack` 整合包导入导出调试。
+    Modrinth {
+        /// 具体 Modrinth 操作。
+        #[command(subcommand)]
+        action: ModrinthAction,
+    },
     /// Mod Loader（Fabric / NeoForge / Forge / OptiFine）列表查询与安装调试。
     Loader {
         /// 具体 Loader 操作。
@@ -81,6 +87,7 @@ pub(crate) async fn dispatch(command: Commands) -> silex_content::Result<()> {
         Commands::Launch(args) => launch::run(args).await?,
         Commands::Instance { action } => instance::run(action)?,
         Commands::Resource { action } => content::run_resource(action)?,
+        Commands::Modrinth { action } => content::run_modrinth(action).await?,
         Commands::Loader { action } => loader::run(action).await?,
     }
     Ok(())
