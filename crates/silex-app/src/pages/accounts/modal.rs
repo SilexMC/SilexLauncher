@@ -4,13 +4,13 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext, ClipboardItem, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, px,
+    App, AppContext, ClipboardItem, Context, Entity, Focusable, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, px,
 };
 use rust_i18n::t;
 
@@ -25,7 +25,8 @@ pub(crate) struct AddAccountModal {
     ygg_server: Entity<InputState>,
     ygg_user: Entity<InputState>,
     ygg_pass: Entity<InputState>,
-    _subscription: Subscription,
+    ygg_pass_masked: bool,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl AddAccountModal {
@@ -40,23 +41,28 @@ impl AddAccountModal {
                 .default_value("https://littleskin.cn/api/yggdrasil")
         });
         let ygg_user = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("accounts.yggdrasil_user").to_string())
-        });
-        let ygg_pass = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t!("accounts.yggdrasil_pass").to_string())
-                .masked(true)
+                .placeholder(t!("accounts.yggdrasil_user_placeholder").to_string())
         });
+        let ygg_pass = cx.new(|cx| InputState::new(window, cx).masked(true));
 
         let accounts = cx.global::<AppState>().accounts.clone();
-        let subscription = cx.observe(&accounts, |_, _, cx| cx.notify());
+        let mut subscriptions = vec![cx.observe(&accounts, |_, _, cx| cx.notify())];
+        for input in [&offline_name, &ygg_server, &ygg_user, &ygg_pass] {
+            subscriptions.push(cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+                    cx.notify();
+                }
+            }));
+        }
 
         Self {
             offline_name,
             ygg_server,
             ygg_user,
             ygg_pass,
-            _subscription: subscription,
+            ygg_pass_masked: true,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -119,7 +125,7 @@ impl AddAccountModal {
             })
     }
 
-    fn render_yggdrasil_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_yggdrasil_tab(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let pending = cx
             .global::<AppState>()
@@ -176,7 +182,7 @@ impl AddAccountModal {
                 }));
         }
 
-        let field = |label: String, input: Input| {
+        let field = |label: String, input: gpui_kit::AnyElement| {
             div()
                 .flex()
                 .flex_col()
@@ -191,36 +197,76 @@ impl AddAccountModal {
                 .child(input)
         };
 
+        let masked = self.ygg_pass_masked;
+        let eye_icon = if masked {
+            IconName::EyeOff
+        } else {
+            IconName::Eye
+        };
+        let pass_entity = self.ygg_pass.clone();
+        let eye_toggle = div()
+            .id("ygg-pass-eye-toggle")
+            .size(px(28.0))
+            .flex_shrink_0()
+            .rounded(LayoutTokens::radius_xs())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_color(tokens.text_secondary)
+            .hover(move |s| s.bg(tokens.surface_item_hover).text_color(tokens.text_strong))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.ygg_pass_masked = !this.ygg_pass_masked;
+                pass_entity.update(cx, |s, cx| s.set_masked(this.ygg_pass_masked, window, cx));
+                cx.notify();
+            }))
+            .child(Icon::new(eye_icon).size(px(18.0)));
+
         div()
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .pt(px(2.0))
+            .pt(px(10.0))
             .child(field(
-                t!("accounts.yggdrasil_server").to_string(),
-                Input::new(&self.ygg_server),
+                t!("accounts.yggdrasil_server_label").to_string(),
+                recessed_input(&self.ygg_server, None, tokens, window, cx).into_any_element(),
             ))
             .child(field(
                 t!("accounts.yggdrasil_user").to_string(),
-                Input::new(&self.ygg_user),
+                recessed_input(&self.ygg_user, None, tokens, window, cx).into_any_element(),
             ))
             .child(field(
                 t!("accounts.yggdrasil_pass").to_string(),
-                Input::new(&self.ygg_pass).mask_toggle(),
+                recessed_input(
+                    &self.ygg_pass,
+                    Some(eye_toggle.into_any_element()),
+                    tokens,
+                    window,
+                    cx,
+                )
+                .into_any_element(),
             ))
     }
 
-    fn render_offline_tab(&self) -> impl IntoElement {
+    fn render_offline_tab(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let tokens = SilexTheme::tokens(cx);
         div()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(Input::new(&self.offline_name))
+            .pt(px(6.0))
+            .child(recessed_input(
+                &self.offline_name,
+                None,
+                tokens,
+                window,
+                cx,
+            ))
     }
 }
 
 impl Render for AddAccountModal {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let acct_state = cx.global::<AppState>().accounts.read(cx);
         if !acct_state.add_modal_open {
             return div().into_any_element();
@@ -273,8 +319,12 @@ impl Render for AddAccountModal {
                     AddAccountTab::Microsoft => self
                         .render_microsoft_tab(busy, device_code, pkce_url, cx)
                         .into_any_element(),
-                    AddAccountTab::Yggdrasil => self.render_yggdrasil_tab(cx).into_any_element(),
-                    AddAccountTab::Offline => self.render_offline_tab().into_any_element(),
+                    AddAccountTab::Yggdrasil => {
+                        self.render_yggdrasil_tab(window, cx).into_any_element()
+                    }
+                    AddAccountTab::Offline => {
+                        self.render_offline_tab(window, cx).into_any_element()
+                    }
                 });
 
         if let Some(err) = last_error {
@@ -287,15 +337,6 @@ impl Render for AddAccountModal {
                 );
             }
         }
-
-        dialog = dialog.footer_action(
-            Button::new("acct-modal-cancel")
-                .label(t!("common.cancel").to_string())
-                .on_click(|_, _, cx| {
-                    let a = cx.global::<AppState>().accounts.clone();
-                    a.update(cx, |s, cx| s.close_add_modal(cx));
-                }),
-        );
 
         if tab != AddAccountTab::Microsoft && !has_pending_ygg {
             dialog = dialog.footer_action(
@@ -329,6 +370,41 @@ impl Render for AddAccountModal {
 
         dialog.into_any_element()
     }
+}
+
+fn recessed_input(
+    state: &Entity<InputState>,
+    trailing: Option<gpui_kit::AnyElement>,
+    tokens: crate::theme::ThemeTokens,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    let input = Input::new(state).appearance(false);
+
+    div()
+        .w_full()
+        .h(px(38.0))
+        .pl(px(12.0))
+        .pr(if trailing.is_some() {
+            px(6.0)
+        } else {
+            px(12.0)
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.bg_canvas)
+        .border_1()
+        .border_color(if focused {
+            tokens.accent
+        } else {
+            tokens.border_subtle
+        })
+        .child(div().flex_1().min_w_0().child(input.w_full()))
+        .when_some(trailing, |row, el| row.child(el))
 }
 
 fn render_device_code_card(

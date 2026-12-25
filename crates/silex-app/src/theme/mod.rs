@@ -96,7 +96,7 @@ impl SilexTheme {
             c.button_foreground = t.text_primary;
 
             c.muted = t.surface_item;
-            c.muted_foreground = t.text_secondary;
+            c.muted_foreground = t.text_muted;
             c.input = t.border_card;
             c.popover = t.surface_modal;
             c.popover_foreground = t.text_primary;
