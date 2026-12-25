@@ -99,6 +99,22 @@ impl VersionMetadata {
             .unwrap_or(DEFAULT_LEGACY_JAVA_MAJOR_VERSION)
     }
 
+    /// 判断当前版本是否支持 1.20+ 单人存档 QuickPlay（`--quickPlaySingleplayer`）。
+    ///
+    /// 若 `arguments.game` 已声明 `is_quick_play_singleplayer` 条件或 `${quickPlaySingleplayer}`
+    /// 占位符，直接返回 `true`；否则按 [`super::version_supports_quick_play`] 校验实际客户端版本号。
+    pub fn supports_quick_play(&self) -> bool {
+        if let Some(args) = &self.arguments
+            && args
+                .game
+                .iter()
+                .any(super::quick_play::entry_references_quick_play_singleplayer)
+        {
+            return true;
+        }
+        super::quick_play::version_supports_quick_play(self.effective_jar_id())
+    }
+
     /// 根据规则上下文展开生效的游戏参数模板列表（同时兼容新旧两种格式）。
     pub fn resolved_game_arguments(&self, ctx: &RuleContext) -> Vec<String> {
         if let Some(args) = &self.arguments {

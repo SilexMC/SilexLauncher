@@ -3,6 +3,9 @@
 #[path = "instance/manager.rs"]
 mod manager;
 
+#[path = "instance/world.rs"]
+mod world;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

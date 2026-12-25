@@ -174,6 +174,7 @@ fn dummy_launch_options(version: VersionMetadata) -> LaunchOptions {
         rule_context: RuleContext::for_platform(OsName::Windows, OsArch::X64),
         launcher_name: "SilexLauncher".to_owned(),
         launcher_version: "0.2.0".to_owned(),
+        quick_play_singleplayer: None,
     }
 }
 

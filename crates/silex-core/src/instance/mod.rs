@@ -8,6 +8,7 @@ pub mod manager;
 pub mod manifest;
 pub mod model;
 pub mod scanner;
+pub mod world;
 
 pub use manager::{CreateInstanceRequest, InstanceManager, ManagedInstancesReport};
 pub use manifest::{
@@ -18,3 +19,7 @@ pub use model::{
     INSTANCE_CONFIG_FILE_NAME, InstanceConfig, InstanceSummary, ResolvedInstanceSettings,
 };
 pub use scanner::{ScanInstancesReport, SkippedInstance, load_instance, scan_instances};
+pub use world::{
+    LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
+    WorldGameMode, WorldSummary, load_world, scan_instance_worlds, scan_worlds,
+};

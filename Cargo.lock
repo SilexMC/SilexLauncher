@@ -6580,6 +6580,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "directories",
  "encoding_rs",
+ "flate2",
  "keyring",
  "mc-authkit",
  "reqwest",

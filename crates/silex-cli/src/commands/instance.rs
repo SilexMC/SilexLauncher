@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 use silex_core::CoreError;
-use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind, LoaderSpec};
+use silex_core::instance::{
+    CreateInstanceRequest, InstanceManager, LoaderKind, LoaderSpec, scan_instance_worlds,
+};
 use silex_core::platform::config::{ConfigStore, LauncherPaths};
 
 /// CLI 可选的 Mod Loader 类型参数。
@@ -81,6 +83,14 @@ pub(crate) enum InstanceAction {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    /// 扫描并列出指定实例的单人世界存档（读取 `level.dat` NBT 摘要）。
+    Worlds {
+        /// 实例稳定 ID。
+        id: String,
+        /// 可选覆写方案 A 存储根目录。
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
 }
 
 /// 执行 `instance` 子命令。
@@ -97,6 +107,7 @@ pub(crate) fn run(action: InstanceAction) -> silex_core::Result<()> {
         } => run_create(name, mc_version, loader, loader_version, id, root),
         InstanceAction::Rename { id, new_name, root } => run_rename(&id, &new_name, root),
         InstanceAction::Remove { id, root } => run_remove(&id, root),
+        InstanceAction::Worlds { id, root } => run_worlds(&id, root),
     }
 }
 
@@ -185,5 +196,38 @@ fn run_remove(id: &str, root: Option<PathBuf>) -> silex_core::Result<()> {
     let manager = resolve_manager(root)?;
     manager.remove(id)?;
     println!("已删除独立实例: [{id}]");
+    Ok(())
+}
+
+fn run_worlds(id: &str, root: Option<PathBuf>) -> silex_core::Result<()> {
+    let manager = resolve_manager(root)?;
+    let record = manager.get(id)?;
+    let report = scan_instance_worlds(&record)?;
+    println!(
+        "实例 [{id}] 存档目录: {}（共 {} 个存档，跳过 {} 个）",
+        record.saves_dir().display(),
+        report.worlds.len(),
+        report.skipped.len()
+    );
+    for w in &report.worlds {
+        let ver = w.version_name.as_deref().unwrap_or("-");
+        let icon_flag = if w.icon_path.is_some() {
+            "含图标"
+        } else {
+            "无图标"
+        };
+        println!(
+            "- [{}] {} | {:?}{} | 版本 {} | {}",
+            w.folder_name,
+            w.level_name,
+            w.game_mode,
+            if w.hardcore { " (极限)" } else { "" },
+            ver,
+            icon_flag
+        );
+    }
+    for skip in &report.skipped {
+        println!("! 跳过存档 {}: {}", skip.folder_name, skip.reason);
+    }
     Ok(())
 }

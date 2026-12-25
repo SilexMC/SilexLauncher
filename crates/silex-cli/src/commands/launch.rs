@@ -47,6 +47,9 @@ pub(crate) struct LaunchArgs {
     /// 启动前清空并重新解压版本 `natives/` 目录。
     #[arg(long)]
     pub(crate) clean_natives: bool,
+    /// 可选快捷启动指定单人世界目录名（仅 Minecraft 1.20+）。
+    #[arg(long)]
+    pub(crate) quick_play_world: Option<String>,
 }
 
 /// 执行 `launch` 子命令。
@@ -90,6 +93,7 @@ pub(crate) async fn run(args: LaunchArgs) -> Result<()> {
         rule_context,
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: env!("CARGO_PKG_VERSION").to_owned(),
+        quick_play_singleplayer: args.quick_play_world.clone(),
     };
     let command = build_launch_command(&options)?;
 

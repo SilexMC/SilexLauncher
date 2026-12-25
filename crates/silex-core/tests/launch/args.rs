@@ -14,7 +14,9 @@ use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LAUNCHER_NAME, LaunchAuthContext, LaunchOptions,
     REDACTED_PLACEHOLDER, build_launch_command,
 };
-use silex_core::minecraft::{OsArch, OsName, RuleContext, VersionMetadata};
+use silex_core::minecraft::{
+    OsArch, OsName, RuleContext, VersionMetadata, version_supports_quick_play,
+};
 use uuid::Uuid;
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives`）。
@@ -180,6 +182,7 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
         rule_context: RuleContext::for_platform(OsName::Windows, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
+        quick_play_singleplayer: None,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -276,6 +279,7 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
         rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0-alpha.0".to_owned(),
+        quick_play_singleplayer: None,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -373,6 +377,7 @@ fn modern_1_21_4_yggdrasil_prepends_authlib_injector_and_requires_spec() -> Resu
         rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
+        quick_play_singleplayer: None,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -429,6 +434,7 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
+        quick_play_singleplayer: None,
     };
     assert!(matches!(
         build_launch_command(&ms_options),
@@ -468,6 +474,7 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
+        quick_play_singleplayer: None,
     };
     assert!(matches!(
         build_launch_command(&ygg_options),
@@ -505,6 +512,7 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
             rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
             launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
             launcher_version: "0.1.0".to_owned(),
+            quick_play_singleplayer: None,
         };
         assert!(
             matches!(
@@ -534,10 +542,139 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
         rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
+        quick_play_singleplayer: None,
     };
     let cmd = build_launch_command(&options)?;
     assert!(!cmd.raw_args().iter().any(|a| a == "--width"));
     assert!(!cmd.raw_args().iter().any(|a| a == "--height"));
+
+    Ok(())
+}
+
+#[test]
+fn quick_play_singleplayer_supports_rule_expansion_fallback_and_validation() -> Result<()> {
+    assert!(version_supports_quick_play("1.20"));
+    assert!(version_supports_quick_play("1.20.1"));
+    assert!(version_supports_quick_play("1.21.4"));
+    assert!(version_supports_quick_play("1.20-pre1"));
+    assert!(version_supports_quick_play("26.1"));
+    assert!(version_supports_quick_play("23w14a"));
+    assert!(version_supports_quick_play("24w14a"));
+    assert!(!version_supports_quick_play("1.8.9"));
+    assert!(!version_supports_quick_play("1.12.2"));
+    assert!(!version_supports_quick_play("1.19.4"));
+    assert!(!version_supports_quick_play("23w13a"));
+    assert!(!version_supports_quick_play("22w11a"));
+    assert!(!version_supports_quick_play(""));
+
+    let offline = AccountSummary {
+        record_id: Uuid::new_v4(),
+        username: "QuickPlayer".to_owned(),
+        profile_uuid: Uuid::nil(),
+        kind: AccountKind::Offline,
+        skin_url: None,
+        token_expires_at: None,
+    };
+
+    // 1. 元数据声明 is_quick_play_singleplayer 规则时，通过规则展开且不重复
+    let qp_fixture = r#"{
+        "id": "1.21.4",
+        "type": "release",
+        "mainClass": "net.minecraft.client.main.Main",
+        "assets": "19",
+        "javaVersion": { "majorVersion": 21 },
+        "arguments": {
+            "game": [
+                "--username", "${auth_player_name}",
+                "--version", "${version_name}",
+                {
+                    "rules": [{ "action": "allow", "features": { "is_quick_play_singleplayer": true } }],
+                    "value": ["--quickPlaySingleplayer", "${quickPlaySingleplayer}"]
+                }
+            ],
+            "jvm": ["-cp", "${classpath}"]
+        }
+    }"#;
+    let qp_ver = VersionMetadata::from_json_str(qp_fixture)?;
+    let opts = LaunchOptions {
+        mc_root: PathBuf::from("/mc"),
+        version: qp_ver,
+        instance: sample_instance("/mc/instances/demo"),
+        java: sample_java(21, "/usr/bin/java"),
+        auth: LaunchAuthContext {
+            account: offline.clone(),
+            access_token: None,
+            authlib_injector: None,
+        },
+        natives_dir: PathBuf::from("/mc/instances/demo/natives"),
+        rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+        launcher_version: "0.2.0".to_owned(),
+        quick_play_singleplayer: None,
+    }
+    .with_quick_play_singleplayer("MyWorld");
+    let cmd = build_launch_command(&opts)?;
+    assert_eq!(
+        cmd.raw_args()
+            .iter()
+            .filter(|a| a.as_str() == "--quickPlaySingleplayer")
+            .count(),
+        1
+    );
+    assert_eq!(
+        arg_value(cmd.raw_args(), "--quickPlaySingleplayer"),
+        Some("MyWorld")
+    );
+
+    // 2. 1.21.4 但无规则块时，兜底追加 --quickPlaySingleplayer <folder>
+    let plain_modern = VersionMetadata::from_json_str(FIXTURE_1_21_4)?;
+    let mut fallback_opts = opts.clone();
+    fallback_opts.version = plain_modern;
+    fallback_opts.quick_play_singleplayer = Some("Survival_2026".to_owned());
+    let fallback_cmd = build_launch_command(&fallback_opts)?;
+    assert_eq!(
+        fallback_cmd
+            .raw_args()
+            .iter()
+            .filter(|a| a.as_str() == "--quickPlaySingleplayer")
+            .count(),
+        1
+    );
+    assert_eq!(
+        arg_value(fallback_cmd.raw_args(), "--quickPlaySingleplayer"),
+        Some("Survival_2026")
+    );
+
+    // 3. 1.8.9 请求 QuickPlay 必须拒绝
+    let legacy_ver = VersionMetadata::from_json_str(FIXTURE_1_8_9)?;
+    let mut legacy_opts = opts.clone();
+    legacy_opts.version = legacy_ver;
+    legacy_opts.java = sample_java(8, "/usr/bin/java8");
+    assert!(matches!(
+        build_launch_command(&legacy_opts),
+        Err(CoreError::InvalidConfig { .. })
+    ));
+
+    // 4. 非法世界目录名必须拒绝
+    for bad_world in [
+        "",
+        "   ",
+        "../evil",
+        "a/b",
+        r"a\b",
+        "bad\nname",
+        "bad\0name",
+    ] {
+        let mut bad_opts = opts.clone();
+        bad_opts.quick_play_singleplayer = Some(bad_world.to_owned());
+        assert!(
+            matches!(
+                build_launch_command(&bad_opts),
+                Err(CoreError::InvalidConfig { .. })
+            ),
+            "expected rejection for world folder {bad_world:?}"
+        );
+    }
 
     Ok(())
 }

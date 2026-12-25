@@ -2,6 +2,7 @@
 
 mod inherit;
 mod model;
+mod quick_play;
 
 pub use inherit::{
     MAX_INHERITANCE_DEPTH, merge_version_metadata, resolve_version_metadata,
@@ -12,3 +13,4 @@ pub use model::{
     DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract, VersionArguments,
     VersionDownloads, VersionMetadata, fetch_version_metadata,
 };
+pub use quick_play::version_supports_quick_play;

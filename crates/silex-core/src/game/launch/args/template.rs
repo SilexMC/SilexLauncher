@@ -32,6 +32,28 @@ pub(super) fn validate_version_id(version_id: &str) -> Result<()> {
     }
 }
 
+/// 校验单人存档目录名为单个安全路径段，拒绝空值、空白、控制字符与路径穿越。
+pub(super) fn validate_world_folder(folder: &str) -> Result<()> {
+    if folder.trim().is_empty()
+        || folder.chars().any(char::is_control)
+        || folder.contains("..")
+        || folder.contains('/')
+        || folder.contains('\\')
+        || folder.contains('\0')
+    {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsafe quick play world folder: '{folder}'"),
+        });
+    }
+    let mut components = Path::new(folder).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(CoreError::InvalidConfig {
+            detail: format!("world folder must be a single normal path segment: '{folder}'"),
+        }),
+    }
+}
+
 /// 按账号类型解析并校验访问令牌：在线账号严禁为空或纯空白，离线账号允许回退为 `"0"`。
 pub(super) fn resolve_access_token(auth: &LaunchAuthContext) -> Result<&str> {
     let token = auth
@@ -102,7 +124,7 @@ pub(super) fn build_placeholders<'a>(
         Some(VersionType::OldBeta) => "old_beta",
         Some(VersionType::OldAlpha) => "old_alpha",
     };
-    BTreeMap::from([
+    let mut vars = BTreeMap::from([
         ("natives_directory", p(&options.natives_dir)),
         ("launcher_name", options.launcher_name.clone()),
         ("launcher_version", options.launcher_version.clone()),
@@ -124,7 +146,11 @@ pub(super) fn build_placeholders<'a>(
         ("auth_xuid", String::new()),
         ("resolution_width", inst.window_width.to_string()),
         ("resolution_height", inst.window_height.to_string()),
-    ])
+    ]);
+    if let Some(world_folder) = &options.quick_play_singleplayer {
+        vars.insert("quickPlaySingleplayer", world_folder.clone());
+    }
+    vars
 }
 
 /// 单遍扫描替换 `${key}` 占位符，避免替换值自身引发二次展开。

@@ -341,6 +341,7 @@ fn prepare_and_spawn(
         rule_context,
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: env!("CARGO_PKG_VERSION").to_owned(),
+        quick_play_singleplayer: None,
     };
     let command = build_launch_command(&options)?;
     spawn_game_process(&command, DEFAULT_LOG_CHANNEL_CAPACITY)

@@ -24,7 +24,7 @@ use crate::platform::config::StorageLayout;
 
 use template::{
     build_classpath, build_placeholders, expand_template, quote_cli_arg, resolve_access_token,
-    validate_version_id,
+    validate_version_id, validate_world_folder,
 };
 
 /// 启动器默认标识名称（用于填充 `${launcher_name}` 模板）。
@@ -62,6 +62,8 @@ pub struct LaunchOptions {
     pub launcher_name: String,
     /// 填充 `${launcher_version}` 的启动器版本号。
     pub launcher_version: String,
+    /// 可选单人存档快捷启动目录名（仅 Minecraft 1.20+ 支持，注入 `--quickPlaySingleplayer`）。
+    pub quick_play_singleplayer: Option<String>,
 }
 
 impl LaunchOptions {
@@ -110,7 +112,14 @@ impl LaunchOptions {
             rule_context,
             launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
             launcher_version: launcher_version.into(),
+            quick_play_singleplayer: None,
         })
+    }
+
+    /// 配置 1.20+ 单人存档快捷启动（`--quickPlaySingleplayer <world_folder>`）。
+    pub fn with_quick_play_singleplayer(mut self, world_folder: impl Into<String>) -> Self {
+        self.quick_play_singleplayer = Some(world_folder.into());
+        self
     }
 }
 
@@ -196,6 +205,19 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
     let access_token = resolve_access_token(auth)?;
 
     let mut ctx = options.rule_context.clone();
+    if let Some(world_folder) = options.quick_play_singleplayer.as_deref() {
+        validate_world_folder(world_folder)?;
+        if !ver.supports_quick_play() {
+            return Err(CoreError::InvalidConfig {
+                detail: format!(
+                    "quick play singleplayer requires Minecraft 1.20+, got '{}'",
+                    ver.effective_jar_id()
+                ),
+            });
+        }
+        ctx.features
+            .insert("is_quick_play_singleplayer".to_owned(), true);
+    }
     if inst.window_width > 0 && inst.window_height > 0 {
         ctx.features
             .insert("has_custom_resolution".to_owned(), true);
@@ -249,6 +271,14 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
             inst.window_width.to_string(),
             "--height".to_owned(),
             inst.window_height.to_string(),
+        ]);
+    }
+    if let Some(world_folder) = options.quick_play_singleplayer.as_deref()
+        && !game_args.iter().any(|a| a == "--quickPlaySingleplayer")
+    {
+        game_args.extend([
+            "--quickPlaySingleplayer".to_owned(),
+            world_folder.to_owned(),
         ]);
     }
     args.extend(game_args);

@@ -35,5 +35,5 @@ pub use version::{
     DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract,
     MAX_INHERITANCE_DEPTH, VersionArguments, VersionDownloads, VersionMetadata,
     fetch_version_metadata, merge_version_metadata, resolve_version_metadata,
-    resolve_version_with_loader,
+    resolve_version_with_loader, version_supports_quick_play,
 };
