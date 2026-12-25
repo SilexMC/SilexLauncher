@@ -255,6 +255,15 @@ impl InstanceManager {
         Ok(record)
     }
 
+    /// 更新指定实例绑定的 Mod Loader 规格并原子落盘。
+    pub fn update_loader(&self, id: &str, loader: LoaderSpec) -> Result<InstanceRecord> {
+        loader.validate()?;
+        let mut record = self.get(id)?;
+        record.manifest.loader = loader;
+        record.manifest.save_to_dir(&record.instance_dir)?;
+        Ok(record)
+    }
+
     /// 更新指定实例的自定义图标路径并原子落盘。
     pub fn update_icon(&self, id: &str, icon_path: Option<PathBuf>) -> Result<InstanceRecord> {
         let mut record = self.get(id)?;

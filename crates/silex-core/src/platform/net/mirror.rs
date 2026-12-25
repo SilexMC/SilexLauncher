@@ -17,8 +17,10 @@ pub enum ResourceKind {
     ClientData,
     /// 游戏资源对象（`resources.download.minecraft.net`）。
     AssetObject,
-    /// Java 依赖库与 natives（`libraries.minecraft.net`）。
+    /// Java 依赖库与 natives（`libraries.minecraft.net` 及各 Mod Loader Maven 仓库）。
     Library,
+    /// Mod Loader 元数据与安装列表（Fabric Meta / NeoForge Meta 等）。
+    LoaderMetadata,
     /// 外置登录组件（`authlib-injector.yushi.moe`）。
     AuthlibInjector,
 }
@@ -129,13 +131,25 @@ fn rewrite_for_bmclapi_compatible(
                 None
             }
         }
-        ResourceKind::Library => {
-            if host == "libraries.minecraft.net" {
+        ResourceKind::Library => match host {
+            "libraries.minecraft.net" | "maven.fabricmc.net" | "maven.minecraftforge.net" => {
                 Some(format!("{mirror_base}/maven{path_and_query}"))
-            } else {
-                None
             }
-        }
+            "files.minecraftforge.net" => path_and_query
+                .strip_prefix("/maven")
+                .map(|rest| format!("{mirror_base}/maven{rest}")),
+            "maven.neoforged.net" => path_and_query
+                .strip_prefix("/releases")
+                .map(|rest| format!("{mirror_base}/maven{rest}")),
+            _ => None,
+        },
+        ResourceKind::LoaderMetadata => match host {
+            "meta.fabricmc.net" => Some(format!("{mirror_base}/fabric-meta{path_and_query}")),
+            "maven.neoforged.net" => path_and_query
+                .strip_prefix("/api")
+                .map(|rest| format!("{mirror_base}/neoforge/meta/api{rest}")),
+            _ => None,
+        },
         ResourceKind::AuthlibInjector => {
             if host == "authlib-injector.yushi.moe" {
                 Some(format!(

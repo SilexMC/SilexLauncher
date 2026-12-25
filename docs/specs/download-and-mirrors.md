@@ -16,7 +16,8 @@
 | 版本总清单、单版本元数据与资源索引（`assetIndex`） | `piston-meta.mojang.com` / `launchermeta.mojang.com` | `bmclapi2.bangbang93.com` |
 | 游戏客户端本体（`client.jar`） | `piston-data.mojang.com` / `launcher.mojang.com` | `bmclapi2.bangbang93.com` |
 | 资源文件（Assets Objects） | `resources.download.minecraft.net` | `bmclapi2.bangbang93.com/assets` |
-| 依赖库（Libraries & Natives） | `libraries.minecraft.net` | `bmclapi2.bangbang93.com/maven` |
+| 依赖库（Libraries & Natives） | `libraries.minecraft.net` / `maven.fabricmc.net` / `maven.minecraftforge.net` / `files.minecraftforge.net/maven` / `maven.neoforged.net/releases` | `bmclapi2.bangbang93.com/maven` |
+| Mod Loader 元数据（`LoaderMetadata`） | `meta.fabricmc.net` / `maven.neoforged.net/api` | `bmclapi2.bangbang93.com/fabric-meta` / `bmclapi2.bangbang93.com/neoforge/meta/api` |
 | authlib-injector | `authlib-injector.yushi.moe` | `bmclapi2.bangbang93.com/mirrors/authlib-injector` |
 
 ### 内置镜像策略（`MirrorPolicy`）

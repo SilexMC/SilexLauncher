@@ -18,6 +18,6 @@ pub mod platform;
 
 pub use error::{CoreError, Result};
 pub use game::launch::sanitizer;
-pub use game::{launch, minecraft};
+pub use game::{launch, loader, minecraft};
 pub use platform::net::mirror;
 pub use platform::{config, java, net};

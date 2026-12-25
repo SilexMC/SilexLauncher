@@ -61,3 +61,10 @@
 | 6 类本地模组与资源包元数据解析器 | `silex-content` | 已验证 | `store/metadata.rs` 纯 Rust 解析 `fabric.mod.json`、`neoforge.mods.toml`、`mods.toml`、`mcmod.info`、`pack.mcmeta`（自动区分资源包/数据包）与光影包特征，含 2 MiB 读取上限与畸形归档容错回退 |
 | 嵌入式 SQLite 资源索引库（`index.db`） | `silex-content` | 已验证 | `store/index/{mod,schema,refs}.rs` 基于 `rusqlite`（`bundled`，零外部 DLL）实现 WAL 模式、版本化迁移、幂等 upsert、Modrinth 缓存保留、多维检索与 4 线程并发读写测试 |
 | 实例资源自动纳管、秒复制、外部导入与 GC | `silex-content` / `silex-cli` | 已验证 | `store/manager/{mod,sync,transfer,types}.rs` 实现手动拖入自动纳管与原地硬链接去重、启停/移除、全局库复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入、Windows 安全删实例与 GC 闭环，接入 `silex-cli resource` 并通过【防腐体检站 #1】全量审计 |
+
+## v0.2 阶段 C：版本继承链与四大 Mod Loader 安装器
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| `version.json` `inheritsFrom` 继承链合并引擎 | `silex-core` | 已验证 | 拆分 `game/minecraft/version/{mod,model,inherit}.rs` 保持目录 ≤ 8 文件；实现多层拍平（防环/限深/路径校验）、Maven 键覆盖、`arguments`/`minecraftArguments` 合并与 `effective_jar_id()` Classpath 打通 |
+| Fabric 安装器与镜像源 Loader 路由 | `silex-core` | 已验证 | 扩展 `ResourceKind::LoaderMetadata` 及 Fabric/NeoForge/Forge Maven 镜像重写；实现 `game/loader/{mod,fabric}.rs`（列表查询、profile 原子落盘、并发库下载与实例 `update_loader` 绑定）并通过 `wiremock` 端到端测试 |
