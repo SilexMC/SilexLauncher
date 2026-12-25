@@ -1,5 +1,8 @@
 //! 本地实例覆写配置模型与版本目录扫描集成单元测试。
 
+#[path = "instance/manager.rs"]
+mod manager;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
