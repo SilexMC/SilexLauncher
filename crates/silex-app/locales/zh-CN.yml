@@ -223,6 +223,8 @@ downloads:
   loader_stable: "稳定版"
   loader_prerelease: "测试版"
   loader_latest: "最新"
+  loader_stable_group: "稳定版 (%{count})"
+  loader_prerelease_group: "测试版 (%{count})"
   loader_all_versions: "全部版本 (%{count})"
   loader_coexist_forge: "可与 Forge 共存（作为模组自动纳管）"
   loader_conflict_fabric: "与 Fabric 互斥（选中将替换 Fabric）"

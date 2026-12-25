@@ -4,7 +4,6 @@
 
 mod install_confirm;
 mod loader_drawer;
-mod loader_icons;
 mod loader_picker;
 mod manifest_groups;
 mod minecraft;

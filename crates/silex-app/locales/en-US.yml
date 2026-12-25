@@ -223,6 +223,8 @@ downloads:
   loader_stable: "Stable"
   loader_prerelease: "Beta"
   loader_latest: "Latest"
+  loader_stable_group: "Stable (%{count})"
+  loader_prerelease_group: "Beta (%{count})"
   loader_all_versions: "All versions (%{count})"
   loader_coexist_forge: "Compatible with Forge (installed as managed mod)"
   loader_conflict_fabric: "Conflicts with Fabric (replaces Fabric)"

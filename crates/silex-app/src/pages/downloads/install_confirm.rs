@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -55,7 +56,6 @@ pub(crate) fn render_install_confirm(
     let scroll_body = div()
         .id("dl-install-scroll")
         .size_full()
-        .overflow_y_scroll()
         .px(px(LayoutTokens::PAGE_PADDING))
         .pt(px(LayoutTokens::PAGE_PADDING))
         .pb(px(96.0))
@@ -80,7 +80,9 @@ pub(crate) fn render_install_confirm(
                 Tone::Success,
                 t!("downloads.loader_forge_optifine_note").to_string(),
             ))
-        });
+        })
+        .overflow_y_scrollbar()
+        .id("dl-install-scrollbar");
 
     let floating_btn = div()
         .absolute()

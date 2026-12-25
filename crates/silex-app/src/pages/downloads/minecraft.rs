@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -83,7 +84,6 @@ pub(crate) fn render_minecraft_view(
         .flex_1()
         .min_h_0()
         .w_full()
-        .overflow_y_scroll()
         .p(px(LayoutTokens::PAGE_PADDING))
         .flex()
         .flex_col()
@@ -93,6 +93,8 @@ pub(crate) fn render_minecraft_view(
             col.child(InlineHint::new(Tone::Danger, err))
         })
         .child(body)
+        .overflow_y_scrollbar()
+        .id("dl-minecraft-scrollbar")
         .into_any_element()
 }
 
