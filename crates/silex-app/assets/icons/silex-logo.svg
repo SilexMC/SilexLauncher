@@ -5,19 +5,10 @@
     <clipPath id="hex-clip">
       <polygon points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
     </clipPath>
-
-    <!-- Lightning bolt negative-space cutout (180° rotationally symmetric around 256, 256) -->
-    <mask id="bolt-mask">
-      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF" />
-      <polygon fill="#000000" points="333.9,83.9 260.4,239 317.1,239 178.1,428.1 251.6,273 194.9,273" />
-    </mask>
   </defs>
 
-  <!-- White hexagon backing so the lightning bolt cutout renders white on dark surfaces -->
-  <polygon fill="#FFFFFF" points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
-
-  <!-- Logo group with hexagon clip and transparent lightning bolt cutout -->
-  <g clip-path="url(#hex-clip)" mask="url(#bolt-mask)">
+  <!-- Logo group with hexagon clip -->
+  <g clip-path="url(#hex-clip)">
     <!-- Base dark navy hexagon (forms the dark outer bevels and chevron notches) -->
     <polygon fill="#1E283A" points="256,93.76 396.5,174.88 396.5,337.12 256,418.24 115.5,337.12 115.5,174.88" />
 
@@ -44,5 +35,8 @@
 
     <!-- Lower-right electric blue facet (180° symmetric) -->
     <polygon fill="#3A7DF2" points="332,301.5 220,368.7 317.1,239 332,210.5" />
+
+    <!-- Lightning bolt foreground (180° rotationally symmetric around 256, 256) -->
+    <polygon fill="#FFFFFF" points="333.9,83.9 260.4,239 317.1,239 178.1,428.1 251.6,273 194.9,273" />
   </g>
 </svg>
