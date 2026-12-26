@@ -3,7 +3,10 @@
 use std::error::Error;
 use std::io::{Cursor, Write as _};
 
-use silex_content::store::{ResourceKind, fallback_display_name, parse_metadata_from_bytes};
+use silex_content::store::{
+    ResourceKind, ResourceManager, fallback_display_name, parse_metadata_from_bytes,
+};
+use silex_core::platform::config::StorageLayout;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -206,4 +209,50 @@ fn detects_shader_pack_and_handles_corrupted_archives_safely() -> TestResult {
     assert_eq!(garbage.name, "random-file");
     assert_eq!(fallback_display_name("example.zip.disabled"), "example");
     Ok(())
+}
+
+#[test]
+fn read_blob_icon_bytes_reads_valid_entry_and_blocks_traversal() -> TestResult {
+    let tmp = std::env::temp_dir().join(format!("silex-icon-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp)?;
+    let _cleanup = TempDirGuard(tmp.clone());
+
+    let mgr = ResourceManager::open(StorageLayout::new(tmp.join("store")))?;
+    let icon_payload = b"\x89PNG\r\n\x1a\nfake-icon-bytes";
+    let zip_bytes = build_zip(&[
+        ("fabric.mod.json", br#"{"id":"demo","name":"Demo"}"#),
+        ("assets/demo/icon.png", icon_payload),
+    ])?;
+    let jar_path = tmp.join("demo.jar");
+    std::fs::write(&jar_path, &zip_bytes)?;
+    let (indexed, _) = mgr.ingest_file(&jar_path, Some(ResourceKind::Mod))?;
+
+    let read_ok = mgr.read_blob_icon_bytes(&indexed.hashes.sha256, "assets/demo/icon.png")?;
+    assert_eq!(read_ok.as_deref(), Some(icon_payload.as_slice()));
+
+    let read_leading_slash =
+        mgr.read_blob_icon_bytes(&indexed.hashes.sha256, "/assets/demo/icon.png")?;
+    assert_eq!(read_leading_slash.as_deref(), Some(icon_payload.as_slice()));
+
+    assert!(
+        mgr.read_blob_icon_bytes(&indexed.hashes.sha256, "assets/demo/missing.png")?
+            .is_none()
+    );
+    assert!(
+        mgr.read_blob_icon_bytes(&indexed.hashes.sha256, "../escape.png")?
+            .is_none()
+    );
+    assert!(
+        mgr.read_blob_icon_bytes(&indexed.hashes.sha256, "C:\\Windows\\win.ini")?
+            .is_none()
+    );
+    Ok(())
+}
+
+struct TempDirGuard(std::path::PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }

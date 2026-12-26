@@ -1,14 +1,50 @@
 //! 实例资源自动纳管、启停/移除、本地导入与全局复用异步动作。
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use gpui_kit::{App, AsyncApp};
-use silex_content::store::{BlobSearchQuery, ResourceKind, ResourceManager};
+use gpui_kit::{App, AsyncApp, Image};
+use rust_i18n::t;
+use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceKind, ResourceManager};
 
 use crate::runtime::TokioRuntime;
+use crate::state::resources::ResourceFilterKind;
+use crate::state::resources::helpers::{detect_image_format, infer_import_kind};
 use crate::state::{AppState, ToastKind};
 
-/// 异步执行实例资源目录自动纳管并加载合并展示视图。
+/// 单次同步/检索最多提取的归档内嵌图标数量上限。
+const MAX_ICONS_PER_LOAD: usize = 128;
+
+fn load_icons_for_blobs(
+    mgr: &ResourceManager,
+    blobs: &[&IndexedBlob],
+) -> HashMap<String, Arc<Image>> {
+    let mut cache = HashMap::new();
+    let mut seen = HashSet::new();
+    for blob in blobs {
+        if cache.len() >= MAX_ICONS_PER_LOAD {
+            break;
+        }
+        let sha = blob.hashes.sha256.as_str();
+        if !seen.insert(sha) {
+            continue;
+        }
+        let Some(icon_entry) = blob.metadata.icon_path.as_deref() else {
+            continue;
+        };
+        let Ok(Some(bytes)) = mgr.read_blob_icon_bytes(sha, icon_entry) else {
+            continue;
+        };
+        let Some(fmt) = detect_image_format(icon_entry, &bytes) else {
+            continue;
+        };
+        cache.insert(sha.to_owned(), Arc::new(Image::from_bytes(fmt, bytes)));
+    }
+    cache
+}
+
+/// 异步执行实例资源目录自动纳管并加载合并展示视图与内嵌图标。
 pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     let (layout, resources) = {
         let app = cx.global::<AppState>();
@@ -17,6 +53,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     resources.update(cx, |s, cx| {
         if s.active_instance_id.as_deref() != Some(instance_id.as_str()) {
             s.updates.clear();
+            s.updating_single_path = None;
             s.active_instance_id = Some(instance_id.clone());
         }
         s.syncing = true;
@@ -29,7 +66,9 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             let mgr = ResourceManager::open(layout)?;
             let report = mgr.sync_instance(&instance_id)?;
             let items = mgr.list_instance_resources(&instance_id, None)?;
-            Ok((report, items))
+            let blobs: Vec<&IndexedBlob> = items.iter().filter_map(|v| v.blob.as_ref()).collect();
+            let icons = load_icons_for_blobs(&mgr, &blobs);
+            Ok((report, items, icons))
         })
         .await
     }) else {
@@ -42,9 +81,10 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             resources.update(cx, |s, cx| {
                 s.syncing = false;
                 match outcome {
-                    Ok(Ok(Ok((report, items)))) => {
+                    Ok(Ok(Ok((report, items, icons)))) => {
                         s.last_sync_report = Some(report);
                         s.items = items;
+                        s.icon_cache.extend(icons);
                     }
                     Ok(Ok(Err(err))) => s.last_error = Some(err.to_string()),
                     Ok(Err(err)) => s.last_error = Some(err.to_string()),
@@ -89,10 +129,14 @@ pub(crate) fn toggle_resource_enabled(
     .detach();
 }
 
-/// 移除实例内指定资源（解除硬链接并清理索引引用）。
+/// 移除实例内指定资源（解除硬链接并清理索引引用与关联更新候选）。
 pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: String) {
-    let layout = cx.global::<AppState>().config.storage_layout();
+    let (layout, resources) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.resources.clone())
+    };
     let id_for_refresh = instance_id.clone();
+    let rel_for_updates = relative_path.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
             let mgr = ResourceManager::open(layout)?;
@@ -106,7 +150,19 @@ pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: 
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => sync_and_load_instance(cx, id_for_refresh),
+            Ok(Ok(Ok(_))) => {
+                resources.update(cx, |s, cx| {
+                    s.updates
+                        .retain(|cand| cand.reference.relative_path != rel_for_updates);
+                    cx.notify();
+                });
+                sync_and_load_instance(cx, id_for_refresh);
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Info,
+                    t!("versions.content_removed_toast").to_string(),
+                );
+            }
             Ok(Ok(Err(err))) => {
                 AppState::push_toast(cx, ToastKind::Error, err.to_string());
             }
@@ -116,25 +172,45 @@ pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: 
     .detach();
 }
 
-/// 导入本地文件入库全局 CAS 并硬链接挂载至目标实例。
-#[allow(dead_code)]
-pub(crate) fn import_local_file(
+/// 批量导入本地文件入库全局 CAS 并硬链接挂载至目标实例。
+pub(crate) fn import_local_files(
     cx: &mut App,
     instance_id: String,
-    source_path: PathBuf,
-    kind: ResourceKind,
+    paths: Vec<PathBuf>,
+    active_filter: ResourceFilterKind,
 ) {
-    let layout = cx.global::<AppState>().config.storage_layout();
+    if paths.is_empty() {
+        return;
+    }
+    let (layout, resources) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.resources.clone())
+    };
     let id_for_refresh = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<(usize, Option<String>)> {
             let mgr = ResourceManager::open(layout)?;
-            let file_name = source_path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "resource.jar".to_owned());
-            let (blob, _) = mgr.ingest_file(&source_path, Some(kind))?;
-            mgr.install_from_blob(&instance_id, &blob.hashes.sha256, &file_name, kind)
+            let mut imported = 0usize;
+            let mut first_err = None;
+            for path in paths {
+                let file_name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "resource.jar".to_owned());
+                let res = mgr.ingest_file(&path, None).and_then(|(blob, _)| {
+                    let kind = infer_import_kind(blob.metadata.kind, &file_name, active_filter);
+                    mgr.install_from_blob(&instance_id, &blob.hashes.sha256, &file_name, kind)
+                });
+                match res {
+                    Ok(_) => imported += 1,
+                    Err(err) => {
+                        if first_err.is_none() {
+                            first_err = Some(err.to_string());
+                        }
+                    }
+                }
+            }
+            Ok((imported, first_err))
         })
         .await
     }) else {
@@ -144,7 +220,22 @@ pub(crate) fn import_local_file(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => sync_and_load_instance(cx, id_for_refresh),
+            Ok(Ok(Ok((count, err)))) => {
+                if count > 0 {
+                    sync_and_load_instance(cx, id_for_refresh);
+                    if resources.read(cx).library_drawer_open {
+                        search_global_blobs(cx, BlobSearchQuery::default());
+                    }
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Success,
+                        t!("versions.content_imported_toast", count = count).to_string(),
+                    );
+                }
+                if let Some(msg) = err {
+                    AppState::push_toast(cx, ToastKind::Error, msg);
+                }
+            }
             Ok(Ok(Err(err))) => {
                 AppState::push_toast(cx, ToastKind::Error, err.to_string());
             }
@@ -155,12 +246,12 @@ pub(crate) fn import_local_file(
 }
 
 /// 从全局资源库一键复用指定 `sha256` 到目标实例。
-#[allow(dead_code)]
 pub(crate) fn install_from_global_blob(
     cx: &mut App,
     instance_id: String,
     sha256: String,
     file_name: String,
+    display_name: String,
     kind: ResourceKind,
 ) {
     let layout = cx.global::<AppState>().config.storage_layout();
@@ -178,7 +269,14 @@ pub(crate) fn install_from_global_blob(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => sync_and_load_instance(cx, id_for_refresh),
+            Ok(Ok(Ok(_))) => {
+                sync_and_load_instance(cx, id_for_refresh);
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Success,
+                    t!("versions.library_reused_toast", name = display_name).to_string(),
+                );
+            }
             Ok(Ok(Err(err))) => {
                 AppState::push_toast(cx, ToastKind::Error, err.to_string());
             }
@@ -188,17 +286,23 @@ pub(crate) fn install_from_global_blob(
     .detach();
 }
 
-/// 检索全局 CAS 资源库供一键复用抽屉展示。
-#[allow(dead_code)]
+/// 检索全局 CAS 资源库供一键复用抽屉展示，并缓存内嵌图标。
 pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
     let (layout, resources) = {
         let app = cx.global::<AppState>();
         (app.config.storage_layout(), app.resources.clone())
     };
+    resources.update(cx, |s, cx| {
+        s.library_loading = true;
+        cx.notify();
+    });
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
             let mgr = ResourceManager::open(layout)?;
-            mgr.search_global_blobs(&query)
+            let blobs = mgr.search_global_blobs(&query)?;
+            let refs: Vec<&IndexedBlob> = blobs.iter().collect();
+            let icons = load_icons_for_blobs(&mgr, &refs);
+            Ok((blobs, icons))
         })
         .await
     }) else {
@@ -206,14 +310,17 @@ pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
-        if let Ok(Ok(Ok(blobs))) = task.await {
-            cx.update(|cx| {
-                resources.update(cx, |s, cx| {
+        let outcome = task.await;
+        cx.update(|cx| {
+            resources.update(cx, |s, cx| {
+                s.library_loading = false;
+                if let Ok(Ok(Ok((blobs, icons)))) = outcome {
                     s.global_blobs = blobs;
-                    cx.notify();
-                });
+                    s.icon_cache.extend(icons);
+                }
+                cx.notify();
             });
-        }
+        });
     })
     .detach();
 }

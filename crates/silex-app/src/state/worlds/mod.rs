@@ -1,11 +1,11 @@
 //! 单人世界存档 NBT 元数据状态实体。
 
 pub(crate) mod actions;
+pub(crate) mod helpers;
 
 use silex_core::instance::WorldSummary;
 
 /// 单人世界存档状态实体。
-#[allow(dead_code)]
 pub(crate) struct WorldsStoreState {
     /// 当前正在展示存档的实例稳定 ID。
     pub(crate) active_instance_id: Option<String>,

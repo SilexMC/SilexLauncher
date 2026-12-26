@@ -13,8 +13,10 @@ use silex_core::instance::InstanceRecord;
 use crate::components::{
     InlineHint, PixelBlock, PixelBlockKind, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone,
 };
-use crate::pages::versions::{VersionsPage, content_tab, settings_tab, worlds_tab};
+use crate::pages::versions::{VersionsPage, content, settings_tab, worlds_tab};
 use crate::state::launch as launch_actions;
+use crate::state::resources::actions as res_actions;
+use crate::state::worlds::actions as world_actions;
 use crate::state::{
     AppState, InstanceDetailTab, NavRoute, format_play_time_localized, loader_badge_label,
 };
@@ -27,21 +29,25 @@ pub(crate) fn render_instance_detail(
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tab = cx.global::<AppState>().versions.read(cx).detail_tab;
+    let content_inst_id = inst.manifest.id.clone();
+    let worlds_inst_id = inst.manifest.id.clone();
 
     let tabs = SubTabBar::new(vec![
         SubTabItem::new("inst-tab-content", t!("versions.tab_content").to_string())
             .icon(IconName::Boxes)
             .active(tab == InstanceDetailTab::Content)
-            .on_click(|_, _, cx| {
+            .on_click(move |_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Content, cx));
+                res_actions::sync_and_load_instance(cx, content_inst_id.clone());
             }),
         SubTabItem::new("inst-tab-worlds", t!("versions.tab_worlds").to_string())
             .icon(IconName::Globe)
             .active(tab == InstanceDetailTab::Worlds)
-            .on_click(|_, _, cx| {
+            .on_click(move |_, _, cx| {
                 let v = cx.global::<AppState>().versions.clone();
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Worlds, cx));
+                world_actions::refresh_instance_worlds(cx, worlds_inst_id.clone());
             }),
         SubTabItem::new("inst-tab-settings", t!("versions.tab_settings").to_string())
             .icon(IconName::Settings)
@@ -63,7 +69,9 @@ pub(crate) fn render_instance_detail(
     .pill_track();
 
     let body = match tab {
-        InstanceDetailTab::Content => content_tab::render_content_tab(inst, cx).into_any_element(),
+        InstanceDetailTab::Content => {
+            content::render_content_tab(page, inst, cx).into_any_element()
+        }
         InstanceDetailTab::Worlds => worlds_tab::render_worlds_tab(inst, cx).into_any_element(),
         InstanceDetailTab::Settings => {
             settings_tab::render_settings_tab(page, inst, cx).into_any_element()

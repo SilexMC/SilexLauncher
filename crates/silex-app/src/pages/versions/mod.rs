@@ -3,7 +3,7 @@
 //! 严格对照冻结原型 `DesignPrototype/src/pages/versions.ts` 与 `docs/specs/ui-design.md` 实现，
 //! 所有文本输入使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME。
 
-mod content_tab;
+mod content;
 mod detail;
 mod grid;
 mod settings_tab;
@@ -45,6 +45,8 @@ impl Default for SettingsFormDraft {
 /// 持有原生输入状态的实例管理页视图实体。
 pub(crate) struct VersionsPage {
     pub(crate) search_input: Entity<InputState>,
+    pub(crate) content_search_input: Entity<InputState>,
+    pub(crate) library_search_input: Entity<InputState>,
     pub(crate) min_mem_input: Entity<InputState>,
     pub(crate) max_mem_input: Entity<InputState>,
     pub(crate) win_w_input: Entity<InputState>,
@@ -59,6 +61,12 @@ impl VersionsPage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("versions.search").to_string()));
+        let content_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("versions.content_search").to_string())
+        });
+        let library_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("versions.library_search").to_string())
+        });
         let min_mem_input = cx.new(|cx| InputState::new(window, cx).placeholder("512"));
         let max_mem_input = cx.new(|cx| InputState::new(window, cx).placeholder("2048"));
         let win_w_input = cx.new(|cx| InputState::new(window, cx).placeholder("854"));
@@ -81,16 +89,41 @@ impl VersionsPage {
                 versions.update(cx, |s, cx| s.set_search(query, cx));
             }
         });
+        let content_search_sub =
+            cx.subscribe(&content_search_input, |_, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = input.read(cx).value().to_string();
+                    let resources = cx.global::<AppState>().resources.clone();
+                    resources.update(cx, |s, cx| s.set_search(query, cx));
+                }
+            });
+        let library_search_sub =
+            cx.subscribe(&library_search_input, |_, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = input.read(cx).value().to_string();
+                    let resources = cx.global::<AppState>().resources.clone();
+                    resources.update(cx, |s, cx| s.set_library_search(query, cx));
+                }
+            });
 
         Self {
             search_input,
+            content_search_input,
+            library_search_input,
             min_mem_input,
             max_mem_input,
             win_w_input,
             win_h_input,
             jvm_args_input,
             draft: SettingsFormDraft::default(),
-            _subscriptions: vec![versions_sub, resources_sub, worlds_sub, search_sub],
+            _subscriptions: vec![
+                versions_sub,
+                resources_sub,
+                worlds_sub,
+                search_sub,
+                content_search_sub,
+                library_search_sub,
+            ],
         }
     }
 
@@ -130,6 +163,16 @@ impl VersionsPage {
         let h_str = cfg.window_height.map(|v| v.to_string()).unwrap_or_default();
         let jvm_str = cfg.custom_jvm_args.join(" ");
 
+        self.content_search_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.library_search_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        let resources = cx.global::<AppState>().resources.clone();
+        resources.update(cx, |s, cx| {
+            s.set_search("", cx);
+            s.set_library_search("", cx);
+            s.set_library_drawer(false, cx);
+        });
         self.min_mem_input
             .update(cx, |s, cx| s.set_value(min_str, window, cx));
         self.max_mem_input

@@ -165,6 +165,7 @@ fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
 
 mod modrinth_ui;
 mod state_v02;
+mod versions_tabs;
 
 #[test]
 fn download_task_aggregates_install_events_into_progress() {

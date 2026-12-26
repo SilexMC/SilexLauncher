@@ -33,7 +33,13 @@ pub(crate) use modrinth::{
     format_file_size, group_versions_by_mc, loader_options_for, required_dependency_count,
 };
 #[allow(unused_imports)]
-pub(crate) use resources::{ResourceFilterKind, ResourcesStoreState};
+pub(crate) use resources::{
+    ResourceFilterKind, ResourcesStoreState,
+    helpers::{
+        count_by_filter, detect_image_format, format_authors_summary, infer_import_kind,
+        resource_display_name, resource_file_name, reusable_global_blobs, suggest_blob_filename,
+    },
+};
 #[allow(unused_imports)]
 pub(crate) use throttle::{
     DEFAULT_CHANNEL_CAPACITY, DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver,
@@ -45,4 +51,10 @@ pub(crate) use versions::{
     format_play_time_minutes, loader_badge_label,
 };
 #[allow(unused_imports)]
-pub(crate) use worlds::WorldsStoreState;
+pub(crate) use worlds::{
+    WorldsStoreState,
+    helpers::{
+        current_unix_ms, format_last_played_relative, format_unix_date_utc,
+        world_difficulty_i18n_key, world_game_mode_i18n_key,
+    },
+};

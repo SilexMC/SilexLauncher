@@ -1,10 +1,13 @@
 //! 实例内容与 XMCL 式全局资源库状态实体。
 
 pub(crate) mod actions;
-#[allow(dead_code)]
+pub(crate) mod helpers;
 pub(crate) mod maintenance;
 
-use gpui_kit::Context;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui_kit::{Context, Image};
 use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::{
     GcReport, IndexedBlob, InstanceResourceView, ResourceKind, SyncInstanceReport,
@@ -37,7 +40,6 @@ impl ResourceFilterKind {
 }
 
 /// 实例资源与全局 CAS 资源库状态实体。
-#[allow(dead_code)]
 pub(crate) struct ResourcesStoreState {
     /// 当前正在查看/同步的实例稳定 ID。
     pub(crate) active_instance_id: Option<String>,
@@ -45,18 +47,28 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) items: Vec<InstanceResourceView>,
     /// 全局资源库搜索结果（供一键复用抽屉展示）。
     pub(crate) global_blobs: Vec<IndexedBlob>,
+    /// 归档内嵌图标内存缓存（键为 `sha256`）。
+    pub(crate) icon_cache: HashMap<String, Arc<Image>>,
     /// 当前实例检测到可更新的 Modrinth 资源候选。
     pub(crate) updates: Vec<ResourceUpdateCandidate>,
     /// 内容分类筛选。
     pub(crate) filter: ResourceFilterKind,
     /// 内容关键词搜索。
     pub(crate) search_query: String,
+    /// 是否展开全局资源库一键复用抽屉。
+    pub(crate) library_drawer_open: bool,
+    /// 全局资源库抽屉关键词搜索。
+    pub(crate) library_search_query: String,
+    /// 是否正在检索全局资源库。
+    pub(crate) library_loading: bool,
     /// 是否正在同步与自动纳管。
     pub(crate) syncing: bool,
     /// 是否正在检查 Modrinth 更新。
     pub(crate) checking_updates: bool,
     /// 是否正在执行批量写时复制更新。
     pub(crate) updating: bool,
+    /// 当前正在执行单项更新的资源相对路径。
+    pub(crate) updating_single_path: Option<String>,
     /// 是否正在执行孤儿资源垃圾回收。
     pub(crate) gc_running: bool,
     /// 最近一次自动纳管报告。
@@ -67,7 +79,6 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) last_error: Option<String>,
 }
 
-#[allow(dead_code)]
 impl ResourcesStoreState {
     /// 构造默认资源库状态。
     pub(crate) fn new() -> Self {
@@ -75,12 +86,17 @@ impl ResourcesStoreState {
             active_instance_id: None,
             items: Vec::new(),
             global_blobs: Vec::new(),
+            icon_cache: HashMap::new(),
             updates: Vec::new(),
             filter: ResourceFilterKind::All,
             search_query: String::new(),
+            library_drawer_open: false,
+            library_search_query: String::new(),
+            library_loading: false,
             syncing: false,
             checking_updates: false,
             updating: false,
+            updating_single_path: None,
             gc_running: false,
             last_sync_report: None,
             last_gc_report: None,
@@ -136,6 +152,29 @@ impl ResourcesStoreState {
         let next = query.into();
         if self.search_query != next {
             self.search_query = next;
+            cx.notify();
+        }
+    }
+
+    /// 切换全局资源库复用抽屉展开状态。
+    pub(crate) fn toggle_library_drawer(&mut self, cx: &mut Context<Self>) {
+        self.library_drawer_open = !self.library_drawer_open;
+        cx.notify();
+    }
+
+    /// 显式设置全局资源库复用抽屉展开状态。
+    pub(crate) fn set_library_drawer(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.library_drawer_open != open {
+            self.library_drawer_open = open;
+            cx.notify();
+        }
+    }
+
+    /// 更新全局资源库抽屉搜索词。
+    pub(crate) fn set_library_search(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
+        let next = query.into();
+        if self.library_search_query != next {
+            self.library_search_query = next;
             cx.notify();
         }
     }
