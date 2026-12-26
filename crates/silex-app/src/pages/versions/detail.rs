@@ -10,10 +10,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{
-    InlineHint, PixelBlock, PixelBlockKind, SectionCard, StatusBadge, SubTabBar, SubTabItem, Tone,
+use crate::components::{StatusBadge, SubTabBar, SubTabItem, Tone};
+use crate::pages::versions::{
+    VersionsPage, content, export_tab, render_instance_avatar, settings, worlds_tab,
 };
-use crate::pages::versions::{VersionsPage, content, settings_tab, worlds_tab};
 use crate::state::launch as launch_actions;
 use crate::state::resources::actions as res_actions;
 use crate::state::worlds::actions as world_actions;
@@ -74,9 +74,11 @@ pub(crate) fn render_instance_detail(
         }
         InstanceDetailTab::Worlds => worlds_tab::render_worlds_tab(inst, cx).into_any_element(),
         InstanceDetailTab::Settings => {
-            settings_tab::render_settings_tab(page, inst, cx).into_any_element()
+            settings::render_settings_tab(page, inst, cx).into_any_element()
         }
-        InstanceDetailTab::Export => render_export_tab(inst, cx).into_any_element(),
+        InstanceDetailTab::Export => {
+            export_tab::render_export_tab(page, inst, cx).into_any_element()
+        }
     };
 
     div()
@@ -210,9 +212,7 @@ fn render_detail_hero_identity(
                         .text_color(tokens.text_primary),
                 ),
         )
-        .child(
-            PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 56.0).rounded(px(10.0)),
-        )
+        .child(render_instance_avatar(inst, 56.0, 10.0))
         .child(
             div()
                 .flex()
@@ -244,52 +244,6 @@ fn render_detail_hero_identity(
                         .text_size(px(11.5))
                         .text_color(tokens.text_muted)
                         .child(meta_text),
-                ),
-        )
-}
-
-fn render_export_tab(inst: &InstanceRecord, cx: &mut Context<VersionsPage>) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    let content_count = cx.global::<AppState>().resources.read(cx).items.len();
-
-    div()
-        .flex()
-        .flex_row()
-        .gap(px(16.0))
-        .child(
-            div().flex_1().child(
-                SectionCard::new()
-                    .title(t!("versions.export_format").to_string())
-                    .subtitle(format!("{}-1.0.0.mrpack", inst.manifest.id))
-                    .child(InlineHint::new(
-                        Tone::Info,
-                        t!("versions.export_v02_hint").to_string(),
-                    )),
-            ),
-        )
-        .child(
-            div()
-                .w(px(240.0))
-                .p(px(16.0))
-                .rounded(LayoutTokens::radius_card())
-                .bg(tokens.surface_card)
-                .border_1()
-                .border_color(tokens.border_card)
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
-                        .child(t!("versions.export_include").to_string()),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(tokens.text_secondary)
-                        .child(format!("{}: {}", t!("versions.tab_content"), content_count)),
                 ),
         )
 }

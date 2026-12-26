@@ -159,3 +159,18 @@ pub struct ImportExternalReport {
     /// 复制到新实例的独占文件数量。
     pub copied_exclusive_files: usize,
 }
+
+/// 全局内容寻址资源库（`resources/blobs/`）占用与孤儿统计。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryStorageStats {
+    /// 磁盘上分桶仓库内的 blob 文件总数。
+    pub total_blobs: usize,
+    /// 磁盘上所有 blob 累计字节数。
+    pub total_bytes: u64,
+    /// 当前被至少一个实例引用的 blob 数量。
+    pub referenced_blobs: usize,
+    /// 未被任何实例引用的孤儿 blob 数量。
+    pub orphan_blobs: usize,
+    /// 孤儿 blob 可回收字节数。
+    pub orphan_bytes: u64,
+}

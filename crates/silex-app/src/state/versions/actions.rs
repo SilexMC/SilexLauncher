@@ -104,7 +104,6 @@ pub(crate) fn save_instance_config(cx: &mut App, instance_id: String, config: In
 }
 
 /// 修改独立实例的显示名称（不改动稳定目录名与 `id`）并刷新列表。
-#[allow(dead_code)]
 pub(crate) fn rename_instance(cx: &mut App, instance_id: String, new_name: String) {
     let (layout, versions) = {
         let app = cx.global::<AppState>();
@@ -124,12 +123,13 @@ pub(crate) fn rename_instance(cx: &mut App, instance_id: String, new_name: Strin
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => {
+            Ok(Ok(Ok(record))) => {
+                let name = record.manifest.name;
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,
-                    t!("versions.settings_saved").to_string(),
+                    t!("versions.renamed_toast", name = name).to_string(),
                 );
             }
             Ok(Ok(Err(err))) => {
@@ -142,7 +142,6 @@ pub(crate) fn rename_instance(cx: &mut App, instance_id: String, new_name: Strin
 }
 
 /// 基于全局 CAS 硬链接快速复制一个独立实例。
-#[allow(dead_code)]
 pub(crate) fn duplicate_instance(
     cx: &mut App,
     source_id: String,
@@ -173,11 +172,17 @@ pub(crate) fn duplicate_instance(
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(report))) => {
                 let new_name = report.instance.manifest.name;
+                let linked = report.linked_resources;
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,
-                    format!("{}: {new_name}", t!("versions.duplicate")),
+                    t!(
+                        "versions.duplicated_toast",
+                        name = new_name,
+                        linked = linked
+                    )
+                    .to_string(),
                 );
             }
             Ok(Ok(Err(err))) => {
@@ -205,6 +210,7 @@ pub(crate) fn switch_minecraft_dir(cx: &mut App, new_dir: PathBuf) {
         s.close_detail(cx);
         s.refresh_instances(layout, cx);
     });
+    crate::state::resources::maintenance::refresh_library_stats(cx);
 
     if let Some(p) = paths {
         let config_file = p.config_file();

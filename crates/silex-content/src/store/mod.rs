@@ -17,7 +17,8 @@ pub use link::{
 };
 pub use manager::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, InstanceResourceView, ResourceManager, SyncInstanceReport,
+    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, ResourceManager,
+    SyncInstanceReport,
 };
 pub use metadata::{
     fallback_display_name, parse_metadata_from_bytes, parse_metadata_from_path,

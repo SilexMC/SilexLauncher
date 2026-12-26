@@ -11,13 +11,14 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::pages::settings::SettingsPage;
+use crate::components::{InlineHint, StatusBadge, Tone};
+use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
 use crate::state::launch::focus_log_window_or_toast;
 use crate::state::versions::actions as version_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染「通用」设置区：严格对齐冻结原型图 4（无版本隔离选项，保留打开目录与切换目录）。
+/// 渲染「通用」设置区：包含方案 A 全隔离目录、全局资源库统计/GC 与启动器日志。
 pub(crate) fn render_general_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
@@ -64,10 +65,23 @@ pub(crate) fn render_general_section(
                         .gap(px(16.0))
                         .child(
                             div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text_primary)
-                                .child(t!("settings.mc_dir_list").to_string()),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens.text_primary)
+                                        .child(t!("settings.mc_dir_list").to_string()),
+                                )
+                                .child(
+                                    StatusBadge::new(
+                                        t!("versions.isolation_plan_a_badge").to_string(),
+                                    )
+                                    .tone(Tone::Accent),
+                                ),
                         )
                         .child(
                             div()
@@ -137,8 +151,17 @@ pub(crate) fn render_general_section(
                                 .text_color(tokens.text_secondary)
                                 .child(mc_dir.display().to_string()),
                         ),
-                ),
+                )
+                .child(InlineHint::new(
+                    Tone::Info,
+                    t!("settings.isolation_plan_a_hint").to_string(),
+                )),
         )
+        .child(group_title(
+            t!("settings.storage_group").to_string(),
+            tokens,
+        ))
+        .child(storage::render_resource_library_card(cx))
         .child(group_title(t!("settings.logs_group").to_string(), tokens))
         .child(
             section_card_shell(tokens)
@@ -243,7 +266,7 @@ pub(crate) fn section_heading(title: String, tokens: ThemeTokens) -> impl IntoEl
         .child(title)
 }
 
-fn readonly_path_box(
+pub(crate) fn readonly_path_box(
     path: String,
     mono: SharedString,
     tokens: ThemeTokens,

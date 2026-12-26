@@ -1,16 +1,15 @@
 //! 实例资源编排、XMCL 式自动纳管、启停/移除、全局复用与 GC 闭环。
 
+mod inspect;
 mod sync;
 mod transfer;
 mod types;
 
 use std::fs;
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 use silex_core::instance::InstanceManager;
 use silex_core::platform::config::StorageLayout;
-use zip::ZipArchive;
 
 use crate::error::{ContentError, Result};
 use crate::store::blobs::BlobStore;
@@ -24,7 +23,7 @@ use crate::store::model::{
 
 pub use types::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, InstanceResourceView, SyncInstanceReport,
+    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, SyncInstanceReport,
 };
 
 /// 参与自动纳管与同步的实例资源目录及对应默认类别。
@@ -33,9 +32,6 @@ pub(super) const MANAGED_RESOURCE_DIRS: &[(&str, ResourceKind)] = &[
     ("resourcepacks", ResourceKind::ResourcePack),
     ("shaderpacks", ResourceKind::ShaderPack),
 ];
-
-/// 单个归档内嵌图标最大读取字节数（512 KiB），防止异常压缩包占用过多内存。
-const MAX_ICON_BYTES: usize = 512 * 1024;
 
 /// 全局内容资源库与独立实例资源的统一编排管理器。
 #[derive(Debug, Clone)]
@@ -250,63 +246,6 @@ impl ResourceManager {
         self.index.delete_blobs(&removed_hashes)?;
         Ok(report)
     }
-
-    /// 安全读取指定全局 blob 归档内的图标字节（防路径穿越，上限 512 KiB）。
-    pub fn read_blob_icon_bytes(&self, sha256: &str, icon_entry: &str) -> Result<Option<Vec<u8>>> {
-        let Some(normalized) = sanitize_archive_icon_entry(icon_entry) else {
-            return Ok(None);
-        };
-        let Some(blob_path) = self.blobs.get_path(sha256)? else {
-            return Ok(None);
-        };
-        let Ok(file) = fs::File::open(&blob_path) else {
-            return Ok(None);
-        };
-        let Ok(mut archive) = ZipArchive::new(file) else {
-            return Ok(None);
-        };
-        let entry_name = if archive.by_name(&normalized).is_ok() {
-            normalized
-        } else {
-            let with_slash = format!("/{normalized}");
-            if archive.by_name(&with_slash).is_ok() {
-                with_slash
-            } else {
-                return Ok(None);
-            }
-        };
-        let Ok(entry) = archive.by_name(&entry_name) else {
-            return Ok(None);
-        };
-        let mut buf = Vec::new();
-        let read_ok = entry
-            .take((MAX_ICON_BYTES + 1) as u64)
-            .read_to_end(&mut buf)
-            .is_ok();
-        if !read_ok || buf.is_empty() || buf.len() > MAX_ICON_BYTES {
-            return Ok(None);
-        }
-        Ok(Some(buf))
-    }
-}
-
-/// 规范化并校验归档内嵌图标条目路径，仅允许纯相对普通路径段。
-fn sanitize_archive_icon_entry(raw: &str) -> Option<String> {
-    let mut norm = raw.trim().replace('\\', "/");
-    while let Some(rest) = norm.strip_prefix('/').or_else(|| norm.strip_prefix("./")) {
-        norm = rest.to_owned();
-    }
-    if norm.is_empty() || norm.contains(':') || norm.chars().any(char::is_control) {
-        return None;
-    }
-    let mut segments = Vec::new();
-    for component in Path::new(&norm).components() {
-        match component {
-            Component::Normal(seg) => segments.push(seg.to_str()?),
-            _ => return None,
-        }
-    }
-    (!segments.is_empty()).then(|| segments.join("/"))
 }
 
 /// 递归清除目录内只读标记，确保 Windows `remove_dir_all` 不因残留只读文件失败。

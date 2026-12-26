@@ -48,7 +48,13 @@ pub(crate) use throttle::{
 #[allow(unused_imports)]
 pub(crate) use versions::{
     InstanceDetailTab, InstanceSort, LaunchPhase, VersionStoreState, format_play_time_localized,
-    format_play_time_minutes, loader_badge_label,
+    format_play_time_minutes,
+    helpers::{
+        SUPPORTED_ICON_EXTENSIONS, build_export_filename, infer_dir_display_name,
+        resolve_instance_icon_path, validate_custom_icon_path, validate_duplicate_name,
+        validate_external_import_form, validate_rename_name,
+    },
+    loader_badge_label,
 };
 #[allow(unused_imports)]
 pub(crate) use worlds::{

@@ -1,45 +1,96 @@
-//! 版本与实例管理页（正方形磁贴网格 + 四标签实例详情视图）。
+//! 版本与实例管理页（正方形磁贴网格 + 四标签实例详情视图 + 外部导入面板）。
 //!
 //! 严格对照冻结原型 `DesignPrototype/src/pages/versions.ts` 与 `docs/specs/ui-design.md` 实现，
 //! 所有文本输入使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME。
 
 mod content;
 mod detail;
+mod export_tab;
 mod grid;
-mod settings_tab;
+mod import_panel;
+mod settings;
 mod worlds_tab;
 
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext, Context, Entity, IntoElement, Render, Subscription, Window};
+use gpui_kit::{
+    AnyElement, AppContext, Context, Entity, IntoElement, ObjectFit, Render, Styled,
+    StyledImage as _, Subscription, Window, img, px,
+};
 use rust_i18n::t;
-use silex_core::config::InstanceIsolationOverride;
+use silex_content::modpack::ExportIncludeOptions;
+use silex_core::instance::{InstanceRecord, LoaderKind};
 
-use crate::state::AppState;
+use crate::components::{PixelBlock, PixelBlockKind};
+use crate::state::{AppState, resolve_instance_icon_path};
+
+/// 外部实例导入模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ImportMode {
+    /// 导入 `.mrpack` 整合包文件。
+    #[default]
+    Mrpack,
+    /// 导入 `.minecraft` / PCL / HMCL 目录。
+    ExternalDir,
+}
+
+/// 外部实例导入面板表单草稿。
+#[derive(Debug, Clone)]
+pub(crate) struct ImportFormDraft {
+    /// 是否展开导入面板。
+    pub(crate) open: bool,
+    /// 当前选择的导入模式。
+    pub(crate) mode: ImportMode,
+    /// 用户选择的源文件或源目录路径。
+    pub(crate) source_path: Option<PathBuf>,
+    /// 外部目录导入时指定的 Mod Loader 类型。
+    pub(crate) loader_kind: LoaderKind,
+    /// 外部目录导入时是否包含 `saves/` 存档。
+    pub(crate) include_saves: bool,
+}
+
+impl Default for ImportFormDraft {
+    fn default() -> Self {
+        Self {
+            open: false,
+            mode: ImportMode::Mrpack,
+            source_path: None,
+            loader_kind: LoaderKind::Vanilla,
+            include_saves: true,
+        }
+    }
+}
+
+/// 实例导出 `.mrpack` 表单草稿。
+#[derive(Debug, Clone)]
+pub(crate) struct ExportFormDraft {
+    /// 导出包含内容开关。
+    pub(crate) include: ExportIncludeOptions,
+    /// 是否联网通过 Modrinth SHA-512 批量反查自动瘦身。
+    pub(crate) resolve_modrinth_online: bool,
+}
+
+impl Default for ExportFormDraft {
+    fn default() -> Self {
+        Self {
+            include: ExportIncludeOptions::default(),
+            resolve_modrinth_online: true,
+        }
+    }
+}
 
 /// 实例设置表单的本地草稿状态（与当前选中详情实例同步）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SettingsFormDraft {
     /// 已同步的实例 ID（用于切换实例时重置输入态）。
     pub(crate) synced_instance_id: Option<String>,
-    /// 单版本隔离覆写选项。
-    pub(crate) isolation: InstanceIsolationOverride,
     /// 是否启用手动指定 Java。
     pub(crate) manual_java: bool,
     /// 手动指定的 Java 路径。
     pub(crate) java_path: Option<PathBuf>,
-}
-
-impl Default for SettingsFormDraft {
-    fn default() -> Self {
-        Self {
-            synced_instance_id: None,
-            isolation: InstanceIsolationOverride::Inherit,
-            manual_java: false,
-            java_path: None,
-        }
-    }
+    /// 硬链接复制实例时是否一并复制 `saves/` 存档。
+    pub(crate) duplicate_include_saves: bool,
 }
 
 /// 持有原生输入状态的实例管理页视图实体。
@@ -47,13 +98,39 @@ pub(crate) struct VersionsPage {
     pub(crate) search_input: Entity<InputState>,
     pub(crate) content_search_input: Entity<InputState>,
     pub(crate) library_search_input: Entity<InputState>,
+    pub(crate) rename_input: Entity<InputState>,
+    pub(crate) duplicate_name_input: Entity<InputState>,
     pub(crate) min_mem_input: Entity<InputState>,
     pub(crate) max_mem_input: Entity<InputState>,
     pub(crate) win_w_input: Entity<InputState>,
     pub(crate) win_h_input: Entity<InputState>,
     pub(crate) jvm_args_input: Entity<InputState>,
+    pub(crate) import_name_input: Entity<InputState>,
+    pub(crate) import_mc_input: Entity<InputState>,
+    pub(crate) import_loader_ver_input: Entity<InputState>,
+    pub(crate) export_name_input: Entity<InputState>,
+    pub(crate) export_version_input: Entity<InputState>,
+    pub(crate) export_summary_input: Entity<InputState>,
     pub(crate) draft: SettingsFormDraft,
+    pub(crate) import_draft: ImportFormDraft,
+    pub(crate) export_draft: ExportFormDraft,
     _subscriptions: Vec<Subscription>,
+}
+
+/// 渲染实例头像（优先显示自定义图标，否则回退像素方块）。
+pub(crate) fn render_instance_avatar(inst: &InstanceRecord, size: f32, radius: f32) -> AnyElement {
+    if let Some(icon_path) =
+        resolve_instance_icon_path(&inst.instance_dir, inst.manifest.icon_path.as_deref())
+    {
+        return img(icon_path)
+            .size(px(size))
+            .rounded(px(radius))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element();
+    }
+    PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), size)
+        .rounded(px(radius))
+        .into_any_element()
 }
 
 impl VersionsPage {
@@ -67,6 +144,13 @@ impl VersionsPage {
         let library_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("versions.library_search").to_string())
         });
+        let rename_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("versions.rename_placeholder").to_string())
+        });
+        let duplicate_name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("versions.duplicate_placeholder").to_string())
+        });
         let min_mem_input = cx.new(|cx| InputState::new(window, cx).placeholder("512"));
         let max_mem_input = cx.new(|cx| InputState::new(window, cx).placeholder("2048"));
         let win_w_input = cx.new(|cx| InputState::new(window, cx).placeholder("854"));
@@ -74,6 +158,26 @@ impl VersionsPage {
         let jvm_args_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("versions.custom_jvm_placeholder").to_string())
+        });
+        let import_name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("versions.import_name_placeholder").to_string())
+        });
+        let import_mc_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("versions.import_mc_placeholder").to_string())
+        });
+        let import_loader_ver_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("versions.import_loader_ver_placeholder").to_string())
+        });
+        let export_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("versions.export_name").to_string())
+        });
+        let export_version_input = cx.new(|cx| InputState::new(window, cx).placeholder("1.0.0"));
+        let export_summary_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("versions.export_summary_placeholder").to_string())
         });
 
         let versions = cx.global::<AppState>().versions.clone();
@@ -105,17 +209,32 @@ impl VersionsPage {
                     resources.update(cx, |s, cx| s.set_library_search(query, cx));
                 }
             });
+        let export_ver_sub = cx.subscribe(&export_version_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
 
         Self {
             search_input,
             content_search_input,
             library_search_input,
+            rename_input,
+            duplicate_name_input,
             min_mem_input,
             max_mem_input,
             win_w_input,
             win_h_input,
             jvm_args_input,
+            import_name_input,
+            import_mc_input,
+            import_loader_ver_input,
+            export_name_input,
+            export_version_input,
+            export_summary_input,
             draft: SettingsFormDraft::default(),
+            import_draft: ImportFormDraft::default(),
+            export_draft: ExportFormDraft::default(),
             _subscriptions: vec![
                 versions_sub,
                 resources_sub,
@@ -123,11 +242,12 @@ impl VersionsPage {
                 search_sub,
                 content_search_sub,
                 library_search_sub,
+                export_ver_sub,
             ],
         }
     }
 
-    /// 当进入新的实例详情页时，将其 `InstanceConfig` 同步至表单草稿与输入框。
+    /// 当进入新的实例详情页时，将其清单与 `InstanceConfig` 同步至表单草稿与输入框。
     fn sync_draft_if_needed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let editing = cx
             .global::<AppState>()
@@ -146,22 +266,21 @@ impl VersionsPage {
         }
 
         let cfg = &inst.manifest.overrides;
-        let isolation = match cfg.isolation {
-            InstanceIsolationOverride::ForceShared => InstanceIsolationOverride::Inherit,
-            other => other,
-        };
         self.draft = SettingsFormDraft {
             synced_instance_id: Some(inst.manifest.id.clone()),
-            isolation,
             manual_java: cfg.java_path.is_some(),
             java_path: cfg.java_path.clone(),
+            duplicate_include_saves: false,
         };
+        self.export_draft = ExportFormDraft::default();
 
         let min_str = cfg.min_memory_mb.map(|v| v.to_string()).unwrap_or_default();
         let max_str = cfg.max_memory_mb.map(|v| v.to_string()).unwrap_or_default();
         let w_str = cfg.window_width.map(|v| v.to_string()).unwrap_or_default();
         let h_str = cfg.window_height.map(|v| v.to_string()).unwrap_or_default();
         let jvm_str = cfg.custom_jvm_args.join(" ");
+        let inst_name = inst.manifest.name.clone();
+        let dup_default = t!("versions.duplicate_default_name", name = inst_name).to_string();
 
         self.content_search_input
             .update(cx, |s, cx| s.set_value("", window, cx));
@@ -173,6 +292,16 @@ impl VersionsPage {
             s.set_library_search("", cx);
             s.set_library_drawer(false, cx);
         });
+        self.rename_input
+            .update(cx, |s, cx| s.set_value(inst_name.clone(), window, cx));
+        self.duplicate_name_input
+            .update(cx, |s, cx| s.set_value(dup_default, window, cx));
+        self.export_name_input
+            .update(cx, |s, cx| s.set_value(inst_name, window, cx));
+        self.export_version_input
+            .update(cx, |s, cx| s.set_value("1.0.0", window, cx));
+        self.export_summary_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
         self.min_mem_input
             .update(cx, |s, cx| s.set_value(min_str, window, cx));
         self.max_mem_input

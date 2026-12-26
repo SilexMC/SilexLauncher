@@ -1,9 +1,12 @@
 //! 独立实例列表、Java 探测缓存与启动阶段状态实体（方案 A）。
 
 pub(crate) mod actions;
+pub(crate) mod helpers;
+pub(crate) mod transfer;
 
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use rust_i18n::t;
+use silex_content::modpack::MrpackExportReport;
 use silex_core::config::StorageLayout;
 use silex_core::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
 use silex_core::java::{JavaDetector, JavaInstallation, SystemJavaDetector};
@@ -131,6 +134,12 @@ pub(crate) struct VersionStoreState {
     pub(crate) javas: Vec<JavaInstallation>,
     /// 是否正在扫描实例或探测 Java。
     pub(crate) loading: bool,
+    /// 是否正在导入外部 `.minecraft` / PCL / HMCL 目录。
+    pub(crate) importing_external: bool,
+    /// 是否正在导出 `.mrpack` 整合包。
+    pub(crate) exporting: bool,
+    /// 最近一次 `.mrpack` 导出报告。
+    pub(crate) last_export_report: Option<MrpackExportReport>,
     /// 最近一次扫描或启动错误信息。
     pub(crate) last_error: Option<String>,
     /// 当前启动准备流程的取消令牌。
@@ -155,6 +164,9 @@ impl VersionStoreState {
             launch_progress: 0.0,
             javas: Vec::new(),
             loading: false,
+            importing_external: false,
+            exporting: false,
+            last_export_report: None,
             last_error: None,
             launch_cancel: None,
             _scan_task: None,
@@ -209,6 +221,7 @@ impl VersionStoreState {
         self.editing_instance_id = Some(id.into());
         self.detail_tab = InstanceDetailTab::Content;
         self.confirm_delete_id = None;
+        self.last_export_report = None;
         cx.notify();
     }
 
@@ -217,6 +230,7 @@ impl VersionStoreState {
         if self.editing_instance_id.is_some() {
             self.editing_instance_id = None;
             self.confirm_delete_id = None;
+            self.last_export_report = None;
             cx.notify();
         }
     }

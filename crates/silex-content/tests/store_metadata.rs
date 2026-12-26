@@ -249,6 +249,64 @@ fn read_blob_icon_bytes_reads_valid_entry_and_blocks_traversal() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn storage_stats_tracks_referenced_and_orphan_blobs_across_gc() -> TestResult {
+    use silex_core::instance::CreateInstanceRequest;
+
+    let tmp = std::env::temp_dir().join(format!("silex-stats-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp)?;
+    let _cleanup = TempDirGuard(tmp.clone());
+
+    let mgr = ResourceManager::open(StorageLayout::new(tmp.join("store")))?;
+    let empty_stats = mgr.storage_stats()?;
+    assert_eq!(empty_stats.total_blobs, 0);
+    assert_eq!(empty_stats.total_bytes, 0);
+    assert_eq!(empty_stats.referenced_blobs, 0);
+    assert_eq!(empty_stats.orphan_blobs, 0);
+    assert_eq!(empty_stats.orphan_bytes, 0);
+
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("StatsDemo", "1.21.4"))?;
+    let linked_bytes = build_zip(&[("fabric.mod.json", br#"{"id":"linked","name":"Linked"}"#)])?;
+    let orphan_bytes = build_zip(&[("fabric.mod.json", br#"{"id":"orphan","name":"Orphan"}"#)])?;
+
+    let linked_path = tmp.join("linked.jar");
+    let orphan_path = tmp.join("orphan.jar");
+    std::fs::write(&linked_path, &linked_bytes)?;
+    std::fs::write(&orphan_path, &orphan_bytes)?;
+
+    let (linked_blob, _) = mgr.ingest_file(&linked_path, Some(ResourceKind::Mod))?;
+    let (orphan_blob, _) = mgr.ingest_file(&orphan_path, Some(ResourceKind::Mod))?;
+    let _ = mgr.install_from_blob(
+        &inst.manifest.id,
+        &linked_blob.hashes.sha256,
+        "linked.jar",
+        ResourceKind::Mod,
+    )?;
+
+    let before_gc = mgr.storage_stats()?;
+    assert_eq!(before_gc.total_blobs, 2);
+    assert_eq!(
+        before_gc.total_bytes,
+        linked_blob.hashes.size + orphan_blob.hashes.size
+    );
+    assert_eq!(before_gc.referenced_blobs, 1);
+    assert_eq!(before_gc.orphan_blobs, 1);
+    assert_eq!(before_gc.orphan_bytes, orphan_blob.hashes.size);
+
+    let gc_report = mgr.collect_garbage()?;
+    assert_eq!(gc_report.removed_blobs, 1);
+
+    let after_gc = mgr.storage_stats()?;
+    assert_eq!(after_gc.total_blobs, 1);
+    assert_eq!(after_gc.total_bytes, linked_blob.hashes.size);
+    assert_eq!(after_gc.referenced_blobs, 1);
+    assert_eq!(after_gc.orphan_blobs, 0);
+    assert_eq!(after_gc.orphan_bytes, 0);
+    Ok(())
+}
+
 struct TempDirGuard(std::path::PathBuf);
 
 impl Drop for TempDirGuard {

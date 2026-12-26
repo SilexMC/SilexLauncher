@@ -235,6 +235,42 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
     .detach();
 }
 
+/// 刷新全局内容寻址资源库（`resources/blobs/`）的占用与孤儿统计。
+pub(crate) fn refresh_library_stats(cx: &mut App) {
+    let (layout, resources) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.resources.clone())
+    };
+    resources.update(cx, |s, cx| {
+        s.library_stats_loading = true;
+        cx.notify();
+    });
+
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+            let mgr = ResourceManager::open(layout)?;
+            mgr.storage_stats()
+        })
+        .await
+    }) else {
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = task.await;
+        cx.update(|cx| {
+            resources.update(cx, |s, cx| {
+                s.library_stats_loading = false;
+                if let Ok(Ok(Ok(stats))) = outcome {
+                    s.library_stats = Some(stats);
+                }
+                cx.notify();
+            });
+        });
+    })
+    .detach();
+}
+
 /// 执行全局资源库孤儿垃圾回收（GC）。
 pub(crate) fn run_garbage_collection(cx: &mut App) {
     let (layout, resources) = {
@@ -273,6 +309,7 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
                     if refresh_library {
                         search_global_blobs(cx, BlobSearchQuery::default());
                     }
+                    refresh_library_stats(cx);
                     if report.removed_blobs == 0 {
                         AppState::push_toast(
                             cx,

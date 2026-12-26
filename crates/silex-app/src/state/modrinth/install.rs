@@ -256,7 +256,6 @@ pub(crate) fn install_modpack_version(
 }
 
 /// 导入本地 `.mrpack` 整合包为新独立实例（同步登记任务至下载队列与灵动状态岛）。
-#[allow(dead_code)]
 pub(crate) fn import_mrpack_file(
     cx: &mut App,
     mrpack_path: PathBuf,

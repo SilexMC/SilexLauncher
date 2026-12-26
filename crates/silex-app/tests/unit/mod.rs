@@ -163,6 +163,7 @@ fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
     assert!(!exported.contains("line-0\n"));
 }
 
+mod export_and_settings;
 mod modrinth_ui;
 mod state_v02;
 mod versions_tabs;

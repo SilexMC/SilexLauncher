@@ -1,9 +1,10 @@
-//! 实例库磁贴网格视图（搜索栏、排序切换、目录选择器与正方形实例磁贴）。
+//! 实例库磁贴网格视图（搜索栏、排序切换、外部导入入口与正方形实例磁贴）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, px,
@@ -12,15 +13,15 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::components::motion::stagger_entrance;
-use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
-use crate::pages::versions::VersionsPage;
+use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::pages::versions::{VersionsPage, import_panel, render_instance_avatar};
 use crate::state::versions::actions as version_actions;
 use crate::state::{
     AppState, InstanceSort, NavRoute, format_play_time_minutes, loader_badge_label,
 };
 use crate::theme::{LayoutTokens, SilexTheme};
 
-/// 渲染实例库顶栏与正方形磁贴网格。
+/// 渲染实例库顶栏、可选导入面板与正方形磁贴网格。
 pub(crate) fn render_instance_grid(
     page: &VersionsPage,
     window: &mut Window,
@@ -31,6 +32,8 @@ pub(crate) fn render_instance_grid(
     let sort = versions.sort;
     let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
     let list: Vec<InstanceRecord> = versions.filtered_instances().into_iter().cloned().collect();
+    let import_open = page.import_draft.open;
+    let is_empty = list.is_empty();
 
     div()
         .id("versions-grid-page")
@@ -44,16 +47,53 @@ pub(crate) fn render_instance_grid(
         .flex_col()
         .gap(px(16.0))
         .child(render_grid_header(page, sort, cx))
-        .child(div().flex().flex_row().flex_wrap().gap(px(14.0)).children(
-            list.into_iter().enumerate().map(|(idx, inst)| {
-                let is_active = active_id.as_deref() == Some(inst.manifest.id.as_str());
-                let (opacity, offset_y) = stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
-                div()
-                    .opacity(opacity)
-                    .mt(offset_y)
-                    .child(render_instance_tile(idx, &inst, is_active, tokens))
-            }),
-        ))
+        .when(import_open, |col| {
+            col.child(import_panel::render_import_panel(page, cx))
+        })
+        .when(is_empty && !import_open, |col| {
+            col.child(render_empty_instances(cx))
+        })
+        .when(!is_empty, |col| {
+            col.child(div().flex().flex_row().flex_wrap().gap(px(14.0)).children(
+                list.into_iter().enumerate().map(|(idx, inst)| {
+                    let is_active = active_id.as_deref() == Some(inst.manifest.id.as_str());
+                    let (opacity, offset_y) =
+                        stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
+                    div()
+                        .opacity(opacity)
+                        .mt(offset_y)
+                        .child(render_instance_tile(idx, &inst, is_active, tokens))
+                }),
+            ))
+        })
+}
+
+fn render_empty_instances(cx: &mut Context<VersionsPage>) -> impl IntoElement {
+    EmptyState::new(IconName::Boxes, t!("versions.empty_title").to_string())
+        .description(t!("versions.empty_desc").to_string())
+        .action(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    Button::new("versions-empty-import")
+                        .icon(IconName::Upload)
+                        .label(t!("versions.import_instance").to_string())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.import_draft.open = true;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("versions-empty-new")
+                        .primary()
+                        .icon(IconName::Plus)
+                        .label(t!("versions.new_instance").to_string())
+                        .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
+                ),
+        )
 }
 
 fn render_grid_header(
@@ -150,12 +190,29 @@ fn render_grid_header(
                         ),
                 )
                 .child(
-                    Button::new("versions-new-instance")
-                        .primary()
-                        .h(px(34.0))
-                        .icon(IconName::Plus)
-                        .label(t!("versions.new_instance").to_string())
-                        .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("versions-import-instance")
+                                .h(px(34.0))
+                                .icon(IconName::Upload)
+                                .label(t!("versions.import_instance").to_string())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.import_draft.open = !this.import_draft.open;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("versions-new-instance")
+                                .primary()
+                                .h(px(34.0))
+                                .icon(IconName::Plus)
+                                .label(t!("versions.new_instance").to_string())
+                                .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
+                        ),
                 ),
         )
 }
@@ -224,10 +281,7 @@ fn render_instance_tile(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 72.0)
-                        .rounded(px(10.0)),
-                ),
+                .child(render_instance_avatar(inst, 72.0, 10.0)),
         )
         .child(
             div()

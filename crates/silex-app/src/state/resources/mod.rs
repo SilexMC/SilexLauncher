@@ -10,7 +10,8 @@ use std::sync::Arc;
 use gpui_kit::{Context, Image};
 use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::{
-    GcReport, IndexedBlob, InstanceResourceView, ResourceKind, SyncInstanceReport,
+    GcReport, IndexedBlob, InstanceResourceView, LibraryStorageStats, ResourceKind,
+    SyncInstanceReport,
 };
 
 /// 内容标签页筛选分类。
@@ -71,6 +72,10 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) updating_single_path: Option<String>,
     /// 是否正在执行孤儿资源垃圾回收。
     pub(crate) gc_running: bool,
+    /// 全局资源库磁盘占用与孤儿统计。
+    pub(crate) library_stats: Option<LibraryStorageStats>,
+    /// 是否正在刷新全局资源库统计。
+    pub(crate) library_stats_loading: bool,
     /// 最近一次自动纳管报告。
     pub(crate) last_sync_report: Option<SyncInstanceReport>,
     /// 最近一次垃圾回收报告。
@@ -98,6 +103,8 @@ impl ResourcesStoreState {
             updating: false,
             updating_single_path: None,
             gc_running: false,
+            library_stats: None,
+            library_stats_loading: false,
             last_sync_report: None,
             last_gc_report: None,
             last_error: None,
