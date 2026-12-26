@@ -7,14 +7,14 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, Context, Entity, FontWeight, IntoElement, ParentElement, StyleRefinement, Styled, div,
-    px,
+    Anchor, App, Context, Entity, FontWeight, IntoElement, ParentElement, StyleRefinement, Styled,
+    Window, div, px,
 };
 use rust_i18n::t;
 
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::filters::popover_list::{
-    render_option_row, render_popover_shell,
+    render_category_popover_shell, render_checkbox_option_row, render_mc_popover_shell,
 };
 use crate::pages::downloads::community::filters::{
     FILTER_CONTROL_HEIGHT, format_category_summary, render_column_header, render_control_shell,
@@ -35,11 +35,22 @@ pub(super) fn render_mc_combobox_column(
     let page_entity_toggle = cx.entity().clone();
     let page_entity_pick = cx.entity().clone();
 
+    let mc_open = page.mc_version_popover_open;
+    let mc_epoch = page.mc_version_popover_epoch;
+    let mc_chevron = if mc_open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+
     let popover = Popover::new("mr-mc-version-popover")
         .anchor(Anchor::TopRight)
-        .open(page.mc_version_popover_open)
+        .open(mc_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
+                if *open && !this.mc_version_popover_open {
+                    this.mc_version_popover_epoch = this.mc_version_popover_epoch.wrapping_add(1);
+                }
                 this.mc_version_popover_open = *open;
                 cx.notify();
             });
@@ -51,17 +62,24 @@ pub(super) fn render_mc_combobox_column(
                 .h(px(26.0))
                 .w(px(26.0))
                 .child(
-                    Icon::new(IconName::ChevronDown)
+                    Icon::new(mc_chevron)
                         .size(px(14.0))
-                        .text_color(tokens.text_muted),
+                        .text_color(if mc_open {
+                            tokens.accent
+                        } else {
+                            tokens.text_muted
+                        }),
                 ),
         )
-        .content(move |_state, _window, _cx| {
+        .content(move |_state, window, cx| {
             render_mc_version_popover_list(
                 &versions,
                 active_owned.as_deref(),
+                mc_epoch,
                 page_entity_pick.clone(),
                 tokens,
+                window,
+                cx,
             )
         });
 
@@ -122,12 +140,23 @@ pub(super) fn render_category_multiselect_column(
     trigger_style.size.width = Some(gpui_kit::relative(1.0).into());
     trigger_style.size.height = Some(gpui_kit::relative(1.0).into());
 
+    let cat_open = page.category_popover_open;
+    let cat_epoch = page.category_popover_epoch;
+    let cat_chevron = if cat_open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+
     let popover = Popover::new("mr-category-multiselect-popover")
         .anchor(Anchor::TopLeft)
         .trigger_style(trigger_style)
-        .open(page.category_popover_open)
+        .open(cat_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
+                if *open && !this.category_popover_open {
+                    this.category_popover_epoch = this.category_popover_epoch.wrapping_add(1);
+                }
                 this.category_popover_open = *open;
                 cx.notify();
             });
@@ -160,18 +189,25 @@ pub(super) fn render_category_multiselect_column(
                                 .child(summary),
                         )
                         .child(
-                            Icon::new(IconName::ChevronDown)
+                            Icon::new(cat_chevron)
                                 .size(px(14.0))
-                                .text_color(tokens.text_muted),
+                                .text_color(if cat_open {
+                                    tokens.accent
+                                } else {
+                                    tokens.text_muted
+                                }),
                         ),
                 ),
         )
-        .content(move |_state, _window, _cx| {
+        .content(move |_state, window, cx| {
             render_category_popover_list(
                 options,
                 &active_categories,
+                cat_epoch,
                 page_entity_pick.clone(),
                 tokens,
+                window,
+                cx,
             )
         });
 
@@ -202,39 +238,39 @@ fn popover_column(
 fn render_category_popover_list(
     options: &'static [FilterOption],
     selected: &[String],
+    open_epoch: u64,
     page_entity: Entity<DownloadsPage>,
     tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui_kit::Div {
     let all_selected = selected.is_empty();
     let entity_all = page_entity.clone();
-    let rows = options
-        .iter()
-        .enumerate()
-        .map(|(idx, opt)| {
-            let is_checked = selected.iter().any(|s| s == opt.value);
-            let val_owned = opt.value.to_owned();
-            let entity = page_entity.clone();
-            render_option_row(
-                ("mr-cat-opt", idx),
-                t!(opt.i18n_key).to_string(),
-                is_checked,
-                true,
-                tokens,
-                move |_, _window, cx| {
-                    let val = val_owned.clone();
-                    entity.update(cx, |this, cx| {
-                        this.toggle_community_category(val, cx);
-                    });
-                },
-            )
-        })
-        .collect();
+    let mut rows = Vec::with_capacity(options.len());
+    for (idx, opt) in options.iter().enumerate() {
+        let is_checked = selected.iter().any(|s| s == opt.value);
+        let val_owned = opt.value.to_owned();
+        let entity = page_entity.clone();
+        rows.push(render_checkbox_option_row(
+            ("mr-cat-opt", idx),
+            t!(opt.i18n_key).to_string(),
+            is_checked,
+            tokens,
+            window,
+            cx,
+            move |_, _window, cx| {
+                let val = val_owned.clone();
+                entity.update(cx, |this, cx| {
+                    this.toggle_community_category(val, cx);
+                });
+            },
+        ));
+    }
 
-    render_popover_shell(
+    render_category_popover_shell(
+        open_epoch,
         200.0,
-        "mr-cat-multi-scroll",
         all_selected,
-        ("mr-cat-opt-all", 0usize),
         move |_, _window, cx| {
             entity_all.update(cx, |this, cx| {
                 this.clear_community_categories(cx);
@@ -242,51 +278,49 @@ fn render_category_popover_list(
         },
         rows,
         tokens,
+        window,
+        cx,
     )
 }
 
 fn render_mc_version_popover_list(
     versions: &[String],
     active: Option<&str>,
+    open_epoch: u64,
     page_entity: Entity<DownloadsPage>,
     tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui_kit::Div {
     let all_selected = active.is_none();
     let entity_all = page_entity.clone();
-    let rows = versions
+    let items = versions
         .iter()
-        .enumerate()
-        .map(|(idx, ver)| {
+        .map(|ver| {
             let is_selected = active == Some(ver.as_str());
             let ver_owned = ver.clone();
             let entity = page_entity.clone();
-            render_option_row(
-                ("mr-mc-opt", idx),
-                ver.clone(),
-                is_selected,
-                false,
-                tokens,
-                move |_, window, cx| {
-                    let picked = ver_owned.clone();
-                    entity.update(cx, |this, cx| {
-                        this.apply_community_mc_version(Some(picked), window, cx);
-                    });
-                },
-            )
+            (ver.clone(), is_selected, move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                let picked = ver_owned.clone();
+                entity.update(cx, |this, cx| {
+                    this.apply_community_mc_version(Some(picked), window, cx);
+                });
+            })
         })
         .collect();
 
-    render_popover_shell(
+    render_mc_popover_shell(
+        open_epoch,
         192.0,
-        "mr-mc-version-scroll",
         all_selected,
-        ("mr-mc-opt-all", 0usize),
         move |_, window, cx| {
             entity_all.update(cx, |this, cx| {
                 this.apply_community_mc_version(None, window, cx);
             });
         },
-        rows,
+        items,
         tokens,
+        window,
+        cx,
     )
 }
