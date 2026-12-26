@@ -9,6 +9,7 @@ pub(crate) mod motion;
 pub(crate) mod pixel_art;
 pub(crate) mod progress;
 pub(crate) mod sidebar_nav;
+pub(crate) mod skin_viewport;
 pub(crate) mod status;
 pub(crate) mod top_nav;
 
@@ -22,6 +23,8 @@ pub(crate) use pixel_art::{PixelAvatar, PixelBlock, PixelBlockKind};
 pub(crate) use progress::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 #[allow(unused_imports)]
 pub(crate) use sidebar_nav::{SidebarNav, SidebarNavGroup, SidebarNavItem};
+#[allow(unused_imports)]
+pub(crate) use skin_viewport::SkinViewport;
 #[allow(unused_imports)]
 pub(crate) use status::{EmptyState, InlineHint, StatusBadge, Tone};
 #[allow(unused_imports)]

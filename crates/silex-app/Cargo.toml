@@ -9,12 +9,14 @@ authors.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+image.workspace = true
 reqwest.workspace = true
 rust-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 silex-content.workspace = true
 silex-core.workspace = true
+silex-skin.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

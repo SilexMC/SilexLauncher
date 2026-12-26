@@ -1,0 +1,284 @@
+//! 3D 皮肤衣柜本地皮肤库操作、PNG 导入与后台 WebP 离线快照队列调度。
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui_kit::{Context, PathPromptOptions};
+use rust_i18n::t;
+use silex_core::skin::{SavedSkin, SkinModelVariant};
+use silex_skin::{SkinVariant, SnapshotConfig};
+use uuid::Uuid;
+
+use super::WardrobePage;
+use crate::runtime::TokioRuntime;
+use crate::state::{AppState, ToastKind};
+
+impl WardrobePage {
+    /// 选中指定皮肤并在左侧 3D 视口实时预览。
+    pub(super) fn select_skin(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
+        if self.selected_id == Some(skin_id) {
+            return;
+        }
+        self.selected_id = Some(skin_id);
+        self.apply_skin_to_viewport(skin_id, cx);
+        cx.notify();
+    }
+
+    /// 删除指定自定义皮肤并更新列表与预览状态。
+    pub(super) fn delete_skin(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
+        let Some(store) = self.store.as_ref() else {
+            return;
+        };
+        match store.delete_skin(skin_id) {
+            Ok(true) => {
+                self.skins.retain(|s| s.id != skin_id);
+                if self.selected_id == Some(skin_id) {
+                    self.selected_id = self.skins.first().map(|s| s.id);
+                    if let Some(next_id) = self.selected_id {
+                        self.apply_skin_to_viewport(next_id, cx);
+                    } else {
+                        self.viewport.update(cx, |vp, cx| vp.clear_skin(cx));
+                    }
+                }
+                self.cleanup_orphaned_previews_in_background(cx);
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Info,
+                    t!("wardrobe.toast_deleted").to_string(),
+                );
+                cx.notify();
+            }
+            Ok(false) => {}
+            Err(err) => {
+                AppState::push_toast(
+                    cx,
+                    ToastKind::Error,
+                    format!("{}: {err}", t!("wardrobe.toast_delete_failed")),
+                );
+            }
+        }
+    }
+
+    /// 切换当前选中皮肤的 Classic / Slim 模型变体，并持久化与更新对应 WebP 缩略图。
+    pub(super) fn set_active_variant(&mut self, variant: SkinVariant, cx: &mut Context<Self>) {
+        self.viewport
+            .update(cx, |vp, cx| vp.set_variant(variant, cx));
+
+        let Some(active_id) = self.selected_id else {
+            return;
+        };
+        let core_variant = SkinModelVariant::from(variant);
+
+        if let Some(skin) = self.skins.iter_mut().find(|s| s.id == active_id) {
+            if skin.variant == core_variant {
+                return;
+            }
+            skin.variant = core_variant;
+        }
+
+        if let Some(store) = self.store.as_ref() {
+            let _ = store.set_variant(active_id, core_variant);
+        }
+
+        self.schedule_missing_previews(cx);
+        cx.notify();
+    }
+
+    /// 打开系统文件选择器以导入一个或多个 `.png` 皮肤文件。
+    pub(super) fn open_import_picker(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && !paths.is_empty()
+            {
+                let _ = this.update(cx, |page, cx| {
+                    page.import_external_paths(&paths, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// 导入从文件选择器或系统拖放传入的皮肤文件列表。
+    pub(super) fn import_external_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let Some(store) = self.store.clone() else {
+            AppState::push_toast(
+                cx,
+                ToastKind::Error,
+                t!("wardrobe.toast_storage_unavailable").to_string(),
+            );
+            return;
+        };
+
+        let png_paths: Vec<&PathBuf> = paths
+            .iter()
+            .filter(|p| {
+                p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+            })
+            .collect();
+
+        if png_paths.is_empty() {
+            AppState::push_toast(
+                cx,
+                ToastKind::Warning,
+                t!("wardrobe.toast_only_png").to_string(),
+            );
+            return;
+        }
+
+        let default_variant = SkinModelVariant::from(self.viewport.read(cx).variant());
+        let mut imported_count = 0_usize;
+        let mut dedup_count = 0_usize;
+        let mut failed_count = 0_usize;
+        let mut first_target_id: Option<Uuid> = None;
+
+        for path in png_paths {
+            match store.import_png_file(path, default_variant) {
+                Ok(outcome) => {
+                    if first_target_id.is_none() {
+                        first_target_id = Some(outcome.skin.id);
+                    }
+                    if outcome.deduplicated {
+                        dedup_count = dedup_count.saturating_add(1);
+                    } else {
+                        imported_count = imported_count.saturating_add(1);
+                    }
+                }
+                Err(_) => {
+                    failed_count = failed_count.saturating_add(1);
+                }
+            }
+        }
+
+        if let Ok(reloaded) = store.load_skins() {
+            self.skins = reloaded;
+        }
+
+        if let Some(target_id) = first_target_id {
+            self.selected_id = Some(target_id);
+            self.apply_skin_to_viewport(target_id, cx);
+        }
+
+        self.schedule_missing_previews(cx);
+
+        if imported_count > 0 {
+            let msg = format!(
+                "{} ({imported_count})",
+                t!("wardrobe.toast_imported_success")
+            );
+            AppState::push_toast(cx, ToastKind::Success, msg);
+        } else if dedup_count > 0 {
+            AppState::push_toast(
+                cx,
+                ToastKind::Info,
+                t!("wardrobe.toast_already_exists").to_string(),
+            );
+        }
+
+        if failed_count > 0 {
+            AppState::push_toast(
+                cx,
+                ToastKind::Warning,
+                t!("wardrobe.toast_import_invalid").to_string(),
+            );
+        }
+
+        cx.notify();
+    }
+
+    pub(super) fn apply_skin_to_viewport(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
+        let Some(skin) = self.skins.iter().find(|s| s.id == skin_id).cloned() else {
+            return;
+        };
+        let Some(store) = self.store.as_ref() else {
+            return;
+        };
+        match store.load_texture(&skin) {
+            Ok(texture) => {
+                let variant = SkinVariant::from(skin.variant);
+                self.viewport
+                    .update(cx, |vp, cx| vp.set_skin(texture, Some(variant), cx));
+            }
+            Err(err) => {
+                tracing::warn!(%err, skin_id = %skin.id, "failed to load skin texture");
+                self.viewport.update(cx, |vp, cx| vp.clear_skin(cx));
+            }
+        }
+    }
+
+    /// 扫描皮肤列表：已命中磁盘 `.webp` 缓存的立即挂载，未命中的通过限流后台队列异步生成。
+    pub(super) fn schedule_missing_previews(&mut self, cx: &mut Context<Self>) {
+        let (Some(store), Some(cache)) = (self.store.clone(), self.preview_cache.clone()) else {
+            return;
+        };
+
+        let mut pending: Vec<SavedSkin> = Vec::new();
+        for skin in &self.skins {
+            let key = skin.preview_cache_key();
+            if self.preview_paths.contains_key(&key) || self.in_flight_keys.contains(&key) {
+                continue;
+            }
+            if let Some(existing_path) = cache.get_cached(skin) {
+                self.preview_paths.insert(key, existing_path);
+            } else {
+                self.in_flight_keys.insert(key);
+                pending.push(skin.clone());
+            }
+        }
+
+        for skin in pending {
+            let key = skin.preview_cache_key();
+            let store = store.clone();
+            let cache = cache.clone();
+            let semaphore = Arc::clone(&self.render_semaphore);
+
+            let Some(bg_task) = TokioRuntime::spawn(cx, async move {
+                let Ok(_permit) = semaphore.acquire_owned().await else {
+                    return None;
+                };
+                tokio::task::spawn_blocking(move || {
+                    cache
+                        .ensure_preview(&store, &skin, &SnapshotConfig::default())
+                        .ok()
+                })
+                .await
+                .ok()
+                .flatten()
+            }) else {
+                self.in_flight_keys.remove(&key);
+                continue;
+            };
+
+            cx.spawn(async move |this, cx| {
+                let generated_path = bg_task.await.ok().flatten();
+                let _ = this.update(cx, |page, cx| {
+                    page.in_flight_keys.remove(&key);
+                    if let Some(path) = generated_path {
+                        page.preview_paths.insert(key, path);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    pub(super) fn cleanup_orphaned_previews_in_background(&self, cx: &mut Context<Self>) {
+        let Some(cache) = self.preview_cache.clone() else {
+            return;
+        };
+        let valid_skins = self.skins.clone();
+        if let Some(task) = TokioRuntime::spawn(cx, async move {
+            let _ = tokio::task::spawn_blocking(move || cache.cleanup_orphaned(&valid_skins)).await;
+        }) {
+            task.detach();
+        }
+    }
+}

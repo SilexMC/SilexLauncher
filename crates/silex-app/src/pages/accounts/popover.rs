@@ -14,10 +14,10 @@ use silex_core::auth::AccountSummary;
 use crate::components::motion::mount_entrance;
 use crate::components::{InlineHint, Tone};
 use crate::pages::accounts::switch_view::{
-    render_avatar, render_kind_badge, render_menu_item, render_switch_view,
+    render_account_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
 use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
-use crate::state::{AppState, ToastKind};
+use crate::state::{AppState, NavRoute, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 将标准 36 位 UUID 缩短为 `8f3a...aa22` 紧凑展示形式。
@@ -155,6 +155,18 @@ fn render_main_view(
         .child(div().h(px(1.0)).mx(px(-12.0)).bg(tokens.border_subtle))
         .child(render_menu_item(
             cx,
+            "acct-pop-wardrobe",
+            IconName::Palette,
+            t!("accounts.wardrobe").to_string(),
+            false,
+            |cx| {
+                let accounts = cx.global::<AppState>().accounts.clone();
+                accounts.update(cx, |s, cx| s.close_menu(cx));
+                AppState::set_route(cx, NavRoute::Wardrobe);
+            },
+        ))
+        .child(render_menu_item(
+            cx,
             "acct-pop-refresh",
             IconName::RefreshCw,
             t!("accounts.refresh").to_string(),
@@ -180,7 +192,7 @@ fn render_main_header(cx: &App, active: &AccountSummary) -> impl IntoElement {
         .items_center()
         .gap(px(10.0))
         .px(px(2.0))
-        .child(render_avatar(&active.username, 40.0, 9.0))
+        .child(render_account_avatar(cx, active, 40.0, 0.0))
         .child(
             div()
                 .flex_1()

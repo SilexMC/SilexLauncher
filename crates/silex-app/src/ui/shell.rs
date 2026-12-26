@@ -14,6 +14,7 @@ use crate::pages::downloads::DownloadsPage;
 use crate::pages::home::render_home_page;
 use crate::pages::instances::InstancesPage;
 use crate::pages::settings::SettingsPage;
+use crate::pages::wardrobe::WardrobePage;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{SilexTheme, WindowBackdropMode};
 use crate::ui::header::render_top_header;
@@ -26,6 +27,8 @@ pub(crate) struct LauncherShell {
     versions_page: Entity<InstancesPage>,
     downloads_page: Entity<DownloadsPage>,
     settings_page: Entity<SettingsPage>,
+    wardrobe_page: Entity<WardrobePage>,
+    last_route: NavRoute,
     applied_backdrop: WindowBackdropMode,
     _subscriptions: Vec<Subscription>,
 }
@@ -49,6 +52,8 @@ impl LauncherShell {
         let versions_page = cx.new(|cx| InstancesPage::new(window, cx));
         let downloads_page = cx.new(|cx| DownloadsPage::new(window, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(window, cx));
+        let wardrobe_page = cx.new(|cx| WardrobePage::new(window, cx));
+        let initial_route = cx.global::<AppState>().route;
         let subscriptions = vec![
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&versions, |_, _, cx| cx.notify()),
@@ -62,6 +67,8 @@ impl LauncherShell {
             versions_page,
             downloads_page,
             settings_page,
+            wardrobe_page,
+            last_route: initial_route,
             applied_backdrop: initial_backdrop,
             _subscriptions: subscriptions,
         }
@@ -73,6 +80,7 @@ impl LauncherShell {
             NavRoute::Instances => self.versions_page.clone().into_any_element(),
             NavRoute::Downloads => self.downloads_page.clone().into_any_element(),
             NavRoute::Settings => self.settings_page.clone().into_any_element(),
+            NavRoute::Wardrobe => self.wardrobe_page.clone().into_any_element(),
         }
     }
 }
@@ -86,6 +94,11 @@ impl Render for LauncherShell {
         }
         let tokens = theme.tokens;
         let active_route = cx.global::<AppState>().route;
+        if self.last_route == NavRoute::Wardrobe && active_route != NavRoute::Wardrobe {
+            self.wardrobe_page
+                .update(cx, |page, cx| page.release(window, cx));
+        }
+        self.last_route = active_route;
         let (route_opacity, route_offset_y) = keyed_entrance(
             "shell-route-transition",
             active_route,
