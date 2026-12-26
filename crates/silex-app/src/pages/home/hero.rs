@@ -16,7 +16,7 @@ use crate::state::launch::{focus_log_window_or_toast, start_launch};
 use crate::state::{
     AppState, LaunchPhase, NavRoute, format_play_time_localized, loader_badge_label,
 };
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染左侧 62% 纯净启动舞台大卡。
 pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -45,86 +45,8 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
     let Some(inst) = active_instance else {
         return card
             .child(div().h(px(32.0)))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(12.0))
-                    .py(px(12.0))
-                    .child(
-                        div()
-                            .mb(px(4.0))
-                            .size(px(76.0))
-                            .rounded(px(10.0))
-                            .bg(tokens.surface_item)
-                            .border_1()
-                            .border_color(tokens.border_subtle)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                Icon::new(IconName::Box)
-                                    .size(px(34.0))
-                                    .text_color(tokens.text_muted),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(28.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(tokens.text_strong)
-                            .child(t!("home.no_instance").to_string()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(tokens.text_secondary)
-                            .child(t!("home.no_instance_desc").to_string()),
-                    ),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .pt(px(8.0))
-                    .pb(px(18.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("home-empty-install")
-                            .min_w(px(248.0))
-                            .h(px(50.0))
-                            .px(px(28.0))
-                            .rounded(px(10.0))
-                            .bg(tokens.accent)
-                            .border_1()
-                            .border_color(tokens.accent)
-                            .text_color(tokens.accent_fg)
-                            .text_size(px(16.0))
-                            .font_weight(FontWeight::BOLD)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(9.0))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(tokens.accent_hover))
-                            .on_click(|_, _, cx| {
-                                AppState::set_route(cx, NavRoute::Downloads);
-                            })
-                            .child(
-                                Icon::new(IconName::Download)
-                                    .size(px(18.0))
-                                    .text_color(tokens.accent_fg),
-                            )
-                            .child(t!("home.install_new").to_string()),
-                    ),
-            );
+            .child(render_empty_hero_center(tokens))
+            .child(render_empty_install_dock(tokens));
     };
 
     let (center_opacity, center_offset_y) = keyed_entrance(
@@ -162,6 +84,90 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
                 .opacity(dock_opacity)
                 .mt(dock_offset_y)
                 .child(render_launch_dock(cx, launch_phase)),
+        )
+}
+
+/// 渲染无已安装实例时的空状态居中提示区。
+fn render_empty_hero_center(tokens: ThemeTokens) -> impl IntoElement {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(12.0))
+        .py(px(12.0))
+        .child(
+            div()
+                .mb(px(4.0))
+                .size(px(76.0))
+                .rounded(px(10.0))
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Box)
+                        .size(px(34.0))
+                        .text_color(tokens.text_muted),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(28.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(tokens.text_strong)
+                .child(t!("home.no_instance").to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(tokens.text_secondary)
+                .child(t!("home.no_instance_desc").to_string()),
+        )
+}
+
+/// 渲染无实例状态下的底部前往下载安装按钮区。
+fn render_empty_install_dock(tokens: ThemeTokens) -> impl IntoElement {
+    div()
+        .w_full()
+        .pt(px(8.0))
+        .pb(px(18.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .id("home-empty-install")
+                .min_w(px(248.0))
+                .h(px(50.0))
+                .px(px(28.0))
+                .rounded(px(10.0))
+                .bg(tokens.accent)
+                .border_1()
+                .border_color(tokens.accent)
+                .text_color(tokens.accent_fg)
+                .text_size(px(16.0))
+                .font_weight(FontWeight::BOLD)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(9.0))
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.accent_hover))
+                .on_click(|_, _, cx| {
+                    AppState::set_route(cx, NavRoute::Downloads);
+                })
+                .child(
+                    Icon::new(IconName::Download)
+                        .size(px(18.0))
+                        .text_color(tokens.accent_fg),
+                )
+                .child(t!("home.install_new").to_string()),
         )
 }
 

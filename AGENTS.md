@@ -82,7 +82,7 @@
   - `cargo clippy -q --workspace --all-targets -- -D warnings`
   - `cargo test -q --workspace`
 - **防腐静态门禁（提交前必跑：零内联测试块 + 生产文件总行数 <= 400 + 任意 src/tests 目录平铺 <= 8 个 .rs 文件）**：
-  - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | Where-Object { $_.Name -ne 'tests.rs' } | ForEach-Object { $c = Get-Content $_.FullName; if ($c.Count -gt 400 -or ($c -match '#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
+  - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | Where-Object { $_.Name -ne 'tests.rs' -and $_.Name -notlike '*_tests.rs' } | ForEach-Object { $c = Get-Content $_.FullName; $r = Get-Content $_.FullName -Raw; if ($c.Count -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
 
 ## Git 与工作区纪律
 

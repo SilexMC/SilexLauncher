@@ -1,5 +1,7 @@
 //! 设置页「通用」分区视图及设置页共用小积木。
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -32,17 +34,6 @@ pub(crate) fn render_general_section(
             app.paths.as_ref().map(|p| p.data_dir.clone()),
         )
     };
-    let mc_dir_open = mc_dir.clone();
-    let mc_dir_name = mc_dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| ".minecraft".to_owned());
-    let logs_path_text = data_dir
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| t!("common.empty").to_string());
-    let diagnostic_on = page.diagnostic_log;
 
     div()
         .flex()
@@ -53,171 +44,204 @@ pub(crate) fn render_general_section(
             tokens,
         ))
         .child(group_title(t!("settings.mc_dir_group").to_string(), tokens))
-        .child(
-            section_card_shell(tokens)
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(16.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(tokens.text_primary)
-                                        .child(t!("settings.mc_dir_list").to_string()),
-                                )
-                                .child(
-                                    StatusBadge::new(
-                                        t!("versions.isolation_plan_a_badge").to_string(),
-                                    )
-                                    .tone(Tone::Accent),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    Button::new("set-open-mc-dir")
-                                        .icon(IconName::FolderOpen)
-                                        .label(t!("common.open_folder").to_string())
-                                        .on_click(move |_, _, _| {
-                                            AppState::open_folder(&mc_dir_open);
-                                        }),
-                                )
-                                .child(
-                                    Button::new("set-switch-mc-dir")
-                                        .primary()
-                                        .icon(IconName::FolderOpen)
-                                        .label(t!("settings.switch_dir").to_string())
-                                        .on_click(|_, _, cx| {
-                                            let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                                files: false,
-                                                directories: true,
-                                                multiple: false,
-                                                prompt: None,
-                                            });
-                                            cx.spawn(async move |cx| {
-                                                if let Ok(Ok(Some(paths))) = receiver.await
-                                                    && let Some(dir) = paths.into_iter().next()
-                                                {
-                                                    cx.update(|cx| {
-                                                        version_actions::switch_minecraft_dir(
-                                                            cx, dir,
-                                                        );
-                                                    });
-                                                }
-                                            })
-                                            .detach();
-                                        }),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .px(px(14.0))
-                        .py(px(12.0))
-                        .rounded(px(10.0))
-                        .bg(tokens.accent_soft)
-                        .border_1()
-                        .border_color(tokens.accent)
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens.text_strong)
-                                .child(mc_dir_name),
-                        )
-                        .child(
-                            div()
-                                .font_family(mono.clone())
-                                .text_size(px(12.0))
-                                .text_color(tokens.text_secondary)
-                                .child(mc_dir.display().to_string()),
-                        ),
-                )
-                .child(InlineHint::new(
-                    Tone::Info,
-                    t!("settings.isolation_plan_a_hint").to_string(),
-                )),
-        )
+        .child(render_mc_dir_card(mc_dir, mono.clone(), tokens))
         .child(group_title(
             t!("settings.storage_group").to_string(),
             tokens,
         ))
         .child(storage::render_resource_library_card(cx))
         .child(group_title(t!("settings.logs_group").to_string(), tokens))
+        .child(render_logs_card(
+            data_dir,
+            page.diagnostic_log,
+            mono,
+            tokens,
+            cx,
+        ))
+}
+
+/// 渲染游戏目录与方案 A 全隔离说明子卡片。
+fn render_mc_dir_card(
+    mc_dir: PathBuf,
+    mono: SharedString,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let mc_dir_open = mc_dir.clone();
+    let mc_dir_name = mc_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| ".minecraft".to_owned());
+
+    section_card_shell(tokens)
         .child(
-            section_card_shell(tokens)
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_primary)
-                        .child(t!("settings.logs_dir").to_string()),
-                )
-                .child(readonly_path_box(logs_path_text, mono, tokens))
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
                 .child(
                     div()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.0))
-                        .when_some(data_dir, |row, dir| {
-                            row.child(
-                                Button::new("set-open-data-dir")
-                                    .label(t!("common.open_folder").to_string())
-                                    .on_click(move |_, _, _| AppState::open_folder(&dir)),
-                            )
-                        })
-                        .child(
-                            Button::new("set-open-logs")
-                                .label(t!("settings.open_logs_window").to_string())
-                                .on_click(|_, _, cx| focus_log_window_or_toast(cx)),
-                        ),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .pt(px(12.0))
-                        .border_t_1()
-                        .border_color(tokens.border_subtle)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(16.0))
+                        .gap(px(8.0))
                         .child(
                             div()
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens.text_primary)
-                                .child(t!("settings.diagnostic_log").to_string()),
+                                .child(t!("settings.mc_dir_list").to_string()),
                         )
                         .child(
-                            Switch::new("set-diagnostic-log-switch")
-                                .checked(diagnostic_on)
-                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.diagnostic_log = *checked;
-                                    cx.notify();
-                                })),
+                            StatusBadge::new(t!("versions.isolation_plan_a_badge").to_string())
+                                .tone(Tone::Accent),
                         ),
+                )
+                .child(render_mc_dir_actions(mc_dir_open)),
+        )
+        .child(
+            div()
+                .w_full()
+                .px(px(14.0))
+                .py(px(12.0))
+                .rounded(px(10.0))
+                .bg(tokens.accent_soft)
+                .border_1()
+                .border_color(tokens.accent)
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .child(mc_dir_name),
+                )
+                .child(
+                    div()
+                        .font_family(mono)
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_secondary)
+                        .child(mc_dir.display().to_string()),
+                ),
+        )
+        .child(InlineHint::new(
+            Tone::Info,
+            t!("settings.isolation_plan_a_hint").to_string(),
+        ))
+}
+
+/// 渲染游戏目录卡片右上角的打开与切换目录按钮组。
+fn render_mc_dir_actions(mc_dir_open: PathBuf) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            Button::new("set-open-mc-dir")
+                .icon(IconName::FolderOpen)
+                .label(t!("common.open_folder").to_string())
+                .on_click(move |_, _, _| {
+                    AppState::open_folder(&mc_dir_open);
+                }),
+        )
+        .child(
+            Button::new("set-switch-mc-dir")
+                .primary()
+                .icon(IconName::FolderOpen)
+                .label(t!("settings.switch_dir").to_string())
+                .on_click(|_, _, cx| {
+                    let receiver = cx.prompt_for_paths(PathPromptOptions {
+                        files: false,
+                        directories: true,
+                        multiple: false,
+                        prompt: None,
+                    });
+                    cx.spawn(async move |cx| {
+                        if let Ok(Ok(Some(paths))) = receiver.await
+                            && let Some(dir) = paths.into_iter().next()
+                        {
+                            cx.update(|cx| {
+                                version_actions::switch_minecraft_dir(cx, dir);
+                            });
+                        }
+                    })
+                    .detach();
+                }),
+        )
+}
+
+/// 渲染启动器日志目录与诊断日志开关子卡片。
+fn render_logs_card(
+    data_dir: Option<PathBuf>,
+    diagnostic_on: bool,
+    mono: SharedString,
+    tokens: ThemeTokens,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
+    let logs_path_text = data_dir
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| t!("common.empty").to_string());
+
+    section_card_shell(tokens)
+        .child(
+            div()
+                .text_size(px(13.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_primary)
+                .child(t!("settings.logs_dir").to_string()),
+        )
+        .child(readonly_path_box(logs_path_text, mono, tokens))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .when_some(data_dir, |row, dir| {
+                    row.child(
+                        Button::new("set-open-data-dir")
+                            .label(t!("common.open_folder").to_string())
+                            .on_click(move |_, _, _| AppState::open_folder(&dir)),
+                    )
+                })
+                .child(
+                    Button::new("set-open-logs")
+                        .label(t!("settings.open_logs_window").to_string())
+                        .on_click(|_, _, cx| focus_log_window_or_toast(cx)),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .pt(px(12.0))
+                .border_t_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .child(t!("settings.diagnostic_log").to_string()),
+                )
+                .child(
+                    Switch::new("set-diagnostic-log-switch")
+                        .checked(diagnostic_on)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.diagnostic_log = *checked;
+                            cx.notify();
+                        })),
                 ),
         )
 }

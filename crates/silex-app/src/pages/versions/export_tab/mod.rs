@@ -164,12 +164,8 @@ fn render_metadata_card(
     cx: &mut Context<VersionsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let mono = cx.theme().mono_font_family.clone();
-    let export_id = inst.manifest.id.clone();
     let resolve_online = page.export_draft.resolve_modrinth_online;
-    let file_name_for_save = preview_name.to_owned();
-
-    SectionCard::new()
+    let card = SectionCard::new()
         .title(t!("versions.export_format").to_string())
         .subtitle(t!("versions.export_meta_subtitle").to_string())
         .child(
@@ -209,70 +205,9 @@ fn render_metadata_card(
                     tokens,
                 ))
                 .child(Input::new(&page.export_summary_input)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text_strong)
-                                .child(t!("versions.export_online_slim").to_string()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.text_muted)
-                                .child(t!("versions.export_online_slim_desc").to_string()),
-                        ),
-                )
-                .child(
-                    Switch::new("inst-export-resolve-online")
-                        .checked(resolve_online)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.export_draft.resolve_modrinth_online = *checked;
-                            cx.notify();
-                        })),
-                ),
-        )
-        .child(
-            div()
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(LayoutTokens::radius_sm())
-                .bg(tokens.surface_item)
-                .border_1()
-                .border_color(tokens.border_subtle)
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(tokens.text_muted)
-                        .child(t!("versions.export_filename_preview").to_string()),
-                )
-                .child(
-                    div()
-                        .font_family(mono)
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
-                        .child(preview_name.to_owned()),
-                ),
-        )
+        );
+
+    append_meta_options(card, resolve_online, preview_name, tokens, cx)
         .when(is_standalone_optifine, |card| {
             card.child(InlineHint::new(
                 Tone::Warning,
@@ -280,57 +215,139 @@ fn render_metadata_card(
             ))
         })
         .when_some(last_report, render_last_export_banner)
+        .child(render_export_submit_row(
+            inst.manifest.id.clone(),
+            preview_name.to_owned(),
+            exporting,
+            is_standalone_optifine,
+            cx,
+        ))
+}
+
+fn append_meta_options(
+    card: SectionCard,
+    resolve_online: bool,
+    preview_name: &str,
+    tokens: ThemeTokens,
+    cx: &mut Context<VersionsPage>,
+) -> SectionCard {
+    let mono = cx.theme().mono_font_family.clone();
+    let slim_row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
         .child(
-            div().flex().flex_row().justify_end().child(
-                Button::new("inst-export-submit")
-                    .primary()
-                    .disabled(exporting || is_standalone_optifine)
-                    .icon(IconName::Upload)
-                    .label(if exporting {
-                        t!("versions.exporting").to_string()
-                    } else {
-                        t!("versions.export_action").to_string()
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let pack_name = this.export_name_input.read(cx).value().to_string();
-                        let ver_raw = this.export_version_input.read(cx).value().to_string();
-                        let summary_raw = this.export_summary_input.read(cx).value().to_string();
-                        let pack_version = if ver_raw.trim().is_empty() {
-                            "1.0.0".to_owned()
-                        } else {
-                            ver_raw.trim().to_owned()
-                        };
-                        let options = MrpackExportOptions {
-                            pack_name: Some(pack_name.trim().to_owned()).filter(|s| !s.is_empty()),
-                            pack_version,
-                            summary: Some(summary_raw.trim().to_owned()).filter(|s| !s.is_empty()),
-                            include: this.export_draft.include.clone(),
-                            resolve_modrinth_online: this.export_draft.resolve_modrinth_online,
-                        };
-                        let id = export_id.clone();
-                        let file_name = file_name_for_save.clone();
-                        let receiver = cx.prompt_for_paths(PathPromptOptions {
-                            files: false,
-                            directories: true,
-                            multiple: false,
-                            prompt: None,
-                        });
-                        cx.spawn(async move |_, cx| {
-                            if let Ok(Ok(Some(paths))) = receiver.await
-                                && let Some(dir) = paths.into_iter().next()
-                            {
-                                let out_path = dir.join(file_name);
-                                cx.update(|cx| {
-                                    version_transfer::export_instance_mrpack(
-                                        cx, id, out_path, options,
-                                    );
-                                });
-                            }
-                        })
-                        .detach();
-                    })),
-            ),
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(t!("versions.export_online_slim").to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_muted)
+                        .child(t!("versions.export_online_slim_desc").to_string()),
+                ),
         )
+        .child(
+            Switch::new("inst-export-resolve-online")
+                .checked(resolve_online)
+                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                    this.export_draft.resolve_modrinth_online = *checked;
+                    cx.notify();
+                })),
+        );
+    let preview_row = div()
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_item)
+        .border_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(tokens.text_muted)
+                .child(t!("versions.export_filename_preview").to_string()),
+        )
+        .child(
+            div()
+                .font_family(mono)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(preview_name.to_owned()),
+        );
+    card.child(slim_row).child(preview_row)
+}
+
+fn render_export_submit_row(
+    export_id: String,
+    file_name_for_save: String,
+    exporting: bool,
+    is_standalone_optifine: bool,
+    cx: &mut Context<VersionsPage>,
+) -> impl IntoElement {
+    div().flex().flex_row().justify_end().child(
+        Button::new("inst-export-submit")
+            .primary()
+            .disabled(exporting || is_standalone_optifine)
+            .icon(IconName::Upload)
+            .label(if exporting {
+                t!("versions.exporting").to_string()
+            } else {
+                t!("versions.export_action").to_string()
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let pack_name = this.export_name_input.read(cx).value().to_string();
+                let ver_raw = this.export_version_input.read(cx).value().to_string();
+                let summary_raw = this.export_summary_input.read(cx).value().to_string();
+                let pack_version = if ver_raw.trim().is_empty() {
+                    "1.0.0".to_owned()
+                } else {
+                    ver_raw.trim().to_owned()
+                };
+                let options = MrpackExportOptions {
+                    pack_name: Some(pack_name.trim().to_owned()).filter(|s| !s.is_empty()),
+                    pack_version,
+                    summary: Some(summary_raw.trim().to_owned()).filter(|s| !s.is_empty()),
+                    include: this.export_draft.include.clone(),
+                    resolve_modrinth_online: this.export_draft.resolve_modrinth_online,
+                };
+                let id = export_id.clone();
+                let file_name = file_name_for_save.clone();
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: None,
+                });
+                cx.spawn(async move |_, cx| {
+                    if let Ok(Ok(Some(paths))) = receiver.await
+                        && let Some(dir) = paths.into_iter().next()
+                    {
+                        let out_path = dir.join(file_name);
+                        cx.update(|cx| {
+                            version_transfer::export_instance_mrpack(cx, id, out_path, options);
+                        });
+                    }
+                })
+                .detach();
+            })),
+    )
 }
 
 fn render_last_export_banner(card: SectionCard, report: &MrpackExportReport) -> SectionCard {

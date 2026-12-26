@@ -123,6 +123,55 @@ pub(crate) fn install_project_version(
     .detach();
 }
 
+/// 后台下载 Modrinth `.mrpack` 临时归档并执行完整整合包导入，结束后清理临时文件。
+async fn download_and_import_mrpack(
+    config: silex_core::config::AppConfig,
+    layout: silex_core::config::StorageLayout,
+    file: silex_content::modrinth::VersionFile,
+    instance_name: Option<String>,
+    cancel: tokio_util::sync::CancellationToken,
+) -> silex_content::Result<silex_content::modpack::MrpackImportReport> {
+    let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
+    let temp_path = layout
+        .resources_blobs_dir()
+        .join(".tmp")
+        .join(format!("mrpack-{}.mrpack", Uuid::new_v4()));
+
+    let mut dl_task = DownloadTask::new(NetResourceKind::ClientData, file.url.clone(), &temp_path);
+    if file.size > 0 {
+        dl_task.expected_size = Some(file.size);
+    }
+    let sha1 = file.hashes.sha1.trim();
+    if !sha1.is_empty() {
+        dl_task.expected_hash = Some(ExpectedHash::sha1(sha1));
+    }
+
+    let official_mirror: Arc<dyn MirrorProvider> =
+        Arc::new(DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly));
+    let downloader = Downloader::new(client.clone(), official_mirror, DownloaderConfig::default())
+        .map_err(silex_content::ContentError::Core)?;
+    downloader
+        .download_file(&dl_task, cancel.clone(), None)
+        .await
+        .map_err(silex_content::ContentError::Core)?;
+
+    let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::new(config.mirror));
+    let dl_cfg = DownloaderConfig {
+        max_concurrency: config.max_concurrent_downloads.max(1),
+        ..DownloaderConfig::default()
+    };
+    let mgr = ResourceManager::open(layout)?;
+    let opts = MrpackImportOptions {
+        instance_name,
+        mirror: Some(mirror),
+        downloader_config: dl_cfg,
+        ..MrpackImportOptions::default()
+    };
+    let res = import_mrpack(&temp_path, &mgr, &client, &opts, cancel).await;
+    let _ = tokio::fs::remove_file(&temp_path).await;
+    res
+}
+
 /// 在线下载 Modrinth 整合包 `.mrpack` 并导入为新的独立实例。
 pub(crate) fn install_modpack_version(
     cx: &mut App,
@@ -170,47 +219,7 @@ pub(crate) fn install_modpack_version(
     let layout = config.storage_layout();
     let layout_for_bg = layout.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let temp_path = layout_for_bg
-            .resources_blobs_dir()
-            .join(".tmp")
-            .join(format!("mrpack-{}.mrpack", Uuid::new_v4()));
-
-        let mut dl_task =
-            DownloadTask::new(NetResourceKind::ClientData, file.url.clone(), &temp_path);
-        if file.size > 0 {
-            dl_task.expected_size = Some(file.size);
-        }
-        let sha1 = file.hashes.sha1.trim();
-        if !sha1.is_empty() {
-            dl_task.expected_hash = Some(ExpectedHash::sha1(sha1));
-        }
-
-        let official_mirror: Arc<dyn MirrorProvider> =
-            Arc::new(DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly));
-        let downloader =
-            Downloader::new(client.clone(), official_mirror, DownloaderConfig::default())
-                .map_err(silex_content::ContentError::Core)?;
-        downloader
-            .download_file(&dl_task, cancel.clone(), None)
-            .await
-            .map_err(silex_content::ContentError::Core)?;
-
-        let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::new(config.mirror));
-        let dl_cfg = DownloaderConfig {
-            max_concurrency: config.max_concurrent_downloads.max(1),
-            ..DownloaderConfig::default()
-        };
-        let mgr = ResourceManager::open(layout_for_bg)?;
-        let opts = MrpackImportOptions {
-            instance_name: normalized_name,
-            mirror: Some(mirror),
-            downloader_config: dl_cfg,
-            ..MrpackImportOptions::default()
-        };
-        let res = import_mrpack(&temp_path, &mgr, &client, &opts, cancel).await;
-        let _ = std::fs::remove_file(&temp_path);
-        res
+        download_and_import_mrpack(config, layout_for_bg, file, normalized_name, cancel).await
     }) else {
         return;
     };

@@ -82,3 +82,12 @@
 | `.mrpack` 整合包导入导出与 `silex-cli modrinth` | `silex-content` / `silex-cli` | 已验证 | 实现 `modpack/{mod,model,extract,mrpack,export}.rs`（防 Zip Slip / Zip Bomb、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、Modrinth 反查自动瘦身导出与原子写盘）并接入 `silex-cli modrinth` 全套子命令；通过往返闭环与安全边界测试 |
 | 世界存档 NBT 解析与 1.20+ QuickPlay 快捷启动 | `silex-core` / `silex-cli` | 已验证 | 新增 `flate2` 纯 Rust 依赖，实现 `instance/world/{mod,model,nbt,utf8}.rs`（预检+有界读取 16 MiB、深度 64、`TAG_List(TAG_End)` 炸弹拦截、Modified UTF-8 解码与容错排序扫描）、1.20+ `--quickPlaySingleplayer` 校验/规则展开/兜底注入与 `silex-cli instance worlds` / `launch --quick-play-world` |
 | 防腐体检站 #3（核心引擎与内容生态 v0.2 封板） | `silex-core` / `silex-content` / `silex-cli` | 已验证 | 独立只读审计后清零全部 P0/P1 阻断项：拆分 `modrinth/model/` 与 `world/utf8.rs`、`read_nbt_file` 改预检有界读取、拆分 4 个 Loader `install` 与 3 个 CLI `run` 超长函数、清理 `modpack/extract.rs` 冗余语句并同步全部文档与 `lib.rs` |
+
+## v0.2 阶段 E：`silex-app` UI 全量接入与防腐封板
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 状态层方案 A 升级与 60ms 节流接入 | `silex-app` | 已验证 | 升级 `VersionStoreState` 对接 `InstanceManager`（按最后游玩时间排序、Loader 徽标与游玩时长），新增 `ResourcesStore`、`ModrinthStore` 与 `WorldsStore`，全链路异步非阻塞并通过 60 ms 节流通道联动灵动状态岛 |
+| 下载页四大 Loader 配置与 Modrinth 5 类社区检索 | `silex-app` | 已验证 | 接入 Fabric / NeoForge / Forge / OptiFine 真实版本列表与联合安装；实装 Modrinth 5 类资源检索、两行筛选、分页、详情页版本分组折叠、目标实例/存档选择、前置依赖检查与一键硬链接安装 |
+| 实例页 4 标签全真实化与全局资源库统计 | `silex-app` | 已验证 | 实装「内容」（自动纳管/启停/移除/导入/全局复用/更新检查/GC）、「世界」（NBT 缩略图与 QuickPlay 快捷启动）、「设置」（改名不动目录/硬链接秒复制/自定义图标/两步确认删除/外部 `.minecraft` 与 `.mrpack` 导入）与「导出」（`.mrpack` 瘦身导出）；全局设置页接入方案 A 说明与 `resources/blobs/` 占用统计/GC |
+| 防腐体检站 #4（`silex-app` v0.2 全量防腐审计） | `silex-app` / `silex-core` | 已验证 | 独立只读审计确认 4-Crate 单向依赖、UI 零同步阻塞、凭据零泄露、双语 579 键 100% 对称、零 Emoji；清零全部 P0 阻断项：拆目录化 `components/top_nav/` 与 `pages/accounts/modal/`（`components/` 降至 8 文件）、拆分 `state/modrinth/facets.rs` 与 `tests/unit/{i18n,app_helpers}.rs`、外置 `silex-core` `processor/profile_tests.rs`、将 `silex-app/src` 全部 23 个超 120 行函数拆解至 ≤ 100 行，并修复 `state/modrinth/install.rs` 异步块内同步 `remove_file` |

@@ -1,10 +1,12 @@
 //! 设置页「全局资源库」占用统计与一键孤儿垃圾回收卡片。
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
 use rust_i18n::t;
 
 use crate::pages::settings::SettingsPage;
@@ -59,104 +61,123 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
     };
 
     section_card_shell(tokens)
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text_primary)
-                                .child(t!("settings.storage_title").to_string()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(tokens.text_muted)
-                                .child(t!("settings.storage_desc").to_string()),
-                        ),
-                )
-                .child(
-                    Button::new("set-open-blobs-dir")
-                        .icon(IconName::FolderOpen)
-                        .label(t!("common.open_folder").to_string())
-                        .on_click(move |_, _, _| AppState::open_folder(&open_blobs_dir)),
-                ),
-        )
+        .child(render_storage_header(open_blobs_dir, tokens))
         .child(readonly_path_box(
             blobs_dir.display().to_string(),
             mono.clone(),
             tokens,
         ))
+        .child(render_storage_stats_row(
+            total_val, total_sub, ref_val, orphan_val, orphan_sub, mono, tokens,
+        ))
+        .child(render_storage_actions(loading, gc_running))
+}
+
+/// 渲染资源库卡片头部标题与打开目录按钮。
+fn render_storage_header(open_blobs_dir: PathBuf, tokens: ThemeTokens) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
         .child(
             div()
-                .w_full()
                 .flex()
-                .flex_row()
-                .gap(px(10.0))
-                .child(stat_tile(
-                    t!("settings.storage_total_usage").to_string(),
-                    total_val,
-                    total_sub,
-                    mono.clone(),
-                    tokens,
-                ))
-                .child(stat_tile(
-                    t!("settings.storage_referenced").to_string(),
-                    ref_val,
-                    t!("settings.storage_referenced_hint").to_string(),
-                    mono.clone(),
-                    tokens,
-                ))
-                .child(stat_tile(
-                    t!("settings.storage_orphans").to_string(),
-                    orphan_val,
-                    orphan_sub,
-                    mono,
-                    tokens,
-                )),
-        )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_end()
-                .gap(px(8.0))
+                .flex_col()
+                .gap(px(2.0))
                 .child(
-                    Button::new("set-storage-refresh")
-                        .disabled(loading)
-                        .icon(IconName::RefreshCw)
-                        .label(if loading {
-                            t!("settings.storage_scanning").to_string()
-                        } else {
-                            t!("settings.storage_refresh").to_string()
-                        })
-                        .on_click(|_, _, cx| res_maintenance::refresh_library_stats(cx)),
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .child(t!("settings.storage_title").to_string()),
                 )
                 .child(
-                    Button::new("set-storage-gc")
-                        .primary()
-                        .disabled(gc_running)
-                        .icon(IconName::Trash)
-                        .label(if gc_running {
-                            t!("versions.content_cleaning_orphans").to_string()
-                        } else {
-                            t!("settings.storage_clean_orphans").to_string()
-                        })
-                        .on_click(|_, _, cx| res_maintenance::run_garbage_collection(cx)),
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_muted)
+                        .child(t!("settings.storage_desc").to_string()),
                 ),
+        )
+        .child(
+            Button::new("set-open-blobs-dir")
+                .icon(IconName::FolderOpen)
+                .label(t!("common.open_folder").to_string())
+                .on_click(move |_, _, _| AppState::open_folder(&open_blobs_dir)),
+        )
+}
+
+/// 渲染总占用、引用中与孤儿文件三联指标卡。
+fn render_storage_stats_row(
+    total_val: String,
+    total_sub: String,
+    ref_val: String,
+    orphan_val: String,
+    orphan_sub: String,
+    mono: SharedString,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .gap(px(10.0))
+        .child(stat_tile(
+            t!("settings.storage_total_usage").to_string(),
+            total_val,
+            total_sub,
+            mono.clone(),
+            tokens,
+        ))
+        .child(stat_tile(
+            t!("settings.storage_referenced").to_string(),
+            ref_val,
+            t!("settings.storage_referenced_hint").to_string(),
+            mono.clone(),
+            tokens,
+        ))
+        .child(stat_tile(
+            t!("settings.storage_orphans").to_string(),
+            orphan_val,
+            orphan_sub,
+            mono,
+            tokens,
+        ))
+}
+
+/// 渲染刷新统计与一键清理孤儿资源操作按钮栏。
+fn render_storage_actions(loading: bool, gc_running: bool) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .gap(px(8.0))
+        .child(
+            Button::new("set-storage-refresh")
+                .disabled(loading)
+                .icon(IconName::RefreshCw)
+                .label(if loading {
+                    t!("settings.storage_scanning").to_string()
+                } else {
+                    t!("settings.storage_refresh").to_string()
+                })
+                .on_click(|_, _, cx| res_maintenance::refresh_library_stats(cx)),
+        )
+        .child(
+            Button::new("set-storage-gc")
+                .primary()
+                .disabled(gc_running)
+                .icon(IconName::Trash)
+                .label(if gc_running {
+                    t!("versions.content_cleaning_orphans").to_string()
+                } else {
+                    t!("settings.storage_clean_orphans").to_string()
+                })
+                .on_click(|_, _, cx| res_maintenance::run_garbage_collection(cx)),
         )
 }
 

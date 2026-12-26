@@ -80,78 +80,89 @@ pub(super) fn render_drawer_body(
             .child(t!("downloads.loader_empty").to_string())
             .into_any_element(),
         LoaderListSlot::Loaded(list) => {
-            let reveal_key = (kind, list.len(), is_expanded);
-            let mut scroll_col = div()
-                .id(loader_scroll_id(kind))
-                .w_full()
-                .max_h(px(312.0))
-                .pr(px(20.0))
-                .flex()
-                .flex_col()
-                .gap(px(2.0));
-
-            let visible: Vec<&LoaderVersionSummary> =
-                list.iter().take(MAX_VISIBLE_LOADER_VERSIONS).collect();
-
-            let featured = if list.len() > 1 {
-                list.iter()
-                    .find(|item| item.recommended)
-                    .or_else(|| list.iter().find(|item| !item.is_prerelease))
-                    .or_else(|| list.first())
-            } else {
-                None
-            };
-
-            let mut anim_idx = 0usize;
-            if let Some(top_item) = featured {
-                let (opacity, offset) = cascade_row_entrance(
-                    loader_row_prefix(kind),
-                    reveal_key,
-                    anim_idx,
-                    24,
-                    10.0,
-                    window,
-                    cx,
-                );
-                anim_idx += 1;
-                scroll_col =
-                    scroll_col.child(div().opacity(opacity).mt(offset).child(render_version_item(
-                        kind,
-                        usize::MAX,
-                        top_item,
-                        format_featured_subtitle(top_item),
-                        selected == Some(top_item.version.as_str()),
-                        34.0,
-                        tokens,
-                    )));
-            }
-
-            if featured.is_some() {
-                scroll_col = scroll_col.child(render_section_header(
-                    t!("downloads.loader_all_versions", count = list.len()).to_string(),
-                    tokens,
-                ));
-            }
-            let indexed: Vec<(usize, &LoaderVersionSummary)> =
-                visible.into_iter().enumerate().collect();
-            scroll_col = append_version_group(
-                scroll_col,
-                kind,
-                reveal_key,
-                &mut anim_idx,
-                &indexed,
-                selected,
-                tokens,
-                window,
-                cx,
-            );
-
-            scroll_col
-                .overflow_y_scrollbar()
-                .id(loader_scrollbar_id(kind))
-                .into_any_element()
+            render_loaded_versions(kind, list, selected, is_expanded, tokens, window, cx)
         }
     }
+}
+
+fn render_loaded_versions(
+    kind: LoaderKind,
+    list: &[LoaderVersionSummary],
+    selected: Option<&str>,
+    is_expanded: bool,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut Context<DownloadsPage>,
+) -> gpui_kit::AnyElement {
+    let reveal_key = (kind, list.len(), is_expanded);
+    let mut scroll_col = div()
+        .id(loader_scroll_id(kind))
+        .w_full()
+        .max_h(px(312.0))
+        .pr(px(20.0))
+        .flex()
+        .flex_col()
+        .gap(px(2.0));
+
+    let visible: Vec<&LoaderVersionSummary> =
+        list.iter().take(MAX_VISIBLE_LOADER_VERSIONS).collect();
+
+    let featured = if list.len() > 1 {
+        list.iter()
+            .find(|item| item.recommended)
+            .or_else(|| list.iter().find(|item| !item.is_prerelease))
+            .or_else(|| list.first())
+    } else {
+        None
+    };
+
+    let mut anim_idx = 0usize;
+    if let Some(top_item) = featured {
+        let (opacity, offset) = cascade_row_entrance(
+            loader_row_prefix(kind),
+            reveal_key,
+            anim_idx,
+            24,
+            10.0,
+            window,
+            cx,
+        );
+        anim_idx += 1;
+        scroll_col =
+            scroll_col.child(div().opacity(opacity).mt(offset).child(render_version_item(
+                kind,
+                usize::MAX,
+                top_item,
+                format_featured_subtitle(top_item),
+                selected == Some(top_item.version.as_str()),
+                34.0,
+                tokens,
+            )));
+    }
+
+    if featured.is_some() {
+        scroll_col = scroll_col.child(render_section_header(
+            t!("downloads.loader_all_versions", count = list.len()).to_string(),
+            tokens,
+        ));
+    }
+    let indexed: Vec<(usize, &LoaderVersionSummary)> = visible.into_iter().enumerate().collect();
+    scroll_col = append_version_group(
+        scroll_col,
+        kind,
+        reveal_key,
+        &mut anim_idx,
+        &indexed,
+        selected,
+        tokens,
+        window,
+        cx,
+    );
+
+    scroll_col
+        .overflow_y_scrollbar()
+        .id(loader_scrollbar_id(kind))
+        .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]

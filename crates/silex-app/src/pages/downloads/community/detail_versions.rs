@@ -133,21 +133,16 @@ fn render_version_row(
     installing: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let (ch_label, ch_tone) = match ver.version_type {
-        VersionType::Release => (t!("downloads.channel_release").to_string(), Tone::Success),
-        VersionType::Beta => (t!("downloads.channel_beta").to_string(), Tone::Warning),
-        VersionType::Alpha => (t!("downloads.channel_alpha").to_string(), Tone::Danger),
-        VersionType::Unknown => (ver.version_number.clone(), Tone::Neutral),
-    };
-    let size_label = ver
-        .primary_file()
-        .map(|f| format_file_size(f.size))
-        .unwrap_or_default();
-    let req_deps = required_dependency_count(&ver);
-    let loaders: Vec<String> = ver.loaders.iter().take(3).cloned().collect();
-    let ver_for_check = ver.clone();
-    let ver_for_install = ver.clone();
     let row_id = key.0 * 1000 + key.1;
+    let info = render_version_row_info(&ver, tokens);
+    let actions = render_version_row_actions(
+        row_id,
+        ver,
+        project_type,
+        project_title,
+        modpack_input,
+        installing,
+    );
 
     div()
         .w_full()
@@ -160,112 +155,137 @@ fn render_version_row(
         .items_center()
         .justify_between()
         .gap(px(12.0))
+        .child(info)
+        .child(actions)
+}
+
+fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl IntoElement + use<> {
+    let (ch_label, ch_tone) = match ver.version_type {
+        VersionType::Release => (t!("downloads.channel_release").to_string(), Tone::Success),
+        VersionType::Beta => (t!("downloads.channel_beta").to_string(), Tone::Warning),
+        VersionType::Alpha => (t!("downloads.channel_alpha").to_string(), Tone::Danger),
+        VersionType::Unknown => (ver.version_number.clone(), Tone::Neutral),
+    };
+    let size_label = ver
+        .primary_file()
+        .map(|f| format_file_size(f.size))
+        .unwrap_or_default();
+    let req_deps = required_dependency_count(ver);
+    let loaders: Vec<String> = ver.loaders.iter().take(3).cloned().collect();
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
                 .flex()
-                .flex_col()
-                .gap(px(4.0))
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.0))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(tokens.text_strong)
-                                .child(ver.name),
-                        )
-                        .child(StatusBadge::new(ch_label).tone(ch_tone))
-                        .when(req_deps > 0, |row| {
-                            row.child(
-                                StatusBadge::new(
-                                    t!("downloads.dep_required_badge", count = req_deps)
-                                        .to_string(),
-                                )
-                                .tone(Tone::Warning),
-                            )
-                        }),
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens.text_strong)
+                        .child(ver.name.clone()),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(tokens.text_muted)
-                                .child(ver.version_number),
+                .child(StatusBadge::new(ch_label).tone(ch_tone))
+                .when(req_deps > 0, |row| {
+                    row.child(
+                        StatusBadge::new(
+                            t!("downloads.dep_required_badge", count = req_deps).to_string(),
                         )
-                        .children(loaders.into_iter().map(StatusBadge::new))
-                        .when(!size_label.is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(tokens.text_muted)
-                                    .child(size_label),
-                            )
-                        }),
-                ),
+                        .tone(Tone::Warning),
+                    )
+                }),
         )
         .child(
             div()
-                .flex_shrink_0()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
-                .gap(px(8.0))
-                .when(project_type != ProjectType::Modpack, |row| {
-                    row.child(
-                        Button::new(("mr-check-deps", row_id))
-                            .label(t!("downloads.dep_check_btn").to_string())
-                            .on_click(move |_, _, cx| {
-                                if let Some(target) = resolve_install_target(project_type, cx) {
-                                    modrinth_actions::plan_version_dependencies(
-                                        cx,
-                                        ver_for_check.clone(),
-                                        target,
-                                    );
-                                }
-                            }),
-                    )
-                })
+                .gap(px(6.0))
                 .child(
-                    Button::new(("mr-install-ver", row_id))
-                        .primary()
-                        .icon(IconName::Download)
-                        .disabled(installing)
-                        .label(if installing {
-                            t!("downloads.community_installing").to_string()
-                        } else {
-                            t!("downloads.install").to_string()
-                        })
-                        .on_click(move |_, _, cx| {
-                            if project_type == ProjectType::Modpack {
-                                let name = modpack_input.read(cx).value().to_string();
-                                modrinth_install::install_modpack_version(
-                                    cx,
-                                    project_title.clone(),
-                                    ver_for_install.clone(),
-                                    Some(name),
-                                );
-                            } else if let Some(target) = resolve_install_target(project_type, cx) {
-                                modrinth_install::install_project_version(
-                                    cx,
-                                    project_title.clone(),
-                                    ver_for_install.clone(),
-                                    target,
-                                );
-                            }
-                        }),
-                ),
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_muted)
+                        .child(ver.version_number.clone()),
+                )
+                .children(loaders.into_iter().map(StatusBadge::new))
+                .when(!size_label.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(tokens.text_muted)
+                            .child(size_label),
+                    )
+                }),
+        )
+}
+
+fn render_version_row_actions(
+    row_id: usize,
+    ver: ProjectVersion,
+    project_type: ProjectType,
+    project_title: String,
+    modpack_input: Entity<InputState>,
+    installing: bool,
+) -> impl IntoElement + use<> {
+    let ver_for_check = ver.clone();
+
+    div()
+        .flex_shrink_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .when(project_type != ProjectType::Modpack, |row| {
+            row.child(
+                Button::new(("mr-check-deps", row_id))
+                    .label(t!("downloads.dep_check_btn").to_string())
+                    .on_click(move |_, _, cx| {
+                        if let Some(target) = resolve_install_target(project_type, cx) {
+                            modrinth_actions::plan_version_dependencies(
+                                cx,
+                                ver_for_check.clone(),
+                                target,
+                            );
+                        }
+                    }),
+            )
+        })
+        .child(
+            Button::new(("mr-install-ver", row_id))
+                .primary()
+                .icon(IconName::Download)
+                .disabled(installing)
+                .label(if installing {
+                    t!("downloads.community_installing").to_string()
+                } else {
+                    t!("downloads.install").to_string()
+                })
+                .on_click(move |_, _, cx| {
+                    if project_type == ProjectType::Modpack {
+                        let name = modpack_input.read(cx).value().to_string();
+                        modrinth_install::install_modpack_version(
+                            cx,
+                            project_title.clone(),
+                            ver.clone(),
+                            Some(name),
+                        );
+                    } else if let Some(target) = resolve_install_target(project_type, cx) {
+                        modrinth_install::install_project_version(
+                            cx,
+                            project_title.clone(),
+                            ver.clone(),
+                            target,
+                        );
+                    }
+                }),
         )
 }

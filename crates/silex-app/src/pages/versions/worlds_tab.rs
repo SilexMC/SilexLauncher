@@ -40,44 +40,17 @@ pub(crate) fn render_worlds_tab(
     let saves_dir = inst.saves_dir();
     let now_ms = current_unix_ms();
 
-    let mut container = div().flex().flex_col().gap(px(12.0)).child(
-        div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(tokens.text_secondary)
-                    .child(t!("versions.worlds_count", count = worlds.len()).to_string()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        Button::new("inst-worlds-open-saves")
-                            .icon(IconName::FolderOpen)
-                            .label(t!("versions.worlds_open_saves").to_string())
-                            .on_click(move |_, _, _| AppState::open_folder(&saves_dir)),
-                    )
-                    .child(
-                        Button::new("inst-worlds-refresh")
-                            .icon(IconName::RefreshCw)
-                            .label(t!("common.refresh").to_string())
-                            .disabled(loading)
-                            .on_click(move |_, _, cx| {
-                                world_actions::refresh_instance_worlds(cx, refresh_id.clone());
-                            }),
-                    ),
-            ),
-    );
+    let mut container = div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(render_worlds_header(
+            worlds.len(),
+            saves_dir,
+            refresh_id,
+            loading,
+            tokens,
+        ));
 
     if let Some(err) = last_error {
         container = container.child(InlineHint::new(Tone::Danger, err));
@@ -124,6 +97,51 @@ pub(crate) fn render_worlds_tab(
     container.child(body)
 }
 
+fn render_worlds_header(
+    world_count: usize,
+    saves_dir: std::path::PathBuf,
+    refresh_id: String,
+    loading: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_secondary)
+                .child(t!("versions.worlds_count", count = world_count).to_string()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    Button::new("inst-worlds-open-saves")
+                        .icon(IconName::FolderOpen)
+                        .label(t!("versions.worlds_open_saves").to_string())
+                        .on_click(move |_, _, _| AppState::open_folder(&saves_dir)),
+                )
+                .child(
+                    Button::new("inst-worlds-refresh")
+                        .icon(IconName::RefreshCw)
+                        .label(t!("common.refresh").to_string())
+                        .disabled(loading)
+                        .on_click(move |_, _, cx| {
+                            world_actions::refresh_instance_worlds(cx, refresh_id.clone());
+                        }),
+                ),
+        )
+}
+
 fn render_world_card(
     idx: usize,
     world: WorldSummary,
@@ -131,76 +149,11 @@ fn render_world_card(
     now_ms: i64,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
+    let subtitle = format_world_subtitle(&world, now_ms);
+    let info = render_world_info(&world, subtitle, tokens);
+    let thumbnail = render_world_thumbnail(world.icon_path, &world.folder_name, tokens);
     let world_path = world.world_dir;
     let folder = world.folder_name;
-    let mode_text = t!(world_game_mode_i18n_key(world.game_mode)).to_string();
-    let mode_tone = if world.hardcore {
-        Tone::Danger
-    } else {
-        Tone::Accent
-    };
-
-    let mut subtitle_parts = vec![folder.clone()];
-    if let Some(ver) = world.version_name {
-        if world.is_snapshot {
-            subtitle_parts.push(format!("MC {ver} ({})", t!("versions.world_snapshot")));
-        } else {
-            subtitle_parts.push(format!("MC {ver}"));
-        }
-    }
-    if let Some(played) = format_last_played_relative(world.last_played_ms, now_ms) {
-        subtitle_parts.push(played);
-    }
-    let subtitle = subtitle_parts.join(" · ");
-
-    let thumbnail = if let Some(icon_path) = world.icon_path {
-        div()
-            .size(px(56.0))
-            .flex_shrink_0()
-            .rounded(LayoutTokens::radius_sm())
-            .bg(tokens.surface_item)
-            .border_1()
-            .border_color(tokens.border_subtle)
-            .overflow_hidden()
-            .child(
-                img(icon_path)
-                    .size(px(56.0))
-                    .rounded(LayoutTokens::radius_sm())
-                    .object_fit(ObjectFit::Cover),
-            )
-            .into_any_element()
-    } else {
-        PixelBlock::new(PixelBlockKind::from_seed(&folder), 56.0)
-            .rounded(LayoutTokens::radius_sm())
-            .into_any_element()
-    };
-
-    let mut title_row = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(6.0))
-        .child(
-            div()
-                .text_size(px(14.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_strong)
-                .child(world.level_name),
-        )
-        .child(StatusBadge::new(mode_text).tone(mode_tone));
-
-    if world.hardcore {
-        title_row = title_row
-            .child(StatusBadge::new(t!("versions.world_hardcore").to_string()).tone(Tone::Danger));
-    }
-    if world.allow_commands {
-        title_row = title_row
-            .child(StatusBadge::new(t!("versions.world_cheats").to_string()).tone(Tone::Warning));
-    }
-    if let Some(diff_key) = world.difficulty.and_then(world_difficulty_i18n_key) {
-        title_row = title_row.child(StatusBadge::new(t!(diff_key).to_string()).tone(Tone::Neutral));
-    }
 
     div()
         .id(("inst-world-card", idx))
@@ -225,21 +178,7 @@ fn render_world_card(
                 .items_center()
                 .gap(px(12.0))
                 .child(thumbnail)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .gap(px(4.0))
-                        .child(title_row)
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.text_muted)
-                                .overflow_hidden()
-                                .child(subtitle),
-                        ),
-                ),
+                .child(info),
         )
         .child(
             div()
@@ -265,5 +204,102 @@ fn render_world_card(
                             AppState::open_folder(&world_path);
                         }),
                 ),
+        )
+}
+
+fn format_world_subtitle(world: &WorldSummary, now_ms: i64) -> String {
+    let mut parts = vec![world.folder_name.clone()];
+    if let Some(ver) = &world.version_name {
+        if world.is_snapshot {
+            parts.push(format!("MC {ver} ({})", t!("versions.world_snapshot")));
+        } else {
+            parts.push(format!("MC {ver}"));
+        }
+    }
+    if let Some(played) = format_last_played_relative(world.last_played_ms, now_ms) {
+        parts.push(played);
+    }
+    parts.join(" · ")
+}
+
+fn render_world_thumbnail(
+    icon_path: Option<std::path::PathBuf>,
+    folder: &str,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    if let Some(icon_path) = icon_path {
+        div()
+            .size(px(56.0))
+            .flex_shrink_0()
+            .rounded(LayoutTokens::radius_sm())
+            .bg(tokens.surface_item)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .overflow_hidden()
+            .child(
+                img(icon_path)
+                    .size(px(56.0))
+                    .rounded(LayoutTokens::radius_sm())
+                    .object_fit(ObjectFit::Cover),
+            )
+            .into_any_element()
+    } else {
+        PixelBlock::new(PixelBlockKind::from_seed(folder), 56.0)
+            .rounded(LayoutTokens::radius_sm())
+            .into_any_element()
+    }
+}
+
+fn render_world_info(
+    world: &WorldSummary,
+    subtitle: String,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let mode_text = t!(world_game_mode_i18n_key(world.game_mode)).to_string();
+    let mode_tone = if world.hardcore {
+        Tone::Danger
+    } else {
+        Tone::Accent
+    };
+
+    let mut title_row = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .text_size(px(14.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(world.level_name.clone()),
+        )
+        .child(StatusBadge::new(mode_text).tone(mode_tone));
+
+    if world.hardcore {
+        title_row = title_row
+            .child(StatusBadge::new(t!("versions.world_hardcore").to_string()).tone(Tone::Danger));
+    }
+    if world.allow_commands {
+        title_row = title_row
+            .child(StatusBadge::new(t!("versions.world_cheats").to_string()).tone(Tone::Warning));
+    }
+    if let Some(diff_key) = world.difficulty.and_then(world_difficulty_i18n_key) {
+        title_row = title_row.child(StatusBadge::new(t!(diff_key).to_string()).tone(Tone::Neutral));
+    }
+
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(4.0))
+        .child(title_row)
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.text_muted)
+                .overflow_hidden()
+                .child(subtitle),
         )
 }

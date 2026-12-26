@@ -48,10 +48,6 @@ pub(crate) fn render_install_confirm(
     let summary_label = selection.summary_label();
     let is_forge_optifine =
         matches!(selection.primary, Some((LoaderKind::Forge, _))) && selection.optifine.is_some();
-    let ver_for_install = version_id.to_owned();
-    let name_input = page.instance_name_input.clone();
-
-    let (btn_opacity, btn_offset) = mount_entrance("dl-float-install-btn", 14.0, 300, window, cx);
 
     let scroll_body = div()
         .id("dl-install-scroll")
@@ -84,7 +80,30 @@ pub(crate) fn render_install_confirm(
         .overflow_y_scrollbar()
         .id("dl-install-scrollbar");
 
-    let floating_btn = div()
+    let floating_btn =
+        render_floating_install_button(page, version_id.to_owned(), tokens, window, cx);
+
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_hidden()
+        .child(scroll_body)
+        .child(floating_btn)
+}
+
+fn render_floating_install_button(
+    page: &DownloadsPage,
+    ver_for_install: String,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut Context<DownloadsPage>,
+) -> impl IntoElement {
+    let name_input = page.instance_name_input.clone();
+    let (btn_opacity, btn_offset) = mount_entrance("dl-float-install-btn", 14.0, 300, window, cx);
+
+    div()
         .absolute()
         .bottom(px(22.0))
         .left_0()
@@ -132,16 +151,7 @@ pub(crate) fn render_install_confirm(
                         .text_color(tokens.accent_fg),
                 )
                 .child(t!("downloads.start_download").to_string()),
-        );
-
-    div()
-        .relative()
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .overflow_hidden()
-        .child(scroll_body)
-        .child(floating_btn)
+        )
 }
 
 fn render_top_name_card(

@@ -122,11 +122,6 @@ fn render_hit_card(
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let project_id = hit.project_id.clone();
-    let tags: Vec<String> = if hit.display_categories.is_empty() {
-        hit.categories.iter().take(4).cloned().collect()
-    } else {
-        hit.display_categories.iter().take(4).cloned().collect()
-    };
     let downloads_label = format_compact_count(hit.downloads);
     let follows_label = format_compact_count(hit.follows);
 
@@ -160,93 +155,107 @@ fn render_hit_card(
                         .text_color(tokens.accent),
                 ),
         )
+        .child(render_hit_body(hit, tokens))
+        .child(render_hit_stats(downloads_label, follows_label, tokens))
+        .child(
+            Icon::new(IconName::ChevronRight)
+                .size(px(15.0))
+                .text_color(tokens.text_muted),
+        )
+}
+
+fn render_hit_body(hit: SearchHit, tokens: ThemeTokens) -> impl IntoElement + use<> {
+    let tags: Vec<String> = if hit.display_categories.is_empty() {
+        hit.categories.iter().take(4).cloned().collect()
+    } else {
+        hit.display_categories.iter().take(4).cloned().collect()
+    };
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
                 .flex()
-                .flex_col()
-                .gap(px(4.0))
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .min_w_0()
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(14.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text_strong)
-                                .truncate()
-                                .child(hit.title),
-                        )
-                        .when(!hit.author.trim().is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(tokens.text_muted)
-                                    .flex_shrink_0()
-                                    .child(
-                                        t!("downloads.community_by_author", author = hit.author)
-                                            .to_string(),
-                                    ),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(tokens.text_secondary)
+                        .text_size(px(14.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
                         .truncate()
-                        .child(hit.description),
+                        .child(hit.title),
                 )
-                .when(!tags.is_empty(), |col| {
-                    col.child(
+                .when(!hit.author.trim().is_empty(), |row| {
+                    row.child(
                         div()
-                            .pt(px(2.0))
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(px(6.0))
-                            .children(tags.into_iter().map(StatusBadge::new)),
+                            .text_size(px(12.0))
+                            .text_color(tokens.text_muted)
+                            .flex_shrink_0()
+                            .child(
+                                t!("downloads.community_by_author", author = hit.author)
+                                    .to_string(),
+                            ),
                     )
                 }),
         )
         .child(
             div()
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.text_strong)
-                        .child(format!(
-                            "{} {}",
-                            downloads_label,
-                            t!("downloads.community_downloads_label")
-                        )),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_muted)
-                        .child(format!(
-                            "{} {}",
-                            follows_label,
-                            t!("downloads.community_follows_label")
-                        )),
-                ),
+                .text_size(px(12.5))
+                .text_color(tokens.text_secondary)
+                .truncate()
+                .child(hit.description),
+        )
+        .when(!tags.is_empty(), |col| {
+            col.child(
+                div()
+                    .pt(px(2.0))
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .children(tags.into_iter().map(StatusBadge::new)),
+            )
+        })
+}
+
+fn render_hit_stats(
+    downloads_label: String,
+    follows_label: String,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap(px(4.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(format!(
+                    "{} {}",
+                    downloads_label,
+                    t!("downloads.community_downloads_label")
+                )),
         )
         .child(
-            Icon::new(IconName::ChevronRight)
-                .size(px(15.0))
-                .text_color(tokens.text_muted),
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.text_muted)
+                .child(format!(
+                    "{} {}",
+                    follows_label,
+                    t!("downloads.community_follows_label")
+                )),
         )
 }
 

@@ -95,10 +95,54 @@ pub(super) fn render_content_row(
     instance_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let display_name = resource_display_name(&view);
+    let kind = view.reference.kind;
+    let enabled = view.reference.enabled;
+    let meta = render_content_meta(&view, tokens);
+    let update = update_candidate.map(|cand| (cand, is_updating_this, any_updating));
+    let actions = render_content_actions(
+        idx,
+        view.reference.relative_path,
+        enabled,
+        update,
+        instance_id,
+        tokens,
+    );
+
+    div()
+        .id(("inst-content-row", idx))
+        .w_full()
+        .px(px(14.0))
+        .py(px(10.0))
+        .border_b_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.0))
+                .child(render_resource_icon(icon, kind, enabled, tokens))
+                .child(meta),
+        )
+        .child(actions)
+}
+
+/// 渲染资源行标题徽标与副标题元信息。
+fn render_content_meta(
+    view: &InstanceResourceView,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let display_name = resource_display_name(view);
     let file_name = resource_file_name(&view.reference.relative_path);
-    let reference = view.reference;
-    let blob = view.blob;
+    let reference = &view.reference;
+    let blob = &view.blob;
 
     let version = blob
         .as_ref()
@@ -162,10 +206,35 @@ pub(super) fn render_content_row(
         );
     }
 
-    let toggle_rel = reference.relative_path.clone();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.0))
+        .child(title_row)
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(tokens.text_muted)
+                .overflow_hidden()
+                .child(subtitle),
+        )
+}
+
+/// 渲染资源行右侧操作区（单项更新、启用开关与删除按钮）。
+fn render_content_actions(
+    idx: usize,
+    relative_path: String,
+    enabled: bool,
+    update: Option<(ResourceUpdateCandidate, bool, bool)>,
+    instance_id: String,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let toggle_rel = relative_path.clone();
     let toggle_inst = instance_id.clone();
-    let target_enabled = !reference.enabled;
-    let remove_rel = reference.relative_path;
+    let target_enabled = !enabled;
+    let remove_rel = relative_path;
     let remove_inst = instance_id.clone();
 
     let mut actions = div()
@@ -174,7 +243,7 @@ pub(super) fn render_content_row(
         .flex_shrink_0()
         .items_center()
         .gap(px(8.0));
-    if let Some(cand) = update_candidate {
+    if let Some((cand, is_updating_this, any_updating)) = update {
         let latest_ver = cand.latest_version.version_number.clone();
         let upd_inst = instance_id;
         actions = actions
@@ -199,11 +268,11 @@ pub(super) fn render_content_row(
             );
     }
 
-    actions = actions
+    actions
         .child(
             Switch::new(("inst-content-toggle", idx))
-                .checked(reference.enabled)
-                .accessibility_label(if reference.enabled {
+                .checked(enabled)
+                .accessibility_label(if enabled {
                     t!("versions.enabled").to_string()
                 } else {
                     t!("versions.disabled").to_string()
@@ -235,50 +304,5 @@ pub(super) fn render_content_row(
                         .size(px(14.0))
                         .text_color(tokens.status_danger),
                 ),
-        );
-
-    div()
-        .id(("inst-content-row", idx))
-        .w_full()
-        .px(px(14.0))
-        .py(px(10.0))
-        .border_b_1()
-        .border_color(tokens.border_subtle)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(12.0))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(12.0))
-                .child(render_resource_icon(
-                    icon,
-                    reference.kind,
-                    reference.enabled,
-                    tokens,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(title_row)
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.text_muted)
-                                .overflow_hidden()
-                                .child(subtitle),
-                        ),
-                ),
         )
-        .child(actions)
 }

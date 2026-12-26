@@ -79,6 +79,48 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
     .detach();
 }
 
+/// 结算联合安装任务的最终结果，更新下载队列、刷新实例列表并弹出对应 Toast。
+fn settle_combined_install(
+    cx: &mut App,
+    downloads: &gpui_kit::Entity<super::DownloadStoreState>,
+    versions: &gpui_kit::Entity<crate::state::versions::VersionStoreState>,
+    layout: silex_core::config::StorageLayout,
+    task_id: &str,
+    final_name: &str,
+    outcome: Result<silex_core::Result<()>, tokio::task::JoinError>,
+) {
+    match outcome {
+        Ok(Ok(())) => {
+            downloads.update(cx, |s, cx| s.complete_task(task_id, cx));
+            versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+            AppState::push_toast(
+                cx,
+                ToastKind::Success,
+                format!("{}: {final_name}", t!("downloads.install_finished")),
+            );
+        }
+        Ok(Err(CoreError::Cancelled)) => {
+            downloads.update(cx, |s, cx| s.cancel_task(task_id, cx));
+        }
+        Ok(Err(err)) => {
+            let already_cancelled = downloads
+                .read(cx)
+                .tasks
+                .iter()
+                .find(|t| t.id == task_id)
+                .is_some_and(|t| t.status == DownloadTaskStatus::Cancelled);
+            if !already_cancelled {
+                let msg = localize_core_error(&err);
+                downloads.update(cx, |s, cx| s.fail_task(task_id, msg.clone(), cx));
+                AppState::push_toast(cx, ToastKind::Error, msg);
+            }
+        }
+        Err(err) => {
+            downloads.update(cx, |s, cx| s.fail_task(task_id, err.to_string(), cx));
+        }
+    }
+}
+
 /// 启动原版 + 可选四大 Loader 的联合安装任务，通过 60 ms 节流通道更新队列与灵动状态岛。
 pub(crate) fn start_combined_install(
     cx: &mut App,
@@ -171,35 +213,16 @@ pub(crate) fn start_combined_install(
 
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = install_task.await;
-        cx.update(|cx| match outcome {
-            Ok(Ok(())) => {
-                downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
-                versions.update(cx, |s, cx| s.refresh_instances(layout_for_refresh, cx));
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Success,
-                    format!("{}: {final_name}", t!("downloads.install_finished")),
-                );
-            }
-            Ok(Err(CoreError::Cancelled)) => {
-                downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
-            }
-            Ok(Err(err)) => {
-                let already_cancelled = downloads
-                    .read(cx)
-                    .tasks
-                    .iter()
-                    .find(|t| t.id == task_id)
-                    .is_some_and(|t| t.status == DownloadTaskStatus::Cancelled);
-                if !already_cancelled {
-                    let msg = localize_core_error(&err);
-                    downloads.update(cx, |s, cx| s.fail_task(&task_id, msg.clone(), cx));
-                    AppState::push_toast(cx, ToastKind::Error, msg);
-                }
-            }
-            Err(err) => {
-                downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
-            }
+        cx.update(|cx| {
+            settle_combined_install(
+                cx,
+                &downloads,
+                &versions,
+                layout_for_refresh,
+                &task_id,
+                &final_name,
+                outcome,
+            );
         });
     })
     .detach();

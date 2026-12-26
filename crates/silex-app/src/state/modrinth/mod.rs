@@ -1,6 +1,7 @@
 //! Modrinth 社区资源检索、项目详情与依赖安装状态实体。
 
 pub(crate) mod actions;
+pub(crate) mod facets;
 pub(crate) mod helpers;
 pub(crate) mod install;
 

@@ -23,6 +23,16 @@ use crate::theme::{LayoutTokens, ThemeTokens};
 
 const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;
 
+/// Loader 卡片头部渲染状态快照。
+struct CardHeaderState {
+    selected: Option<String>,
+    compat_note: Option<LoaderCompatNote>,
+    effective_expanded: bool,
+    show_drawer: bool,
+    is_unavailable: bool,
+    needs_fetch: bool,
+}
+
 /// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 弹性开合无缝版本抽屉）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_loader_card(
@@ -35,26 +45,97 @@ pub(super) fn render_loader_card(
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
-    let row_id = loader_row_id(kind);
-    let name = loader_display_name(kind);
     let selected = selection.selected_version(kind).map(str::to_owned);
     let compat_note = selection.compat_note(kind);
     let is_unavailable = matches!(slot, LoaderListSlot::Loaded(list) if list.is_empty());
     let needs_fetch = matches!(slot, LoaderListSlot::Idle);
-    let mc_for_header = version_id.to_owned();
 
     let effective_expanded = is_expanded && !is_unavailable;
     let expand_progress = accordion_progress(loader_anim_id(kind), effective_expanded, window, cx);
     let show_drawer = effective_expanded || expand_progress > 0.01;
     let card_group = loader_group_id(kind);
 
+    let header = render_loader_card_header(
+        version_id,
+        kind,
+        CardHeaderState {
+            selected: selected.clone(),
+            compat_note,
+            effective_expanded,
+            show_drawer,
+            is_unavailable,
+            needs_fetch,
+        },
+        tokens,
+    );
+
+    div()
+        .group(card_group)
+        .w_full()
+        .rounded(LayoutTokens::radius_card())
+        .bg(tokens.surface_card)
+        .border_1()
+        .border_color(if effective_expanded || selected.is_some() {
+            tokens.accent.opacity(0.45)
+        } else {
+            tokens.border_card
+        })
+        .when(!is_unavailable, |el| {
+            el.hover(move |s| s.border_color(tokens.accent.opacity(0.55)))
+        })
+        .shadow(tokens.shadow_card())
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .child(header)
+        .when(show_drawer, |col| {
+            col.child(
+                div()
+                    .w_full()
+                    .max_h(px(DRAWER_MAX_HEIGHT_PX * expand_progress))
+                    .overflow_hidden()
+                    .opacity(expand_progress)
+                    .pl(px(16.0))
+                    .pr(px(6.0))
+                    .pb(px(12.0 * expand_progress))
+                    .mt(px(-6.0 * (1.0 - expand_progress)))
+                    .child(render_drawer_body(
+                        version_id,
+                        kind,
+                        slot,
+                        selected.as_deref(),
+                        effective_expanded,
+                        tokens,
+                        window,
+                        cx,
+                    )),
+            )
+        })
+}
+
+fn render_loader_card_header(
+    version_id: &str,
+    kind: LoaderKind,
+    state: CardHeaderState,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let mc_for_header = version_id.to_owned();
+    let card_group = loader_group_id(kind);
+    let is_unavailable = state.is_unavailable;
+    let effective_expanded = state.effective_expanded;
+    let needs_fetch = state.needs_fetch;
+
     let mut header = div()
-        .id(row_id)
+        .id(loader_row_id(kind))
         .w_full()
         .h(px(56.0))
         .px(px(20.0))
-        .when(show_drawer, |el| el.rounded_t(LayoutTokens::radius_card()))
-        .when(!show_drawer, |el| el.rounded(LayoutTokens::radius_card()))
+        .when(state.show_drawer, |el| {
+            el.rounded_t(LayoutTokens::radius_card())
+        })
+        .when(!state.show_drawer, |el| {
+            el.rounded(LayoutTokens::radius_card())
+        })
         .flex()
         .flex_row()
         .items_center()
@@ -101,12 +182,12 @@ pub(super) fn render_loader_card(
                         .when(!is_unavailable, |el| {
                             el.group_hover(card_group, move |s| s.text_color(tokens.accent))
                         })
-                        .child(name),
+                        .child(loader_display_name(kind)),
                 )
                 .child(render_status_slot(
                     kind,
-                    selected.clone(),
-                    compat_note,
+                    state.selected,
+                    state.compat_note,
                     effective_expanded,
                     is_unavailable,
                     tokens,
@@ -114,67 +195,36 @@ pub(super) fn render_loader_card(
         );
 
     if !is_unavailable {
-        header = header.child(
-            div()
-                .text_color(if effective_expanded {
-                    tokens.accent
-                } else {
-                    tokens.text_muted
-                })
-                .group_hover(card_group, move |s| s.text_color(tokens.accent))
-                .child(
-                    Icon::new(if effective_expanded {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .size(px(15.0)),
-                ),
-        );
+        header = header.child(render_loader_chevron(
+            effective_expanded,
+            card_group,
+            tokens,
+        ));
     }
 
+    header
+}
+
+fn render_loader_chevron(
+    effective_expanded: bool,
+    card_group: &'static str,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
     div()
-        .group(card_group)
-        .w_full()
-        .rounded(LayoutTokens::radius_card())
-        .bg(tokens.surface_card)
-        .border_1()
-        .border_color(if effective_expanded || selected.is_some() {
-            tokens.accent.opacity(0.45)
+        .text_color(if effective_expanded {
+            tokens.accent
         } else {
-            tokens.border_card
+            tokens.text_muted
         })
-        .when(!is_unavailable, |el| {
-            el.hover(move |s| s.border_color(tokens.accent.opacity(0.55)))
-        })
-        .shadow(tokens.shadow_card())
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(header)
-        .when(show_drawer, |col| {
-            col.child(
-                div()
-                    .w_full()
-                    .max_h(px(DRAWER_MAX_HEIGHT_PX * expand_progress))
-                    .overflow_hidden()
-                    .opacity(expand_progress)
-                    .pl(px(16.0))
-                    .pr(px(6.0))
-                    .pb(px(12.0 * expand_progress))
-                    .mt(px(-6.0 * (1.0 - expand_progress)))
-                    .child(render_drawer_body(
-                        version_id,
-                        kind,
-                        slot,
-                        selected.as_deref(),
-                        effective_expanded,
-                        tokens,
-                        window,
-                        cx,
-                    )),
-            )
-        })
+        .group_hover(card_group, move |s| s.text_color(tokens.accent))
+        .child(
+            Icon::new(if effective_expanded {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(15.0)),
+        )
 }
 
 fn render_status_slot(
