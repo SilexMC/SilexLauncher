@@ -34,7 +34,7 @@ pub(super) fn render_filters(
     tokens: ThemeTokens,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
-    let (sort, active_mc, active_loader, active_category, searching, has_filters, mc_versions) = {
+    let (sort, active_mc, active_loader, active_category, has_filters, mc_versions) = {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
         let manifest = app.downloads.read(cx).manifest.clone();
@@ -43,7 +43,6 @@ pub(super) fn render_filters(
             mr.game_version.clone(),
             mr.loader.clone(),
             mr.category.clone(),
-            mr.searching,
             mr.has_active_filters(),
             available_mc_versions(manifest.as_ref()),
         )
@@ -86,11 +85,7 @@ pub(super) fn render_filters(
         .child(
             Button::new("mr-refresh-btn")
                 .icon(IconName::RefreshCw)
-                .label(if searching {
-                    t!("common.loading").to_string()
-                } else {
-                    t!("common.refresh").to_string()
-                })
+                .label(t!("common.refresh").to_string())
                 .on_click(|_, _, cx| modrinth_actions::search_projects(cx, false)),
         );
 

@@ -3,12 +3,13 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, Window, div,
-    px,
+    App, ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, InstallTarget, ProjectDetail, ProjectType};
@@ -26,7 +27,7 @@ use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 pub(super) fn render_detail_view(
     page: &DownloadsPage,
     project_type: ProjectType,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -95,6 +96,7 @@ pub(super) fn render_detail_view(
             page,
             project_type,
             tokens,
+            window,
             cx,
         ))
         .when_some(last_error, |col, err| {
@@ -125,6 +127,8 @@ pub(super) fn render_detail_view(
         modpack_input,
         installing,
         tokens,
+        window,
+        cx,
     ));
 
     scroll_col
@@ -150,6 +154,13 @@ fn render_project_header(
 ) -> impl IntoElement + use<> {
     let loaders: Vec<String> = project.loaders.iter().take(6).cloned().collect();
     let categories: Vec<String> = project.categories.iter().take(6).cloned().collect();
+    let modrinth_url = build_modrinth_url(project, project_type);
+    let mcmod_url = silex_content::mcmod::project_wiki_url(
+        project.project_type.unwrap_or(project_type),
+        &project.slug,
+        &project.title,
+    );
+    let copy_title = project.title.clone();
 
     card_shell(tokens)
         .p(px(18.0))
@@ -223,8 +234,63 @@ fn render_project_header(
                                 .map(|l| StatusBadge::new(l).tone(Tone::Info)),
                         )
                         .children(categories.into_iter().map(StatusBadge::new)),
+                )
+                .child(
+                    div()
+                        .pt(px(6.0))
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("mr-detail-open-modrinth")
+                                .small()
+                                .icon(IconName::Globe)
+                                .label(t!("downloads.community_open_modrinth").to_string())
+                                .on_click(move |_, _, cx| cx.open_url(&modrinth_url)),
+                        )
+                        .child(
+                            Button::new("mr-detail-open-mcmod")
+                                .small()
+                                .icon(IconName::BookOpen)
+                                .label(t!("downloads.community_open_mcmod").to_string())
+                                .on_click(move |_, _, cx| cx.open_url(&mcmod_url)),
+                        )
+                        .child(
+                            Button::new("mr-detail-copy-name")
+                                .small()
+                                .icon(IconName::Copy)
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        copy_title.clone(),
+                                    ));
+                                    AppState::push_toast(
+                                        cx,
+                                        ToastKind::Success,
+                                        t!("downloads.community_name_copied").to_string(),
+                                    );
+                                }),
+                        ),
                 ),
         )
+}
+
+fn build_modrinth_url(project: &ProjectDetail, project_type: ProjectType) -> String {
+    let segment = match project.project_type.unwrap_or(project_type) {
+        ProjectType::Mod => "mod",
+        ProjectType::Modpack => "modpack",
+        ProjectType::ResourcePack => "resourcepack",
+        ProjectType::Shader => "shader",
+        ProjectType::DataPack => "datapack",
+        ProjectType::Unknown => "project",
+    };
+    let key = if project.slug.trim().is_empty() {
+        project.id.as_str()
+    } else {
+        project.slug.as_str()
+    };
+    format!("https://modrinth.com/{segment}/{key}")
 }
 
 fn render_dependency_banner(

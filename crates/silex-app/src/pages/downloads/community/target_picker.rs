@@ -1,27 +1,31 @@
 //! Modrinth 详情页安装目标选择器（实例 / 单人世界存档 / 整合包新实例名）。
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::components::{InlineHint, Tone};
+use crate::components::motion::accordion_progress;
+use crate::components::{InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
 use crate::state::instances::loader_badge_label;
 use crate::state::instances::worlds as worlds_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
-/// 渲染目标安装选择器卡片。
+/// 渲染目标安装选择器卡片（支持平滑折叠/展开）。
 pub(super) fn render_target_picker(
     page: &DownloadsPage,
     project_type: ProjectType,
     tokens: ThemeTokens,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
     if project_type == ProjectType::Modpack {
@@ -63,77 +67,184 @@ pub(super) fn render_target_picker(
         )
     };
 
-    let mut card = div()
+    let open_state = window.use_keyed_state("mr-target-picker-open", cx, |_, _| false);
+    let is_open = *open_state.read(cx);
+    let expand_progress = accordion_progress("mr-target-picker-anim", is_open, window, cx);
+    let show_drawer = is_open || expand_progress > 0.01;
+
+    let selected_summary = selected_instance_id.as_deref().and_then(|sel_id| {
+        instances.iter().find_map(|(id, name, mc_ver, loader)| {
+            if id == sel_id {
+                Some(match loader {
+                    Some(l) => format!("{name} ({mc_ver} / {l})"),
+                    None => format!("{name} ({mc_ver})"),
+                })
+            } else {
+                None
+            }
+        })
+    });
+
+    let card_group: SharedString = "mr-target-picker-group".into();
+    let open_for_click = open_state.clone();
+    let header = div()
+        .id("mr-target-picker-header")
         .w_full()
-        .p(px(14.0))
+        .px(px(14.0))
+        .py(px(11.0))
+        .rounded_t(LayoutTokens::radius_card())
+        .when(!show_drawer, |d| d.rounded_b(LayoutTokens::radius_card()))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
+        .cursor_pointer()
+        .on_click(move |_, _, cx| {
+            open_for_click.update(cx, |open, cx| {
+                *open = !*open;
+                cx.notify();
+            });
+        })
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if is_open {
+                            tokens.accent
+                        } else {
+                            tokens.text_strong
+                        })
+                        .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent))
+                        .child(t!("downloads.target_instance_title").to_string()),
+                )
+                .child(match selected_summary {
+                    Some(summary) => StatusBadge::new(summary).tone(Tone::Accent),
+                    None if instances.is_empty() => StatusBadge::new(
+                        t!("instances.empty_title").to_string(),
+                    )
+                    .tone(Tone::Warning),
+                    None => StatusBadge::new(t!("downloads.target_select_instance_first").to_string())
+                        .tone(Tone::Neutral),
+                }),
+        )
+        .child(
+            div()
+                .text_color(if is_open {
+                    tokens.accent
+                } else {
+                    tokens.text_muted
+                })
+                .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent))
+                .child(
+                    Icon::new(if is_open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .size(px(15.0)),
+                ),
+        );
+
+    let mut card = div()
+        .group(card_group)
+        .w_full()
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
-        .border_color(tokens.border_card)
+        .border_color(if is_open {
+            tokens.accent.opacity(0.45)
+        } else {
+            tokens.border_card
+        })
+        .hover(move |s| s.border_color(tokens.accent.opacity(0.55)))
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_strong)
-                .child(t!("downloads.target_instance_title").to_string()),
-        );
+        .child(header);
 
-    if instances.is_empty() {
-        return card
-            .child(InlineHint::new(
-                Tone::Warning,
-                t!("downloads.target_no_instances").to_string(),
-            ))
-            .into_any_element();
+    if !show_drawer {
+        return card.into_any_element();
     }
 
     let is_datapack = project_type == ProjectType::DataPack;
+    let mut drawer_body = div()
+        .w_full()
+        .px(px(14.0))
+        .pb(px(14.0))
+        .pt(px(10.0))
+        .border_t_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_col()
+        .gap(px(10.0));
+
+    if instances.is_empty() {
+        drawer_body = drawer_body.child(InlineHint::new(
+            Tone::Warning,
+            t!("downloads.target_no_instances").to_string(),
+        ));
+    } else {
+        drawer_body = drawer_body.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(8.0))
+                .children(instances.into_iter().enumerate().map(
+                    |(idx, (id, name, mc_ver, loader))| {
+                        let active = selected_instance_id.as_deref() == Some(id.as_str());
+                        let label = match loader {
+                            Some(l) => format!("{name} ({mc_ver} / {l})"),
+                            None => format!("{name} ({mc_ver})"),
+                        };
+                        render_target_chip(
+                            ("mr-target-inst", idx),
+                            label,
+                            active,
+                            tokens,
+                            move |_, _, cx| {
+                                let mr = cx.global::<AppState>().community.clone();
+                                mr.update(cx, |s, cx| s.set_target_instance(Some(id.clone()), cx));
+                                if is_datapack {
+                                    worlds_actions::refresh_instance_worlds(cx, id.clone());
+                                }
+                            },
+                        )
+                    },
+                )),
+        );
+
+        if is_datapack && let Some(inst_id) = selected_instance_id {
+            drawer_body = drawer_body
+                .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+                .child(render_world_row(
+                    inst_id,
+                    worlds,
+                    selected_world.as_deref(),
+                    worlds_loading,
+                    tokens,
+                ));
+        }
+    }
+
+    let max_drawer_h = if is_datapack { 280.0 } else { 180.0 };
     card = card.child(
         div()
             .w_full()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .gap(px(8.0))
-            .children(instances.into_iter().enumerate().map(
-                |(idx, (id, name, mc_ver, loader))| {
-                    let active = selected_instance_id.as_deref() == Some(id.as_str());
-                    let label = match loader {
-                        Some(l) => format!("{name} ({mc_ver} / {l})"),
-                        None => format!("{name} ({mc_ver})"),
-                    };
-                    render_target_chip(
-                        ("mr-target-inst", idx),
-                        label,
-                        active,
-                        tokens,
-                        move |_, _, cx| {
-                            let mr = cx.global::<AppState>().community.clone();
-                            mr.update(cx, |s, cx| s.set_target_instance(Some(id.clone()), cx));
-                            if is_datapack {
-                                worlds_actions::refresh_instance_worlds(cx, id.clone());
-                            }
-                        },
-                    )
-                },
-            )),
+            .overflow_hidden()
+            .max_h(px(max_drawer_h * expand_progress))
+            .opacity(expand_progress)
+            .child(drawer_body),
     );
-
-    if is_datapack && let Some(inst_id) = selected_instance_id {
-        card = card
-            .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
-            .child(render_world_row(
-                inst_id,
-                worlds,
-                selected_world.as_deref(),
-                worlds_loading,
-                tokens,
-            ));
-    }
 
     card.into_any_element()
 }

@@ -42,7 +42,7 @@ pub(crate) fn render_community_view(
         .flex_col()
         .gap(px(14.0))
         .child(filters::render_filters(page, project_type, tokens, cx))
-        .child(list::render_result_list(project_type, tokens, cx))
+        .child(list::render_result_list(project_type, tokens, window, cx))
         .overflow_y_scrollbar()
         .id("dl-community-scrollbar")
         .into_any_element()
