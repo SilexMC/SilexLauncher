@@ -245,9 +245,9 @@ fn render_instance_tile(
 
     div()
         .id(("inst-tile", idx))
-        .w(px(212.0))
-        .p(px(14.0))
-        .rounded(LayoutTokens::radius_card())
+        .w(px(174.0))
+        .p(px(12.0))
+        .rounded(px(14.0))
         .bg(if is_active {
             tokens.surface_card_elevated
         } else {
@@ -262,7 +262,7 @@ fn render_instance_tile(
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(11.0))
         .cursor_pointer()
         .hover(move |s| {
             s.bg(tokens.surface_card_hover).border_color(if is_active {
@@ -276,28 +276,22 @@ fn render_instance_tile(
         })
         .child(
             div()
-                .size(px(184.0))
-                .rounded(px(12.0))
-                .bg(if is_active {
-                    tokens.accent_soft
-                } else {
-                    tokens.surface_item
-                })
-                .border_1()
-                .border_color(tokens.border_subtle)
+                .w_full()
+                .h(px(136.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 114.0, 12.0)),
+                .child(render_instance_avatar(inst, 86.0, 10.0)),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.0))
+                .gap(px(4.0))
+                .px(px(2.0))
                 .child(
                     div()
-                        .text_size(px(15.0))
+                        .text_size(px(14.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(tokens.text_strong)
                         .overflow_hidden()

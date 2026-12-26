@@ -1,18 +1,22 @@
-//! 零依赖 8x8 锐利像素画积木（`PixelBlock` 与 `PixelAvatar`）。
+//! SVG 像素风方块图标与玩家头像组件（`PixelBlock` 与 `PixelAvatar`）。
 //!
-//! 使用纯 GPUI `div` 8x8 网格渲染，1:1 还原冻结原型 `DesignPrototype/src/lib/dom.ts`
-//! 中的实例方块图标与玩家像素头像质感。
+//! 统一通过 `assets/icons/*.svg` 静态矢量资源渲染，对齐冻结原型
+//! `DesignPrototype/src/lib/dom.ts` 中的实例方块图标与玩家像素头像。
 
 #![allow(dead_code)]
 
 use gpui_kit::{
-    App, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window, div, px,
+    App, IntoElement, ObjectFit, Pixels, RenderOnce, SharedString, Styled, StyledImage as _,
+    Window, img, px,
 };
 
+use crate::assets::{
+    AVATAR_ALEX_PATH, AVATAR_STEVE_PATH, AVATAR_YGG_PATH, BLOCK_COMMAND_PATH, BLOCK_DIAMOND_PATH,
+    BLOCK_GRASS_PATH, BLOCK_IRON_PATH, BLOCK_OBSIDIAN_PATH, BLOCK_STONE_PATH,
+};
 use crate::theme::LayoutTokens;
-use crate::theme::palettes::hex;
 
-/// 8x8 像素风 Minecraft 实例方块类型。
+/// 像素风 Minecraft 实例方块类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[allow(dead_code)]
 pub(crate) enum PixelBlockKind {
@@ -49,19 +53,20 @@ impl PixelBlockKind {
         }
     }
 
-    fn grid(self) -> [[u32; 8]; 8] {
+    /// 对应的内嵌 SVG 资源路径。
+    pub(crate) fn asset_path(self) -> &'static str {
         match self {
-            Self::Grass => grass_grid(),
-            Self::Command => command_grid(),
-            Self::Stone => stone_grid(),
-            Self::Obsidian => obsidian_grid(),
-            Self::Diamond => diamond_grid(),
-            Self::Iron => iron_grid(),
+            Self::Grass => BLOCK_GRASS_PATH,
+            Self::Command => BLOCK_COMMAND_PATH,
+            Self::Stone => BLOCK_STONE_PATH,
+            Self::Obsidian => BLOCK_OBSIDIAN_PATH,
+            Self::Diamond => BLOCK_DIAMOND_PATH,
+            Self::Iron => BLOCK_IRON_PATH,
         }
     }
 }
 
-/// 8x8 像素风实例方块图标组件。
+/// 像素风实例方块图标组件（SVG 渲染）。
 #[derive(IntoElement)]
 #[allow(dead_code)]
 pub(crate) struct PixelBlock {
@@ -90,11 +95,15 @@ impl PixelBlock {
 
 impl RenderOnce for PixelBlock {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        render_pixel_grid(self.kind.grid(), self.size_px, self.radius)
+        img(self.kind.asset_path())
+            .size(px(self.size_px))
+            .rounded(self.radius)
+            .object_fit(ObjectFit::Contain)
+            .flex_shrink_0()
     }
 }
 
-/// 8x8 像素风玩家头像组件（按种子确定性匹配 Steve / Alex / Yggdrasil 色板）。
+/// 像素风玩家头像组件（SVG 渲染，按种子确定性匹配 Steve / Alex / Yggdrasil）。
 #[derive(IntoElement)]
 #[allow(dead_code)]
 pub(crate) struct PixelAvatar {
@@ -125,154 +134,25 @@ impl PixelAvatar {
 
 impl RenderOnce for PixelAvatar {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let grid = avatar_grid(self.seed.as_ref());
-        render_pixel_grid(grid, self.size_px, self.radius)
+        img(avatar_asset_path(self.seed.as_ref()))
+            .size(px(self.size_px))
+            .rounded(self.radius)
+            .object_fit(ObjectFit::Contain)
+            .flex_shrink_0()
     }
 }
 
-/// 将 8x8 RGB 颜色矩阵渲染为锐利无抗锯齿边缘的 GPUI `div` 网格。
-fn render_pixel_grid(grid: [[u32; 8]; 8], size_px: f32, radius: Pixels) -> impl IntoElement {
-    let cell = size_px / 8.0;
-    div()
-        .w(px(size_px))
-        .h(px(size_px))
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .rounded(radius)
-        .overflow_hidden()
-        .children(grid.into_iter().map(|row| {
-            div().w(px(size_px)).h(px(cell)).flex().flex_row().children(
-                row.into_iter()
-                    .map(|color| div().w(px(cell)).h(px(cell)).bg(hex(color))),
-            )
-        }))
-}
-
-#[derive(Clone, Copy)]
-struct AvatarPalette {
-    hair: u32,
-    skin: u32,
-    eye: u32,
-    white: u32,
-    mouth: u32,
-}
-
-fn avatar_palette(seed: &str) -> AvatarPalette {
-    const STEVE: AvatarPalette = AvatarPalette {
-        hair: 0x2E1D14,
-        skin: 0xC69574,
-        eye: 0x3B4CCA,
-        white: 0xFFFFFF,
-        mouth: 0x8B5A3C,
-    };
-    const ALEX: AvatarPalette = AvatarPalette {
-        hair: 0xC46A2B,
-        skin: 0xF0C3A2,
-        eye: 0x3B8C3B,
-        white: 0xFFFFFF,
-        mouth: 0xC98A6B,
-    };
-    const YGG: AvatarPalette = AvatarPalette {
-        hair: 0x1E293B,
-        skin: 0xE6BE9A,
-        eye: 0x0EA5E9,
-        white: 0xFFFFFF,
-        mouth: 0xA16B4D,
-    };
-
+fn avatar_asset_path(seed: &str) -> &'static str {
     let lower = seed.trim().to_ascii_lowercase();
     match lower.as_str() {
-        "steve" => STEVE,
-        "alex" => ALEX,
-        "ygg" | "yggdrasil" => YGG,
+        "steve" => AVATAR_STEVE_PATH,
+        "alex" => AVATAR_ALEX_PATH,
+        "ygg" | "yggdrasil" => AVATAR_YGG_PATH,
         _ => match fnv1a_hash(&lower) % 3 {
-            0 => STEVE,
-            1 => ALEX,
-            _ => YGG,
+            0 => AVATAR_STEVE_PATH,
+            1 => AVATAR_ALEX_PATH,
+            _ => AVATAR_YGG_PATH,
         },
-    }
-}
-
-fn avatar_grid(seed: &str) -> [[u32; 8]; 8] {
-    let p = avatar_palette(seed);
-    let mut g = [[p.skin; 8]; 8];
-    g[0] = [p.hair; 8];
-    g[1] = [p.hair; 8];
-    g[2][0] = p.hair;
-    g[2][7] = p.hair;
-    g[4][1] = p.white;
-    g[4][2] = p.eye;
-    g[4][5] = p.eye;
-    g[4][6] = p.white;
-    g[5][3] = p.mouth;
-    g[5][4] = p.mouth;
-    g[6][2] = p.mouth;
-    g[6][3] = p.mouth;
-    g[6][4] = p.mouth;
-    g[6][5] = p.mouth;
-    g
-}
-
-fn grass_grid() -> [[u32; 8]; 8] {
-    let mut g = [[0x8B5A2B; 8]; 8];
-    fill_rect(&mut g, 0, 0, 8, 3, 0x4CAF50);
-    fill_rect(&mut g, 1, 3, 2, 1, 0x4CAF50);
-    fill_rect(&mut g, 5, 3, 2, 1, 0x4CAF50);
-    g[5][2] = 0x6D4520;
-    g[6][6] = 0x6D4520;
-    g
-}
-
-fn command_grid() -> [[u32; 8]; 8] {
-    let mut g = [[0xC9845B; 8]; 8];
-    fill_rect(&mut g, 1, 1, 6, 6, 0xA86642);
-    fill_rect(&mut g, 2, 2, 4, 4, 0x2D3138);
-    fill_rect(&mut g, 3, 3, 2, 2, 0x4ADE80);
-    g
-}
-
-fn stone_grid() -> [[u32; 8]; 8] {
-    let mut g = [[0x7C828A; 8]; 8];
-    fill_rect(&mut g, 1, 1, 2, 2, 0x9CA3AF);
-    fill_rect(&mut g, 4, 4, 3, 2, 0x646A72);
-    fill_rect(&mut g, 1, 5, 2, 2, 0x5B6169);
-    g
-}
-
-fn obsidian_grid() -> [[u32; 8]; 8] {
-    let mut g = [[0x1E1530; 8]; 8];
-    fill_rect(&mut g, 1, 1, 2, 2, 0x3B2663);
-    fill_rect(&mut g, 5, 2, 2, 3, 0x2E1D4F);
-    fill_rect(&mut g, 2, 5, 3, 2, 0x4C3180);
-    g
-}
-
-fn diamond_grid() -> [[u32; 8]; 8] {
-    let mut g = stone_grid();
-    fill_rect(&mut g, 1, 2, 2, 1, 0x22D3EE);
-    fill_rect(&mut g, 5, 1, 2, 2, 0x38BDF8);
-    fill_rect(&mut g, 2, 5, 2, 2, 0x22D3EE);
-    g[4][5] = 0x67E8F9;
-    g
-}
-
-fn iron_grid() -> [[u32; 8]; 8] {
-    let mut g = stone_grid();
-    fill_rect(&mut g, 1, 2, 2, 1, 0xD6B49A);
-    fill_rect(&mut g, 5, 2, 2, 2, 0xC49A7C);
-    fill_rect(&mut g, 2, 5, 2, 1, 0xE2C4AB);
-    g[5][5] = 0xC49A7C;
-    g
-}
-
-fn fill_rect(grid: &mut [[u32; 8]; 8], x: usize, y: usize, w: usize, h: usize, color: u32) {
-    let max_y = (y + h).min(8);
-    let max_x = (x + w).min(8);
-    for row in &mut grid[y..max_y] {
-        for cell in &mut row[x..max_x] {
-            *cell = color;
-        }
     }
 }
 
