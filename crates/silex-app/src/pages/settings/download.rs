@@ -163,7 +163,7 @@ fn render_game_resources_card(
 fn render_community_resources_card(
     page: &SettingsPage,
     tokens: ThemeTokens,
-    cx: &mut Context<SettingsPage>,
+    _cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     section_card_shell(tokens)
         .gap(px(14.0))
@@ -186,36 +186,6 @@ fn render_community_resources_card(
             Select::new(&page.mod_list_style_select).w_full(),
             tokens,
         ))
-        .child(adv_row(
-            t!("settings.dl_quick_download").to_string(),
-            Select::new(&page.quick_download_select).w_full(),
-            tokens,
-        ))
-        .child(
-            div()
-                .pt(px(4.0))
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .child(
-                    Checkbox::new("set-dl-hide-quilt")
-                        .label(t!("settings.dl_hide_quilt").to_string())
-                        .checked(page.hide_quilt_loader)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.hide_quilt_loader = *checked;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Checkbox::new("set-dl-auto-deps")
-                        .label(t!("settings.dl_auto_install_deps").to_string())
-                        .checked(page.auto_install_mod_deps)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.auto_install_mod_deps = *checked;
-                            cx.notify();
-                        })),
-                ),
-        )
 }
 
 fn card_heading(title: String, tokens: ThemeTokens) -> impl IntoElement + use<> {

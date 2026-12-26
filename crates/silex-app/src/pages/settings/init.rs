@@ -68,7 +68,6 @@ struct DownloadControls {
     community_source_select: StringSelect,
     community_format_select: StringSelect,
     mod_list_style_select: StringSelect,
-    quick_download_select: StringSelect,
 }
 
 /// 初始化下载相关选择框、自定义镜像输入框及镜像源变更订阅。
@@ -148,16 +147,6 @@ fn init_download_controls(
                 t!("settings.dl_mod_style_zh_title"),
                 t!("settings.dl_mod_style_en_title"),
                 t!("settings.dl_mod_style_file_only"),
-            ],
-            0,
-            window,
-            cx,
-        ),
-        quick_download_select: new_select(
-            &[
-                t!("settings.dl_quick_ask"),
-                t!("settings.dl_quick_current"),
-                t!("settings.dl_quick_save_only"),
             ],
             0,
             window,
@@ -648,9 +637,6 @@ impl SettingsPage {
             community_source_select: dl.community_source_select,
             community_format_select: dl.community_format_select,
             mod_list_style_select: dl.mod_list_style_select,
-            quick_download_select: dl.quick_download_select,
-            hide_quilt_loader: true,
-            auto_install_mod_deps: true,
             language_select: rt.language_select,
             auto_game_language,
             memory_auto: launch.memory_auto,

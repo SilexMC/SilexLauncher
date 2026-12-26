@@ -65,9 +65,6 @@ pub(crate) struct SettingsPage {
     pub(crate) community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) community_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) quick_download_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) hide_quilt_loader: bool,
-    pub(crate) auto_install_mod_deps: bool,
     // Language
     pub(crate) language_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) auto_game_language: bool,
