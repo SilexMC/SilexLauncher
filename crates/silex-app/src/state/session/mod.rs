@@ -11,7 +11,7 @@ use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
 use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountService, AccountSummary};
-use silex_core::config::{AppConfig, LauncherPaths};
+use silex_core::config::{AppConfig, LauncherPaths, LauncherVisibility};
 use silex_core::instance::InstanceRecord;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -192,12 +192,15 @@ async fn run_launch_pipeline(
 
     let layout = config.storage_layout();
     let layout_for_spawn = layout.clone();
+    let launch_cfg = config.launch.clone();
+    let visibility = launch_cfg.launcher_visibility;
     let spawn_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {
                 prepare_and_spawn(
                     &layout_for_spawn,
                     &instance,
+                    &launch_cfg,
                     auth,
                     quick_play_world,
                     &cancel,
@@ -215,6 +218,22 @@ async fn run_launch_pipeline(
     let Some(spawned) = await_core_task(spawn_task, &weak_versions, cx).await else {
         return;
     };
+
+    match visibility {
+        LauncherVisibility::KeepOpen => {}
+        LauncherVisibility::MinimizeToTray => {
+            cx.update(|cx| {
+                for handle in cx.windows() {
+                    let _ = handle.update(cx, |_, window, _| {
+                        window.minimize_window();
+                    });
+                }
+            });
+        }
+        LauncherVisibility::CloseOnLaunch => {
+            cx.update(|cx| cx.quit());
+        }
+    }
 
     let weak_on_exit = weak_versions.clone();
     logs.update(cx, |store, cx| {

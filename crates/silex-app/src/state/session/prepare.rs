@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountKind, AccountService, AccountSummary};
-use silex_core::config::{AppConfig, LauncherPaths, StorageLayout};
+use silex_core::config::{AppConfig, GlobalLaunchConfig, LauncherPaths, StorageLayout, WindowSizePreset};
 use silex_core::instance::{InstanceManager, InstanceRecord, ResolvedInstanceSettings};
 use silex_core::java::{
     JavaDetector, JavaInstallation, SystemJavaDetector, inspect_java_executable,
@@ -83,6 +83,7 @@ pub(super) async fn prepare_auth(
 pub(super) fn prepare_and_spawn(
     layout: &StorageLayout,
     record: &InstanceRecord,
+    launch_cfg: &GlobalLaunchConfig,
     auth: LaunchAuthContext,
     quick_play_world: Option<String>,
     cancel: &CancellationToken,
@@ -97,7 +98,9 @@ pub(super) fn prepare_and_spawn(
         .manifest
         .overrides
         .resolve_for_instance(record.instance_dir.clone())?;
-    let java = resolve_java(&resolved_preview, required_java)?;
+    let mut java = resolve_java(&resolved_preview, required_java)?;
+    apply_prefer_java_exe(&mut java, launch_cfg.prefer_java_exe);
+    apply_windows_gpu_preference(&java.executable, launch_cfg.high_perf_gpu);
 
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -114,6 +117,8 @@ pub(super) fn prepare_and_spawn(
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }
+    run_pre_launch_command(&launch_cfg.pre_launch_command, &record.instance_dir);
+
     let mut options = LaunchOptions::for_instance(
         layout,
         record,
@@ -123,6 +128,53 @@ pub(super) fn prepare_and_spawn(
         rule_context,
         env!("CARGO_PKG_VERSION"),
     )?;
+
+    // 将全局启动设置（内存、窗口、自定义信息、高级参数）合并到未覆写的实例字段中。
+    if !launch_cfg.memory_auto {
+        if record.manifest.overrides.max_memory_mb.is_none() {
+            options.instance.max_memory_mb = launch_cfg.memory_max_mb.max(512);
+        }
+        if record.manifest.overrides.min_memory_mb.is_none() {
+            options.instance.min_memory_mb = launch_cfg
+                .memory_min_mb
+                .min(options.instance.max_memory_mb);
+        }
+    }
+    options.lock_memory = launch_cfg.lock_memory;
+
+    match launch_cfg.window_size {
+        WindowSizePreset::Default => {}
+        WindowSizePreset::Fullscreen => {
+            options.fullscreen = true;
+        }
+        WindowSizePreset::Custom { width, height } => {
+            if record.manifest.overrides.window_width.is_none() && width > 0 {
+                options.instance.window_width = width;
+            }
+            if record.manifest.overrides.window_height.is_none() && height > 0 {
+                options.instance.window_height = height;
+            }
+        }
+    }
+
+    let custom_info = launch_cfg.custom_info.trim();
+    if !custom_info.is_empty() {
+        options.custom_version_type = Some(custom_info.to_owned());
+    }
+
+    if options.instance.custom_jvm_args.is_empty() {
+        options.instance.custom_jvm_args = launch_cfg
+            .jvm_args
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+    }
+    options.extra_game_args = launch_cfg
+        .game_args
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+
     if let Some(world_folder) = quick_play_world {
         options = options.with_quick_play_singleplayer(world_folder);
     }
@@ -133,6 +185,78 @@ pub(super) fn prepare_and_spawn(
         record.manifest.id.clone(),
         DEFAULT_LOG_CHANNEL_CAPACITY,
     )
+}
+
+#[cfg(target_os = "windows")]
+fn apply_prefer_java_exe(java: &mut JavaInstallation, prefer_java_exe: bool) {
+    let Some(name) = java.executable.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let target = if prefer_java_exe && name.eq_ignore_ascii_case("javaw.exe") {
+        java.executable.with_file_name("java.exe")
+    } else if !prefer_java_exe && name.eq_ignore_ascii_case("java.exe") {
+        java.executable.with_file_name("javaw.exe")
+    } else {
+        return;
+    };
+    if target.is_file() {
+        java.executable = target;
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_prefer_java_exe(_java: &mut JavaInstallation, _prefer_java_exe: bool) {}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_gpu_preference(java_exe: &std::path::Path, high_perf: bool) {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    let Ok(full_path) = std::fs::canonicalize(java_exe) else {
+        return;
+    };
+    let path_str = full_path
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_owned();
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok((key, _)) =
+        hkcu.create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences")
+    {
+        let value = if high_perf {
+            "GpuPreference=2;"
+        } else {
+            "GpuPreference=0;"
+        };
+        let _ = key.set_value(path_str, &value);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_windows_gpu_preference(_java_exe: &std::path::Path, _high_perf: bool) {}
+
+fn run_pre_launch_command(cmd_raw: &str, working_dir: &std::path::Path) {
+    let trimmed = cmd_raw.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd.exe")
+            .args(["/C", trimmed])
+            .current_dir(working_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = std::process::Command::new("sh")
+            .args(["-c", trimmed])
+            .current_dir(working_dir)
+            .status();
+    }
 }
 
 fn resolve_java(

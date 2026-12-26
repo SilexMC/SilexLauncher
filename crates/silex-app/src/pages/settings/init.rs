@@ -1,18 +1,20 @@
 //! 全局设置页控件初始化与状态订阅绑定。
 
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, SharedString, Subscription, Window};
 use rust_i18n::t;
-use silex_core::config::MirrorPolicy;
+use silex_core::config::{GlobalLaunchConfig, LauncherVisibility, MirrorPolicy, WindowSizePreset};
 
 use crate::i18n::AppLocale;
 use crate::pages::settings::{SettingsPage, SettingsSection};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
-use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
+use crate::state::settings::{
+    set_mirror_policy, update_and_persist_config, validate_mirror_base_url,
+};
 use crate::theme::{AccentId, SilexTheme, WindowBackdropMode};
 
 type StringSelect = Entity<SelectState<SearchableVec<SharedString>>>;
@@ -262,11 +264,21 @@ struct RuntimeControls {
     java_mode_select: StringSelect,
     xmx_slider: Entity<SliderState>,
     xms_slider: Entity<SliderState>,
+    window_size_select: StringSelect,
+    window_size_custom: bool,
+    window_width_input: Entity<InputState>,
+    window_height_input: Entity<InputState>,
+    launcher_visibility_select: StringSelect,
+    custom_info_input: Entity<InputState>,
+    jvm_args_input: Entity<InputState>,
+    game_args_input: Entity<InputState>,
+    pre_launch_cmd_input: Entity<InputState>,
 }
 
-/// 初始化语言、Java 探测模式及内存滑块控件与订阅。
+/// 初始化语言、Java 探测模式、启动选项及高级启动参数控件与订阅。
 fn init_runtime_controls(
     locale: AppLocale,
+    launch: &GlobalLaunchConfig,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> (RuntimeControls, Vec<Subscription>) {
@@ -281,8 +293,75 @@ fn init_runtime_controls(
         window,
         cx,
     );
-    let xmx_slider = new_slider(1.0, 12.0, 4.0, cx);
-    let xms_slider = new_slider(0.25, 8.0, 0.5, cx);
+    let xmx_gb = (launch.memory_max_mb as f32 / 1024.0).clamp(1.0, 12.0);
+    let xms_gb = (launch.memory_min_mb as f32 / 1024.0).clamp(0.25, 8.0);
+    let xmx_slider = new_slider(1.0, 12.0, xmx_gb, cx);
+    let xms_slider = new_slider(0.25, 8.0, xms_gb, cx);
+
+    let (win_idx, win_custom, init_w, init_h) = match launch.window_size {
+        WindowSizePreset::Default => (0, false, 854, 480),
+        WindowSizePreset::Fullscreen => (1, false, 854, 480),
+        WindowSizePreset::Custom { width: 1280, height: 720 } => (2, false, 1280, 720),
+        WindowSizePreset::Custom { width: 1920, height: 1080 } => (3, false, 1920, 1080),
+        WindowSizePreset::Custom { width, height } => (4, true, width, height),
+    };
+    let window_size_select = new_select(
+        &["默认 (854×480)", "全屏", "1280×720", "1920×1080", "自定义"],
+        win_idx,
+        window,
+        cx,
+    );
+    let window_width_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("854");
+        s.set_value(init_w.to_string(), window, cx);
+        s
+    });
+    let window_height_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("480");
+        s.set_value(init_h.to_string(), window, cx);
+        s
+    });
+
+    let vis_idx = match launch.launcher_visibility {
+        LauncherVisibility::KeepOpen => 0,
+        LauncherVisibility::MinimizeToTray => 1,
+        LauncherVisibility::CloseOnLaunch => 2,
+    };
+    let launcher_visibility_select = new_select(
+        &[
+            "游戏启动后保持不变",
+            "游戏启动后收纳到托盘",
+            "游戏启动后关闭启动器",
+        ],
+        vis_idx,
+        window,
+        cx,
+    );
+
+    let custom_info_val = launch.custom_info.clone();
+    let custom_info_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("SilexLauncher");
+        s.set_value(custom_info_val, window, cx);
+        s
+    });
+    let jvm_args_val = launch.jvm_args.clone();
+    let jvm_args_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("-XX:+UseG1GC ...");
+        s.set_value(jvm_args_val, window, cx);
+        s
+    });
+    let game_args_val = launch.game_args.clone();
+    let game_args_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("例如 --demo（空格分隔）");
+        s.set_value(game_args_val, window, cx);
+        s
+    });
+    let pre_cmd_val = launch.pre_launch_command.clone();
+    let pre_launch_cmd_input = cx.new(|cx| {
+        let mut s = InputState::new(window, cx).placeholder("游戏启动前在实例目录执行的命令");
+        s.set_value(pre_cmd_val, window, cx);
+        s
+    });
 
     let lang_sub = cx.subscribe(&language_select, |_, entity, event: &SelectEvent<_>, cx| {
         if matches!(event, SelectEvent::Confirm(_)) {
@@ -310,12 +389,185 @@ fn init_runtime_controls(
         if this.memory_min_mb > mb {
             this.memory_min_mb = mb;
         }
+        let min_mb = this.memory_min_mb;
+        if matches!(event, SliderEvent::Release(_)) {
+            update_and_persist_config(
+                cx,
+                move |cfg| {
+                    cfg.launch.memory_max_mb = mb;
+                    cfg.launch.memory_min_mb = min_mb;
+                },
+                None,
+            );
+        }
         cx.notify();
     });
     let xms_sub = cx.subscribe(&xms_slider, |this, _, event: &SliderEvent, cx| {
         let mb = (slider_value(event) * 1024.0).round().max(256.0) as u32;
         this.memory_min_mb = mb.min(this.memory_max_mb);
+        let min_mb = this.memory_min_mb;
+        if matches!(event, SliderEvent::Release(_)) {
+            update_and_persist_config(
+                cx,
+                move |cfg| {
+                    cfg.launch.memory_min_mb = min_mb;
+                },
+                None,
+            );
+        }
         cx.notify();
+    });
+    let win_size_sub = cx.subscribe(
+        &window_size_select,
+        |this, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                this.window_size_custom = row == Some(4);
+                let preset = match row {
+                    Some(1) => WindowSizePreset::Fullscreen,
+                    Some(2) => WindowSizePreset::Custom {
+                        width: 1280,
+                        height: 720,
+                    },
+                    Some(3) => WindowSizePreset::Custom {
+                        width: 1920,
+                        height: 1080,
+                    },
+                    Some(4) => {
+                        let w = this
+                            .window_width_input
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .unwrap_or(854)
+                            .max(320);
+                        let h = this
+                            .window_height_input
+                            .read(cx)
+                            .value()
+                            .trim()
+                            .parse::<u32>()
+                            .unwrap_or(480)
+                            .max(240);
+                        WindowSizePreset::Custom {
+                            width: w,
+                            height: h,
+                        }
+                    }
+                    _ => WindowSizePreset::Default,
+                };
+                update_and_persist_config(cx, move |cfg| cfg.launch.window_size = preset, None);
+                cx.notify();
+            }
+        },
+    );
+    let win_w_sub = cx.subscribe(&window_width_input, |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
+            && this.window_size_custom
+        {
+            let w = this
+                .window_width_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(854)
+                .max(320);
+            let h = this
+                .window_height_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(480)
+                .max(240);
+            update_and_persist_config(
+                cx,
+                move |cfg| {
+                    cfg.launch.window_size = WindowSizePreset::Custom {
+                        width: w,
+                        height: h,
+                    }
+                },
+                None,
+            );
+        }
+    });
+    let win_h_sub = cx.subscribe(&window_height_input, |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
+            && this.window_size_custom
+        {
+            let w = this
+                .window_width_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(854)
+                .max(320);
+            let h = this
+                .window_height_input
+                .read(cx)
+                .value()
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(480)
+                .max(240);
+            update_and_persist_config(
+                cx,
+                move |cfg| {
+                    cfg.launch.window_size = WindowSizePreset::Custom {
+                        width: w,
+                        height: h,
+                    }
+                },
+                None,
+            );
+        }
+    });
+    let vis_sub = cx.subscribe(
+        &launcher_visibility_select,
+        |_, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
+                let vis = match row {
+                    Some(1) => LauncherVisibility::MinimizeToTray,
+                    Some(2) => LauncherVisibility::CloseOnLaunch,
+                    _ => LauncherVisibility::KeepOpen,
+                };
+                update_and_persist_config(
+                    cx,
+                    move |cfg| cfg.launch.launcher_visibility = vis,
+                    None,
+                );
+                cx.notify();
+            }
+        },
+    );
+    let custom_info_sub = cx.subscribe(&custom_info_input, |_, input, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+            let val = input.read(cx).value().trim().to_owned();
+            update_and_persist_config(cx, move |cfg| cfg.launch.custom_info = val, None);
+        }
+    });
+    let jvm_sub = cx.subscribe(&jvm_args_input, |_, input, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+            let val = input.read(cx).value().trim().to_owned();
+            update_and_persist_config(cx, move |cfg| cfg.launch.jvm_args = val, None);
+        }
+    });
+    let game_args_sub = cx.subscribe(&game_args_input, |_, input, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+            let val = input.read(cx).value().trim().to_owned();
+            update_and_persist_config(cx, move |cfg| cfg.launch.game_args = val, None);
+        }
+    });
+    let pre_cmd_sub = cx.subscribe(&pre_launch_cmd_input, |_, input, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+            let val = input.read(cx).value().trim().to_owned();
+            update_and_persist_config(cx, move |cfg| cfg.launch.pre_launch_command = val, None);
+        }
     });
 
     (
@@ -324,18 +576,41 @@ fn init_runtime_controls(
             java_mode_select,
             xmx_slider,
             xms_slider,
+            window_size_select,
+            window_size_custom: win_custom,
+            window_width_input,
+            window_height_input,
+            launcher_visibility_select,
+            custom_info_input,
+            jvm_args_input,
+            game_args_input,
+            pre_launch_cmd_input,
         },
-        vec![lang_sub, java_mode_sub, xmx_sub, xms_sub],
+        vec![
+            lang_sub,
+            java_mode_sub,
+            xmx_sub,
+            xms_sub,
+            win_size_sub,
+            win_w_sub,
+            win_h_sub,
+            vis_sub,
+            custom_info_sub,
+            jvm_sub,
+            game_args_sub,
+            pre_cmd_sub,
+        ],
     )
 }
 
 impl SettingsPage {
     /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (mirror, locale, versions, resources) = {
+        let (mirror, launch, locale, versions, resources) = {
             let app = cx.global::<AppState>();
             (
                 app.config.mirror.clone(),
+                app.config.launch.clone(),
                 app.locale,
                 app.instances.clone(),
                 app.resources.clone(),
@@ -345,7 +620,7 @@ impl SettingsPage {
         let (dl, file_src_sub) = init_download_controls(&mirror, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
             init_appearance_controls(window, cx);
-        let (rt, runtime_subs) = init_runtime_controls(locale, window, cx);
+        let (rt, runtime_subs) = init_runtime_controls(locale, &launch, window, cx);
 
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
@@ -371,11 +646,20 @@ impl SettingsPage {
             auto_install_mod_deps: true,
             language_select: rt.language_select,
             auto_game_language: true,
-            memory_auto: true,
-            memory_max_mb: 4096,
-            memory_min_mb: 512,
+            memory_auto: launch.memory_auto,
+            memory_max_mb: launch.memory_max_mb,
+            memory_min_mb: launch.memory_min_mb,
             xmx_slider: rt.xmx_slider,
             xms_slider: rt.xms_slider,
+            window_size_select: rt.window_size_select,
+            window_size_custom: rt.window_size_custom,
+            window_width_input: rt.window_width_input,
+            window_height_input: rt.window_height_input,
+            launcher_visibility_select: rt.launcher_visibility_select,
+            custom_info_input: rt.custom_info_input,
+            jvm_args_input: rt.jvm_args_input,
+            game_args_input: rt.game_args_input,
+            pre_launch_cmd_input: rt.pre_launch_cmd_input,
             advanced_launch_open: false,
             java_auto: true,
             java_mode_select: rt.java_mode_select,

@@ -68,12 +68,21 @@ pub(crate) struct SettingsPage {
     // Language
     pub(crate) language_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) auto_game_language: bool,
-    // Performance
+    // Launch (原 Performance)
     pub(crate) memory_auto: bool,
     pub(crate) memory_max_mb: u32,
     pub(crate) memory_min_mb: u32,
     pub(crate) xmx_slider: Entity<SliderState>,
     pub(crate) xms_slider: Entity<SliderState>,
+    pub(crate) window_size_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) window_size_custom: bool,
+    pub(crate) window_width_input: Entity<InputState>,
+    pub(crate) window_height_input: Entity<InputState>,
+    pub(crate) launcher_visibility_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) custom_info_input: Entity<InputState>,
+    pub(crate) jvm_args_input: Entity<InputState>,
+    pub(crate) game_args_input: Entity<InputState>,
+    pub(crate) pre_launch_cmd_input: Entity<InputState>,
     pub(crate) advanced_launch_open: bool,
     // Java
     pub(crate) java_auto: bool,
@@ -112,7 +121,7 @@ impl SettingsPage {
             (
                 "set-nav-performance",
                 t!("settings.cat_performance").to_string(),
-                IconName::Gauge,
+                IconName::Play,
                 SettingsSection::Performance,
             ),
             (
