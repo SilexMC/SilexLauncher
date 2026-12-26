@@ -202,8 +202,8 @@ impl AppState {
 
         if let Some(cache) = remote_cache_for_cleanup {
             let _ = TokioRuntime::spawn(cx, async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    match cache.cleanup_orphan_image_files() {
+                let _ =
+                    tokio::task::spawn_blocking(move || match cache.cleanup_orphan_image_files() {
                         Ok(removed) if removed > 0 => {
                             tracing::info!(
                                 removed,
@@ -214,9 +214,8 @@ impl AppState {
                         Err(err) => {
                             tracing::warn!(%err, "failed to cleanup orphan cached image files");
                         }
-                    }
-                })
-                .await;
+                    })
+                    .await;
             });
         }
 

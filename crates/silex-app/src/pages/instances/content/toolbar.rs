@@ -110,14 +110,9 @@ fn render_filter_pills(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl Into
         .flex_row()
         .items_center()
         .gap(px(6.0))
-        .children(
-            filters
-                .into_iter()
-                .enumerate()
-                .map(|(idx, (kind, label))| {
-                    render_filter_pill(idx, kind, label.to_string(), snap.filter == kind, tokens)
-                }),
-        )
+        .children(filters.into_iter().enumerate().map(|(idx, (kind, label))| {
+            render_filter_pill(idx, kind, label.to_string(), snap.filter == kind, tokens)
+        }))
 }
 
 fn render_filter_pill(
@@ -201,9 +196,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                     let target_cat = match browse_filter {
                         ResourceFilterKind::ResourcePack => DownloadCategory::Resourcepacks,
                         ResourceFilterKind::ShaderPack => DownloadCategory::Shaders,
-                        ResourceFilterKind::All | ResourceFilterKind::Mod => {
-                            DownloadCategory::Mods
-                        }
+                        ResourceFilterKind::All | ResourceFilterKind::Mod => DownloadCategory::Mods,
                     };
                     let inst_info = {
                         let ver = cx.global::<AppState>().instances.read(cx);
@@ -213,8 +206,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                             .map(|i| {
                                 (
                                     i.manifest.mc_version.clone(),
-                                    instance_loader_slug(i.manifest.loader.kind)
-                                        .map(str::to_owned),
+                                    instance_loader_slug(i.manifest.loader.kind).map(str::to_owned),
                                 )
                             })
                     };
@@ -248,9 +240,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
 
     Popover::new("inst-content-more-popover")
         .anchor(Anchor::TopRight)
-        .trigger(
-            Button::new("inst-content-more-trigger").icon(IconName::SlidersHorizontal),
-        )
+        .trigger(Button::new("inst-content-more-trigger").icon(IconName::SlidersHorizontal))
         .content(move |_, _, _| {
             let import_id = import_id.clone();
             let check_id = check_id.clone();

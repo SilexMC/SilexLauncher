@@ -5,7 +5,9 @@ use std::sync::Arc;
 use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountKind, AccountService, AccountSummary};
-use silex_core::config::{AppConfig, GlobalLaunchConfig, LauncherPaths, StorageLayout, WindowSizePreset};
+use silex_core::config::{
+    AppConfig, GlobalLaunchConfig, LauncherPaths, StorageLayout, WindowSizePreset,
+};
 use silex_core::instance::{InstanceManager, InstanceRecord, ResolvedInstanceSettings};
 use silex_core::java::{
     JavaDetector, JavaInstallation, SystemJavaDetector, inspect_java_executable,
@@ -169,9 +171,8 @@ pub(super) fn prepare_and_spawn(
             options.instance.max_memory_mb = launch_cfg.memory_max_mb.max(512);
         }
         if record.manifest.overrides.min_memory_mb.is_none() {
-            options.instance.min_memory_mb = launch_cfg
-                .memory_min_mb
-                .min(options.instance.max_memory_mb);
+            options.instance.min_memory_mb =
+                launch_cfg.memory_min_mb.min(options.instance.max_memory_mb);
         }
     }
     options.lock_memory = launch_cfg.lock_memory;
@@ -254,9 +255,7 @@ fn apply_windows_gpu_preference(java_exe: &std::path::Path, high_perf: bool) {
         .trim_start_matches(r"\\?\")
         .to_owned();
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    if let Ok((key, _)) =
-        hkcu.create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences")
-    {
+    if let Ok((key, _)) = hkcu.create_subkey(r"Software\Microsoft\DirectX\UserGpuPreferences") {
         let value = if high_perf {
             "GpuPreference=2;"
         } else {

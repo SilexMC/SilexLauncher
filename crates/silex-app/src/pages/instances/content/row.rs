@@ -241,11 +241,7 @@ fn render_version_column(
                 el.cursor_pointer()
                     .hover(move |s| s.bg(tokens.accent_soft))
                     .on_click(move |_, _, cx| {
-                        res_maintenance::apply_single_update(
-                            cx,
-                            instance_id.clone(),
-                            cand.clone(),
-                        );
+                        res_maintenance::apply_single_update(cx, instance_id.clone(), cand.clone());
                     })
             })
             .child(
@@ -269,10 +265,7 @@ fn render_version_column(
             .justify_center()
             .text_color(tokens.text_muted)
             .cursor_pointer()
-            .hover(move |s| {
-                s.bg(tokens.surface_item)
-                    .text_color(tokens.text_primary)
-            })
+            .hover(move |s| s.bg(tokens.surface_item).text_color(tokens.text_primary))
             .on_click(move |_, _, cx| {
                 switch_actions::open_version_switch_modal(
                     cx,

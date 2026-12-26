@@ -14,10 +14,10 @@ use crate::components::{SubTabBar, SubTabItem};
 use crate::pages::instances::{
     InstancesPage, content, export_tab, render_instance_avatar, settings, worlds_tab,
 };
+use crate::state::AppState;
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::worlds as world_actions;
 use crate::state::instances::{InstanceDetailTab, format_play_time_localized, loader_badge_label};
-use crate::state::AppState;
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染单个实例的详情页（无外框顶部概览 + 紧凑胶囊四标签切换 + 当前标签主体）。

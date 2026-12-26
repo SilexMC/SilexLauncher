@@ -21,7 +21,10 @@ fn main() {
         Err(_) => return,
     };
 
-    let ico_path = manifest_dir.join("assets").join("icons").join("silex-logo.ico");
+    let ico_path = manifest_dir
+        .join("assets")
+        .join("icons")
+        .join("silex-logo.ico");
     if !ico_path.is_file() {
         println!("cargo:warning=silex-logo.ico not found; skipping Windows icon embedding");
         return;

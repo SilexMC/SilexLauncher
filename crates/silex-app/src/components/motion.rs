@@ -207,13 +207,5 @@ pub(crate) fn cascade_row_entrance_with_id<K: PartialEq + Clone + 'static>(
     cx: &mut App,
 ) -> (f32, Pixels) {
     let capped_idx = stagger_index.min(10) as u64;
-    keyed_entrance(
-        id,
-        key,
-        capped_idx * step_ms,
-        offset_px,
-        290,
-        window,
-        cx,
-    )
+    keyed_entrance(id, key, capped_idx * step_ms, offset_px, 290, window, cx)
 }

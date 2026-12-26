@@ -5,13 +5,6 @@
 
 use std::time::Duration;
 
-use gpui_kit::base::{Spring, spring};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollDelta,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
 use crate::components::motion::keyed_entrance;
 use crate::pages::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
@@ -23,6 +16,13 @@ use crate::state::instances::LaunchPhase;
 use crate::state::session::focus_log_window_or_toast;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
+use gpui_kit::base::{Spring, spring};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollDelta,
+    StatefulInteractiveElement, Styled, Window, div, px,
+};
 
 /// 渲染右下角灵动状态岛。
 pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl IntoElement {
