@@ -241,14 +241,16 @@ impl LogWindow {
 
                         div()
                             .w_full()
+                            .h(px(22.0))
                             .px(px(12.0))
-                            .py(px(3.0))
                             .font_family(mono.clone())
                             .flex()
                             .flex_row()
-                            .items_start()
+                            .items_center()
                             .gap(px(8.0))
                             .text_size(px(12.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
                             .child(
                                 div()
                                     .w(px(56.0))
@@ -259,6 +261,7 @@ impl LogWindow {
                             .child(
                                 div()
                                     .w(px(52.0))
+                                    .h(px(18.0))
                                     .flex_shrink_0()
                                     .px(px(5.0))
                                     .rounded(LayoutTokens::radius_xs())
@@ -266,7 +269,7 @@ impl LogWindow {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(11.0))
+                                    .text_size(px(10.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(lvl_fg)
                                     .child(lvl_text),
@@ -276,6 +279,9 @@ impl LogWindow {
                                 div()
                                     .flex_1()
                                     .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .truncate()
                                     .text_color(tokens.text_primary)
                                     .child(msg),
                             )
