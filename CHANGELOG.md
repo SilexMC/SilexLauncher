@@ -3,30 +3,202 @@
 本文件记录 `SilexLauncher` 的所有重要变更。
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
-后续发版可通过 `git-cliff`（配置文件见 `cliff.toml`）基于 Conventional Commits 提交历史自动更新：
-
-```bash
-# 预览未发布变更
-git cliff --unreleased
-
-# 生成或刷新完整变更日志
-git cliff -o CHANGELOG.md
-
-# 准备新版本发版日志（示例：v0.2.0）
-git cliff --tag v0.2.0 -o CHANGELOG.md
-```
+由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
 ## [未发布]
 
 ### 新增功能
 
-- **核心与架构**：完成 4-Crate 工作区划分（`silex-core`、`silex-content`、`silex-app`、`silex-cli`），接入 `mc-authkit` 2.0.0 统一认证协议，实现方案 A 独立实例仓与 XMCL 式全局内容寻址资源库（CAS）硬链接引擎。
-- **游戏启动与版本管理**：支持微软正版 / Yggdrasil（authlib-injector） / 离线登录、OS Keyring 凭据存储、版本清单继承链与四大 Mod Loader（Fabric / NeoForge / Forge / OptiFine）、BMCLAPI 多源镜像下载校验、Java 自动探测、自适应内存分配与脱敏实时日志。
-- **社区资源与内容管理**：接入 Modrinth 5 类社区资源检索与安装、MCIM 镜像回退、SWR 远程缓存与 WebP 图标管道、`.mrpack` 整合包导入导出、Fabric API 自动补全及世界存档 NBT 管理。
-- **桌面界面**：基于 GPUI 与 `gpui-kit 1.0` 构建跨页面桌面应用，支持 `zh-CN` / `en-US` 双语切换、暗亮主题与灵动状态岛下载进度展示。
+- **content,app**: 保留 GIF/WebP 动图图标原始帧并在 UI 按魔数解码播放 ([c7b712f](https://github.com/SilexMC/SilexLauncher/commit/c7b712f774d2dc7970519476a987e8eed4304d7b))
+- **content,app**: 为低亮度透明图标自动检测并补充浅色底衬 ([80072a0](https://github.com/SilexMC/SilexLauncher/commit/80072a0c4aa44a151e3c08923434c2cafe37e79e))
+- **app**: 接入主页内存分配卡片真实探测数据并支持点击直达设置→启动 ([37fce9f](https://github.com/SilexMC/SilexLauncher/commit/37fce9fc9175ee3e05354d7baccaa34bdd87c905))
+- **app**: 设置页存储板块新增远程资源缓存统计与一键清理 ([3f5ff85](https://github.com/SilexMC/SilexLauncher/commit/3f5ff852e033f8dc5348b27a5ea1d07f46cb93e5))
+- **app**: 挂载全局共享缓存与图标管道，下载列表接入 SWR 与社区缓存图标 ([844ced4](https://github.com/SilexMC/SilexLauncher/commit/844ced4185f60eff0cdbfb7a3948a6c0ca622e5a))
+- **content**: 新增独立 SWR 远程缓存库、128×128 WebP 图标管道与 Modrinth 镜像回退 ([67e4ebc](https://github.com/SilexMC/SilexLauncher/commit/67e4ebc1dc67596ede6a0bcb4ac9e813fe507458))
+- **core**: 扩展社区资源 MCIM 镜像回退路由、缓存路径与连接池配置 ([9979d31](https://github.com/SilexMC/SilexLauncher/commit/9979d3129664d0840f8715c34d82afc8c74e24cf))
+- **app**: 实例设置支持切换内置默认图标、修复悬停遮罩圆角并精简 Java 继承文案 ([c3e3cc9](https://github.com/SilexMC/SilexLauncher/commit/c3e3cc90be74d8a8c5943ed0c7c3828b95bb90b7))
+- **core,app**: 升级自适应游戏内存分配策略并接入实例负载画像 ([818317e](https://github.com/SilexMC/SilexLauncher/commit/818317ea4e1960422c2bbcbd524546f4d36a04b9))
+- **core,app**: 接入基于 sysinfo 的本机内存探测与自动分配策略 ([07a36b0](https://github.com/SilexMC/SilexLauncher/commit/07a36b03cd62ba51a0ef9c2e318c3321406cbce8))
+- **app**: 安装 Fabric 实例时自动从 Modrinth 安装适配的 Fabric API ([2b35c8a](https://github.com/SilexMC/SilexLauncher/commit/2b35c8a99bb0dba7ef24465a89f6187a4cfe8f6a))
+- **app**: 重构实例设置与导出页为等高零滚动双栏布局并统一管理按钮 ([7261dce](https://github.com/SilexMC/SilexLauncher/commit/7261dce270e6e9f10a02e68fd8be4977f523b17f))
+- **app**: 重构实例网格与详情页，接入模组版本切换并移除按钮发光 ([8e178ec](https://github.com/SilexMC/SilexLauncher/commit/8e178ecf732e66ec2f0b2a34efb1f2f972beb3f1))
+- **app**: 将设置页「性能」重构为「启动」并接入窗口、可见性与高级参数 ([ad31c9c](https://github.com/SilexMC/SilexLauncher/commit/ad31c9c2f799b80e05c60f1b2021d9cc291fabee))
+- **core**: 新增全局启动配置模型并接入自定义信息与高级启动参数 ([696c961](https://github.com/SilexMC/SilexLauncher/commit/696c961a9c7ab466393310705b59847a56e43317))
+- **app**: 重绘社区筛选卡与详情页版本分组，支持手输版本、多选分类与前置资源直出 ([97b0fed](https://github.com/SilexMC/SilexLauncher/commit/97b0fed1ca6037dc718ea3032a5749ec2c0f8b4e))
+- **app**: 为 Windows 可执行文件嵌入 Silex Logo 多分辨率图标 ([f331872](https://github.com/SilexMC/SilexLauncher/commit/f3318723b98fa353cd8ee23e48b139bcc4ddbad5))
+- **app**: 调优社区资源列表动效、每页条数切换及详情页交互 ([9f08e5f](https://github.com/SilexMC/SilexLauncher/commit/9f08e5f267d579285ef6ae9ad741c86af0bda59e))
+- **core**: 支持持久化社区资源单页展示条数配置 ([e656ab4](https://github.com/SilexMC/SilexLauncher/commit/e656ab48100f9c05b1e0ed05f03cd6bff60cc9f0))
+- **content**: 新增 MC 百科离线 slug 映射与编号直达解析 ([1e84a0a](https://github.com/SilexMC/SilexLauncher/commit/1e84a0a81ec2924b09ebec5d299ce5ace4c913e8))
+- **app**: 实装实例设置与导出标签、外部导入及全局资源库统计 ([33c86b6](https://github.com/SilexMC/SilexLauncher/commit/33c86b668d17e6a90a11d9c0359495e3fba94818))
+- **app**: 实装实例页内容与世界标签真实后端接入 ([4038ad1](https://github.com/SilexMC/SilexLauncher/commit/4038ad1f68e70dc938a8455748085af9b7b32d84))
+- **app**: 实装下载页 Modrinth 5 类社区资源检索与详情安装 ([9b54211](https://github.com/SilexMC/SilexLauncher/commit/9b54211b081d14d4df260c84860160cd47b7f98b))
+- **app**: 更新启动器徽标与加载器 SVG 图标并完善悬停高亮 ([829723d](https://github.com/SilexMC/SilexLauncher/commit/829723d3815540f97f9433d906d2a05c39687f9b))
+- **app**: 迁移加载器图标至 assets SVG 并补齐稳定版分组与滚动条 ([6306cac](https://github.com/SilexMC/SilexLauncher/commit/6306cac0e4f333d01b88fd05daa4c54e6b4c7986))
+- **app**: 接入下载页四大 Loader 版本选择与联合安装队列 ([30a8fe7](https://github.com/SilexMC/SilexLauncher/commit/30a8fe7ba135f01e3da57f5d2544b8e6e69c9bcf))
+- **app**: 升级状态层至方案 A 独立实例并新增资源、社区与存档状态域 ([20d81a0](https://github.com/SilexMC/SilexLauncher/commit/20d81a0634f4e60c662acc7404e9baa64a08096f))
+- **core**: 实现世界存档 NBT 解析与 1.20+ 快捷启动 ([dde1180](https://github.com/SilexMC/SilexLauncher/commit/dde11805ca2fdd608b703d55d27ee7d6ebc4cc29))
+- **content**: 实现 .mrpack 整合包导入导出引擎并接入 cli modrinth ([3074182](https://github.com/SilexMC/SilexLauncher/commit/3074182a41e01cd2ab3e1128a857b101c7a2a480))
+- **content**: 实现 Modrinth 资源安装、前置依赖解析与写时复制批量更新 ([d0b9198](https://github.com/SilexMC/SilexLauncher/commit/d0b9198e0d3400d9081100af3276ed3e59006a38))
+- **content**: 实现 Modrinth v2 强类型 API 客户端与限流重试 ([9fcbf65](https://github.com/SilexMC/SilexLauncher/commit/9fcbf65626329be589cf5f7c243e65e24c613d6e))
+- **core**: 实现 Forge/OptiFine 安装器、LoaderService 门面、cli loader 并完成防腐体检站 #2 ([8bcb2eb](https://github.com/SilexMC/SilexLauncher/commit/8bcb2ebfc405c3b731f1cdb582e0a6aed3aa6703))
+- **core**: 实现受控 Processor 框架与 NeoForge 安装器 ([37ad005](https://github.com/SilexMC/SilexLauncher/commit/37ad0056069eb3d4063e3cdc857a35b0c8455665))
+- **core**: 实现 Fabric 安装器并扩展镜像源 Loader 路由 ([2654982](https://github.com/SilexMC/SilexLauncher/commit/265498266984433ec96e823a7e5e7c623f141afd))
+- **core**: 实现 version.json inheritsFrom 继承链合并引擎并打通启动参数拼装 ([199dc1e](https://github.com/SilexMC/SilexLauncher/commit/199dc1ec39a7de1301bebec4b279ef91427fd56e))
+- **content**: 实现实例资源编排、自动纳管、硬链接秒复制、外部导入与 cli resource ([284c816](https://github.com/SilexMC/SilexLauncher/commit/284c816fa8b969b77eaccfc43c3d155eca154ed1))
+- **content**: 实现嵌入式 SQLite 资源索引库、版本化迁移与引用计数查询 ([1a9c5d8](https://github.com/SilexMC/SilexLauncher/commit/1a9c5d82308a73c56f9bdf53cc6683a6e2faa798))
+- **content**: 实现 6 类本地模组与资源包元数据解析器及容错回退 ([921eff5](https://github.com/SilexMC/SilexLauncher/commit/921eff5dfadb6aa5920ea52992c297d172c3655c))
+- **content**: 实现 CAS 全局资源仓库、三哈希流式写入与硬链接原语 ([07616c6](https://github.com/SilexMC/SilexLauncher/commit/07616c66b1c770b593551352622cbb4ddf5dfd0d))
+- **core**: 适配原版安装器与启动托管链路至方案 A 并自动回写游玩时长 ([9bf8d5a](https://github.com/SilexMC/SilexLauncher/commit/9bf8d5af285f73dfd73b78d99da8388224e3149b))
+- **core**: 实现方案 A 独立实例清单模型、管理器与 cli instance 子命令 ([afa3c79](https://github.com/SilexMC/SilexLauncher/commit/afa3c796433138cb4e93915ee2f76496dd081c3d))
+- **app**: 在主题设置中新增窗口级系统毛玻璃配置 ([f64e7e1](https://github.com/SilexMC/SilexLauncher/commit/f64e7e1f2edc541aaa67e32bb25606abcb01b58b))
+- **app**: 升级 gpui-kit 1.1.0 并实装动效与交互细节修复 ([be8e298](https://github.com/SilexMC/SilexLauncher/commit/be8e2983335af354608afdf23c07688ab7202102))
+- **app**: 实现独立实时脱敏日志窗口与虚拟滚动查看器 ([dfe5f64](https://github.com/SilexMC/SilexLauncher/commit/dfe5f6448565bef61e695acb2675315990efcfb5))
+- **app**: 实现 7 项全局设置页、原子持久化与主题语言热切换 ([f8f9aa2](https://github.com/SilexMC/SilexLauncher/commit/f8f9aa2b6d3221586343b8f72c201c402a95b5a9))
+- **app**: 实现原版下载中心、清单筛选与 60ms 节流并发任务队列 ([4686f35](https://github.com/SilexMC/SilexLauncher/commit/4686f35bac882540cf7f5cb08c9e4adef4b1d87c))
+- **app**: 实现版本与实例管理页、四标签详情与单版本覆写配置 ([a4d365b](https://github.com/SilexMC/SilexLauncher/commit/a4d365b3a11961500bcba17b42db5d609b687148))
+- **app**: 实现顶栏账号浮层小菜单、添加账号弹窗与双语错误引导 ([7c0f0ae](https://github.com/SilexMC/SilexLauncher/commit/7c0f0ae48782811f2e9f754c8af7b436cb6a784b))
+- **app**: 实现主页双岛启动台、灵动状态岛与一键启动编排 ([f27c096](https://github.com/SilexMC/SilexLauncher/commit/f27c09648a571464ba280a90570460ade06669ee))
+- **app**: 实现主壳层路由导航、全局浮层与双语字典体系 ([3e001ac](https://github.com/SilexMC/SilexLauncher/commit/3e001ac28876e4d80ebd1e58835b6f5678893875))
+- **app**: 构建通用可复用 UI 积木库（components） ([911a4c9](https://github.com/SilexMC/SilexLauncher/commit/911a4c906d76b599420b6de83d4a61d5fc6b859f))
+- **app**: 实现状态层、5000 行日志环缓冲与 60ms 节流桥接器 ([af77cf4](https://github.com/SilexMC/SilexLauncher/commit/af77cf488cb21f4ef016f4d700c294f0adaedec2))
+- **app**: 建立燧石极简主题 Design Token 与 8 种强调色底座 ([24b4c89](https://github.com/SilexMC/SilexLauncher/commit/24b4c894c5a9d6bde1077d6f321e0cdabeb31e70))
+- **launch**: 实现子进程托管、GBK 容错采流、实时脱敏与 silex-cli launch ([35daff4](https://github.com/SilexMC/SilexLauncher/commit/35daff437d93ae3ca6962a34225311cd1aeebb7f))
+- **launch**: 实现 JVM 与游戏参数模板引擎及脱敏命令预览 ([8aef004](https://github.com/SilexMC/SilexLauncher/commit/8aef00404439348613b250c19797e25c9344feda))
+- **minecraft**: 实现防 Zip Slip 的 Natives ZIP 安全解压器 ([5d81069](https://github.com/SilexMC/SilexLauncher/commit/5d81069495c4ce930290766caaf27dc23a9541e2))
+- **instance**: 实现本地已安装版本扫描与 silex-instance.toml 单版本覆写配置 ([9e22494](https://github.com/SilexMC/SilexLauncher/commit/9e224945b5ec47b73d03e6fdbb4648d74e11ef3e))
+- **java**: 实现跨平台 Java 探测器、主版本匹配契约与 silex-cli java ([ff8f2d0](https://github.com/SilexMC/SilexLauncher/commit/ff8f2d0e9028b1a6dd22f74411bb398b9ce367ac))
+- **launch**: 实现 authlib-injector 自动下载、SHA-256 校验与 JVM 注入管理，收口阶段 C 状态 ([e2c809b](https://github.com/SilexMC/SilexLauncher/commit/e2c809bda41188f0b238d16ff5b53e8563deef8d))
+- **auth**: 实现 Yggdrasil/ALI 外置登录编排、会话续期及 silex-cli auth yggdrasil ([6485c2e](https://github.com/SilexMC/SilexLauncher/commit/6485c2ecd011f6dedfc1508caf849615f087e3e5))
+- **auth**: 实现离线与微软正版登录编排、静默续期及 silex-cli auth ([cae901d](https://github.com/SilexMC/SilexLauncher/commit/cae901d4c0e558fc1aba71c97f3119af6571f573))
+- **auth**: 实现非敏感账号索引存储与统一 AccountService ([bb3f4f0](https://github.com/SilexMC/SilexLauncher/commit/bb3f4f049b43daf90d38e42158e135f5494c49ca))
+- **auth**: 实现基于 OS Keyring 的分键分片 CredentialVault ([65f3d01](https://github.com/SilexMC/SilexLauncher/commit/65f3d01bbe4a62f5398add691bfcfbf9d79dc645))
+- **minecraft**: 实现原版完整下载安装编排器与 silex-cli download 子命令 ([6a30be9](https://github.com/SilexMC/SilexLauncher/commit/6a30be9dea67923afe7eb0c9c12e242a4fe1f9a7))
+- **minecraft**: 实现资源索引解析与去重 objects 下载任务生成 ([b394bf0](https://github.com/SilexMC/SilexLauncher/commit/b394bf0296a50e173c077bc6867541546fe9f1a7))
+- **minecraft**: 实现依赖库 Maven 坐标解析与跨平台 natives 筛选 ([3202ea5](https://github.com/SilexMC/SilexLauncher/commit/3202ea5098bb9e84152173db69737d3bf7d8b95f))
+- **minecraft**: 实现单版本元数据模型与 Mojang rules 规则引擎 ([535b7f1](https://github.com/SilexMC/SilexLauncher/commit/535b7f1182d3976838f180dcce3b74e74ae905f0))
+- **minecraft**: 实现 version_manifest_v2 清单解析、筛选与镜像缓存拉取 ([e1429e7](https://github.com/SilexMC/SilexLauncher/commit/e1429e77128b4a9122ae018097ca67e38bce92b8))
+- **net**: 实现多源并发 SHA1/SHA256 原子下载器与 wiremock 集成测试 ([a0e0d00](https://github.com/SilexMC/SilexLauncher/commit/a0e0d00c5b2e3c199186b3d31f3aef2dacab99e5))
+- **net**: 实现共享 reqwest HTTP 客户端构建器与代理校验 ([0b9f1b5](https://github.com/SilexMC/SilexLauncher/commit/0b9f1b5f73265019f4824ba3740c5c1782e7e733))
+- **config**: 实现 AppConfig 原子持久化与 TOML 损坏自愈 ([2f95fa0](https://github.com/SilexMC/SilexLauncher/commit/2f95fa07468e323ebf62f130452a7f25262c6ba3))
+- **vscode**: 添加 VSCode 配置文件以优化开发环境 ([c04c104](https://github.com/SilexMC/SilexLauncher/commit/c04c1041b217bcf53f564f31f5e86152783d4d97))
+- **workspace**: 搭建三层启动器骨架与工程化动态文档体系 ([cf5adee](https://github.com/SilexMC/SilexLauncher/commit/cf5adee525aa60f589b0042d1f605e84cbb30a8e))
+
+### 问题修复
+
+- **app**: 优化社区资源详情页版本分组排序，加载器不匹配时仍优先置顶目标 MC 版本 ([46ebc5e](https://github.com/SilexMC/SilexLauncher/commit/46ebc5e030ce11b94d4ff6df771a6ecfc53ae02c))
+- **app**: 修复账号浮层点击外部/再点胶囊无法收起并调整头像胶囊留白 ([eba93e3](https://github.com/SilexMC/SilexLauncher/commit/eba93e30c2c1b01874cddfa3e2a8c7fb9a5af5f2))
+- **cli**: 补齐 LaunchOptions 初始化缺失字段 ([c759f98](https://github.com/SilexMC/SilexLauncher/commit/c759f981d4906479536312ebdd047f1878a2a0cd))
+- **app**: 为实例内容表格首尾行补齐圆角，修复悬停高亮顶出卡片外框 ([e2ee854](https://github.com/SilexMC/SilexLauncher/commit/e2ee854fc55a06f6257efb7d8b94f3a978f45648))
+- **app**: 为像素方块与头像 SVG 补齐 256×256 固有尺寸，修复缩放发糊问题 ([72d3af5](https://github.com/SilexMC/SilexLauncher/commit/72d3af5c829bd96f30a2beb4984d24ae13751263))
+- **app**: 固定日志行高并禁止换行，修复长日志重叠问题 ([54998c4](https://github.com/SilexMC/SilexLauncher/commit/54998c4b5eb79d46686691a2c7015cdad78b425b))
+- **app**: 持久化游戏语言自动同步并在启动前写入 options.txt ([a748089](https://github.com/SilexMC/SilexLauncher/commit/a7480892c3ab8aae46ddf9d31cd12241753b7f36))
+- **app**: 修复多卡片展开被吞问题，并接入目标实例版本推荐与同步 ([7bfe484](https://github.com/SilexMC/SilexLauncher/commit/7bfe4847c4ecc3aa7b9f05e3e5255f17396d1031))
+- **app**: 打开目录前自动创建不存在路径，避免 Windows Explorer 回退到文档目录 ([51704c6](https://github.com/SilexMC/SilexLauncher/commit/51704c644168000c65e3db251be1d356c8c78160))
+- **app**: 用 GPUI BackgroundExecutor 计时器替代节流通道中的 tokio::time，修复下载实例闪退 ([81a509d](https://github.com/SilexMC/SilexLauncher/commit/81a509de49a69ca1e0808f2643bfe6c45623ed90))
+- **app**: 为应用主壳层挂载背景焦点句柄，点击空白区域自动失焦 ([9fb6613](https://github.com/SilexMC/SilexLauncher/commit/9fb66138148c16bc54e2caf899bda7b96b16f087))
+- **app**: 修复社区分类切换异步竞态与 Toast 自动消失，接入单页条数持久化 ([e06b418](https://github.com/SilexMC/SilexLauncher/commit/e06b4189ad2e7e8307136a9c01f7e99032a75053))
+- **app**: 移除徽标 SVG 白色底板与蒙版改用顶层闪电图形消除边缘露白 ([df872cd](https://github.com/SilexMC/SilexLauncher/commit/df872cd87b5fcad184aef293fc10c1966c269f8a))
+- **core**: 完成第三轮防腐加固与全仓收口，并下线 ForceShared 选项 ([96bf082](https://github.com/SilexMC/SilexLauncher/commit/96bf08267e2b9bb9e17f9c9d3d14e2e84a71bba7))
+- **core**: 完成第二轮防腐加固与缺陷修复 ([563c0bd](https://github.com/SilexMC/SilexLauncher/commit/563c0bd39f195981004fb9e85c5171eda040b587))
+- **app**: 修复下载页卡片与列表行悬停高亮缺失圆角 ([df9ec39](https://github.com/SilexMC/SilexLauncher/commit/df9ec39cc69a52b596f923f3f0e64f80c7831567))
+- **core**: 完成第一轮防腐加固与缺陷修复 ([16bfc3b](https://github.com/SilexMC/SilexLauncher/commit/16bfc3be620ee72c1694388db4ae802590667710))
+- **content**: 完成防腐体检站 #1 阻断项修复并同步阶段 A–B 动态文档 ([6e97ace](https://github.com/SilexMC/SilexLauncher/commit/6e97ace36d9c394aca2e43d6d7e459328caa2d54))
+- **app**: 最大化或全屏时右上角按钮切换为还原图标 ([5dfa55d](https://github.com/SilexMC/SilexLauncher/commit/5dfa55d82cd3f5245b00f1a6d17b12f28a77544e))
+- **app**: 移除下载设置中的升级 Authlib 选项 ([c7462be](https://github.com/SilexMC/SilexLauncher/commit/c7462be6f5d6dff0d9656760276bd4b7c1a1bfc5))
+- **app**: 对齐实例/Java/关于/下载页原型并将顶栏胶囊改为视觉居中 ([a85570b](https://github.com/SilexMC/SilexLauncher/commit/a85570b60e08d706531d34758206b323ac32b604))
+- **app**: 移除日志窗空态多余的脱敏说明小字 ([eee1b8a](https://github.com/SilexMC/SilexLauncher/commit/eee1b8afa0cf345b32fb53d46ca56f0cab699ab3))
+- **app**: 移除主按钮自发光并严格对齐通用/下载/语言/主题设置页原型 ([8caaac0](https://github.com/SilexMC/SilexLauncher/commit/8caaac04fe00bf406f07f172339affb1bf2c2f0f))
+- **app**: 对齐首页空态、日志窗、下载安装页与性能页原型视觉 ([c79a066](https://github.com/SilexMC/SilexLauncher/commit/c79a066f89184fd22c0d2810b6631bc61742ce69))
+- **app**: 改用 GPUI 原生 open_url 修复 Windows 微软登录链接被截断 ([5a28ed2](https://github.com/SilexMC/SilexLauncher/commit/5a28ed2b238cf6ef4450aae03b4f8e5016d6fc32))
+- **app**: 修复 Windows 顶栏拖拽区域吞掉导航与按钮点击的问题 ([6e43139](https://github.com/SilexMC/SilexLauncher/commit/6e4313901249d0b00190e2c63698646cd84f2a70))
+- **app**: 修复运行时图标资产缺失并逐页对齐冻结原型 UI ([0d0c962](https://github.com/SilexMC/SilexLauncher/commit/0d0c9623b3a5c9ad4b88fc878179e188c4f4f80d))
+
+### 重构优化
+
+- **app**: 拆分设置页与实例页超大文件并消除硬编码中文文案 ([d924e0c](https://github.com/SilexMC/SilexLauncher/commit/d924e0c36ae094520652f4ba6fdf3354dcfb3f4a))
+- **app**: 拆分社区下载状态与视图模块并外置图标测试 ([91b6d6d](https://github.com/SilexMC/SilexLauncher/commit/91b6d6dfc1098ac6ed35e8cb04b6940b1e4643c8))
+- **content**: 外置内联测试并拆分缓存与 Modrinth 客户端 ([3e4eae9](https://github.com/SilexMC/SilexLauncher/commit/3e4eae9ebf8c9e568f565937ebbff8ca1da9f1da))
+- **core**: 外置 platform 模块内联测试满足物理分离红线 ([bd633f7](https://github.com/SilexMC/SilexLauncher/commit/bd633f7281f37254acd7957effe33c64dabc1e9e))
+- **app**: 移除设置页下载分区三个未接线选项 ([8ce9456](https://github.com/SilexMC/SilexLauncher/commit/8ce9456f9478df6178e20d4a551b28ffeb02f27e))
+- **app**: 将像素方块与头像迁为 SVG 资源并重构实例磁贴卡片尺寸 ([bd93e1c](https://github.com/SilexMC/SilexLauncher/commit/bd93e1c3235c3bd7ccd295a2493ac9df1abecb5d))
+- **app**: 移除设置页「方案 A 全隔离」徽章与重复 blobs 卡片，目录卡片支持点击打开 ([cdf3c59](https://github.com/SilexMC/SilexLauncher/commit/cdf3c59dfc1471955ec01794559ada5c1607398c))
+- **app**: 移除通用设置页切换 Minecraft 目录入口与相关动作 ([0d468ac](https://github.com/SilexMC/SilexLauncher/commit/0d468acee7ab05b24abfb673bf7e6d1d6d90658a))
+- **app**: 移除左下角下载活动浮窗，统一由右下角灵动状态岛展示 ([269e617](https://github.com/SilexMC/SilexLauncher/commit/269e61792ec50813c90432e3e600aa048fad8b20))
+- **app**: 优化实例空态、关于页 Wordmark 与通用设置目录卡片 ([99825f0](https://github.com/SilexMC/SilexLauncher/commit/99825f03b78d41b951072e54830178107b9077a0))
+- **app**: 按 4 大业务域重排 state/runtime/pages 拓扑并消除供应商名泄漏 ([c145e0a](https://github.com/SilexMC/SilexLauncher/commit/c145e0aab693a224d20d90c39c60084bdfec6b82))
+- **app**: 完成 Step 25 全量防腐审计并清零结构与超长函数阻断项 ([ac5600d](https://github.com/SilexMC/SilexLauncher/commit/ac5600da270b8062d800838af3ec03beb7a52289))
+- **core**: 完成 v0.2 核心引擎与内容生态防腐体检站 #3 审计封板 ([ea0c827](https://github.com/SilexMC/SilexLauncher/commit/ea0c827e93a580685d43164490f02d68ba1bcd90))
+- **core**: 落地 ADR-008 四域收拢、silex-content 建壳与方案 A 路径升级 ([422bbaf](https://github.com/SilexMC/SilexLauncher/commit/422bbaf7871093d41919fe932e4f3af58f37136e))
+- **app**: 完成防腐体检站 #3 审计修复与架构文档同步 ([92b919c](https://github.com/SilexMC/SilexLauncher/commit/92b919c45fd2f4baf51f0a97691ca4db1d082f13))
+- **app**: 将单元测试移出 src 目录至 tests/unit/mod.rs ([72e3023](https://github.com/SilexMC/SilexLauncher/commit/72e3023b838356a6bbefaedca9c872a9ea2695bb))
+- 升级防腐门禁、实现生产与测试物理分离并归类拆分全部超长模块与测试目录 ([5309e06](https://github.com/SilexMC/SilexLauncher/commit/5309e0652e92831dbf298da1571c3bc48741aa37))
+- **core**: 通过防腐体检站 #2，完成边界加固、消除顶层互依并同步阶段 D 文档 ([72b4659](https://github.com/SilexMC/SilexLauncher/commit/72b4659f43f9f1aa673b181e06beb926c2e2fdba))
+- **core**: 通过防腐体检站 #1，消除模块循环依赖、拆分 installer 并加固路径安全校验 ([5f6e8d8](https://github.com/SilexMC/SilexLauncher/commit/5f6e8d8dab029b3da233533a1054d8660ad2a1b2))
+- **core**: 树形化拆分核心引擎与 CLI 模块目录 ([bcfd765](https://github.com/SilexMC/SilexLauncher/commit/bcfd76550e6154c6b4d20a9bcd1452dd1861b3a1))
+
+### 界面与代码风格
+
+- **deps**: 将 Cargo.toml 长 features 列表格式化为多行 ([3d28b88](https://github.com/SilexMC/SilexLauncher/commit/3d28b88d89efb64eacc4e54f194a676ec697d359))
+- **app**: 实例磁贴仅显示加载器类型并放大图标至 108×108 ([8671684](https://github.com/SilexMC/SilexLauncher/commit/86716840233c58061fd2ed9a7690b8a3b153db5b))
+- **app**: 对齐 rustfmt 代码格式 ([ff50ae0](https://github.com/SilexMC/SilexLauncher/commit/ff50ae04fe96ee4a28626de9ddf3b5a5167d3691))
+- **app**: 为社区与实例资源图标图片补齐圆角裁剪 ([e3858bb](https://github.com/SilexMC/SilexLauncher/commit/e3858bb12c415977a432fe0e6b2b286d04187fbb))
+- **app**: 调整设置页左侧导航顺序（核心游戏功能优先） ([49d3e88](https://github.com/SilexMC/SilexLauncher/commit/49d3e88b3d51ead8d79e9b81ac82bb1070e5ef88))
+- **app**: 为资源与社区图标容器添加纯白底色，避免透明 PNG 在暗色背景上显示不佳 ([280246f](https://github.com/SilexMC/SilexLauncher/commit/280246f7b91d7e43410867f034feb4dcd7873b9f))
+- **app**: 放大关于页 Wordmark 并增加顶部留白（保持零滚动） ([bc47737](https://github.com/SilexMC/SilexLauncher/commit/bc47737d947bb239a3a48b41d7735c778c1a0ea2))
+- **app**: 启动选项卡片改为默认折叠并移除自定义信息说明 ([d12e1ba](https://github.com/SilexMC/SilexLauncher/commit/d12e1ba79547d8ce202ca5f14d62d2c449b2b8fe))
+- **app**: 调淡暗色主题下实心危险按钮红色 (#DC2626 -> #9E4747) ([0dada55](https://github.com/SilexMC/SilexLauncher/commit/0dada55e75aa614b1fd9c1f2c817cc4cb46f6784))
+- **app**: 优化徽标尺寸与关于页居中布局并统一加载器分组与滚动条间距 ([261ff9b](https://github.com/SilexMC/SilexLauncher/commit/261ff9b1413cadeaea781a311e5e29b5940c2aaf))
+- **core**: 统一格式化代码风格 ([ef8cfb2](https://github.com/SilexMC/SilexLauncher/commit/ef8cfb22d87f494cdd9e3ff687b068af03ab25b1))
+- **app**: 参考 PCL CE 重构下载页加载器 UI 并接入弹性展开动效 ([f6353c3](https://github.com/SilexMC/SilexLauncher/commit/f6353c354a1717c685c65aca02576920cd93261b))
+- **app**: 优化添加账号弹窗凹陷输入框并移除取消按钮 ([3738dc0](https://github.com/SilexMC/SilexLauncher/commit/3738dc05b6b074671ca14d2155fcc712acc0d288))
+- **app**: 精简外置登录文案并补齐表单字段标签 ([7788c2f](https://github.com/SilexMC/SilexLauncher/commit/7788c2f799ce68789fd54c068f479d996fdd2140))
+- **app**: 精简添加账号弹窗并加宽右上角账号胶囊 ([465eea5](https://github.com/SilexMC/SilexLauncher/commit/465eea5c3d90bee68381da061e0cba41627428f3))
+
+### 文档更新
+
+- **agents**: 补充原子化提交与善用 git-cliff 规范 ([e152a96](https://github.com/SilexMC/SilexLauncher/commit/e152a9684c32a76f5122ffc678527c26877a29b6))
+- 优化面向玩家的 README 文案并放大 Wordmark 比例 ([b1ac3db](https://github.com/SilexMC/SilexLauncher/commit/b1ac3db8e29c85d0e8dd64bef4a73318abb66ba9))
+- 参照极简风格重写 README 并新增亮暗双模 Wordmark ([aef0c5a](https://github.com/SilexMC/SilexLauncher/commit/aef0c5a03ba45548777efd053bec8387483c1fae))
+- **ui**: 冻结前端交互原型并补充 GPUI 复刻打磨交接备忘 ([c8d0f38](https://github.com/SilexMC/SilexLauncher/commit/c8d0f38007aff5bcbac5bad58ef3d5c8ff336d50))
+- **ui**: 收窄账号浮层菜单并精简主视图操作项 ([5ec1f88](https://github.com/SilexMC/SilexLauncher/commit/5ec1f88578e58e613cf9bdf9c495c8d644e5febd))
+- **ui**: 移除独立账号页并改为顶栏头像浮层菜单与原地切号视图 ([a9ad1f2](https://github.com/SilexMC/SilexLauncher/commit/a9ad1f204ececaa5df5360acd605863a3c3f6e1e))
+- **ui**: 扩充设置下载页游戏资源与社区资源获取行为配置项 ([4235f66](https://github.com/SilexMC/SilexLauncher/commit/4235f66db236228d4adcfaa54b26a29bc221234a))
+- **ui**: 优化实例导出页双栏布局并移除设置页建议与反馈项 ([cc6ea3e](https://github.com/SilexMC/SilexLauncher/commit/cc6ea3e61d6598f213168a76014eaed4dcd1838f))
+- **ui**: 更新全局设置页（性能/Java/关于）与实例设置/导出规范 ([231921b](https://github.com/SilexMC/SilexLauncher/commit/231921b2e6b49668b7621b9cffca504b0154a94a))
+- **ui**: 更新实例详情页为内容、世界与精简设置三标签 ([5d94c15](https://github.com/SilexMC/SilexLauncher/commit/5d94c15b53dfb6954679827ddc4b4e481da73fd6))
+- **ui**: 更新实例页为正方形磁贴网格与极简搜索排序规范 ([4f4a9e6](https://github.com/SilexMC/SilexLauncher/commit/4f4a9e6fdb99668a43018991a8420a7bc1c67e0c))
+- **ui**: 补充下载页 MC 安装配置页与社区资源检索详情页规范 ([028ba35](https://github.com/SilexMC/SilexLauncher/commit/028ba35d4d73ae3b65fb3801c6bc6e3e65da929e))
+- **ui**: 下载页采用 PCL 风格极简左栏与折叠版本分类规范 ([e3211c6](https://github.com/SilexMC/SilexLauncher/commit/e3211c6356f343ee7da22b45d9604e658aad94ab))
+- **ui**: 顶栏导航标签修正为主页/实例/下载/设置 ([487330f](https://github.com/SilexMC/SilexLauncher/commit/487330f0005b5930d80b10e262b48d8efe92338d))
+- **ui**: 禁止顶栏导航胶囊弹角标并引入右下角灵动状态岛规范 ([7055964](https://github.com/SilexMC/SilexLauncher/commit/7055964c4abfcfda8d413e80fdd27bb15af2e194))
+- **ui**: 顶栏导航胶囊改为左右控件间视觉等距居中 ([4934486](https://github.com/SilexMC/SilexLauncher/commit/49344868e5ea106111263b9f2f408207966585d7))
+- **ui**: 顶栏导航精简为二字标签并严格绝对居中 ([b3a06d3](https://github.com/SilexMC/SilexLauncher/commit/b3a06d3f5ec0e1317ef132e765778ead22c2c615))
+- **ui**: 首页右下角保留实时内存状态小岛台规范 ([a2224f1](https://github.com/SilexMC/SilexLauncher/commit/a2224f16c56b850f8b4f5296023d2d9c9188087a))
+- **ui**: 精简顶栏重复账号入口与首页纯净启动岛台规范 ([1672a0b](https://github.com/SilexMC/SilexLauncher/commit/1672a0b36c7064fe00fdfc331f2b7d40e707006f))
+- **ui**: 冻结 Step 22.5 视觉基线原型并记录玩家向精简文案原则 ([70e53ee](https://github.com/SilexMC/SilexLauncher/commit/70e53eeea24ed2219f7bf62a356d4984a5c38db8))
+- **ui**: 升级为 Silex 原创燧石极简设计规范与顶栏双栏布局 ([1dfc0d5](https://github.com/SilexMC/SilexLauncher/commit/1dfc0d55b10ab351059e27dd50b07b7cddd52ab9))
+- 更新版权信息，添加 Oppenheymu 和 SilexMC/SilexLauncher 贡献者 ([745c543](https://github.com/SilexMC/SilexLauncher/commit/745c543a6630bec2b77d8deb6edd3eeff2b1e31c))
+- **ui**: 补充前端视觉基线原型与 GPUI 1:1 复刻约束 ([2b0599d](https://github.com/SilexMC/SilexLauncher/commit/2b0599d7bf7730101b91671681687379901250b9))
+- **ui**: 定型 v0.1 现代双轨 UI 设计规范与 gpui-kit 技术探针基线 ([84d2384](https://github.com/SilexMC/SilexLauncher/commit/84d23843c0eaad1b1f44c03feaa919a4adee4099))
+
+### 测试相关
+
+- **app**: 修复过期单元测试与断言并消除 panic 违规 ([5bed653](https://github.com/SilexMC/SilexLauncher/commit/5bed6538f152d360549e99a83b6c0443d0a58abb))
+- **core**: 补齐 LaunchOptions 集成测试新增字段 ([8deb94d](https://github.com/SilexMC/SilexLauncher/commit/8deb94d240bad1ee8286b73068b35f9e2cfa29ed))
+
+### 依赖更新
+
+- **deps**: 将 mc-authkit 切换为 crates.io 2.0.0 依赖 ([a1d2b8d](https://github.com/SilexMC/SilexLauncher/commit/a1d2b8d9c167cc8a6311112eb4c7d652a965518f))
+- **deps**: Bump the github-actions group with 3 updates ([#1](https://github.com/SilexMC/SilexLauncher/issues/1)) ([d539ad4](https://github.com/SilexMC/SilexLauncher/commit/d539ad4c94473cd0dd6223b52b29b38ac8ab93ae))
 
 ### 杂项维护
 
-- **工程配置**：新增 `.cargo/config.toml`、`rustfmt.toml`、`deny.toml`、`cliff.toml` 与 `CHANGELOG.md`，完善本地门禁别名、格式化基线、依赖安全审计与自动变更日志工作流。
-
+- **vscode**: 在文件嵌套规则中补充 cliff、deny 与 rustfmt 配置 ([3d1bb6e](https://github.com/SilexMC/SilexLauncher/commit/3d1bb6ea3b7e3283155bbf5f82779834c3999ab8))
+- **git**: 完善 .gitattributes 换行与二进制规则并收敛 .gitignore ([e3a0912](https://github.com/SilexMC/SilexLauncher/commit/e3a09126dc29e656996a56b91527d1f894f5dfea))
+- 新增 Cargo、rustfmt、deny 与 git-cliff 配置并同步 AGENTS.md ([6ca7e4b](https://github.com/SilexMC/SilexLauncher/commit/6ca7e4b2eef839df6e4fb95b5c0d430befce1c45))
+- **i18n**: 清理 60 个死键并修复缺失键 instances.empty_title ([eba8414](https://github.com/SilexMC/SilexLauncher/commit/eba8414a2f9b3d01d4ef74505e5bd9187c2803bb))
+- **app**: 清理未使用的 dead_code 函数，消除编译警告 ([d0160b6](https://github.com/SilexMC/SilexLauncher/commit/d0160b65678c6860cefb53bc89cff20f75f6c93a))
+- **app**: 清理双语字典中 81 个未使用的孤儿键 ([32dc50c](https://github.com/SilexMC/SilexLauncher/commit/32dc50c2d61cab25dc00d9dd2d8fe6b5ae4d28a1))
+- **github**: 对齐 Napuketto 规范补齐协作文档、多模板与自动化配置 ([20e9e58](https://github.com/SilexMC/SilexLauncher/commit/20e9e5894fcd70863fc058d84c2815973ef54780))
+- **github**: 补充发布工作流、安全政策与协作模板 ([7fff5c6](https://github.com/SilexMC/SilexLauncher/commit/7fff5c6a4493cc49dbcabe2888f1aece51f1b9fa))
 <!-- generated by git-cliff -->
