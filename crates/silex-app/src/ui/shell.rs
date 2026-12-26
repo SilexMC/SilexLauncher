@@ -4,8 +4,8 @@
 //! （Toast 通知栈与活跃下载指示器），并订阅子域状态实体刷新。
 
 use gpui_kit::{
-    AnyElement, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled,
-    Subscription, Window, div,
+    AnyElement, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Subscription, Window, div,
 };
 
 use crate::components::motion::keyed_entrance;
@@ -21,6 +21,7 @@ use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack
 
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
+    bg_focus_handle: FocusHandle,
     add_account_modal: Entity<AddAccountModal>,
     versions_page: Entity<InstancesPage>,
     downloads_page: Entity<DownloadsPage>,
@@ -56,6 +57,7 @@ impl LauncherShell {
         ];
 
         Self {
+            bg_focus_handle: cx.focus_handle().tab_stop(false),
             add_account_modal,
             versions_page,
             downloads_page,
@@ -97,6 +99,7 @@ impl Render for LauncherShell {
         div()
             .relative()
             .size_full()
+            .track_focus(&self.bg_focus_handle)
             .flex()
             .flex_col()
             .bg(tokens.bg_window)
