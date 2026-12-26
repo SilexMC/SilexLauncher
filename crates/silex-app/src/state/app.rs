@@ -1,19 +1,23 @@
 //! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
 use silex_content::cache::{
     DEFAULT_MAX_CACHE_BYTES, ImageCache, RemoteCache, UrlCandidateResolver,
 };
 use silex_core::auth::{AccountService, AccountStore};
-use silex_core::config::{AppConfig, ConfigStore, LauncherPaths, MirrorPolicy};
+use silex_core::config::{AppConfig, ConfigStore, GlobalLaunchConfig, LauncherPaths, MirrorPolicy};
+use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
 use silex_core::net::{
     DefaultMirrorProvider, HttpClientOptions, MirrorProvider, ResourceKind, build_http_client,
 };
+use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
 use tokio::sync::Mutex;
 
 use crate::i18n::{self, AppLocale};
+use crate::pages::settings::SettingsSection;
 use crate::runtime::TokioRuntime;
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
@@ -70,6 +74,10 @@ pub(crate) struct ToastItem {
 pub(crate) struct AppState {
     /// 当前顶栏激活路由。
     pub(crate) route: NavRoute,
+    /// 待消费的设置页目标分区（跨页直达设置子分区时使用）。
+    pub(crate) pending_settings_section: Option<SettingsSection>,
+    /// 缓存的本机物理内存探测快照（节流 2 秒，避免动画帧反复系统调用）。
+    sys_memory_cache: Option<(Instant, Option<SystemMemoryInfo>)>,
     /// 当前界面语言。
     pub(crate) locale: AppLocale,
     /// 当前已加载的应用持久化配置。
@@ -170,6 +178,8 @@ impl AppState {
 
         cx.set_global(Self {
             route: NavRoute::Home,
+            pending_settings_section: None,
+            sys_memory_cache: None,
             locale: initial_locale,
             config,
             paths,
@@ -261,6 +271,46 @@ impl AppState {
         if changed {
             cx.refresh_windows();
         }
+    }
+
+    /// 切换至设置页并直达指定子分区。
+    pub(crate) fn open_settings_section(cx: &mut App, section: SettingsSection) {
+        let state = cx.global_mut::<Self>();
+        state.pending_settings_section = Some(section);
+        state.route = NavRoute::Settings;
+        cx.refresh_windows();
+    }
+
+    /// 获取带 2 秒节流缓存的本机物理内存探测快照。
+    pub(crate) fn cached_system_memory(cx: &mut App) -> Option<SystemMemoryInfo> {
+        const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+        let now = Instant::now();
+        let state = cx.global_mut::<Self>();
+        if let Some((updated_at, info)) = state.sys_memory_cache
+            && now.duration_since(updated_at) < REFRESH_INTERVAL
+        {
+            return info;
+        }
+        let info = probe_system_memory();
+        state.sys_memory_cache = Some((now, info));
+        info
+    }
+
+    /// 根据实例覆写、全局启动配置与本机内存探测，解析当前生效的游戏最大内存（MiB）。
+    pub(crate) fn resolve_effective_max_memory_mb(
+        instance_override_mb: Option<u32>,
+        launch_cfg: &GlobalLaunchConfig,
+        sys_memory: Option<SystemMemoryInfo>,
+    ) -> u32 {
+        if let Some(mb) = instance_override_mb {
+            return mb.max(512);
+        }
+        if launch_cfg.memory_auto {
+            return sys_memory
+                .map(|m| m.recommend(None).max_mb)
+                .unwrap_or(DEFAULT_MAX_MEMORY_MB);
+        }
+        launch_cfg.memory_max_mb.max(512)
     }
 
     /// 热切换界面语言并显式刷新全部窗口（同步更新独立日志窗）。

@@ -7,7 +7,7 @@ use gpui_kit::{
     Styled, Window, div, px, relative,
 };
 use rust_i18n::t;
-use silex_core::instance::{DEFAULT_MAX_MEMORY_MB, InstanceRecord};
+use silex_core::instance::InstanceRecord;
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
@@ -66,6 +66,13 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
         cx,
     );
 
+    let sys_memory = AppState::cached_system_memory(cx);
+    let mem_mb = AppState::resolve_effective_max_memory_mb(
+        inst.manifest.overrides.max_memory_mb,
+        &cx.global::<AppState>().config.launch,
+        sys_memory,
+    );
+
     card.child(render_hero_top_bar(cx, &inst))
         .child(
             div()
@@ -74,7 +81,7 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
                 .flex_col()
                 .opacity(center_opacity)
                 .mt(center_offset_y)
-                .child(render_hero_center(cx, &inst)),
+                .child(render_hero_center(cx, &inst, mem_mb)),
         )
         .child(
             div()
@@ -210,13 +217,8 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
         )
 }
 
-fn render_hero_center(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
+fn render_hero_center(cx: &App, inst: &InstanceRecord, mem_mb: u32) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let mem_mb = inst
-        .manifest
-        .overrides
-        .max_memory_mb
-        .unwrap_or(DEFAULT_MAX_MEMORY_MB);
     let mem_gb = mem_mb as f32 / 1024.0;
     let subtitle = match format_play_time_localized(inst.manifest.play_time_secs) {
         Some(play) => format!(

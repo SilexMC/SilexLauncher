@@ -29,6 +29,7 @@ use rust_i18n::t;
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::LayoutTokens;
 
@@ -182,6 +183,9 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(target_section) = cx.global_mut::<AppState>().pending_settings_section.take() {
+            self.section = target_section;
+        }
         let (sec_opacity, sec_offset_y) = keyed_entrance(
             "settings-section-transition",
             self.section,

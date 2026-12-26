@@ -5,6 +5,7 @@ use gpui_kit::{
     div, px,
 };
 use rust_i18n::t;
+use silex_core::platform::memory::SystemMemoryInfo;
 
 use crate::components::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 use crate::state::downloads::DownloadTaskStage;
@@ -28,7 +29,7 @@ pub(crate) enum ActivitySlide {
     },
     Memory {
         alloc_mb: u64,
-        active_instance_id: Option<String>,
+        sys_memory: Option<SystemMemoryInfo>,
     },
 }
 
@@ -37,7 +38,7 @@ pub(crate) enum ActivitySlide {
 pub(crate) enum SlideAction {
     Logs,
     DownloadTasks,
-    InstanceMemory(Option<String>),
+    LaunchSettings,
 }
 
 /// 解析卡片点击目标。
@@ -45,9 +46,7 @@ pub(crate) fn slide_click_action(slide: &ActivitySlide) -> SlideAction {
     match slide {
         ActivitySlide::Launch { .. } => SlideAction::Logs,
         ActivitySlide::Download { .. } => SlideAction::DownloadTasks,
-        ActivitySlide::Memory {
-            active_instance_id, ..
-        } => SlideAction::InstanceMemory(active_instance_id.clone()),
+        ActivitySlide::Memory { .. } => SlideAction::LaunchSettings,
     }
 }
 
@@ -207,22 +206,40 @@ pub(crate) fn render_download_slide(
 }
 
 /// 渲染内存分配可视化卡片主体。
-pub(crate) fn render_memory_slide(alloc_mb: u64) -> impl IntoElement {
-    let total_mb = 16_384_u64.max(alloc_mb.saturating_mul(2));
-    let sys_used_mb = total_mb / 3;
-    let free_mb = total_mb
-        .saturating_sub(sys_used_mb)
-        .saturating_sub(alloc_mb);
-    let segments = MemorySegments::from_mb(total_mb, sys_used_mb, alloc_mb);
+pub(crate) fn render_memory_slide(
+    alloc_mb: u64,
+    sys_memory: Option<SystemMemoryInfo>,
+) -> impl IntoElement {
+    let (segments, system_label, game_label, free_label) = if let Some(m) = sys_memory {
+        let total_mb = m.total_mb;
+        let sys_used_mb = m.used_mb();
+        let game_bar_mb = alloc_mb.min(m.available_mb);
+        let free_mb = total_mb
+            .saturating_sub(sys_used_mb)
+            .saturating_sub(game_bar_mb);
+        (
+            MemorySegments::from_mb(total_mb, sys_used_mb, game_bar_mb),
+            format!(
+                "{} {:.1} GB",
+                t!("home.mem_system"),
+                sys_used_mb as f32 / 1024.0
+            ),
+            format!("{} {:.1} GB", t!("home.mem_game"), alloc_mb as f32 / 1024.0),
+            format!("{} {:.1} GB", t!("home.mem_free"), free_mb as f32 / 1024.0),
+        )
+    } else {
+        (
+            MemorySegments::from_mb(0, 0, 0),
+            format!("{} -- GB", t!("home.mem_system")),
+            format!("{} {:.1} GB", t!("home.mem_game"), alloc_mb as f32 / 1024.0),
+            format!("{} -- GB", t!("home.mem_free")),
+        )
+    };
 
     div().child(MemoryBar::new(
         segments,
-        format!(
-            "{} {:.1} GB",
-            t!("home.mem_system"),
-            sys_used_mb as f32 / 1024.0
-        ),
-        format!("{} {:.1} GB", t!("home.mem_game"), alloc_mb as f32 / 1024.0),
-        format!("{} {:.1} GB", t!("home.mem_free"), free_mb as f32 / 1024.0),
+        system_label,
+        game_label,
+        free_label,
     ))
 }

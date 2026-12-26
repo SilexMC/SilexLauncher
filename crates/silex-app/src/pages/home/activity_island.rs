@@ -12,13 +12,12 @@ use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollDelta,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
-use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
-
 use crate::components::motion::keyed_entrance;
 use crate::pages::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
 };
+use crate::pages::settings::SettingsSection;
 use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::state::instances::LaunchPhase;
 use crate::state::session::focus_log_window_or_toast;
@@ -78,22 +77,22 @@ pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl 
         )
 }
 
-fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
+fn collect_activity_slides(cx: &mut App) -> Vec<ActivitySlide> {
+    let sys_memory = AppState::cached_system_memory(cx);
     let app = cx.global::<AppState>();
     let versions = app.instances.read(cx);
     let downloads = app.downloads.read(cx);
     let logs = app.logs.read(cx);
 
     let active_inst = versions.active_instance();
-    let active_id = active_inst.map(|i| i.manifest.id.clone());
     let active_name = active_inst
         .map(|i| i.manifest.name.clone())
         .unwrap_or_default();
-    let alloc_mb = u64::from(
-        active_inst
-            .and_then(|i| i.manifest.overrides.max_memory_mb)
-            .unwrap_or(DEFAULT_MAX_MEMORY_MB),
-    );
+    let alloc_mb = u64::from(AppState::resolve_effective_max_memory_mb(
+        active_inst.and_then(|i| i.manifest.overrides.max_memory_mb),
+        &app.config.launch,
+        sys_memory,
+    ));
 
     let mut slides = Vec::new();
     if versions.launch_phase != LaunchPhase::Idle {
@@ -116,7 +115,7 @@ fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
     }
     slides.push(ActivitySlide::Memory {
         alloc_mb,
-        active_instance_id: active_id,
+        sys_memory,
     });
     slides
 }
@@ -129,13 +128,8 @@ fn dispatch_slide_click(target: &SlideAction, cx: &mut App) {
             dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
             AppState::set_route(cx, NavRoute::Downloads);
         }
-        SlideAction::InstanceMemory(Some(id)) => {
-            let ver = cx.global::<AppState>().instances.clone();
-            ver.update(cx, |s, cx| s.open_detail(id.clone(), cx));
-            AppState::set_route(cx, NavRoute::Instances);
-        }
-        SlideAction::InstanceMemory(None) => {
-            AppState::set_route(cx, NavRoute::Settings);
+        SlideAction::LaunchSettings => {
+            AppState::open_settings_section(cx, SettingsSection::Performance);
         }
     }
 }
@@ -241,6 +235,9 @@ fn render_slide_body(cx: &App, slide: &ActivitySlide) -> impl IntoElement {
             ..
         } => render_download_slide(*ratio, *stage, stage_detail.as_deref(), tokens)
             .into_any_element(),
-        ActivitySlide::Memory { alloc_mb, .. } => render_memory_slide(*alloc_mb).into_any_element(),
+        ActivitySlide::Memory {
+            alloc_mb,
+            sys_memory,
+        } => render_memory_slide(*alloc_mb, *sys_memory).into_any_element(),
     }
 }
