@@ -26,15 +26,8 @@ pub(crate) fn render_java_card(
     let inherited_text = javas
         .iter()
         .max_by_key(|j| j.major_version)
-        .map(|j| {
-            format!(
-                "当前继承：Java {} ({}) · {}",
-                j.major_version,
-                j.raw_version,
-                j.executable.display()
-            )
-        })
-        .unwrap_or_else(|| "当前继承：启动时自动探测并匹配最佳全局 Java".to_owned());
+        .map(|j| format!("当前继承全局设置：Java {} ({})", j.major_version, j.raw_version))
+        .unwrap_or_else(|| "当前继承全局设置：启动时自动探测并匹配最佳 Java".to_owned());
 
     settings_card("运行环境（Java）", tokens)
         .min_h(px(232.0))

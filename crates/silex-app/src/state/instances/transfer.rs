@@ -83,6 +83,51 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
     .detach();
 }
 
+/// 切换实例图标为自带的默认 SVG 方块图标（以 `builtin:<id>` 保存）。
+pub(crate) fn set_instance_builtin_icon(
+    cx: &mut App,
+    instance_id: String,
+    kind: crate::components::PixelBlockKind,
+) {
+    let (layout, versions) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.instances.clone())
+    };
+    let layout_for_bg = layout.clone();
+    let builtin_path = PathBuf::from(format!("builtin:{}", kind.id()));
+
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || -> silex_core::Result<()> {
+            let mgr = InstanceManager::new(layout_for_bg);
+            let record = mgr.update_icon(&instance_id, Some(builtin_path))?;
+            for old_ext in SUPPORTED_ICON_EXTENSIONS {
+                let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
+                if candidate.is_file() {
+                    let _ = fs::remove_file(&candidate);
+                }
+            }
+            Ok(())
+        })
+        .await
+    }) else {
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = task.await;
+        cx.update(|cx| match outcome {
+            Ok(Ok(Ok(()))) => {
+                versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+            }
+            Ok(Ok(Err(err))) => {
+                AppState::push_toast(cx, ToastKind::Error, err.to_string());
+            }
+            _ => {}
+        });
+    })
+    .detach();
+}
+
 /// 清除实例自定义图标并恢复默认像素方块图标。
 pub(crate) fn clear_instance_icon(cx: &mut App, instance_id: String) {
     let (layout, versions) = {

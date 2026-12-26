@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::components::{PixelBlock, PixelBlockKind};
 use crate::pages::instances::settings::{field_label, recessed_input, settings_card};
 use crate::pages::instances::{InstancesPage, render_instance_avatar};
 use crate::state::instances::actions as version_actions;
@@ -25,7 +26,7 @@ use crate::state::instances::transfer as version_transfer;
 use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 
-/// 右侧卡片：「基本信息」（图标更换 + 实例名称 + 实例元信息摘要，撑满右栏与左栏等高）。
+/// 右侧卡片：「基本信息」（图标更换 + 默认图标选择 + 实例名称 + 实例元信息摘要，撑满右栏与左栏等高）。
 pub(crate) fn render_basic_info_card(
     page: &InstancesPage,
     inst: &InstanceRecord,
@@ -34,9 +35,26 @@ pub(crate) fn render_basic_info_card(
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
     let has_custom = inst.manifest.icon_path.is_some();
+    let current_builtin = inst
+        .manifest
+        .icon_path
+        .as_deref()
+        .and_then(PixelBlockKind::from_builtin_path)
+        .unwrap_or_else(|| {
+            if inst.manifest.icon_path.is_none() {
+                PixelBlockKind::from_seed(&inst.manifest.id)
+            } else {
+                // 自定义图片时不高亮任何内置图标
+                PixelBlockKind::Grass
+            }
+        });
+    let using_custom_file = inst.manifest.icon_path.as_deref().is_some_and(|p| {
+        PixelBlockKind::from_builtin_path(p).is_none() && !p.as_os_str().is_empty()
+    });
     let pick_id_icon = inst.manifest.id.clone();
     let pick_id_link = inst.manifest.id.clone();
     let reset_id = inst.manifest.id.clone();
+    let builtin_inst_id = inst.manifest.id.clone();
     let loader_text = loader_badge_label(&inst.manifest.loader).unwrap_or_else(|| "原版".to_owned());
 
     let open_icon_picker = |id: String, cx: &mut gpui_kit::App| {
@@ -80,23 +98,21 @@ pub(crate) fn render_basic_info_card(
                                 .size(px(68.0))
                                 .flex_shrink_0()
                                 .rounded(px(12.0))
-                                .bg(tokens.surface_input)
-                                .border_1()
-                                .border_color(tokens.border_card)
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .hover(move |s| s.border_color(tokens.accent))
+                                .hover(move |s| s.opacity(0.96))
                                 .on_click(move |_, _, cx| {
                                     open_icon_picker(pick_id_icon.clone(), cx)
                                 })
-                                .child(render_instance_avatar(inst, 64.0, 10.0))
+                                .child(render_instance_avatar(inst, 68.0, 12.0))
                                 .child(
                                     div()
                                         .absolute()
                                         .inset_0()
+                                        .rounded(px(12.0))
                                         .bg(tokens.surface_scrim)
                                         .opacity(0.0)
                                         .group_hover("inst-icon-box", |s| s.opacity(1.0))
@@ -158,6 +174,45 @@ pub(crate) fn render_basic_info_card(
                                         ),
                                 ),
                         ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(field_label("默认图标", tokens))
+                        .child(div().flex().flex_row().flex_wrap().gap(px(8.0)).children(
+                            PixelBlockKind::ALL.into_iter().enumerate().map(|(idx, kind)| {
+                                let selected = !using_custom_file && current_builtin == kind;
+                                let target_id = builtin_inst_id.clone();
+                                div()
+                                    .id(("inst-builtin-icon", idx))
+                                    .p(px(3.0))
+                                    .rounded(px(9.0))
+                                    .border_2()
+                                    .border_color(if selected {
+                                        tokens.accent
+                                    } else {
+                                        tokens.border_subtle
+                                    })
+                                    .cursor_pointer()
+                                    .hover(move |s| {
+                                        s.border_color(if selected {
+                                            tokens.accent
+                                        } else {
+                                            tokens.border_strong
+                                        })
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        version_transfer::set_instance_builtin_icon(
+                                            cx,
+                                            target_id.clone(),
+                                            kind,
+                                        );
+                                    })
+                                    .child(PixelBlock::new(kind, 28.0).rounded(px(5.0)))
+                            }),
+                        )),
                 )
                 .child(
                     div()

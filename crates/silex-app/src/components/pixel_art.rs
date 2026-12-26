@@ -37,6 +37,43 @@ pub(crate) enum PixelBlockKind {
 
 #[allow(dead_code)]
 impl PixelBlockKind {
+    /// 全部内置像素方块类型（按展示顺序）。
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Grass,
+        Self::Command,
+        Self::Stone,
+        Self::Obsidian,
+        Self::Diamond,
+        Self::Iron,
+    ];
+
+    /// 持久化到 `manifest.icon_path` 的内置标识名。
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Grass => "grass",
+            Self::Command => "command",
+            Self::Stone => "stone",
+            Self::Obsidian => "obsidian",
+            Self::Diamond => "diamond",
+            Self::Iron => "iron",
+        }
+    }
+
+    /// 从 `builtin:<id>` 字符串解析内置方块类型。
+    pub(crate) fn from_builtin_path(path: &std::path::Path) -> Option<Self> {
+        let s = path.to_str()?;
+        let id = s.strip_prefix("builtin:")?;
+        match id {
+            "grass" => Some(Self::Grass),
+            "command" => Some(Self::Command),
+            "stone" => Some(Self::Stone),
+            "obsidian" => Some(Self::Obsidian),
+            "diamond" => Some(Self::Diamond),
+            "iron" => Some(Self::Iron),
+            _ => None,
+        }
+    }
+
     /// 根据任意种子字符串确定性映射到一种方块类型。
     pub(crate) fn from_seed(seed: &str) -> Self {
         let trimmed = seed.trim();
