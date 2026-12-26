@@ -193,6 +193,7 @@ pub(super) fn render_content_row(
         .when(!is_last, |el| {
             el.border_b_1().border_color(tokens.border_subtle)
         })
+        .when(is_last, |el| el.rounded_b(LayoutTokens::radius_card()))
         .flex()
         .flex_row()
         .items_center()

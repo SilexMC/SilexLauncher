@@ -205,6 +205,7 @@ fn render_table_header(tokens: ThemeTokens) -> impl IntoElement {
         .w_full()
         .h(px(36.0))
         .px(px(16.0))
+        .rounded_t(LayoutTokens::radius_card())
         .bg(tokens.surface_item)
         .border_b_1()
         .border_color(tokens.border_subtle)
