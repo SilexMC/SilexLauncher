@@ -6557,6 +6557,7 @@ dependencies = [
 name = "silex-content"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "flate2",
  "reqwest",
  "rusqlite",
  "serde",
