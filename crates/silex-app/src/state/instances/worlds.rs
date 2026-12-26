@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
-use silex_core::instance::{WorldDifficulty, WorldGameMode, WorldSummary, scan_worlds};
+use silex_core::instance::{WorldGameMode, WorldSummary, scan_worlds};
 
 use crate::runtime::TokioRuntime;
 use crate::state::session as session_actions;
@@ -97,17 +97,6 @@ pub(crate) fn world_game_mode_i18n_key(mode: WorldGameMode) -> &'static str {
         WorldGameMode::Adventure => "versions.world_mode_adventure",
         WorldGameMode::Spectator => "versions.world_mode_spectator",
         WorldGameMode::Unknown(_) => "versions.singleplayer",
-    }
-}
-
-/// 返回可识别世界难度对应的双语词条键。
-pub(crate) fn world_difficulty_i18n_key(diff: WorldDifficulty) -> Option<&'static str> {
-    match diff {
-        WorldDifficulty::Peaceful => Some("versions.world_diff_peaceful"),
-        WorldDifficulty::Easy => Some("versions.world_diff_easy"),
-        WorldDifficulty::Normal => Some("versions.world_diff_normal"),
-        WorldDifficulty::Hard => Some("versions.world_diff_hard"),
-        WorldDifficulty::Unknown(_) => None,
     }
 }
 

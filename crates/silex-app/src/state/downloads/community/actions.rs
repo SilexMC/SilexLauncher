@@ -1,11 +1,7 @@
 //! Modrinth 搜索、分页、项目详情与前置依赖预检异步动作。
 
 use gpui_kit::{App, AsyncApp};
-use silex_content::modrinth::{
-    InstallTarget, ListVersionsQuery, ModrinthClient, ModrinthInstallOptions, ModrinthInstaller,
-    ProjectType, ProjectVersion,
-};
-use silex_content::store::ResourceManager;
+use silex_content::modrinth::{ListVersionsQuery, ModrinthClient, ProjectType};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
@@ -210,68 +206,6 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                         s.selected_versions = versions;
                     }
                     Ok(Err(err)) if err.is_cancelled() => {}
-                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
-                    Err(err) => s.last_error = Some(err.to_string()),
-                }
-                cx.notify();
-            });
-        });
-    })
-    .detach();
-}
-
-/// 预解析指定 Modrinth 版本所需的 `required` 前置依赖。
-pub(crate) fn plan_version_dependencies(
-    cx: &mut App,
-    version: ProjectVersion,
-    target: InstallTarget,
-) {
-    let (config, modrinth) = {
-        let app = cx.global::<AppState>();
-        (app.config.clone(), app.community.clone())
-    };
-    let layout = config.storage_layout();
-    let (game_version, loader) = modrinth.update(cx, |s, cx| {
-        s.planning_deps = true;
-        s.dependency_plan = None;
-        s.planned_version_id = Some(version.id.clone());
-        s.last_error = None;
-        cx.notify();
-        let gv = s
-            .game_version
-            .clone()
-            .or_else(|| version.game_versions.first().cloned());
-        let ld = s
-            .loader
-            .clone()
-            .or_else(|| version.loaders.first().cloned());
-        (gv, ld)
-    });
-
-    let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let mgr = ResourceManager::open(layout)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
-        let opts = ModrinthInstallOptions {
-            game_version,
-            loader,
-            resolve_required_dependencies: true,
-            lookup_existing_hashes_online: true,
-        };
-        installer
-            .plan_dependencies(&version, &target, &opts, CancellationToken::new())
-            .await
-    }) else {
-        return;
-    };
-
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let outcome = task.await;
-        cx.update(|cx| {
-            modrinth.update(cx, |s, cx| {
-                s.planning_deps = false;
-                match outcome {
-                    Ok(Ok(plan)) => s.dependency_plan = Some(plan),
                     Ok(Err(err)) => s.last_error = Some(err.to_string()),
                     Err(err) => s.last_error = Some(err.to_string()),
                 }
