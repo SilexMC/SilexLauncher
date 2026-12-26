@@ -1,23 +1,32 @@
 //! 远程元数据与图标缓存模块（SQLite 元数据索引 + 磁盘 128x128 WebP 图标管线）。
 //!
 //! - `schema`：`remote_cache.db` 的版本化 SQLite Schema（严格禁止存图片二进制 BLOB）；
-//! - `metadata`：[`RemoteCache`] 的 SWR 查询、HTTP 304 续期、统计、清理与全局 LRU 配额淘汰；
-//! - `image`：[`ImageCache`] 的单飞去重、信号量限流、候选镜像回退与 128x128 WebP 转码落盘。
+//! - `types`：公共缓存条目、统计与淘汰报告类型；
+//! - `metadata`：[`RemoteCache`] 的 SWR 查询与记录 CRUD；
+//! - `eviction`：[`RemoteCache`] 的全局 LRU 配额淘汰、全量清理与孤儿文件回收；
+//! - `image_codec`：图标哈希摘要、WebP 转码、透明底色检测与原子落盘；
+//! - `image`：[`ImageCache`] 的单飞去重、信号量限流与候选镜像回退。
 
+pub mod eviction;
 pub mod image;
+pub mod image_codec;
 pub mod metadata;
 pub mod schema;
+pub mod types;
 
 pub use image::{
     CachedImage, DEFAULT_IMAGE_CONCURRENCY, DEFAULT_IMAGE_REQUEST_TIMEOUT, DEFAULT_IMAGE_SOFT_TTL,
-    ICON_MAX_DIMENSION, ImageCache, UrlCandidateResolver, icon_needs_light_backdrop,
-    transcode_icon_to_webp_128, url_hash,
+    ImageCache, UrlCandidateResolver,
 };
-pub use metadata::{
-    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, ImageCacheRecord,
-    MetadataEntry, RemoteCache,
+pub use image_codec::{
+    ICON_MAX_DIMENSION, icon_needs_light_backdrop, transcode_icon_to_webp_128, url_hash,
 };
+pub use metadata::RemoteCache;
 pub use schema::REMOTE_CACHE_SCHEMA_VERSION;
+pub use types::{
+    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, ImageCacheRecord,
+    MetadataEntry,
+};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -72,9 +81,8 @@ mod tests {
     #[test]
     fn metadata_swr_304_stats_and_clear() {
         let tmp = TempDirGuard::new("meta_swr");
-        let cache =
-            RemoteCache::open_in_memory(tmp.path().join("images"), DEFAULT_MAX_CACHE_BYTES)
-                .unwrap();
+        let cache = RemoteCache::open_in_memory(tmp.path().join("images"), DEFAULT_MAX_CACHE_BYTES)
+            .unwrap();
 
         assert_eq!(cache.schema_version().unwrap(), REMOTE_CACHE_SCHEMA_VERSION);
         assert!(
@@ -159,8 +167,12 @@ mod tests {
         cache.put_metadata("k2", "test", &body, None, None).unwrap();
 
         let now = unix_timestamp_secs();
-        cache.set_metadata_timestamps("k1", now - 300, now - 300).unwrap();
-        cache.set_metadata_timestamps("k2", now - 100, now - 100).unwrap();
+        cache
+            .set_metadata_timestamps("k1", now - 300, now - 300)
+            .unwrap();
+        cache
+            .set_metadata_timestamps("k2", now - 100, now - 100)
+            .unwrap();
 
         // 写入第 3 条（总计 150 > 120），应自动淘汰最旧的 k1
         cache.put_metadata("k3", "test", &body, None, None).unwrap();
@@ -271,8 +283,9 @@ mod tests {
         let url_a = format!("{}/icon-a.png", server.uri());
         let url_b = format!("{}/icon-b.png", server.uri());
 
-        let remote_cache =
-            Arc::new(RemoteCache::open(db_path, images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap());
+        let remote_cache = Arc::new(
+            RemoteCache::open(db_path, images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap(),
+        );
         let image_cache = ImageCache::new(
             Arc::clone(&remote_cache),
             reqwest::Client::new(),
@@ -348,7 +361,8 @@ mod tests {
         // 6. 测试带预算的 LRU 淘汰同时删除磁盘文件
         let tiny_dir = tmp.path().join("tiny_images");
         let tiny_budget = cached_a2.size_bytes + 16;
-        let tiny_remote = Arc::new(RemoteCache::open_in_memory(tiny_dir.clone(), tiny_budget).unwrap());
+        let tiny_remote =
+            Arc::new(RemoteCache::open_in_memory(tiny_dir.clone(), tiny_budget).unwrap());
         let tiny_images = ImageCache::new(
             Arc::clone(&tiny_remote),
             reqwest::Client::new(),
