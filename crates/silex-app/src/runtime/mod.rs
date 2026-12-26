@@ -29,9 +29,15 @@ pub(crate) struct TokioRuntime {
 impl Global for TokioRuntime {}
 
 impl TokioRuntime {
-    /// 创建独立的多线程 Tokio 运行时实例。
+    /// 创建独立的多线程 Tokio 运行时实例（收敛工作线程与阻塞线程池上限，避免翻页拉起大量闲置线程）。
     pub(crate) fn new() -> std::io::Result<Self> {
+        let worker_threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 4))
+            .unwrap_or(4);
         let runtime = Builder::new_multi_thread()
+            .worker_threads(worker_threads)
+            .max_blocking_threads(8)
+            .thread_keep_alive(Duration::from_secs(5))
             .enable_all()
             .thread_name("silex-tokio")
             .build()?;
