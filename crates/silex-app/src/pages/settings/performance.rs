@@ -82,16 +82,17 @@ fn render_memory_card(
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let sys_mem = page.sys_memory;
+    let auto_rec = sys_mem.map(|m| m.recommend(None));
     let xmx_gb = if page.memory_auto {
-        sys_mem
-            .map(|m| m.recommended_max_mb() as f32 / 1024.0)
+        auto_rec
+            .map(|r| r.max_mb as f32 / 1024.0)
             .unwrap_or(page.memory_max_mb as f32 / 1024.0)
     } else {
         page.memory_max_mb as f32 / 1024.0
     };
     let xms_gb = if page.memory_auto {
-        sys_mem
-            .map(|m| m.recommended_min_mb() as f32 / 1024.0)
+        auto_rec
+            .map(|r| r.min_mb as f32 / 1024.0)
             .unwrap_or(page.memory_min_mb as f32 / 1024.0)
     } else {
         page.memory_min_mb as f32 / 1024.0
@@ -103,6 +104,19 @@ fn render_memory_card(
         xmx_gb.min(avail_gb.max(0.5))
     } else {
         xmx_gb
+    };
+    let auto_summary = if page.memory_auto {
+        sys_mem.zip(auto_rec).map(|(m, rec)| {
+            t!(
+                "settings.memory_auto_summary",
+                total = format!("{:.1}", m.total_mb as f32 / 1024.0),
+                avail = format!("{:.1}", m.available_mb as f32 / 1024.0),
+                rec = format!("{:.1}", rec.max_mb as f32 / 1024.0)
+            )
+            .to_string()
+        })
+    } else {
+        None
     };
 
     SectionCard::new()
@@ -160,7 +174,18 @@ fn render_memory_card(
                     mono.clone(),
                 )),
         )
-        .child(render_proto_memory_bar(sys_mem, alloc_gb, tokens, mono))
+        .child(
+            v_col(6.0)
+                .child(render_proto_memory_bar(sys_mem, alloc_gb, tokens, mono))
+                .when_some(auto_summary, |col, summary| {
+                    col.child(text_span(
+                        summary,
+                        11.5,
+                        FontWeight::NORMAL,
+                        tokens.text_muted,
+                    ))
+                }),
+        )
 }
 
 fn render_launch_options_card(

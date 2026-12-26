@@ -490,6 +490,7 @@ settings:
   memory_init_label: "Initial Memory (-Xms)"
   memory_used_installed: "Used / Installed Memory"
   memory_game_alloc: "Game Allocation"
+  memory_auto_summary: "Baseline: Total %{total} GiB · Available %{avail} GiB · Recommended %{rec} GiB (adjusted per instance at launch)"
   advanced_launch_title: "Advanced Launch Options"
   advanced_launch_desc: "To customize JVM args, window resolution, or manual Java per instance, override them in that instance's Settings tab (Plan A full isolation is always on)."
   about_view: "View"

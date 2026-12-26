@@ -490,6 +490,7 @@ settings:
   memory_init_label: "初始内存 (-Xms)"
   memory_used_installed: "已使用内存 / 已安装内存"
   memory_game_alloc: "游戏分配"
+  memory_auto_summary: "基准预览：总内存 %{total} GiB · 当前可用 %{avail} GiB · 推荐 %{rec} GiB（启动时按模组、光影与 Java 位数动态调整）"
   advanced_launch_title: "高级启动选项"
   advanced_launch_desc: "如需针对单个实例设置自定义 JVM 参数、窗口分辨率或手动 Java，可在对应实例的设置页中覆写（方案 A 恒定全隔离）。"
   about_view: "查看"

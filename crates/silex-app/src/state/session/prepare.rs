@@ -124,6 +124,7 @@ pub(super) fn prepare_and_spawn(
     }
     run_pre_launch_command(&launch_cfg.pre_launch_command, &record.instance_dir);
 
+    let java_arch = java.arch;
     let mut options = LaunchOptions::for_instance(
         layout,
         record,
@@ -137,13 +138,30 @@ pub(super) fn prepare_and_spawn(
     // 将全局启动设置（内存、窗口、自定义信息、高级参数）合并到未覆写的实例字段中。
     if launch_cfg.memory_auto {
         if let Some(sys_mem) = silex_core::platform::memory::probe_system_memory() {
+            let profile = silex_core::platform::memory::InstanceMemoryProfile::from_instance_dir(
+                &record.instance_dir,
+                Some(java_arch),
+            );
+            let rec = sys_mem.recommend_for(&profile);
+            tracing::info!(
+                instance = %record.manifest.id,
+                mod_count = profile.mod_count,
+                has_shaders = profile.has_shaders,
+                java_arch = %java_arch,
+                total_mb = sys_mem.total_mb,
+                available_mb = sys_mem.available_mb,
+                reserved_headroom_mb = rec.reserved_headroom_mb,
+                recommended_max_mb = rec.max_mb,
+                recommended_min_mb = rec.min_mb,
+                clamped_by_32bit = rec.clamped_by_32bit,
+                constrained_by_available = rec.constrained_by_available,
+                "auto memory allocation computed"
+            );
             if record.manifest.overrides.max_memory_mb.is_none() {
-                options.instance.max_memory_mb = sys_mem.recommended_max_mb();
+                options.instance.max_memory_mb = rec.max_mb;
             }
             if record.manifest.overrides.min_memory_mb.is_none() {
-                options.instance.min_memory_mb = sys_mem
-                    .recommended_min_mb()
-                    .min(options.instance.max_memory_mb);
+                options.instance.min_memory_mb = rec.min_mb.min(options.instance.max_memory_mb);
             }
         }
     } else {
