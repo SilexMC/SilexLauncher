@@ -37,19 +37,21 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
         (app.config.clone(), app.community.clone())
     };
     let cancel = CancellationToken::new();
-    let query = modrinth.update(cx, |s, cx| {
+    let (query, seq) = modrinth.update(cx, |s, cx| {
         if let Some(prev) = s.search_cancel.take() {
             prev.cancel();
         }
         if reset_offset {
             s.offset = 0;
         }
+        s.search_seq = s.search_seq.wrapping_add(1);
+        let seq = s.search_seq;
         s.loaded_project_type = Some(s.project_type);
         s.search_cancel = Some(cancel.clone());
         s.searching = true;
         s.last_error = None;
         cx.notify();
-        s.build_search_query()
+        (s.build_search_query(), seq)
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -63,6 +65,9 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
+                if s.search_seq != seq {
+                    return;
+                }
                 s.searching = false;
                 s.search_cancel = None;
                 match outcome {
@@ -88,7 +93,14 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         let app = cx.global::<AppState>();
         (app.config.clone(), app.community.clone())
     };
-    let preferred_mc = modrinth.update(cx, |s, cx| {
+    let cancel = CancellationToken::new();
+    let (preferred_mc, seq) = modrinth.update(cx, |s, cx| {
+        if let Some(prev) = s.detail_cancel.take() {
+            prev.cancel();
+        }
+        s.detail_seq = s.detail_seq.wrapping_add(1);
+        let seq = s.detail_seq;
+        s.detail_cancel = Some(cancel.clone());
         s.detail_loading = true;
         s.selected_project = None;
         s.selected_versions.clear();
@@ -97,21 +109,15 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         s.planned_version_id = None;
         s.last_error = None;
         cx.notify();
-        s.game_version.clone()
+        (s.game_version.clone(), seq)
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let api = ModrinthClient::new(client);
-        let detail = api
-            .get_project(&project_id, CancellationToken::new())
-            .await?;
+        let detail = api.get_project(&project_id, cancel.clone()).await?;
         let versions = api
-            .list_project_versions(
-                &project_id,
-                &ListVersionsQuery::default(),
-                CancellationToken::new(),
-            )
+            .list_project_versions(&project_id, &ListVersionsQuery::default(), cancel)
             .await?;
         Ok::<_, silex_content::ContentError>((detail, versions))
     }) else {
@@ -122,7 +128,11 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
+                if s.detail_seq != seq {
+                    return;
+                }
                 s.detail_loading = false;
+                s.detail_cancel = None;
                 match outcome {
                     Ok(Ok((detail, versions))) => {
                         let groups = group_versions_by_mc(&versions);
@@ -138,6 +148,7 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                         s.selected_project = Some(detail);
                         s.selected_versions = versions;
                     }
+                    Ok(Err(err)) if err.is_cancelled() => {}
                     Ok(Err(err)) => s.last_error = Some(err.to_string()),
                     Err(err) => s.last_error = Some(err.to_string()),
                 }

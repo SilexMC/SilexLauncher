@@ -84,11 +84,23 @@ pub(crate) struct CommunityStoreState {
     pub(crate) last_error: Option<String>,
     /// 进行中的搜索请求取消令牌。
     pub(crate) search_cancel: Option<CancellationToken>,
+    /// 单调递增的搜索请求代次（防止旧请求回写覆盖新分类结果）。
+    pub(crate) search_seq: u64,
+    /// 进行中的项目详情请求取消令牌。
+    pub(crate) detail_cancel: Option<CancellationToken>,
+    /// 单调递增的项目详情请求代次（防止切页后旧详情弹窗回写）。
+    pub(crate) detail_seq: u64,
 }
 
 impl CommunityStoreState {
     /// 构造默认 Modrinth 状态实体。
+    #[allow(dead_code)]
     pub(crate) fn new() -> Self {
+        Self::with_limit(20)
+    }
+
+    /// 构造指定单页条数（自动钳制在 `1..=100`）的 Modrinth 状态实体。
+    pub(crate) fn with_limit(limit: u32) -> Self {
         Self {
             project_type: ProjectType::Mod,
             loaded_project_type: None,
@@ -98,7 +110,7 @@ impl CommunityStoreState {
             category: None,
             sort: SearchSort::Relevance,
             offset: 0,
-            limit: 20,
+            limit: limit.clamp(1, 100),
             total_hits: 0,
             hits: Vec::new(),
             searching: false,
@@ -114,6 +126,9 @@ impl CommunityStoreState {
             installing: false,
             last_error: None,
             search_cancel: None,
+            search_seq: 0,
+            detail_cancel: None,
+            detail_seq: 0,
         }
     }
 
@@ -163,16 +178,28 @@ impl CommunityStoreState {
         }
     }
 
-    /// 切换项目类型并清空详情态、加载器/分类筛选与分页。
+    /// 切换项目类型并立即清空旧结果、取消在途请求、重置详情态与筛选。
     pub(crate) fn set_project_type(&mut self, project_type: ProjectType, cx: &mut Context<Self>) {
         if self.project_type != project_type {
+            if let Some(prev) = self.search_cancel.take() {
+                prev.cancel();
+            }
+            if let Some(prev) = self.detail_cancel.take() {
+                prev.cancel();
+            }
+            self.search_seq = self.search_seq.wrapping_add(1);
+            self.detail_seq = self.detail_seq.wrapping_add(1);
             self.project_type = project_type;
             self.offset = 0;
+            self.total_hits = 0;
+            self.hits.clear();
+            self.searching = false;
             self.loader = None;
             self.category = None;
             self.selected_project = None;
             self.selected_versions.clear();
             self.expanded_version_groups.clear();
+            self.detail_loading = false;
             self.dependency_plan = None;
             self.planned_version_id = None;
             self.last_error = None;
@@ -288,8 +315,12 @@ impl CommunityStoreState {
         }
     }
 
-    /// 关闭项目详情返回列表视图。
+    /// 关闭项目详情返回列表视图（同时取消在途详情拉取）。
     pub(crate) fn close_detail(&mut self, cx: &mut Context<Self>) {
+        if let Some(prev) = self.detail_cancel.take() {
+            prev.cancel();
+        }
+        self.detail_seq = self.detail_seq.wrapping_add(1);
         if self.selected_project.is_some()
             || !self.selected_versions.is_empty()
             || self.detail_loading

@@ -122,7 +122,7 @@ impl AppState {
         let versions = cx.new(|_| InstanceStoreState::new());
         let downloads = cx.new(|_| DownloadStoreState::new());
         let resources = cx.new(|_| ResourcesStoreState::new());
-        let modrinth = cx.new(|_| CommunityStoreState::new());
+        let modrinth = cx.new(|_| CommunityStoreState::with_limit(config.community_page_size));
         let worlds = cx.new(|_| WorldsStoreState::new());
         let logs = cx.new(|_| LogStore::new());
 
@@ -199,7 +199,7 @@ impl AppState {
         cx.global_mut::<Self>().log_window = handle;
     }
 
-    /// 推入一条 Toast 通知。
+    /// 推入一条 Toast 通知（到时自动消失，也可点击提前关闭）。
     pub(crate) fn push_toast(cx: &mut App, kind: ToastKind, message: impl Into<String>) -> u64 {
         let state = cx.global_mut::<Self>();
         let id = state.next_toast_id;
@@ -210,6 +210,19 @@ impl AppState {
             message: message.into(),
         });
         cx.refresh_windows();
+
+        let ttl = match kind {
+            ToastKind::Error => std::time::Duration::from_secs(5),
+            ToastKind::Info | ToastKind::Success | ToastKind::Warning => {
+                std::time::Duration::from_millis(3500)
+            }
+        };
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(ttl).await;
+            cx.update(|cx| Self::dismiss_toast(cx, id));
+        })
+        .detach();
+
         id
     }
 

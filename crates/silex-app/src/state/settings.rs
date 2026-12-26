@@ -15,6 +15,23 @@ use crate::state::{AppState, ToastKind};
 pub(crate) const MIN_CONCURRENCY: usize = 1;
 /// 最大允许并发下载数。
 pub(crate) const MAX_CONCURRENCY: usize = 128;
+/// 社区资源单页展示条数可选预设（Modrinth API 上限 100）。
+pub(crate) const COMMUNITY_PAGE_SIZE_OPTIONS: &[u32] = &[10, 20, 30, 50, 100];
+/// 社区资源单页最小展示条数。
+pub(crate) const MIN_COMMUNITY_PAGE_SIZE: u32 = 1;
+/// 社区资源单页最大展示条数。
+pub(crate) const MAX_COMMUNITY_PAGE_SIZE: u32 = 100;
+
+/// 将社区资源单页展示条数钳制在 Modrinth API 合法区间 `[1, 100]`。
+pub(crate) const fn clamp_community_page_size(value: u32) -> u32 {
+    if value < MIN_COMMUNITY_PAGE_SIZE {
+        MIN_COMMUNITY_PAGE_SIZE
+    } else if value > MAX_COMMUNITY_PAGE_SIZE {
+        MAX_COMMUNITY_PAGE_SIZE
+    } else {
+        value
+    }
+}
 
 /// 将用户调整的并发数钳制在合法区间 `[1, 128]`。
 pub(crate) const fn clamp_concurrency(value: usize) -> usize {
@@ -96,6 +113,27 @@ pub(crate) fn set_mirror_policy(cx: &mut App, policy: MirrorPolicy) {
         |cfg| cfg.mirror = policy,
         Some(t!("settings.saved_toast").to_string()),
     );
+}
+
+/// 更新社区资源单页展示条数，持久化到配置并立即同步刷新社区检索结果。
+pub(crate) fn set_community_page_size(cx: &mut App, page_size: u32, show_toast: bool) {
+    let clamped = clamp_community_page_size(page_size);
+    let toast = show_toast.then(|| t!("settings.saved_toast").to_string());
+    update_and_persist_config(cx, |cfg| cfg.community_page_size = clamped, toast);
+
+    let community = cx.global::<AppState>().community.clone();
+    let should_reload = community.update(cx, |state, cx| {
+        if state.limit == clamped {
+            return false;
+        }
+        state.limit = clamped;
+        state.offset = 0;
+        cx.notify();
+        state.loaded_project_type.is_some()
+    });
+    if should_reload {
+        crate::state::downloads::community::actions::search_projects(cx, true);
+    }
 }
 
 /// 更新最大并发下载数并持久化。
