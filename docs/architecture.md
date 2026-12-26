@@ -56,14 +56,14 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/assets.rs` | 自定义 `SilexAssets` 资源源：内嵌原创燧石晶体 Logo SVG，并委托 `gpui_kit::assets::AllAssets` 提供全量 Lucide 图标 |
 | `src/config.rs` | 官方默认公开 Azure `client_id` 定义及 `SILEX_MS_CLIENT_ID` 覆写读取 |
 | `src/i18n.rs` | 系统 Locale 探测与运行时双语热切换（联动 `rust-i18n`） |
-| `src/runtime.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + `AbortOnDrop` 自动 `abort`） |
+| `src/runtime/{mod,throttle}.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + `AbortOnDrop` 自动 `abort`）与 60 ms 高频事件节流合流通道 |
 | `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色、阴影投影、平台字体与 `gpui-kit` 主题桥接 |
-| `src/state/{mod,app,launch,logs,settings,throttle}.rs` + `{accounts,downloads,versions}/` | 纯状态 Entity/Global、与 `silex-core` 交互的统一异步动作编排、5,000 行环形脱敏日志缓冲区与 60 ms 节流合流通道 |
-| `src/components/{mod,card,modal,pixel_art,progress,sidebar_nav,status,top_nav}.rs` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、胶囊子标签、三段内存条与统一模态框，严禁依赖 `silex-core` 或 `crate::state`） |
+| `src/state/{mod,app,settings}.rs` + `{accounts,instances,downloads,session}/` | 按 4 大业务域收拢的纯状态层：`accounts`（身份认证）、`instances`（实例 CRUD + `resources/` + `worlds.rs`）、`downloads`（原版清单 + `loader/` + `community/` + 任务队列）、`session`（启动管线 + 5,000 行脱敏日志） |
+| `src/components/{mod,card,modal,motion,pixel_art,progress,sidebar_nav,status}.rs` + `top_nav/` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、胶囊子标签、三段内存条与统一模态框，严禁依赖 `silex-core` 或 `crate::state`） |
 | `src/ui/{mod,shell,header,overlays}.rs` | 应用主壳层、56px 视觉居中一体化胶囊顶栏、4 项顶层路由、全局 Toast 栈与下载活动指示器 |
-| `src/pages/{home,accounts,versions,downloads,settings,logs}/` | 按领域拆分的业务页面与独立实时脱敏日志窗口，仅消费 `state/`、`components/`、`theme/` 与 `t!()` |
+| `src/pages/{home,accounts,instances,downloads,settings,logs}/` | 按领域拆分的业务页面与独立实时脱敏日志窗口，仅消费 `state/`、`components/`、`theme/` 与 `t!()` |
 | `locales/` | 编译期嵌入的 `zh-CN.yml` 与 `en-US.yml` 双语资源（`_version: 1`，键集一致性由单测强校验） |
-| `tests/unit/mod.rs` | `silex-app` 外置单元测试套件（主题色板、节流通道、环形脱敏日志、双语键一致性与设置校验） |
+| `tests/unit/{mod,i18n,app_helpers,state_v02,modrinth_ui,versions_tabs,export_and_settings}.rs` | `silex-app` 外置单元测试套件（主题色板、节流通道、环形脱敏日志、双语键一致性、社区筛选与设置校验） |
 
 ### `crates/silex-cli`
 

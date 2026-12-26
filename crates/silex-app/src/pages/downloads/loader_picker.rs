@@ -15,10 +15,10 @@ use crate::components::{StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_drawer::render_drawer_body;
 use crate::state::AppState;
+use crate::state::downloads::loader::actions as loader_actions;
 use crate::state::downloads::loader::{
     LoaderCompatNote, LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
-use crate::state::downloads::loader_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;

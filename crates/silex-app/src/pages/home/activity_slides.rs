@@ -7,8 +7,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::components::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
-use crate::state::launch::cancel_or_kill_launch;
-use crate::state::{DownloadTaskStage, LaunchPhase};
+use crate::state::downloads::DownloadTaskStage;
+use crate::state::instances::LaunchPhase;
+use crate::state::session::cancel_or_kill_launch;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 单张灵动状态岛卡片的数据快照。

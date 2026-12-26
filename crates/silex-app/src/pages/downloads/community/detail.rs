@@ -16,7 +16,7 @@ use silex_content::modrinth::{DependencyPlan, InstallTarget, ProjectDetail, Proj
 use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{detail_versions, project_type_icon, target_picker};
-use crate::state::modrinth::{
+use crate::state::downloads::community::{
     build_install_target, format_compact_count, group_versions_by_mc, install as modrinth_install,
 };
 use crate::state::{AppState, ToastKind};
@@ -31,7 +31,7 @@ pub(super) fn render_detail_view(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let (detail, versions, expanded, loading, plan, planning_deps, installing, last_error) = {
-        let mr = cx.global::<AppState>().modrinth.read(cx);
+        let mr = cx.global::<AppState>().community.read(cx);
         (
             mr.selected_project.clone(),
             mr.selected_versions.clone(),
@@ -49,7 +49,7 @@ pub(super) fn render_detail_view(
             .icon(IconName::ArrowLeft)
             .label(t!("downloads.community_back_to_list").to_string())
             .on_click(|_, _, cx| {
-                let mr = cx.global::<AppState>().modrinth.clone();
+                let mr = cx.global::<AppState>().community.clone();
                 mr.update(cx, |s, cx| s.close_detail(cx));
             }),
     );
@@ -265,7 +265,7 @@ fn render_dependency_banner(
                     Button::new("mr-dep-close-btn")
                         .icon(IconName::X)
                         .on_click(|_, _, cx| {
-                            let mr = cx.global::<AppState>().modrinth.clone();
+                            let mr = cx.global::<AppState>().community.clone();
                             mr.update(cx, |s, cx| s.clear_dependency_plan(cx));
                         }),
                 ),
@@ -331,8 +331,8 @@ pub(super) fn resolve_install_target(
 ) -> Option<InstallTarget> {
     let (inst_id, world_folder) = {
         let app = cx.global::<AppState>();
-        let mr = app.modrinth.read(cx);
-        let ver = app.versions.read(cx);
+        let mr = app.community.read(cx);
+        let ver = app.instances.read(cx);
         let id = mr
             .target_instance_id
             .clone()

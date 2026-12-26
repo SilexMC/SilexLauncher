@@ -17,8 +17,8 @@ use crate::components::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Ton
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_picker::render_loader_card;
 use crate::state::AppState;
+use crate::state::downloads::loader::actions as loader_actions;
 use crate::state::downloads::loader::{CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name};
-use crate::state::downloads::loader_actions;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染选中原版版本后的安装配置面板（实例名卡 + 四大 Loader 折叠选择器 + 底部悬浮下载胶囊）。

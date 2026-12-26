@@ -11,7 +11,7 @@ use silex_core::net::{
 use crate::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::loader::LoaderInstallSelection;
-use crate::state::downloads::loader_actions;
+use crate::state::downloads::loader::actions as loader_actions;
 
 /// 格式化下载速率（字节/秒）为人类可读文本。
 pub(crate) fn format_speed(bytes_per_sec: u64) -> String {

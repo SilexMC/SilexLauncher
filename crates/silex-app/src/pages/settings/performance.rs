@@ -336,7 +336,7 @@ fn render_advanced_launch_card(
                             Button::new("set-perf-open-versions")
                                 .primary()
                                 .label(t!("settings.performance_open_versions").to_string())
-                                .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Versions)),
+                                .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Instances)),
                         ),
                     ),
             )

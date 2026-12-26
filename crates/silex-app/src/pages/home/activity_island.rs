@@ -19,8 +19,10 @@ use crate::pages::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
 };
-use crate::state::launch::focus_log_window_or_toast;
-use crate::state::{AppState, DownloadCategory, DownloadTaskStatus, LaunchPhase, NavRoute};
+use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
+use crate::state::instances::LaunchPhase;
+use crate::state::session::focus_log_window_or_toast;
+use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右下角灵动状态岛。
@@ -78,7 +80,7 @@ pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl 
 
 fn collect_activity_slides(cx: &App) -> Vec<ActivitySlide> {
     let app = cx.global::<AppState>();
-    let versions = app.versions.read(cx);
+    let versions = app.instances.read(cx);
     let downloads = app.downloads.read(cx);
     let logs = app.logs.read(cx);
 
@@ -128,9 +130,9 @@ fn dispatch_slide_click(target: &SlideAction, cx: &mut App) {
             AppState::set_route(cx, NavRoute::Downloads);
         }
         SlideAction::InstanceMemory(Some(id)) => {
-            let ver = cx.global::<AppState>().versions.clone();
+            let ver = cx.global::<AppState>().instances.clone();
             ver.update(cx, |s, cx| s.open_detail(id.clone(), cx));
-            AppState::set_route(cx, NavRoute::Versions);
+            AppState::set_route(cx, NavRoute::Instances);
         }
         SlideAction::InstanceMemory(None) => {
             AppState::set_route(cx, NavRoute::Settings);

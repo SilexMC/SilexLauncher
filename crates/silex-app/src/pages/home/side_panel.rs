@@ -7,7 +7,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::components::{PixelBlock, PixelBlockKind};
-use crate::state::{AppState, NavRoute, loader_badge_label};
+use crate::state::instances::loader_badge_label;
+use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 struct SideInstanceRow {
@@ -20,7 +21,7 @@ struct SideInstanceRow {
 /// 渲染右侧上部最近实例快捷切卡面板。
 pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = cx.global::<AppState>().versions.read(cx);
+    let versions = cx.global::<AppState>().instances.read(cx);
     let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
     let instances: Vec<SideInstanceRow> = versions
         .instances
@@ -75,7 +76,7 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
                                 .text_color(tokens.text_strong)
                         })
                         .on_click(|_, _, cx| {
-                            AppState::set_route(cx, NavRoute::Versions);
+                            AppState::set_route(cx, NavRoute::Instances);
                         })
                         .child(t!("home.all_instances").to_string()),
                 ),
@@ -160,7 +161,7 @@ fn render_instance_row(
             })
         })
         .on_click(move |_, _, cx| {
-            let versions = cx.global::<AppState>().versions.clone();
+            let versions = cx.global::<AppState>().instances.clone();
             versions.update(cx, |state, cx| {
                 state.select_instance(select_id.clone(), cx);
             });

@@ -16,8 +16,8 @@ use std::time::Duration;
 use crate::components::{MemorySegments, Tone};
 use crate::config::{DEFAULT_MICROSOFT_CLIENT_ID, resolve_microsoft_client_id};
 use crate::i18n::AppLocale;
+use crate::runtime::throttle::throttled_channel;
 use crate::runtime::{AbortOnDrop, TokioRuntime};
-use crate::state::throttled_channel;
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens};
 
 #[test]

@@ -1,9 +1,8 @@
 //! 下载中心清单、Loader 选型缓存、任务队列与节流进度聚合状态实体。
 
 pub(crate) mod actions;
+pub(crate) mod community;
 pub(crate) mod loader;
-pub(crate) mod loader_actions;
-pub(crate) mod loader_exec;
 pub(crate) mod task;
 
 use std::collections::HashMap;
@@ -13,10 +12,7 @@ use silex_core::instance::LoaderKind;
 use silex_core::minecraft::{VersionEntry, VersionManifest, VersionType};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use loader::{
-    CONFIGURABLE_LOADERS, InstallTaskEvent, LoaderCompatNote, LoaderInstallSelection,
-    LoaderListSlot, loader_display_name,
-};
+pub(crate) use loader::{InstallTaskEvent, LoaderInstallSelection, LoaderListSlot};
 pub(crate) use task::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 
 /// 下载中心左侧窄栏分类。

@@ -11,7 +11,7 @@ use silex_core::config::MirrorPolicy;
 use crate::i18n::AppLocale;
 use crate::pages::settings::{SettingsPage, SettingsSection};
 use crate::state::AppState;
-use crate::state::resources::maintenance as res_maintenance;
+use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
 use crate::theme::{AccentId, SilexTheme, WindowBackdropMode};
 
@@ -337,7 +337,7 @@ impl SettingsPage {
             (
                 app.config.mirror.clone(),
                 app.locale,
-                app.versions.clone(),
+                app.instances.clone(),
                 app.resources.clone(),
             )
         };

@@ -11,11 +11,12 @@ use rust_i18n::t;
 
 use crate::components::{EmptyState, InlineHint, ProgressBar, ProgressTone, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
+use crate::state::AppState;
+use crate::state::downloads::loader::actions as loader_actions;
 use crate::state::downloads::{
-    DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, actions as download_actions,
-    loader_actions,
+    DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
+    actions as download_actions,
 };
-use crate::state::{AppState, DownloadCategory};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染下载任务队列面板。

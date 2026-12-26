@@ -16,8 +16,8 @@ use crate::components::{InlineHint, Tone};
 use crate::pages::accounts::switch_view::{
     render_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
-use crate::state::accounts::actions as account_actions;
-use crate::state::{AccountMenuView, AddAccountTab, AppState, ToastKind};
+use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
+use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 将标准 36 位 UUID 缩短为 `8f3a...aa22` 紧凑展示形式。

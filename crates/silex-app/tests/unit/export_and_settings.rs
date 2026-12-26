@@ -4,7 +4,7 @@ use std::path::Path;
 
 use silex_core::instance::LoaderKind;
 
-use crate::state::{
+use crate::state::instances::helpers::{
     build_export_filename, infer_dir_display_name, resolve_instance_icon_path,
     validate_custom_icon_path, validate_duplicate_name, validate_external_import_form,
     validate_rename_name,

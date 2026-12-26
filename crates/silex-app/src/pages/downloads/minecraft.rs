@@ -47,7 +47,7 @@ pub(crate) fn render_minecraft_view(
     let tokens = SilexTheme::tokens(cx);
     let installed_ids: HashSet<String> = cx
         .global::<AppState>()
-        .versions
+        .instances
         .read(cx)
         .instances
         .iter()

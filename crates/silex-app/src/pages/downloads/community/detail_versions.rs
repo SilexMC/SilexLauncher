@@ -18,7 +18,7 @@ use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
 use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::downloads::community::detail::{card_shell, resolve_install_target};
 use crate::state::AppState;
-use crate::state::modrinth::{
+use crate::state::downloads::community::{
     VersionMcGroup, actions as modrinth_actions, format_file_size, install as modrinth_install,
     required_dependency_count,
 };
@@ -77,7 +77,7 @@ pub(super) fn render_version_groups(
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
                 .on_click(move |_, _, cx| {
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| s.toggle_version_group(&group_key, cx));
                 })
                 .child(

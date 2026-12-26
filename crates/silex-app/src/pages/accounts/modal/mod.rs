@@ -16,8 +16,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::components::{InlineHint, ModalDialog, SubTabBar, SubTabItem, Tone};
-use crate::state::accounts::{actions as account_actions, login_flows};
-use crate::state::{AddAccountTab, AppState};
+use crate::state::AppState;
+use crate::state::accounts::{AddAccountTab, actions as account_actions, login_flows};
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 持有原生输入状态的添加账号模态弹窗实体。

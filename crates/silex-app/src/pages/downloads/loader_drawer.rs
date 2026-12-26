@@ -20,7 +20,7 @@ use crate::components::motion::cascade_row_entrance;
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
 use crate::state::downloads::loader::LoaderListSlot;
-use crate::state::downloads::loader_actions;
+use crate::state::downloads::loader::actions as loader_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 const MAX_VISIBLE_LOADER_VERSIONS: usize = 60;

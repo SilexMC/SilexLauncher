@@ -7,10 +7,8 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
-use crate::state::{
-    DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, LogFilter, LogRingBuffer,
-    MAX_LOG_LINES,
-};
+use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
+use crate::state::session::logs::{LogFilter, LogRingBuffer, MAX_LOG_LINES};
 
 #[test]
 fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
@@ -145,7 +143,7 @@ fn localize_auth_error_maps_xsts_and_keyring_variants() {
 fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(), String> {
     use silex_core::config::InstanceIsolationOverride;
 
-    use crate::state::versions::actions::parse_instance_config_form;
+    use crate::state::instances::actions::parse_instance_config_form;
 
     let cfg = parse_instance_config_form(
         InstanceIsolationOverride::ForceIsolated,

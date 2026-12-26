@@ -81,7 +81,7 @@ impl LogWindow {
 
         let (logs, versions) = {
             let app = cx.global::<AppState>();
-            (app.logs.clone(), app.versions.clone())
+            (app.logs.clone(), app.instances.clone())
         };
         let log_sub = cx.observe(&logs, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());

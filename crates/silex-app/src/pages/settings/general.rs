@@ -16,8 +16,8 @@ use rust_i18n::t;
 use crate::components::{InlineHint, StatusBadge, Tone};
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
-use crate::state::launch::focus_log_window_or_toast;
-use crate::state::versions::actions as version_actions;
+use crate::state::instances::actions as version_actions;
+use crate::state::session::focus_log_window_or_toast;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含方案 A 全隔离目录、全局资源库统计/GC 与启动器日志。

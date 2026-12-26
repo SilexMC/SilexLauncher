@@ -13,8 +13,8 @@ use silex_content::modrinth::ProjectType;
 use crate::components::{InlineHint, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
-use crate::state::versions::loader_badge_label;
-use crate::state::worlds::actions as worlds_actions;
+use crate::state::instances::loader_badge_label;
+use crate::state::instances::worlds as worlds_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染目标安装选择器卡片。
@@ -30,8 +30,8 @@ pub(super) fn render_target_picker(
 
     let (instances, selected_instance_id, selected_world, worlds, worlds_loading) = {
         let app = cx.global::<AppState>();
-        let mr = app.modrinth.read(cx);
-        let ver = app.versions.read(cx);
+        let mr = app.community.read(cx);
+        let ver = app.instances.read(cx);
         let ws = app.worlds.read(cx);
         let active_id = mr
             .target_instance_id
@@ -112,7 +112,7 @@ pub(super) fn render_target_picker(
                         active,
                         tokens,
                         move |_, _, cx| {
-                            let mr = cx.global::<AppState>().modrinth.clone();
+                            let mr = cx.global::<AppState>().community.clone();
                             mr.update(cx, |s, cx| s.set_target_instance(Some(id.clone()), cx));
                             if is_datapack {
                                 worlds_actions::refresh_instance_worlds(cx, id.clone());
@@ -234,7 +234,7 @@ fn render_world_row(
                                 active,
                                 tokens,
                                 move |_, _, cx| {
-                                    let mr = cx.global::<AppState>().modrinth.clone();
+                                    let mr = cx.global::<AppState>().community.clone();
                                     mr.update(cx, |s, cx| {
                                         s.set_target_world(Some(folder.clone()), cx);
                                     });

@@ -9,8 +9,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::AddAccountModal;
-use crate::state::accounts::{actions as account_actions, login_flows};
-use crate::state::{AppState, DeviceCodeState, ToastKind};
+use crate::state::accounts::{DeviceCodeState, actions as account_actions, login_flows};
+use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 impl AddAccountModal {

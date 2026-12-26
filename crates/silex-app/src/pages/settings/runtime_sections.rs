@@ -114,7 +114,7 @@ pub(crate) fn render_java_section(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let javas = cx.global::<AppState>().versions.read(cx).javas.clone();
+    let javas = cx.global::<AppState>().instances.read(cx).javas.clone();
 
     v_col(14.0)
         .child(section_heading(t!("settings.cat_java").to_string(), tokens))
@@ -160,7 +160,7 @@ fn render_java_header_actions() -> impl IntoElement {
             Button::new("set-java-rescan")
                 .label(t!("settings.java_rescan").to_string())
                 .on_click(|_, _, cx| {
-                    let versions = cx.global::<AppState>().versions.clone();
+                    let versions = cx.global::<AppState>().instances.clone();
                     versions.update(cx, |s, cx| s.refresh_javas(cx));
                     AppState::push_toast(
                         cx,

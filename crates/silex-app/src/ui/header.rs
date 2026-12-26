@@ -14,7 +14,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::components::{PillNavItem, PixelAvatar, TopNavTrack};
-use crate::state::{AppState, LaunchPhase, NavRoute};
+use crate::state::instances::LaunchPhase;
+use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 fn drag_spacer() -> gpui_kit::Div {
@@ -32,7 +33,7 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
     let active_route = app_state.route;
     let log_open = app_state.log_window.is_some();
     let game_running = matches!(
-        app_state.versions.read(cx).launch_phase,
+        app_state.instances.read(cx).launch_phase,
         LaunchPhase::Running
     );
     let account_state = app_state.accounts.read(cx);
@@ -82,7 +83,7 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         .gap(px(8.0))
         .cursor_pointer()
         .on_click(|_, _, cx| {
-            let versions = cx.global::<AppState>().versions.clone();
+            let versions = cx.global::<AppState>().instances.clone();
             versions.update(cx, |state, cx| state.close_detail(cx));
             AppState::set_route(cx, NavRoute::Home);
         })
@@ -116,7 +117,7 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
         ("nav-home", NavRoute::Home, t!("nav.home").to_string()),
         (
             "nav-versions",
-            NavRoute::Versions,
+            NavRoute::Instances,
             t!("nav.versions").to_string(),
         ),
         (
@@ -137,8 +138,8 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
             PillNavItem::new(id, label)
                 .active(active_route == route)
                 .on_click(move |_, _, cx| {
-                    if route != NavRoute::Versions {
-                        let versions = cx.global::<AppState>().versions.clone();
+                    if route != NavRoute::Instances {
+                        let versions = cx.global::<AppState>().instances.clone();
                         versions.update(cx, |state, cx| state.close_detail(cx));
                     }
                     AppState::set_route(cx, route);

@@ -14,7 +14,7 @@ use silex_content::modrinth::{ProjectType, SearchSort};
 
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
-use crate::state::modrinth::{
+use crate::state::downloads::community::{
     actions as modrinth_actions, available_mc_versions, category_options_for, loader_options_for,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
@@ -36,7 +36,7 @@ pub(super) fn render_filters(
 ) -> impl IntoElement {
     let (sort, active_mc, active_loader, active_category, searching, has_filters, mc_versions) = {
         let app = cx.global::<AppState>();
-        let mr = app.modrinth.read(cx);
+        let mr = app.community.read(cx);
         let manifest = app.downloads.read(cx).manifest.clone();
         (
             mr.sort,
@@ -77,7 +77,7 @@ pub(super) fn render_filters(
                     .icon(IconName::X)
                     .label(t!("downloads.community_clear_filters").to_string())
                     .on_click(|_, _, cx| {
-                        let mr = cx.global::<AppState>().modrinth.clone();
+                        let mr = cx.global::<AppState>().community.clone();
                         mr.update(cx, |s, cx| s.clear_filters(cx));
                         modrinth_actions::search_projects(cx, true);
                     }),
@@ -174,7 +174,7 @@ fn render_sort_group(active: SearchSort, tokens: ThemeTokens) -> impl IntoElemen
                 active == val,
                 tokens,
                 move |_, _, cx| {
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| s.set_sort(val, cx));
                     modrinth_actions::search_projects(cx, true);
                 },
@@ -204,7 +204,7 @@ fn render_mc_group(
             active_owned.is_none(),
             tokens,
             |_, _, cx| {
-                let mr = cx.global::<AppState>().modrinth.clone();
+                let mr = cx.global::<AppState>().community.clone();
                 mr.update(cx, |s, cx| s.set_game_version(None, cx));
                 modrinth_actions::search_projects(cx, true);
             },
@@ -218,7 +218,7 @@ fn render_mc_group(
                 is_active,
                 tokens,
                 move |_, _, cx| {
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| {
                         s.set_game_version(Some(ver_for_click.clone()), cx)
                     });
@@ -229,7 +229,7 @@ fn render_mc_group(
 }
 
 fn render_loader_group(
-    options: &'static [crate::state::modrinth::FilterOption],
+    options: &'static [crate::state::downloads::community::FilterOption],
     active: Option<&str>,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -250,7 +250,7 @@ fn render_loader_group(
             active_owned.is_none(),
             tokens,
             |_, _, cx| {
-                let mr = cx.global::<AppState>().modrinth.clone();
+                let mr = cx.global::<AppState>().community.clone();
                 mr.update(cx, |s, cx| s.set_loader(None, cx));
                 modrinth_actions::search_projects(cx, true);
             },
@@ -264,7 +264,7 @@ fn render_loader_group(
                 is_active,
                 tokens,
                 move |_, _, cx| {
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| s.set_loader(Some(val.to_owned()), cx));
                     modrinth_actions::search_projects(cx, true);
                 },
@@ -273,7 +273,7 @@ fn render_loader_group(
 }
 
 fn render_category_group(
-    options: &'static [crate::state::modrinth::FilterOption],
+    options: &'static [crate::state::downloads::community::FilterOption],
     active: Option<&str>,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -294,7 +294,7 @@ fn render_category_group(
             active_owned.is_none(),
             tokens,
             |_, _, cx| {
-                let mr = cx.global::<AppState>().modrinth.clone();
+                let mr = cx.global::<AppState>().community.clone();
                 mr.update(cx, |s, cx| s.set_category(None, cx));
                 modrinth_actions::search_projects(cx, true);
             },
@@ -308,7 +308,7 @@ fn render_category_group(
                 is_active,
                 tokens,
                 move |_, _, cx| {
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| s.set_category(Some(val.to_owned()), cx));
                     modrinth_actions::search_projects(cx, true);
                 },

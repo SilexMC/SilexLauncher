@@ -10,11 +10,11 @@ use tokio::sync::Mutex;
 use crate::i18n::{self, AppLocale};
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
-use crate::state::logs::LogStore;
-use crate::state::modrinth::ModrinthStoreState;
-use crate::state::resources::ResourcesStoreState;
-use crate::state::versions::VersionStoreState;
-use crate::state::worlds::WorldsStoreState;
+use crate::state::downloads::community::CommunityStoreState;
+use crate::state::instances::InstanceStoreState;
+use crate::state::instances::resources::ResourcesStoreState;
+use crate::state::instances::worlds::WorldsStoreState;
+use crate::state::session::logs::LogStore;
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
 /// 顶栏 4 项纯净二字主路由。
@@ -25,7 +25,7 @@ pub(crate) enum NavRoute {
     #[default]
     Home,
     /// 实例库与详情页。
-    Versions,
+    Instances,
     /// 原版与社区下载中心。
     Downloads,
     /// 7 项全局设置页。
@@ -80,13 +80,13 @@ pub(crate) struct AppState {
     /// 账号状态实体。
     pub(crate) accounts: Entity<AccountStoreState>,
     /// 实例与启动状态实体。
-    pub(crate) versions: Entity<VersionStoreState>,
+    pub(crate) instances: Entity<InstanceStoreState>,
     /// 下载中心状态实体。
     pub(crate) downloads: Entity<DownloadStoreState>,
     /// 实例内容与全局资源库状态实体。
     pub(crate) resources: Entity<ResourcesStoreState>,
     /// Modrinth 社区资源检索与安装状态实体。
-    pub(crate) modrinth: Entity<ModrinthStoreState>,
+    pub(crate) community: Entity<CommunityStoreState>,
     /// 单人世界存档 NBT 状态实体。
     pub(crate) worlds: Entity<WorldsStoreState>,
     /// 跨窗口共享的实时脱敏日志实体。
@@ -119,10 +119,10 @@ impl AppState {
             });
 
         let accounts = cx.new(|_| AccountStoreState::new());
-        let versions = cx.new(|_| VersionStoreState::new());
+        let versions = cx.new(|_| InstanceStoreState::new());
         let downloads = cx.new(|_| DownloadStoreState::new());
         let resources = cx.new(|_| ResourcesStoreState::new());
-        let modrinth = cx.new(|_| ModrinthStoreState::new());
+        let modrinth = cx.new(|_| CommunityStoreState::new());
         let worlds = cx.new(|_| WorldsStoreState::new());
         let logs = cx.new(|_| LogStore::new());
 
@@ -144,10 +144,10 @@ impl AppState {
             toasts: Vec::new(),
             next_toast_id: 1,
             accounts,
-            versions: versions.clone(),
+            instances: versions.clone(),
             downloads,
             resources,
-            modrinth,
+            community: modrinth,
             worlds,
             logs,
             account_service,

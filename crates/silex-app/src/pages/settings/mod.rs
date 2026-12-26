@@ -25,7 +25,7 @@ use rust_i18n::t;
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
-use crate::state::resources::maintenance as res_maintenance;
+use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::LayoutTokens;
 
 /// 全局设置页左侧 7 项分类导航。

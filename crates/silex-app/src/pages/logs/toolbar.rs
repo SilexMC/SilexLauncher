@@ -13,9 +13,10 @@ use rust_i18n::t;
 use silex_core::launch::GameLogLevel;
 
 use crate::pages::logs::LogWindow;
-use crate::state::launch::cancel_or_kill_launch;
-use crate::state::logs::export_sanitized_logs_to_path;
-use crate::state::{AppState, LaunchPhase, ToastKind};
+use crate::state::instances::LaunchPhase;
+use crate::state::session::cancel_or_kill_launch;
+use crate::state::session::logs::export_sanitized_logs_to_path;
+use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染日志窗口顶部过滤与操作工具栏（1:1 对齐冻结原型）。
@@ -24,7 +25,7 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
     let (active_level, is_running) = {
         let app = cx.global::<AppState>();
         let store = app.logs.read(cx);
-        let phase = app.versions.read(cx).launch_phase;
+        let phase = app.instances.read(cx).launch_phase;
         (
             store.filter.level,
             store.is_process_running() || phase == LaunchPhase::Running,

@@ -7,12 +7,12 @@ use silex_content::store::{
 };
 use silex_core::instance::{WorldDifficulty, WorldGameMode};
 
-use crate::state::resources::ResourceFilterKind;
-use crate::state::resources::helpers::{
+use crate::state::instances::resources::ResourceFilterKind;
+use crate::state::instances::resources::helpers::{
     count_by_filter, detect_image_format, format_authors_summary, infer_import_kind,
     resource_display_name, resource_file_name, reusable_global_blobs, suggest_blob_filename,
 };
-use crate::state::worlds::helpers::{
+use crate::state::instances::worlds::{
     format_last_played_relative, format_unix_date_utc, world_difficulty_i18n_key,
     world_game_mode_i18n_key,
 };

@@ -16,7 +16,7 @@ use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{project_type_icon, project_type_title};
 use crate::state::AppState;
-use crate::state::modrinth::{
+use crate::state::downloads::community::{
     PaginationInfo, actions as modrinth_actions, compute_pagination, format_compact_count,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
@@ -28,7 +28,7 @@ pub(super) fn render_result_list(
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
     let (hits, total_hits, offset, limit, searching, last_error) = {
-        let mr = cx.global::<AppState>().modrinth.read(cx);
+        let mr = cx.global::<AppState>().community.read(cx);
         (
             mr.hits.clone(),
             mr.total_hits,

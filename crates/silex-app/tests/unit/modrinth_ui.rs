@@ -6,7 +6,7 @@ use silex_content::modrinth::{
 use silex_content::store::ResourceKind;
 use silex_core::minecraft::{LatestVersions, VersionEntry, VersionManifest, VersionType};
 
-use crate::state::modrinth::{
+use crate::state::downloads::community::{
     available_mc_versions, build_install_target, category_options_for, compute_pagination,
     format_compact_count, format_file_size, group_versions_by_mc, loader_options_for,
     required_dependency_count,

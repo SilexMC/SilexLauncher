@@ -11,8 +11,8 @@ use rust_i18n::t;
 use silex_core::auth::{AccountKind, AccountSummary};
 
 use crate::components::{PixelAvatar, StatusBadge, Tone};
-use crate::state::accounts::actions as account_actions;
-use crate::state::{AccountMenuView, AddAccountTab, AppState};
+use crate::state::AppState;
+use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染 `⇄` 原地切号子视图（返回按钮 + 账号切换列表 + 添加账号入口）。

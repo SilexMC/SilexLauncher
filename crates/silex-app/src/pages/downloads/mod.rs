@@ -20,10 +20,10 @@ use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
-use crate::state::downloads::actions as download_actions;
-use crate::state::modrinth::{actions as modrinth_actions, category_to_project_type};
-use crate::state::worlds::actions as worlds_actions;
-use crate::state::{AppState, DownloadCategory};
+use crate::state::AppState;
+use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
+use crate::state::downloads::{DownloadCategory, actions as download_actions};
+use crate::state::instances::worlds as worlds_actions;
 
 /// Minecraft 原版清单可折叠手风琴分类展开状态。
 #[derive(Debug, Clone, Copy, Default)]
@@ -71,8 +71,8 @@ impl DownloadsPage {
             let app = cx.global::<AppState>();
             (
                 app.downloads.clone(),
-                app.versions.clone(),
-                app.modrinth.clone(),
+                app.instances.clone(),
+                app.community.clone(),
                 app.worlds.clone(),
             )
         };
@@ -93,7 +93,7 @@ impl DownloadsPage {
             |_, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     let query = input.read(cx).value().to_string();
-                    let mr = cx.global::<AppState>().modrinth.clone();
+                    let mr = cx.global::<AppState>().community.clone();
                     mr.update(cx, |s, cx| s.set_query(query, cx));
                 }
                 InputEvent::PressEnter { .. } => {
@@ -192,8 +192,8 @@ impl DownloadsPage {
     ) {
         let (needs_search, selected_modpack, datapack_world_inst) = {
             let app = cx.global::<AppState>();
-            let mr = app.modrinth.read(cx);
-            let ver = app.versions.read(cx);
+            let mr = app.community.read(cx);
+            let ver = app.instances.read(cx);
             let ws = app.worlds.read(cx);
 
             let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;

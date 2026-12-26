@@ -24,7 +24,7 @@ pub(crate) fn render_community_view(
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let show_detail = {
-        let mr = cx.global::<AppState>().modrinth.read(cx);
+        let mr = cx.global::<AppState>().community.read(cx);
         mr.selected_project.is_some() || mr.detail_loading
     };
     if show_detail {

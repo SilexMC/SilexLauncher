@@ -11,7 +11,9 @@ use rust_i18n::t;
 
 use crate::components::motion::mount_entrance;
 use crate::components::{ProgressBar, ProgressTone};
-use crate::state::{AppState, DownloadCategory, NavRoute, ToastItem, ToastKind};
+use crate::state::app::ToastItem;
+use crate::state::downloads::DownloadCategory;
+use crate::state::{AppState, NavRoute, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右下角全局 Toast 通知栈（点击可手动关闭）。

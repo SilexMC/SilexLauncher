@@ -12,8 +12,8 @@ use crate::components::motion::keyed_entrance;
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::home::render_home_page;
+use crate::pages::instances::InstancesPage;
 use crate::pages::settings::SettingsPage;
-use crate::pages::versions::VersionsPage;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{SilexTheme, WindowBackdropMode};
 use crate::ui::header::render_top_header;
@@ -22,7 +22,7 @@ use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
     add_account_modal: Entity<AddAccountModal>,
-    versions_page: Entity<VersionsPage>,
+    versions_page: Entity<InstancesPage>,
     downloads_page: Entity<DownloadsPage>,
     settings_page: Entity<SettingsPage>,
     applied_backdrop: WindowBackdropMode,
@@ -38,14 +38,14 @@ impl LauncherShell {
             let app = cx.global::<AppState>();
             (
                 app.accounts.clone(),
-                app.versions.clone(),
+                app.instances.clone(),
                 app.downloads.clone(),
                 app.logs.clone(),
             )
         };
 
         let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
-        let versions_page = cx.new(|cx| VersionsPage::new(window, cx));
+        let versions_page = cx.new(|cx| InstancesPage::new(window, cx));
         let downloads_page = cx.new(|cx| DownloadsPage::new(window, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(window, cx));
         let subscriptions = vec![
@@ -68,7 +68,7 @@ impl LauncherShell {
     fn render_active_route(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match cx.global::<AppState>().route {
             NavRoute::Home => render_home_page(window, cx).into_any_element(),
-            NavRoute::Versions => self.versions_page.clone().into_any_element(),
+            NavRoute::Instances => self.versions_page.clone().into_any_element(),
             NavRoute::Downloads => self.downloads_page.clone().into_any_element(),
             NavRoute::Settings => self.settings_page.clone().into_any_element(),
         }

@@ -10,11 +10,14 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
-use crate::state::{
+use crate::state::downloads::community::{CommunityStoreState, category_to_project_type};
+use crate::state::downloads::loader::LoaderCompatNote;
+use crate::state::downloads::{
     DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, InstallTaskEvent,
-    LoaderCompatNote, LoaderInstallSelection, ModrinthStoreState, ResourceFilterKind,
-    ResourcesStoreState, category_to_project_type, format_play_time_minutes, loader_badge_label,
+    LoaderInstallSelection,
 };
+use crate::state::instances::resources::{ResourceFilterKind, ResourcesStoreState};
+use crate::state::instances::{format_play_time_minutes, loader_badge_label};
 
 #[test]
 fn loader_badge_label_formats_all_loader_kinds() {
@@ -73,7 +76,7 @@ fn category_to_project_type_maps_five_community_categories() {
 
 #[test]
 fn modrinth_store_builds_normalized_search_query() {
-    let mut state = ModrinthStoreState::new();
+    let mut state = CommunityStoreState::new();
     state.project_type = ProjectType::Mod;
     state.query = "  sodium  ".to_owned();
     state.game_version = Some("1.21.4".to_owned());
