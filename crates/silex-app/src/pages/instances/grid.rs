@@ -277,11 +277,11 @@ fn render_instance_tile(
         .child(
             div()
                 .w_full()
-                .h(px(136.0))
+                .h(px(142.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 108.0, 12.0)),
+                .child(render_instance_avatar(inst, 132.0, 14.0)),
         )
         .child(
             div()

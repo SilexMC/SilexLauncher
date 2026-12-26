@@ -258,9 +258,9 @@ fn render_hit_row(
         .child(render_project_icon(
             icon,
             project_type_icon(project_type),
-            px(44.0),
-            LayoutTokens::radius_sm(),
-            px(20.0),
+            px(64.0),
+            px(10.0),
+            px(28.0),
             true,
             tokens,
         ))

@@ -170,9 +170,9 @@ pub(super) fn render_project_header(
     let header_icon = render_project_icon(
         project_icon,
         project_type_icon(project_type),
-        px(56.0),
-        LayoutTokens::radius_card(),
-        px(26.0),
+        px(116.0),
+        px(14.0),
+        px(46.0),
         true,
         tokens,
     );
@@ -181,8 +181,8 @@ pub(super) fn render_project_header(
         .p(px(18.0))
         .flex()
         .flex_row()
-        .items_start()
-        .gap(px(16.0))
+        .items_center()
+        .gap(px(20.0))
         .child(header_icon)
         .child(
             div()
