@@ -1,11 +1,11 @@
-//! 实例管理页异步动作：改名、覆写持久化、硬链接秒复制、安全删除与根目录切换。
+//! 实例管理页异步动作：改名、覆写持久化、硬链接秒复制与安全删除。
 
 use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::store::{DuplicateInstanceRequest, ResourceManager};
-use silex_core::config::{ConfigStore, InstanceIsolationOverride};
+use silex_core::config::InstanceIsolationOverride;
 use silex_core::instance::{InstanceConfig, InstanceManager};
 
 use crate::runtime::TokioRuntime;
@@ -192,48 +192,6 @@ pub(crate) fn duplicate_instance(
         });
     })
     .detach();
-}
-
-/// 切换全局方案 A 数据根目录、持久化 `config.toml` 并重新扫描实例。
-pub(crate) fn switch_minecraft_dir(cx: &mut App, new_dir: PathBuf) {
-    let (config_snapshot, paths, layout) = {
-        let app = cx.global_mut::<AppState>();
-        app.config.minecraft_dir = new_dir;
-        (
-            app.config.clone(),
-            app.paths.clone(),
-            app.config.storage_layout(),
-        )
-    };
-    let versions = cx.global::<AppState>().instances.clone();
-    versions.update(cx, |s, cx| {
-        s.close_detail(cx);
-        s.refresh_instances(layout, cx);
-    });
-    crate::state::instances::resources::maintenance::refresh_library_stats(cx);
-
-    if let Some(p) = paths {
-        let config_file = p.config_file();
-        let default_mc = p.default_minecraft_dir();
-        if let Some(task) = TokioRuntime::spawn(cx, async move {
-            tokio::task::spawn_blocking(move || {
-                ConfigStore::new(config_file, default_mc).save(&config_snapshot)
-            })
-            .await
-        }) {
-            cx.spawn(async move |cx: &mut AsyncApp| {
-                let _ = task.await;
-                cx.update(|cx| {
-                    AppState::push_toast(
-                        cx,
-                        ToastKind::Success,
-                        t!("versions.dir_switched").to_string(),
-                    );
-                });
-            })
-            .detach();
-        }
-    }
 }
 
 /// 安全删除独立实例（先解除 Windows 只读硬链接、清理索引引用再删目录）。

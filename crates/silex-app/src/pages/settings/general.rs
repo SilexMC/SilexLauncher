@@ -4,19 +4,17 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, IntoElement, ParentElement, PathPromptOptions, SharedString, Styled,
-    div, px,
+    Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px,
 };
 use rust_i18n::t;
 
 use crate::components::{StatusBadge, Tone};
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
-use crate::state::instances::actions as version_actions;
 use crate::state::session::focus_log_window_or_toast;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -168,45 +166,14 @@ fn layout_dir_tile(
         )
 }
 
-/// 渲染游戏目录卡片右上角的打开与切换目录按钮组。
+/// 渲染游戏目录卡片右上角的打开目录按钮。
 fn render_mc_dir_actions(mc_dir_open: PathBuf) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .child(
-            Button::new("set-open-mc-dir")
-                .icon(IconName::FolderOpen)
-                .label(t!("common.open_folder").to_string())
-                .on_click(move |_, _, _| {
-                    AppState::open_folder(&mc_dir_open);
-                }),
-        )
-        .child(
-            Button::new("set-switch-mc-dir")
-                .primary()
-                .icon(IconName::FolderOpen)
-                .label(t!("settings.switch_dir").to_string())
-                .on_click(|_, _, cx| {
-                    let receiver = cx.prompt_for_paths(PathPromptOptions {
-                        files: false,
-                        directories: true,
-                        multiple: false,
-                        prompt: None,
-                    });
-                    cx.spawn(async move |cx| {
-                        if let Ok(Ok(Some(paths))) = receiver.await
-                            && let Some(dir) = paths.into_iter().next()
-                        {
-                            cx.update(|cx| {
-                                version_actions::switch_minecraft_dir(cx, dir);
-                            });
-                        }
-                    })
-                    .detach();
-                }),
-        )
+    Button::new("set-open-mc-dir")
+        .icon(IconName::FolderOpen)
+        .label(t!("common.open_folder").to_string())
+        .on_click(move |_, _, _| {
+            AppState::open_folder(&mc_dir_open);
+        })
 }
 
 /// 渲染启动器日志目录与诊断日志开关子卡片。
