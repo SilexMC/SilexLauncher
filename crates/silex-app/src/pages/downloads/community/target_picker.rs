@@ -141,7 +141,7 @@ pub(super) fn render_target_picker(
                 .child(match selected_summary {
                     Some(summary) => StatusBadge::new(summary).tone(Tone::Accent),
                     None if instances.is_empty() => StatusBadge::new(
-                        t!("instances.empty_title").to_string(),
+                        t!("versions.empty_title").to_string(),
                     )
                     .tone(Tone::Warning),
                     None => StatusBadge::new(t!("downloads.target_select_instance_first").to_string())
