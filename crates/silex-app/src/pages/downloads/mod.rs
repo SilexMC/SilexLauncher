@@ -14,7 +14,8 @@ mod tasks;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window, div,
+    Context, Entity, IntoElement, ParentElement, Render, ScrollHandle, Styled, Subscription,
+    Window, div,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
@@ -60,9 +61,11 @@ pub(crate) struct DownloadsPage {
     pub(crate) category_popover_epoch: u64,
     pub(crate) sort_popover_open: bool,
     pub(crate) sort_popover_epoch: u64,
+    pub(crate) community_scroll_handle: ScrollHandle,
     pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
     filter_synced_project_type: Option<ProjectType>,
+    last_community_scroll_key: Option<(ProjectType, u32, u32)>,
     last_filter_sync_seq: u64,
     last_selected_version: Option<String>,
     last_modpack_project_id: Option<String>,

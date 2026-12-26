@@ -9,7 +9,10 @@ mod widgets;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui_kit::{
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    Window, div, px,
+};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
@@ -33,19 +36,39 @@ pub(crate) fn render_community_view(
     }
 
     let tokens = SilexTheme::tokens(cx);
-    div()
-        .id("dl-community-scroll")
-        .flex_1()
-        .min_h_0()
+    let scroll_handle = &page.community_scroll_handle;
+    let content = div()
+        .id("dl-community-scroll-content")
+        .flex_none()
+        .h_auto()
+        .min_h_full()
         .w_full()
         .p(px(LayoutTokens::PAGE_PADDING))
         .flex()
         .flex_col()
         .gap(px(14.0))
         .child(filters::render_filters(page, project_type, tokens, cx))
-        .child(list::render_result_list(project_type, tokens, window, cx))
-        .overflow_y_scrollbar()
+        .child(list::render_result_list(project_type, tokens, window, cx));
+
+    let scroll_area = div()
+        .id("dl-community-scroll-area")
+        .size_full()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .track_scroll(scroll_handle)
+        .child(content);
+
+    div()
         .id("dl-community-scrollbar")
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(scroll_area)
+        .vertical_scrollbar(scroll_handle)
         .into_any_element()
 }
 

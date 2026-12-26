@@ -1,7 +1,7 @@
 //! 下载中心视图实体初始化、订阅绑定与社区筛选副作用同步。
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext, Context, Window};
+use gpui_kit::{AppContext, Context, ScrollHandle, Window};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
@@ -104,9 +104,11 @@ impl DownloadsPage {
             category_popover_epoch: 0,
             sort_popover_open: false,
             sort_popover_epoch: 0,
+            community_scroll_handle: ScrollHandle::new(),
             modpack_name_input,
             accordions: ManifestAccordions::default(),
             filter_synced_project_type: Some(ProjectType::Mod),
+            last_community_scroll_key: None,
             last_filter_sync_seq: 0,
             last_selected_version: None,
             last_modpack_project_id: None,
@@ -136,6 +138,7 @@ impl DownloadsPage {
             datapack_world_inst,
             filter_sync_seq,
             synced_mc,
+            scroll_key,
         ) = {
             let app = cx.global::<AppState>();
             let mr = app.community.read(cx);
@@ -166,8 +169,15 @@ impl DownloadsPage {
                 dp_inst,
                 mr.filter_sync_seq,
                 mr.game_version.clone(),
+                (project_type, mr.offset, mr.limit),
             )
         };
+
+        if self.last_community_scroll_key != Some(scroll_key) {
+            self.last_community_scroll_key = Some(scroll_key);
+            self.community_scroll_handle
+                .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+        }
 
         let type_changed = self.filter_synced_project_type != Some(project_type);
         let filter_preset_changed = self.last_filter_sync_seq != filter_sync_seq;
