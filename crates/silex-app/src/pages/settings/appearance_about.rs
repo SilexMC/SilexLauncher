@@ -8,11 +8,10 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, img, px,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 use rust_i18n::t;
 
-use crate::assets::SILEX_LOGO_PATH;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::state::AppState;
@@ -252,7 +251,12 @@ const MODRINTH_APP_URL: &str = "https://github.com/modrinth/code";
 
 /// 渲染「关于」设置区：严格对齐冻结原型（品牌头部 + 版权及法律声明 + 引用的项目）。
 pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
+    let theme = SilexTheme::current(cx);
+    let tokens = theme.tokens;
+    let brand_orange = match theme.mode {
+        SilexThemeMode::Dark => rgb(0xf97316),
+        SilexThemeMode::Light => rgb(0xea580c),
+    };
     let mono = cx.theme().mono_font_family.clone();
 
     let legal_rows = [
@@ -298,18 +302,27 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                 .py(px(8.0))
                 .child(
                     div()
-                        .id("set-about-logo-link")
+                        .id("set-about-wordmark-link")
+                        .flex()
+                        .flex_row()
+                        .items_baseline()
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.82))
                         .on_click(|_, _, cx| cx.open_url(REPO_URL))
-                        .child(img(SILEX_LOGO_PATH).size(px(72.0)).flex_shrink_0()),
-                )
-                .child(
-                    div()
-                        .text_size(px(22.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens.text_strong)
-                        .child("SilexLauncher"),
+                        .text_size(px(62.0))
+                        .line_height(px(72.0))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .text_color(brand_orange)
+                                .child("Silex"),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens.text_strong)
+                                .child("Launcher"),
+                        ),
                 )
                 .child(
                     div()

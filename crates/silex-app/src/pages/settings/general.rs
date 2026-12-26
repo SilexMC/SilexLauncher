@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{InlineHint, StatusBadge, Tone};
+use crate::components::{StatusBadge, Tone};
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
 use crate::state::instances::actions as version_actions;
@@ -60,7 +60,7 @@ pub(crate) fn render_general_section(
         ))
 }
 
-/// 渲染游戏目录与方案 A 全隔离说明子卡片。
+/// 渲染当前 Minecraft 根目录及全隔离布局卡片（对齐 `storage.rs` 视觉层级）。
 fn render_mc_dir_card(
     mc_dir: PathBuf,
     mono: SharedString,
@@ -93,7 +93,7 @@ fn render_mc_dir_card(
                                 .text_size(px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens.text_primary)
-                                .child(t!("settings.mc_dir_list").to_string()),
+                                .child(mc_dir_name),
                         )
                         .child(
                             StatusBadge::new(t!("versions.isolation_plan_a_badge").to_string())
@@ -102,37 +102,70 @@ fn render_mc_dir_card(
                 )
                 .child(render_mc_dir_actions(mc_dir_open)),
         )
+        .child(readonly_path_box(
+            mc_dir.display().to_string(),
+            mono.clone(),
+            tokens,
+        ))
         .child(
             div()
                 .w_full()
-                .px(px(14.0))
-                .py(px(12.0))
-                .rounded(px(10.0))
-                .bg(tokens.accent_soft)
-                .border_1()
-                .border_color(tokens.accent)
                 .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens.text_strong)
-                        .child(mc_dir_name),
-                )
-                .child(
-                    div()
-                        .font_family(mono)
-                        .text_size(px(12.0))
-                        .text_color(tokens.text_secondary)
-                        .child(mc_dir.display().to_string()),
-                ),
+                .flex_row()
+                .gap(px(10.0))
+                .child(layout_dir_tile(
+                    "instances/",
+                    t!("settings.mc_dir_layout_instances").to_string(),
+                    mono.clone(),
+                    tokens,
+                ))
+                .child(layout_dir_tile(
+                    "shared/",
+                    t!("settings.mc_dir_layout_shared").to_string(),
+                    mono.clone(),
+                    tokens,
+                ))
+                .child(layout_dir_tile(
+                    "resources/blobs/",
+                    t!("settings.mc_dir_layout_blobs").to_string(),
+                    mono,
+                    tokens,
+                )),
         )
-        .child(InlineHint::new(
-            Tone::Info,
-            t!("settings.isolation_plan_a_hint").to_string(),
-        ))
+}
+
+fn layout_dir_tile(
+    dir_name: &'static str,
+    desc: String,
+    mono: SharedString,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(px(12.0))
+        .py(px(10.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_item)
+        .border_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .font_family(mono)
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(dir_name),
+        )
+        .child(
+            div()
+                .text_size(px(11.0))
+                .text_color(tokens.text_muted)
+                .child(desc),
+        )
 }
 
 /// 渲染游戏目录卡片右上角的打开与切换目录按钮组。

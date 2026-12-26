@@ -13,7 +13,7 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::components::motion::stagger_entrance;
-use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::components::{StatusBadge, Tone};
 use crate::pages::instances::{InstancesPage, import_panel, render_instance_avatar};
 use crate::state::instances::{
     InstanceSort, actions as version_actions, format_play_time_minutes, loader_badge_label,
@@ -69,30 +69,38 @@ pub(crate) fn render_instance_grid(
 }
 
 fn render_empty_instances(cx: &mut Context<InstancesPage>) -> impl IntoElement {
-    EmptyState::new(IconName::Boxes, t!("versions.empty_title").to_string())
-        .description(t!("versions.empty_desc").to_string())
-        .action(
+    let tokens = SilexTheme::tokens(cx);
+
+    div()
+        .flex_1()
+        .w_full()
+        .min_h(px(260.0))
+        .pb(px(40.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(16.0))
+        .child(
             div()
+                .size(px(64.0))
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .justify_center()
+                .rounded(LayoutTokens::radius_card())
+                .bg(tokens.surface_item)
                 .child(
-                    Button::new("versions-empty-import")
-                        .icon(IconName::Upload)
-                        .label(t!("versions.import_instance").to_string())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.import_draft.open = true;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("versions-empty-new")
-                        .primary()
-                        .icon(IconName::Plus)
-                        .label(t!("versions.new_instance").to_string())
-                        .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
+                    Icon::new(IconName::Boxes)
+                        .size(px(32.0))
+                        .text_color(tokens.text_muted),
                 ),
+        )
+        .child(
+            div()
+                .text_size(px(18.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(t!("versions.empty_title").to_string()),
         )
 }
 
