@@ -21,10 +21,6 @@ Desktop.ini
 ehthumbs.db
 
 .vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-!.vscode/tasks.json
-!.vscode/launch.json
 .idea/
 *.swp
 *.swo
