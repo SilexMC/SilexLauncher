@@ -26,10 +26,42 @@ use super::common::{
 fn filters_modern_and_legacy_neoforge_versions() {
     assert_eq!(neoforge_version_prefix("1.21").as_deref(), Some("21.0."));
     assert_eq!(neoforge_version_prefix("1.21.4").as_deref(), Some("21.4."));
+    assert_eq!(neoforge_version_prefix("26.4").as_deref(), Some("26.4.0."));
+    assert_eq!(neoforge_version_prefix("26.4.1").as_deref(), Some("26.4.1."));
     assert_eq!(neoforge_version_prefix("1.21.4-rc1"), None);
     assert_eq!(neoforge_version_prefix("1.21.abc"), None);
     assert_eq!(neoforge_version_prefix("1.21."), None);
     assert_eq!(neoforge_version_prefix("1.21.4.1"), None);
+    assert_eq!(neoforge_version_prefix("26"), None);
+    assert_eq!(neoforge_version_prefix("26.4."), None);
+    assert_eq!(neoforge_version_prefix("26.4-snapshot-1"), None);
+    assert_eq!(neoforge_version_prefix("26.4.1.2"), None);
+    assert_eq!(neoforge_version_prefix("2.0"), None);
+
+    let year_raw = vec![
+        "26.3.0.12-beta".to_owned(),
+        "26.4.0.33-beta".to_owned(),
+        "26.4.0.34-beta".to_owned(),
+        "26.4.1.5-beta".to_owned(),
+    ];
+    let year_26_4 = filter_neoforge_versions(
+        "26.4",
+        &year_raw,
+        "https://maven.neoforged.net/releases",
+    );
+    assert_eq!(year_26_4.len(), 2);
+    assert_eq!(year_26_4[0].version, "26.4.0.34-beta");
+    assert_eq!(year_26_4[1].version, "26.4.0.33-beta");
+    assert!(year_26_4[0].is_beta);
+    assert!(!year_26_4[0].is_legacy_forge);
+
+    let year_26_4_1 = filter_neoforge_versions(
+        "26.4.1",
+        &year_raw,
+        "https://maven.neoforged.net/releases",
+    );
+    assert_eq!(year_26_4_1.len(), 1);
+    assert_eq!(year_26_4_1[0].version, "26.4.1.5-beta");
 
     let modern_raw = vec![
         "21.0.10-beta".to_owned(),

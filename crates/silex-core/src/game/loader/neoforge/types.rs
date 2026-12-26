@@ -213,28 +213,43 @@ pub fn filter_neoforge_versions(
     entries
 }
 
-/// 将 Minecraft 版本（如 `1.21`、`1.21.4`）映射为 NeoForge 版本前缀（`21.0.`、`21.4.`）。
+/// 将 Minecraft 版本号映射为 NeoForge 版本前缀。
+///
+/// - 旧版 `1.<minor>[.<patch>]`（如 `1.21`、`1.21.4`）映射为 `<minor>.<patch>.`（如 `21.0.`、`21.4.`）。
+/// - 年份版 `<year>.<drop>[.<hotfix>]`（如 `26.4`、`26.4.1`）映射为 `<year>.<drop>.<hotfix>.`（如 `26.4.0.`、`26.4.1.`）。
 pub fn neoforge_version_prefix(mc_version: &str) -> Option<String> {
-    let rest = mc_version.strip_prefix("1.")?;
-    let mut parts = rest.split('.');
-    let minor_str = parts.next()?;
-    if minor_str.is_empty() || !minor_str.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let minor: u32 = minor_str.parse().ok()?;
-    let patch: u32 = match parts.next() {
-        Some(patch_str) => {
-            if patch_str.is_empty() || !patch_str.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            patch_str.parse().ok()?
+    let mut parts = mc_version.split('.');
+    let major = parse_ascii_u32(parts.next()?)?;
+    if major == 1 {
+        let minor = parse_ascii_u32(parts.next()?)?;
+        let patch = match parts.next() {
+            Some(patch_str) => parse_ascii_u32(patch_str)?,
+            None => 0,
+        };
+        if parts.next().is_some() {
+            return None;
         }
-        None => 0,
-    };
-    if parts.next().is_some() {
+        Some(format!("{minor}.{patch}."))
+    } else if major >= 26 {
+        let drop = parse_ascii_u32(parts.next()?)?;
+        let hotfix = match parts.next() {
+            Some(hotfix_str) => parse_ascii_u32(hotfix_str)?,
+            None => 0,
+        };
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(format!("{major}.{drop}.{hotfix}."))
+    } else {
+        None
+    }
+}
+
+fn parse_ascii_u32(segment: &str) -> Option<u32> {
+    if segment.is_empty() || !segment.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some(format!("{minor}.{patch}."))
+    segment.parse().ok()
 }
 
 pub(super) fn build_installer_url(mc_version: &str, version: &str, maven_base: &str) -> String {
