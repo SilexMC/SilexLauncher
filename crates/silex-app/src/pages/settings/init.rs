@@ -9,7 +9,7 @@ use rust_i18n::t;
 use silex_core::config::{GlobalLaunchConfig, LauncherVisibility, MirrorPolicy, WindowSizePreset};
 
 use crate::i18n::AppLocale;
-use crate::pages::settings::{SettingsPage, SettingsSection};
+use crate::pages::settings::{SettingsPage, SettingsSection, storage};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::state::settings::{
@@ -621,6 +621,7 @@ impl SettingsPage {
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
         res_maintenance::refresh_library_stats(cx);
+        let remote_cache_loading = storage::spawn_remote_cache_stats_task(cx.entity(), cx);
 
         let mut subscriptions = vec![ver_sub, res_sub, file_src_sub];
         subscriptions.extend(appearance_subs);
@@ -629,6 +630,9 @@ impl SettingsPage {
         Self {
             section: SettingsSection::General,
             diagnostic_log: false,
+            remote_cache_stats: None,
+            remote_cache_loading,
+            remote_cache_clearing: false,
             mirror_url_input: dl.mirror_url_input,
             mirror_fallback_official: dl.mirror_fallback_official,
             file_source_select: dl.file_source_select,

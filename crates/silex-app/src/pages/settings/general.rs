@@ -57,6 +57,7 @@ pub(crate) fn render_general_section(
             tokens,
         ))
         .child(storage::render_resource_library_card(cx))
+        .child(storage::render_remote_cache_card(page, cx))
         .child(group_title(t!("settings.logs_group").to_string(), tokens))
         .child(render_logs_card(
             data_dir,

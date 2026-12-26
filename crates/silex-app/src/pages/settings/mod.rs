@@ -14,6 +14,7 @@ mod storage;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use silex_content::cache::CacheStats;
 use silex_core::platform::memory::SystemMemoryInfo;
 
 use gpui_kit::assets::IconName;
@@ -56,6 +57,9 @@ pub(crate) struct SettingsPage {
     pub(crate) section: SettingsSection,
     // General
     pub(crate) diagnostic_log: bool,
+    pub(crate) remote_cache_stats: Option<CacheStats>,
+    pub(crate) remote_cache_loading: bool,
+    pub(crate) remote_cache_clearing: bool,
     // Download
     pub(crate) mirror_url_input: Entity<InputState>,
     pub(crate) mirror_fallback_official: bool,
@@ -166,6 +170,7 @@ impl SettingsPage {
                         });
                         if changed && sec == SettingsSection::General {
                             res_maintenance::refresh_library_stats(cx);
+                            storage::refresh_remote_cache_stats(entity.clone(), cx);
                         }
                     })
             })
