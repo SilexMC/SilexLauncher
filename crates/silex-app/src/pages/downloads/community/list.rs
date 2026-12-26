@@ -377,7 +377,7 @@ fn render_hit_icon(
         .justify_center();
 
     if let Some(image) = icon {
-        base.bg(tokens.surface_item)
+        base.bg(gpui_kit::rgb(0xFFFFFF))
             .border_1()
             .border_color(tokens.border_subtle)
             .child(

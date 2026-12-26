@@ -328,7 +328,7 @@ fn render_dependency_card(
         Some(image) => div()
             .size(px(40.0))
             .rounded(px(8.0))
-            .bg(tokens.surface_item)
+            .bg(gpui_kit::rgb(0xFFFFFF))
             .border_1()
             .border_color(tokens.border_subtle)
             .overflow_hidden()

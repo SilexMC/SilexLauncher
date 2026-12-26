@@ -63,7 +63,7 @@ pub(super) fn render_resource_icon(
         .justify_center();
 
     if let Some(image) = icon {
-        icon_box.child(
+        icon_box.bg(gpui_kit::rgb(0xFFFFFF)).child(
             img(image)
                 .size(px(40.0))
                 .rounded(LayoutTokens::radius_sm())

@@ -399,7 +399,7 @@ fn render_project_header(
             .justify_center();
 
         if let Some(image) = project_icon {
-            base.bg(tokens.surface_item)
+            base.bg(gpui_kit::rgb(0xFFFFFF))
                 .border_1()
                 .border_color(tokens.border_subtle)
                 .child(
