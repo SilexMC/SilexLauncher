@@ -1,7 +1,7 @@
 //! SilexLauncher 应用主壳层视图（`LauncherShell`）。
 //!
 //! 负责组装 56px 顶部一体化胶囊导航栏、主工作区路由画布以及全局浮层
-//! （Toast 通知栈与活跃下载指示器），并订阅子域状态实体刷新。
+//! （Toast 通知栈），并订阅子域状态实体刷新。
 
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -17,7 +17,7 @@ use crate::pages::settings::SettingsPage;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{SilexTheme, WindowBackdropMode};
 use crate::ui::header::render_top_header;
-use crate::ui::overlays::{render_download_activity_indicator, render_toast_stack};
+use crate::ui::overlays::render_toast_stack;
 
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
@@ -127,7 +127,6 @@ impl Render for LauncherShell {
                             .child(self.render_active_route(window, cx)),
                     ),
             )
-            .child(render_download_activity_indicator(window, cx))
             .child(render_account_popover(window, cx))
             .child(self.add_account_modal.clone())
             .child(render_toast_stack(window, cx))

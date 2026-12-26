@@ -145,12 +145,6 @@ impl DownloadStoreState {
             .collect()
     }
 
-    pub(crate) fn active_running_task(&self) -> Option<&DownloadTaskItem> {
-        self.tasks
-            .iter()
-            .find(|task| task.status == DownloadTaskStatus::Running)
-    }
-
     #[allow(dead_code)]
     pub(crate) fn running_count(&self) -> usize {
         self.tasks
