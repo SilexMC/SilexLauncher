@@ -176,6 +176,10 @@ fn dummy_launch_options(version: VersionMetadata) -> LaunchOptions {
         launcher_name: "SilexLauncher".to_owned(),
         launcher_version: "0.2.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     }
 }
 

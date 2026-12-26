@@ -186,6 +186,10 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -284,6 +288,10 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0-alpha.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -387,6 +395,10 @@ fn modern_1_21_4_yggdrasil_prepends_authlib_injector_and_requires_spec() -> Resu
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
 
     let cmd = build_launch_command(&options)?;
@@ -444,6 +456,10 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
     assert!(matches!(
         build_launch_command(&ms_options),
@@ -484,6 +500,10 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
     assert!(matches!(
         build_launch_command(&ygg_options),
@@ -532,6 +552,10 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
             launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
             launcher_version: "0.1.0".to_owned(),
             quick_play_singleplayer: None,
+            custom_version_type: None,
+            fullscreen: false,
+            extra_game_args: Vec::new(),
+            lock_memory: false,
         };
         assert!(
             matches!(
@@ -562,6 +586,10 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.1.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
     let cmd = build_launch_command(&options)?;
     assert!(!cmd.raw_args().iter().any(|a| a == "--width"));
@@ -630,6 +658,10 @@ fn quick_play_singleplayer_supports_rule_expansion_fallback_and_validation() -> 
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: "0.2.0".to_owned(),
         quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     }
     .with_quick_play_singleplayer("MyWorld");
     let cmd = build_launch_command(&opts)?;
