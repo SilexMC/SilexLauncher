@@ -259,19 +259,19 @@ fn render_account_pill(
         )
     };
     let avatar = match account_seed {
-        Some(seed) => PixelAvatar::new(seed, 20.0)
-            .rounded(px(5.0))
+        Some(seed) => PixelAvatar::new(seed, 18.0)
+            .rounded(px(4.5))
             .into_any_element(),
         None => div()
-            .size(px(20.0))
-            .rounded(px(5.0))
+            .size(px(18.0))
+            .rounded(px(4.5))
             .bg(tokens.accent_soft)
             .flex()
             .items_center()
             .justify_center()
             .child(
                 Icon::new(IconName::User)
-                    .size(px(12.0))
+                    .size(px(11.0))
                     .text_color(tokens.accent),
             )
             .into_any_element(),
@@ -281,12 +281,12 @@ fn render_account_pill(
         .id("header-account-pill")
         .h(px(32.0))
         .min_w(px(124.0))
-        .pl(px(10.0))
+        .pl(px(12.0))
         .pr(px(12.0))
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(9.0))
         .rounded(LayoutTokens::radius_pill())
         .border_1()
         .border_color(border)

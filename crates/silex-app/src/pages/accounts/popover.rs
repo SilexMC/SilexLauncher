@@ -55,7 +55,14 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
         .id("account-popover-backdrop")
         .absolute()
         .inset_0()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+            let accounts = cx.global::<AppState>().accounts.clone();
+            accounts.update(cx, |s, cx| s.close_menu(cx));
+        })
         .on_click(|_, _, cx| {
+            cx.stop_propagation();
             let accounts = cx.global::<AppState>().accounts.clone();
             accounts.update(cx, |s, cx| s.close_menu(cx));
         })
