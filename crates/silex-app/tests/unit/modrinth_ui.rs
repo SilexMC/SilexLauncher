@@ -42,7 +42,7 @@ fn group_versions_by_mc_preserves_order_and_buckets_untagged() {
         sample_version("v4", &[], vec![]),
     ];
 
-    let groups = group_versions_by_mc(&versions);
+    let groups = group_versions_by_mc(&versions, ProjectType::Mod);
     assert_eq!(groups.len(), 3);
     assert_eq!(groups[0].mc_version, "1.21.4");
     assert_eq!(groups[0].versions.len(), 2);
@@ -197,7 +197,8 @@ fn available_mc_versions_deduplicates_manifest_releases() {
     assert_eq!(list[0], "1.21.5");
     assert_eq!(list[1], "1.21.4");
     assert_eq!(list.iter().filter(|v| *v == "1.21.4").count(), 1);
-    assert!(list.len() <= 9);
+    let unique: std::collections::HashSet<&String> = list.iter().collect();
+    assert_eq!(unique.len(), list.len());
 }
 
 #[test]

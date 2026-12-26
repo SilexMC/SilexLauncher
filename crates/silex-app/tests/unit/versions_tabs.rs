@@ -5,7 +5,7 @@ use silex_content::store::{
     BlobHashes, IndexedBlob, InstanceResourceRef, InstanceResourceView, LinkMode, ResourceKind,
     ResourceMetadata,
 };
-use silex_core::instance::{WorldDifficulty, WorldGameMode};
+use silex_core::instance::WorldGameMode;
 
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::helpers::{
@@ -13,8 +13,7 @@ use crate::state::instances::resources::helpers::{
     resource_display_name, resource_file_name, reusable_global_blobs, suggest_blob_filename,
 };
 use crate::state::instances::worlds::{
-    format_last_played_relative, format_unix_date_utc, world_difficulty_i18n_key,
-    world_game_mode_i18n_key,
+    format_last_played_relative, format_unix_date_utc, world_game_mode_i18n_key,
 };
 
 fn sample_blob(
@@ -243,12 +242,6 @@ fn maps_world_modes_difficulties_and_dates() {
         world_game_mode_i18n_key(WorldGameMode::Unknown(99)),
         "versions.singleplayer"
     );
-
-    assert_eq!(
-        world_difficulty_i18n_key(WorldDifficulty::Hard),
-        Some("versions.world_diff_hard")
-    );
-    assert_eq!(world_difficulty_i18n_key(WorldDifficulty::Unknown(9)), None);
 
     assert_eq!(format_unix_date_utc(0), "1970-01-01");
     assert_eq!(format_unix_date_utc(1_709_164_800), "2024-02-29");

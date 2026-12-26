@@ -81,7 +81,7 @@ fn modrinth_store_builds_normalized_search_query() {
     state.query = "  sodium  ".to_owned();
     state.game_version = Some("1.21.4".to_owned());
     state.loader = Some("fabric".to_owned());
-    state.category = Some("optimization".to_owned());
+    state.categories = vec!["optimization".to_owned()];
     state.offset = 20;
     state.limit = 15;
 

@@ -138,11 +138,10 @@ fn throttled_channel_waits_for_timer_window_without_tokio_reactor() {
     let waker = std::task::Waker::noop();
     let mut cx = std::task::Context::from_waker(waker);
 
-    let batch = match fut.as_mut().poll(&mut cx) {
-        std::task::Poll::Ready(b) => b,
-        std::task::Poll::Pending => panic!("inline sleep timer should resolve synchronously"),
-    };
-    assert_eq!(batch, Some(vec![1, 2]));
+    assert_eq!(
+        fut.as_mut().poll(&mut cx),
+        std::task::Poll::Ready(Some(vec![1, 2]))
+    );
     drop(tx);
 }
 
