@@ -8,27 +8,30 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px,
+    Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement as _, Styled, div, px,
 };
 use rust_i18n::t;
 
-use crate::components::{StatusBadge, Tone};
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
 use crate::state::session::focus_log_window_or_toast;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染「通用」设置区：包含方案 A 全隔离目录、全局资源库统计/GC 与启动器日志。
+/// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。
 pub(crate) fn render_general_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let (mc_dir, data_dir) = {
+    let (mc_dir, instances_dir, shared_dir, data_dir) = {
         let app = cx.global::<AppState>();
+        let layout = app.config.storage_layout();
         (
             app.config.minecraft_dir.clone(),
+            layout.instances_dir(),
+            layout.shared_dir(),
             app.paths.as_ref().map(|p| p.data_dir.clone()),
         )
     };
@@ -42,7 +45,13 @@ pub(crate) fn render_general_section(
             tokens,
         ))
         .child(group_title(t!("settings.mc_dir_group").to_string(), tokens))
-        .child(render_mc_dir_card(mc_dir, mono.clone(), tokens))
+        .child(render_mc_dir_card(
+            mc_dir,
+            instances_dir,
+            shared_dir,
+            mono.clone(),
+            tokens,
+        ))
         .child(group_title(
             t!("settings.storage_group").to_string(),
             tokens,
@@ -58,9 +67,11 @@ pub(crate) fn render_general_section(
         ))
 }
 
-/// 渲染当前 Minecraft 根目录及全隔离布局卡片（对齐 `storage.rs` 视觉层级）。
+/// 渲染当前 Minecraft 根目录及常用子目录卡片（对齐 `storage.rs` 视觉层级）。
 fn render_mc_dir_card(
     mc_dir: PathBuf,
+    instances_dir: PathBuf,
+    shared_dir: PathBuf,
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -82,21 +93,10 @@ fn render_mc_dir_card(
                 .gap(px(16.0))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(13.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens.text_primary)
-                                .child(mc_dir_name),
-                        )
-                        .child(
-                            StatusBadge::new(t!("versions.isolation_plan_a_badge").to_string())
-                                .tone(Tone::Accent),
-                        ),
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .child(mc_dir_name),
                 )
                 .child(render_mc_dir_actions(mc_dir_open)),
         )
@@ -112,20 +112,18 @@ fn render_mc_dir_card(
                 .flex_row()
                 .gap(px(10.0))
                 .child(layout_dir_tile(
+                    "set-open-instances-dir",
                     "instances/",
                     t!("settings.mc_dir_layout_instances").to_string(),
+                    instances_dir,
                     mono.clone(),
                     tokens,
                 ))
                 .child(layout_dir_tile(
+                    "set-open-shared-dir",
                     "shared/",
                     t!("settings.mc_dir_layout_shared").to_string(),
-                    mono.clone(),
-                    tokens,
-                ))
-                .child(layout_dir_tile(
-                    "resources/blobs/",
-                    t!("settings.mc_dir_layout_blobs").to_string(),
+                    shared_dir,
                     mono,
                     tokens,
                 )),
@@ -133,12 +131,15 @@ fn render_mc_dir_card(
 }
 
 fn layout_dir_tile(
+    id: &'static str,
     dir_name: &'static str,
     desc: String,
+    target_dir: PathBuf,
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     div()
+        .id(id)
         .flex_1()
         .min_w_0()
         .px(px(12.0))
@@ -147,16 +148,38 @@ fn layout_dir_tile(
         .bg(tokens.surface_item)
         .border_1()
         .border_color(tokens.border_subtle)
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(tokens.surface_item_hover)
+                .border_color(tokens.border_strong)
+        })
+        .on_click(move |_, _, _| {
+            AppState::open_folder(&target_dir);
+        })
         .flex()
         .flex_col()
         .gap(px(4.0))
         .child(
             div()
-                .font_family(mono)
-                .text_size(px(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_strong)
-                .child(dir_name),
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .font_family(mono)
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(dir_name),
+                )
+                .child(
+                    gpui_kit::component::Icon::new(IconName::FolderOpen)
+                        .size(px(13.0))
+                        .text_color(tokens.text_muted),
+                ),
         )
         .child(
             div()
