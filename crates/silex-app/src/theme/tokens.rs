@@ -250,7 +250,7 @@ impl ThemeTokens {
             status_warning: hex(0xFBBF24),
             status_warning_bg: rgba_u8(251, 191, 36, 0.13),
             status_danger: hex(0xF87171),
-            status_danger_solid: hex(0xDC2626),
+            status_danger_solid: hex(0x9E4747),
             status_danger_bg: rgba_u8(239, 68, 68, 0.13),
             status_info: hex(0x38BDF8),
             status_info_bg: rgba_u8(56, 189, 248, 0.13),
