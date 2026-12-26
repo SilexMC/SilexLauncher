@@ -1,8 +1,8 @@
-//! 实例详情页壳层（顶部实例概览头、四标签分段切换栏与导出页签）。
+//! 实例详情页壳层（无外框概览头、紧凑胶囊四标签栏与当前标签主体）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::Button;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
@@ -10,18 +10,17 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{StatusBadge, SubTabBar, SubTabItem, Tone};
+use crate::components::{SubTabBar, SubTabItem};
 use crate::pages::instances::{
     InstancesPage, content, export_tab, render_instance_avatar, settings, worlds_tab,
 };
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::worlds as world_actions;
 use crate::state::instances::{InstanceDetailTab, format_play_time_localized, loader_badge_label};
-use crate::state::session as launch_actions;
-use crate::state::{AppState, NavRoute};
+use crate::state::AppState;
 use crate::theme::{LayoutTokens, SilexTheme};
 
-/// 渲染单个实例的详情页（顶部概览 + 四标签切换 + 当前标签主体）。
+/// 渲染单个实例的详情页（无外框顶部概览 + 紧凑胶囊四标签切换 + 当前标签主体）。
 pub(crate) fn render_instance_detail(
     page: &InstancesPage,
     inst: &InstanceRecord,
@@ -71,7 +70,9 @@ pub(crate) fn render_instance_detail(
         InstanceDetailTab::Content => {
             content::render_content_tab(page, inst, cx).into_any_element()
         }
-        InstanceDetailTab::Worlds => worlds_tab::render_worlds_tab(inst, cx).into_any_element(),
+        InstanceDetailTab::Worlds => {
+            worlds_tab::render_worlds_tab(page, inst, cx).into_any_element()
+        }
         InstanceDetailTab::Settings => {
             settings::render_settings_tab(page, inst, cx).into_any_element()
         }
@@ -81,33 +82,44 @@ pub(crate) fn render_instance_detail(
     };
 
     div()
-        .id("versions-detail-page")
+        .relative()
         .flex_1()
         .min_h_0()
         .w_full()
-        .overflow_y_scroll()
-        .p(px(LayoutTokens::PAGE_PADDING))
         .flex()
         .flex_col()
-        .gap(px(16.0))
-        .child(render_detail_hero(inst, cx))
-        .child(tabs)
-        .child(body)
+        .child(
+            div()
+                .id("versions-detail-page")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .p(px(LayoutTokens::PAGE_PADDING))
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .child(render_detail_hero(inst, cx))
+                .child(tabs)
+                .child(body),
+        )
+        .child(content::version_switch_modal::render_version_switch_modal(
+            cx,
+        ))
+        .when(tab == InstanceDetailTab::Settings, |el| {
+            el.child(settings::render_settings_dirty_bar(page, inst, cx))
+        })
 }
 
 fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let game_dir = inst.instance_dir.clone();
-    let launch_id = inst.manifest.id.clone();
 
     div()
         .w_full()
-        .p(px(16.0))
-        .rounded(LayoutTokens::radius_card())
-        .bg(tokens.surface_card)
-        .border_1()
-        .border_color(tokens.border_card)
-        .shadow(tokens.shadow_card())
+        .pb(px(16.0))
+        .border_b_1()
+        .border_color(tokens.border_subtle)
         .flex()
         .flex_row()
         .items_center()
@@ -116,48 +128,22 @@ fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) ->
         .child(render_detail_hero_identity(inst, tokens))
         .child(
             div()
+                .id("inst-detail-open-dir")
+                .size(px(36.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap(px(10.0))
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(move |_, _, _| AppState::open_folder(&game_dir))
                 .child(
-                    Button::new("inst-detail-open-dir")
-                        .icon(IconName::FolderOpen)
-                        .label(t!("versions.open_game_dir").to_string())
-                        .on_click(move |_, _, _| AppState::open_folder(&game_dir)),
-                )
-                .child(
-                    div()
-                        .id("inst-detail-play")
-                        .h(px(36.0))
-                        .px(px(18.0))
-                        .rounded_full()
-                        .bg(tokens.accent)
-                        .shadow(tokens.shadow_button_glow())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens.accent_fg)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(tokens.accent_hover))
-                        .on_click(move |_, _, cx| {
-                            let v = cx.global::<AppState>().instances.clone();
-                            v.update(cx, |s, cx| {
-                                s.select_instance(launch_id.clone(), cx);
-                                s.close_detail(cx);
-                            });
-                            AppState::set_route(cx, NavRoute::Home);
-                            launch_actions::start_launch(cx);
-                        })
-                        .child(
-                            Icon::new(IconName::Play)
-                                .size(px(14.0))
-                                .text_color(tokens.accent_fg),
-                        )
-                        .child(t!("versions.play_now").to_string()),
+                    Icon::new(IconName::FolderOpen)
+                        .size(px(15.0))
+                        .text_color(tokens.text_secondary),
                 ),
         )
 }
@@ -166,28 +152,20 @@ fn render_detail_hero_identity(
     inst: &InstanceRecord,
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement {
-    let loader_badge = loader_badge_label(&inst.manifest.loader);
-    let badge_text = loader_badge
-        .clone()
-        .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
-    let meta_text = match format_play_time_localized(inst.manifest.play_time_secs) {
-        Some(play) => format!(
-            "MC {} · {play} · {}",
-            inst.manifest.mc_version,
-            inst.instance_dir.display()
-        ),
-        None => format!(
-            "MC {} · {}",
-            inst.manifest.mc_version,
-            inst.instance_dir.display()
-        ),
-    };
+    let mut meta_parts = vec![format!("MC {}", inst.manifest.mc_version)];
+    if let Some(loader) = loader_badge_label(&inst.manifest.loader) {
+        meta_parts.push(loader);
+    }
+    if let Some(play) = format_play_time_localized(inst.manifest.play_time_secs) {
+        meta_parts.push(play);
+    }
+    let meta_text = meta_parts.join(" · ");
 
     div()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(12.0))
+        .gap(px(14.0))
         .child(
             div()
                 .id("inst-detail-back")
@@ -211,36 +189,34 @@ fn render_detail_hero_identity(
                         .text_color(tokens.text_primary),
                 ),
         )
-        .child(render_instance_avatar(inst, 56.0, 10.0))
+        .child(
+            div()
+                .size(px(48.0))
+                .rounded(px(10.0))
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(render_instance_avatar(inst, 44.0, 8.0)),
+        )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(px(3.0))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .text_size(px(17.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(tokens.text_strong)
-                                .child(inst.manifest.name.clone()),
-                        )
-                        .child(
-                            StatusBadge::new(badge_text).tone(if loader_badge.is_some() {
-                                Tone::Accent
-                            } else {
-                                Tone::Neutral
-                            }),
-                        ),
+                        .text_size(px(20.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(tokens.text_strong)
+                        .child(inst.manifest.name.clone()),
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(px(12.5))
                         .text_color(tokens.text_muted)
                         .child(meta_text),
                 ),

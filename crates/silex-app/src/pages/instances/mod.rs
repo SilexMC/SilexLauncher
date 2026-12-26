@@ -70,6 +70,8 @@ pub(crate) struct ExportFormDraft {
     pub(crate) include: ExportIncludeOptions,
     /// 是否联网通过 Modrinth SHA-512 批量反查自动瘦身。
     pub(crate) resolve_modrinth_online: bool,
+    /// 已根据实例实际资源数量应用过默认勾选状态的实例 ID。
+    pub(crate) counts_synced_instance_id: Option<String>,
 }
 
 impl Default for ExportFormDraft {
@@ -77,6 +79,7 @@ impl Default for ExportFormDraft {
         Self {
             include: ExportIncludeOptions::default(),
             resolve_modrinth_online: true,
+            counts_synced_instance_id: None,
         }
     }
 }
@@ -98,6 +101,7 @@ pub(crate) struct SettingsFormDraft {
 pub(crate) struct InstancesPage {
     pub(crate) search_input: Entity<InputState>,
     pub(crate) content_search_input: Entity<InputState>,
+    pub(crate) worlds_search_input: Entity<InputState>,
     pub(crate) library_search_input: Entity<InputState>,
     pub(crate) rename_input: Entity<InputState>,
     pub(crate) duplicate_name_input: Entity<InputState>,
@@ -142,6 +146,8 @@ impl InstancesPage {
         let content_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("versions.content_search").to_string())
         });
+        let worlds_search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("搜索世界..."));
         let library_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("versions.library_search").to_string())
         });
@@ -210,7 +216,42 @@ impl InstancesPage {
                     resources.update(cx, |s, cx| s.set_library_search(query, cx));
                 }
             });
+        let worlds_search_sub = cx.subscribe(&worlds_search_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let export_ver_sub = cx.subscribe(&export_version_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let rename_sub = cx.subscribe(&rename_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let min_mem_sub = cx.subscribe(&min_mem_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let max_mem_sub = cx.subscribe(&max_mem_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let win_w_sub = cx.subscribe(&win_w_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let win_h_sub = cx.subscribe(&win_h_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let jvm_args_sub = cx.subscribe(&jvm_args_input, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
@@ -219,6 +260,7 @@ impl InstancesPage {
         Self {
             search_input,
             content_search_input,
+            worlds_search_input,
             library_search_input,
             rename_input,
             duplicate_name_input,
@@ -242,8 +284,15 @@ impl InstancesPage {
                 worlds_sub,
                 search_sub,
                 content_search_sub,
+                worlds_search_sub,
                 library_search_sub,
                 export_ver_sub,
+                rename_sub,
+                min_mem_sub,
+                max_mem_sub,
+                win_w_sub,
+                win_h_sub,
+                jvm_args_sub,
             ],
         }
     }
@@ -285,6 +334,8 @@ impl InstancesPage {
 
         self.content_search_input
             .update(cx, |s, cx| s.set_value("", window, cx));
+        self.worlds_search_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
         self.library_search_input
             .update(cx, |s, cx| s.set_value("", window, cx));
         let resources = cx.global::<AppState>().resources.clone();
@@ -314,6 +365,90 @@ impl InstancesPage {
         self.jvm_args_input
             .update(cx, |s, cx| s.set_value(jvm_str, window, cx));
     }
+    /// 将设置表单重置为当前实例清单中的已保存值。
+    pub(crate) fn reset_settings_form(
+        &mut self,
+        inst: &InstanceRecord,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cfg = &inst.manifest.overrides;
+        self.draft.manual_java = cfg.java_path.is_some();
+        self.draft.java_path = cfg.java_path.clone();
+
+        let min_str = cfg.min_memory_mb.map(|v| v.to_string()).unwrap_or_default();
+        let max_str = cfg.max_memory_mb.map(|v| v.to_string()).unwrap_or_default();
+        let w_str = cfg.window_width.map(|v| v.to_string()).unwrap_or_default();
+        let h_str = cfg.window_height.map(|v| v.to_string()).unwrap_or_default();
+        let jvm_str = cfg.custom_jvm_args.join(" ");
+        let inst_name = inst.manifest.name.clone();
+
+        self.rename_input
+            .update(cx, |s, cx| s.set_value(inst_name, window, cx));
+        self.min_mem_input
+            .update(cx, |s, cx| s.set_value(min_str, window, cx));
+        self.max_mem_input
+            .update(cx, |s, cx| s.set_value(max_str, window, cx));
+        self.win_w_input
+            .update(cx, |s, cx| s.set_value(w_str, window, cx));
+        self.win_h_input
+            .update(cx, |s, cx| s.set_value(h_str, window, cx));
+        self.jvm_args_input
+            .update(cx, |s, cx| s.set_value(jvm_str, window, cx));
+        cx.notify();
+    }
+
+    /// 当实例资源列表加载完毕后，将数量为 0 的资源分类默认取消勾选，避免空内容亮起选中态。
+    fn sync_export_defaults_if_needed(&mut self, inst: &InstanceRecord, cx: &mut Context<Self>) {
+        if self.export_draft.counts_synced_instance_id.as_deref()
+            == Some(inst.manifest.id.as_str())
+        {
+            return;
+        }
+        let res = cx.global::<AppState>().resources.read(cx);
+        if res.syncing {
+            return;
+        }
+        let mods = res
+            .items
+            .iter()
+            .filter(|v| matches!(v.reference.kind, silex_content::store::ResourceKind::Mod))
+            .count();
+        let disabled_mods = res
+            .items
+            .iter()
+            .filter(|v| {
+                matches!(v.reference.kind, silex_content::store::ResourceKind::Mod)
+                    && !v.reference.enabled
+            })
+            .count();
+        let resourcepacks = res
+            .items
+            .iter()
+            .filter(|v| {
+                matches!(
+                    v.reference.kind,
+                    silex_content::store::ResourceKind::ResourcePack
+                )
+            })
+            .count();
+        let shaderpacks = res
+            .items
+            .iter()
+            .filter(|v| {
+                matches!(
+                    v.reference.kind,
+                    silex_content::store::ResourceKind::ShaderPack
+                )
+            })
+            .count();
+
+        self.export_draft.include.mods = mods > 0;
+        self.export_draft.include.include_disabled = disabled_mods > 0;
+        self.export_draft.include.resourcepacks = resourcepacks > 0;
+        self.export_draft.include.shaderpacks = shaderpacks > 0;
+        self.export_draft.counts_synced_instance_id = Some(inst.manifest.id.clone());
+    }
 }
 
 impl Render for InstancesPage {
@@ -328,6 +463,7 @@ impl Render for InstancesPage {
             .cloned();
 
         if let Some(inst) = editing {
+            self.sync_export_defaults_if_needed(&inst, cx);
             detail::render_instance_detail(self, &inst, cx).into_any_element()
         } else {
             grid::render_instance_grid(self, window, cx).into_any_element()

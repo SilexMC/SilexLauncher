@@ -1,8 +1,9 @@
-//! 实例详情页「内容」标签视图（自动纳管、筛选、本地导入、全局复用、更新与 GC）。
+//! 实例详情页「内容」标签视图（单行工具栏、三列表格卡片、全局复用抽屉与更新提示）。
 
 mod library_drawer;
 mod row;
 mod toolbar;
+pub(crate) mod version_switch_modal;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,14 +15,13 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{Context, FontWeight, Image, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 use silex_content::modrinth::ResourceUpdateCandidate;
-use silex_content::store::{InstanceResourceView, LinkMode};
+use silex_content::store::InstanceResourceView;
 use silex_core::instance::InstanceRecord;
 
 use crate::components::{EmptyState, InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
-use crate::state::instances::resources::helpers::count_by_filter;
-use crate::state::instances::resources::{ResourceFilterKind, maintenance as res_maintenance};
+use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 内容标签渲染所需的只读状态快照。
@@ -54,7 +54,7 @@ pub(crate) fn render_content_tab(
     let mut container = div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(14.0))
         .child(toolbar::render_content_toolbar(page, snap.toolbar, tokens));
 
     if let Some(err) = snap.last_error {
@@ -87,6 +87,8 @@ pub(crate) fn render_content_tab(
         snap.updating_single_path.as_deref(),
         (syncing, total_count, snap.has_search, any_updating),
         inst_id,
+        inst.manifest.mc_version.clone(),
+        inst.manifest.loader.kind,
         tokens,
     );
 
@@ -96,18 +98,6 @@ pub(crate) fn render_content_tab(
 /// 从资源状态实体读取本帧渲染所需的完整快照。
 fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> ContentTabSnapshot {
     let res = cx.global::<AppState>().resources.read(cx);
-    let filter_counts = [
-        res.items.len(),
-        count_by_filter(&res.items, ResourceFilterKind::Mod),
-        count_by_filter(&res.items, ResourceFilterKind::ResourcePack),
-        count_by_filter(&res.items, ResourceFilterKind::ShaderPack),
-    ];
-    let enabled_count = res.items.iter().filter(|v| v.reference.enabled).count();
-    let linked_count = res
-        .items
-        .iter()
-        .filter(|v| matches!(v.reference.link_mode, LinkMode::HardLink))
-        .count();
     let installed_hashes = res
         .items
         .iter()
@@ -118,13 +108,9 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
         toolbar: toolbar::ToolbarSnapshot {
             filter: res.filter,
             total_count: res.items.len(),
-            enabled_count,
-            linked_count,
-            filter_counts,
             syncing: res.syncing,
             checking_updates: res.checking_updates,
             updating: res.updating,
-            gc_running: res.gc_running,
             library_drawer_open: res.library_drawer_open,
             instance_id,
         },
@@ -138,7 +124,8 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
     }
 }
 
-/// 渲染资源列表主体或空状态卡片。
+/// 渲染资源三列表格主体或空状态卡片。
+#[allow(clippy::too_many_arguments)]
 fn render_content_list_body(
     filtered_items: Vec<InstanceResourceView>,
     updates: &[ResourceUpdateCandidate],
@@ -146,6 +133,8 @@ fn render_content_list_body(
     updating_single_path: Option<&str>,
     flags: (bool, usize, bool, bool),
     inst_id: String,
+    mc_version: String,
+    loader_kind: silex_core::instance::LoaderKind,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let (syncing, total_count, has_search, any_updating) = flags;
@@ -166,7 +155,7 @@ fn render_content_list_body(
         };
         return div()
             .w_full()
-            .py(px(36.0))
+            .py(px(44.0))
             .rounded(LayoutTokens::radius_card())
             .bg(tokens.surface_card)
             .border_1()
@@ -175,6 +164,7 @@ fn render_content_list_body(
             .into_any_element();
     }
 
+    let total_rows = filtered_items.len();
     div()
         .w_full()
         .rounded(LayoutTokens::radius_card())
@@ -184,6 +174,7 @@ fn render_content_list_body(
         .overflow_hidden()
         .flex()
         .flex_col()
+        .child(render_table_header(tokens))
         .children(filtered_items.into_iter().enumerate().map(|(idx, view)| {
             let candidate = updates
                 .iter()
@@ -194,16 +185,46 @@ fn render_content_list_body(
                 updating_single_path == Some(view.reference.relative_path.as_str());
             row::render_content_row(
                 idx,
+                idx + 1 == total_rows,
                 view,
                 icon,
                 candidate,
                 is_updating_this,
                 any_updating,
                 inst_id.clone(),
+                mc_version.clone(),
+                loader_kind,
                 tokens,
             )
         }))
         .into_any_element()
+}
+
+fn render_table_header(tokens: ThemeTokens) -> impl IntoElement {
+    div()
+        .w_full()
+        .h(px(36.0))
+        .px(px(16.0))
+        .bg(tokens.surface_item)
+        .border_b_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(tokens.text_muted)
+        .child(div().flex_1().min_w_0().child("项目"))
+        .child(div().w(px(340.0)).flex_shrink_0().child("版本"))
+        .child(
+            div()
+                .w(px(84.0))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .child("操作"),
+        )
 }
 
 fn render_updates_banner(

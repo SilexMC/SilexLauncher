@@ -1,27 +1,26 @@
-//! 单个实例资源行渲染（内嵌图标/回退图标、元数据徽标、链接方式、单项更新与启停/移除）。
+//! 单个实例资源表格行渲染（项目列、版本与更新列、启停与移除操作列）。
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     StatefulInteractiveElement, Styled, StyledImage as _, div, img, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::ResourceUpdateCandidate;
-use silex_content::store::{InstanceResourceView, LinkMode, ResourceKind};
+use silex_content::store::{InstanceResourceView, ResourceKind};
+use silex_core::instance::LoaderKind;
 
-use crate::components::{StatusBadge, Tone};
-use crate::state::downloads::community::format_file_size;
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::resources::helpers::{
     format_authors_summary, resource_display_name, resource_file_name,
 };
 use crate::state::instances::resources::maintenance as res_maintenance;
+use crate::state::instances::resources::version_switch as switch_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 根据资源类别返回对应的回退图标。
@@ -66,8 +65,8 @@ pub(super) fn render_resource_icon(
     if let Some(image) = icon {
         icon_box.child(
             img(image)
-                .size(px(36.0))
-                .rounded(px(6.0))
+                .size(px(40.0))
+                .rounded(LayoutTokens::radius_sm())
                 .object_fit(ObjectFit::Cover),
         )
     } else {
@@ -83,27 +82,105 @@ pub(super) fn render_resource_icon(
     }
 }
 
-/// 渲染单条实例资源记录行。
+/// 渲染单条实例资源表格行（严格对齐设计原型三列布局：项目 | 版本 | 操作）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_content_row(
     idx: usize,
+    is_last: bool,
     view: InstanceResourceView,
     icon: Option<Arc<Image>>,
     update_candidate: Option<ResourceUpdateCandidate>,
     is_updating_this: bool,
     any_updating: bool,
     instance_id: String,
+    mc_version: String,
+    loader_kind: LoaderKind,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let kind = view.reference.kind;
     let enabled = view.reference.enabled;
-    let meta = render_content_meta(&view, tokens);
-    let update = update_candidate.map(|cand| (cand, is_updating_this, any_updating));
-    let actions = render_content_actions(
+    let display_name = resource_display_name(&view);
+    let author_or_kind = view
+        .blob
+        .as_ref()
+        .and_then(|b| format_authors_summary(&b.metadata.authors))
+        .unwrap_or_else(|| kind_label(kind));
+
+    let file_name = resource_file_name(&view.reference.relative_path);
+    let version_text = view
+        .blob
+        .as_ref()
+        .and_then(|b| b.metadata.version.clone())
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| file_name.clone());
+    let view_for_jump = view.clone();
+    let view_for_switch = view.clone();
+
+    let project_col = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .child(render_resource_icon(icon, kind, enabled, tokens))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .id(("inst-content-title", idx))
+                        .self_start()
+                        .max_w_full()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if enabled {
+                            tokens.text_strong
+                        } else {
+                            tokens.text_muted
+                        })
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(tokens.accent))
+                        .on_click(move |_, _, cx| {
+                            switch_actions::open_resource_in_downloads(cx, view_for_jump.clone());
+                        })
+                        .child(display_name),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_muted)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(author_or_kind),
+                ),
+        );
+
+    let version_col = render_version_column(
+        idx,
+        version_text,
+        file_name,
+        enabled,
+        update_candidate,
+        is_updating_this,
+        any_updating,
+        instance_id.clone(),
+        mc_version,
+        loader_kind,
+        view_for_switch,
+        tokens,
+    );
+
+    let actions_col = render_content_actions(
         idx,
         view.reference.relative_path,
         enabled,
-        update,
         instance_id,
         tokens,
     );
@@ -111,123 +188,139 @@ pub(super) fn render_content_row(
     div()
         .id(("inst-content-row", idx))
         .w_full()
-        .px(px(14.0))
-        .py(px(10.0))
-        .border_b_1()
-        .border_color(tokens.border_subtle)
+        .px(px(16.0))
+        .py(px(12.0))
+        .when(!is_last, |el| {
+            el.border_b_1().border_color(tokens.border_subtle)
+        })
         .flex()
         .flex_row()
         .items_center()
-        .justify_between()
         .gap(px(12.0))
+        .hover(move |s| s.bg(tokens.surface_item_hover))
+        .child(project_col)
+        .child(version_col)
+        .child(actions_col)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_version_column(
+    idx: usize,
+    version_text: String,
+    file_name: String,
+    enabled: bool,
+    update_candidate: Option<ResourceUpdateCandidate>,
+    is_updating_this: bool,
+    any_updating: bool,
+    instance_id: String,
+    mc_version: String,
+    loader_kind: LoaderKind,
+    view_for_switch: InstanceResourceView,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let status_icon = if let Some(cand) = update_candidate {
+        let can_click = !any_updating && !is_updating_this;
+        div()
+            .id(("inst-content-upd", idx))
+            .size(px(28.0))
+            .flex_shrink_0()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(can_click, |el| {
+                el.cursor_pointer()
+                    .hover(move |s| s.bg(tokens.accent_soft))
+                    .on_click(move |_, _, cx| {
+                        res_maintenance::apply_single_update(
+                            cx,
+                            instance_id.clone(),
+                            cand.clone(),
+                        );
+                    })
+            })
+            .child(
+                Icon::new(if is_updating_this {
+                    IconName::RefreshCw
+                } else {
+                    IconName::Download
+                })
+                .size(px(15.0))
+                .text_color(tokens.accent),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .id(("inst-content-switch-ver", idx))
+            .size(px(28.0))
+            .flex_shrink_0()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(tokens.text_muted)
+            .cursor_pointer()
+            .hover(move |s| {
+                s.bg(tokens.surface_item)
+                    .text_color(tokens.text_primary)
+            })
+            .on_click(move |_, _, cx| {
+                switch_actions::open_version_switch_modal(
+                    cx,
+                    instance_id.clone(),
+                    mc_version.clone(),
+                    loader_kind,
+                    view_for_switch.clone(),
+                );
+            })
+            .child(Icon::new(IconName::ArrowLeftRight).size(px(14.0)))
+            .into_any_element()
+    };
+
+    div()
+        .w(px(340.0))
+        .flex_shrink_0()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .child(status_icon)
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(12.0))
-                .child(render_resource_icon(icon, kind, enabled, tokens))
-                .child(meta),
-        )
-        .child(actions)
-}
-
-/// 渲染资源行标题徽标与副标题元信息。
-fn render_content_meta(
-    view: &InstanceResourceView,
-    tokens: ThemeTokens,
-) -> impl IntoElement + use<> {
-    let display_name = resource_display_name(view);
-    let file_name = resource_file_name(&view.reference.relative_path);
-    let reference = &view.reference;
-    let blob = &view.blob;
-
-    let version = blob
-        .as_ref()
-        .and_then(|b| b.metadata.version.clone())
-        .filter(|v| !v.trim().is_empty());
-    let authors = blob
-        .as_ref()
-        .and_then(|b| format_authors_summary(&b.metadata.authors));
-    let is_modrinth = blob
-        .as_ref()
-        .is_some_and(|b| b.modrinth_project_id.is_some());
-    let size_text = blob.as_ref().map(|b| format_file_size(b.hashes.size));
-    let link_badge = match reference.link_mode {
-        LinkMode::HardLink => (t!("versions.content_link_hard").to_string(), Tone::Success),
-        LinkMode::CopiedFallback => (t!("versions.content_link_copy").to_string(), Tone::Neutral),
-    };
-
-    let mut meta_parts = Vec::new();
-    if let Some(a) = authors {
-        meta_parts.push(t!("versions.content_authors", authors = a).to_string());
-    }
-    meta_parts.push(file_name);
-    if let Some(s) = size_text {
-        meta_parts.push(s);
-    }
-    let subtitle = meta_parts.join(" · ");
-
-    let mut title_row = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(6.0))
-        .child(
-            div()
-                .text_size(px(13.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if reference.enabled {
-                    tokens.text_strong
-                } else {
-                    tokens.text_muted
-                })
-                .child(display_name),
-        );
-
-    if let Some(ver) = version {
-        title_row = title_row.child(StatusBadge::new(ver).tone(Tone::Neutral));
-    }
-    title_row = title_row
-        .child(
-            StatusBadge::new(kind_label(reference.kind)).tone(if reference.enabled {
-                Tone::Accent
-            } else {
-                Tone::Neutral
-            }),
-        )
-        .child(StatusBadge::new(link_badge.0).tone(link_badge.1));
-    if is_modrinth {
-        title_row = title_row.child(
-            StatusBadge::new(t!("versions.content_source_modrinth").to_string()).tone(Tone::Info),
-        );
-    }
-
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.0))
-        .child(title_row)
-        .child(
-            div()
-                .text_size(px(11.5))
-                .text_color(tokens.text_muted)
-                .overflow_hidden()
-                .child(subtitle),
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if enabled {
+                            tokens.text_strong
+                        } else {
+                            tokens.text_muted
+                        })
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(version_text),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_muted)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(file_name),
+                ),
         )
 }
 
-/// 渲染资源行右侧操作区（单项更新、启用开关与删除按钮）。
+/// 渲染资源行右侧操作区（启用开关与极简垃圾桶按钮）。
 fn render_content_actions(
     idx: usize,
     relative_path: String,
     enabled: bool,
-    update: Option<(ResourceUpdateCandidate, bool, bool)>,
     instance_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -235,40 +328,16 @@ fn render_content_actions(
     let toggle_inst = instance_id.clone();
     let target_enabled = !enabled;
     let remove_rel = relative_path;
-    let remove_inst = instance_id.clone();
+    let remove_inst = instance_id;
 
-    let mut actions = div()
+    div()
+        .w(px(84.0))
+        .flex_shrink_0()
         .flex()
         .flex_row()
-        .flex_shrink_0()
         .items_center()
-        .gap(px(8.0));
-    if let Some((cand, is_updating_this, any_updating)) = update {
-        let latest_ver = cand.latest_version.version_number.clone();
-        let upd_inst = instance_id;
-        actions = actions
-            .child(
-                StatusBadge::new(
-                    t!("versions.content_update_available", version = latest_ver).to_string(),
-                )
-                .tone(Tone::Warning),
-            )
-            .child(
-                Button::new(("inst-content-upd", idx))
-                    .primary()
-                    .label(if is_updating_this {
-                        t!("versions.content_updating").to_string()
-                    } else {
-                        t!("versions.content_update_one").to_string()
-                    })
-                    .disabled(any_updating)
-                    .on_click(move |_, _, cx| {
-                        res_maintenance::apply_single_update(cx, upd_inst.clone(), cand.clone());
-                    }),
-            );
-    }
-
-    actions
+        .justify_end()
+        .gap(px(10.0))
         .child(
             Switch::new(("inst-content-toggle", idx))
                 .checked(enabled)
@@ -289,20 +358,20 @@ fn render_content_actions(
         .child(
             div()
                 .id(("inst-content-del", idx))
-                .size(px(30.0))
-                .rounded(LayoutTokens::radius_sm())
-                .bg(tokens.status_danger_bg)
+                .size(px(28.0))
+                .rounded(LayoutTokens::radius_xs())
                 .flex()
                 .items_center()
                 .justify_center()
+                .text_color(tokens.text_muted)
                 .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(tokens.status_danger_bg)
+                        .text_color(tokens.status_danger)
+                })
                 .on_click(move |_, _, cx| {
                     res_actions::remove_resource(cx, remove_inst.clone(), remove_rel.clone());
                 })
-                .child(
-                    Icon::new(IconName::Delete)
-                        .size(px(14.0))
-                        .text_color(tokens.status_danger),
-                ),
+                .child(Icon::new(IconName::Trash).size(px(14.0))),
         )
 }

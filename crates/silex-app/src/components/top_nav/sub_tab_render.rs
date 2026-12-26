@@ -164,8 +164,9 @@ pub(super) fn render_pill_track_tabs(
 
     div()
         .when(equal_width, |el| el.w_full())
-        .p(px(3.0))
-        .rounded(LayoutTokens::radius_sm())
+        .when(!equal_width, |el| el.self_start())
+        .p(px(4.0))
+        .rounded_full()
         .bg(tokens.surface_pill_track)
         .border_1()
         .border_color(tokens.border_subtle)
@@ -186,8 +187,8 @@ pub(super) fn render_pill_track_tabs(
                             .bottom_0()
                             .left(left)
                             .w(width)
-                            .rounded(LayoutTokens::radius_xs())
-                            .bg(tokens.accent),
+                            .rounded_full()
+                            .bg(tokens.accent_soft),
                     )
                 })
                 .children(items.into_iter().enumerate().map(|(idx, item)| {
@@ -213,7 +214,7 @@ fn render_pill_track_tab_item(
 ) -> impl IntoElement {
     let active = item.active;
     let text_color = if active {
-        tokens.accent_fg
+        tokens.accent
     } else {
         tokens.text_secondary
     };
@@ -222,16 +223,20 @@ fn render_pill_track_tab_item(
         .id(item.id)
         .relative()
         .when(equal_width, |el| el.flex_1().justify_center())
-        .h(px(30.0))
-        .px(px(12.0))
+        .h(px(32.0))
+        .px(px(14.0))
         .flex()
         .flex_row()
         .items_center()
         .gap(px(6.0))
-        .rounded(LayoutTokens::radius_xs())
-        .when(!has_indicator && active, |el| el.bg(tokens.accent))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::SEMIBOLD)
+        .rounded_full()
+        .when(!has_indicator && active, |el| el.bg(tokens.accent_soft))
+        .text_size(px(13.0))
+        .font_weight(if active {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
         .text_color(text_color)
         .cursor_pointer()
         .hover(move |s| {
@@ -241,7 +246,7 @@ fn render_pill_track_tab_item(
                 tokens.surface_item_hover
             })
             .text_color(if active {
-                tokens.accent_fg
+                tokens.accent
             } else {
                 tokens.text_strong
             })
@@ -260,18 +265,10 @@ fn render_pill_track_tab_item(
                     .px(px(6.0))
                     .py(px(1.0))
                     .rounded(LayoutTokens::radius_pill())
-                    .bg(if active {
-                        tokens.accent_fg.opacity(0.20)
-                    } else {
-                        tokens.accent_soft
-                    })
+                    .bg(tokens.accent_soft)
                     .text_size(px(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if active {
-                        tokens.accent_fg
-                    } else {
-                        tokens.accent
-                    })
+                    .text_color(tokens.accent)
                     .child(badge),
             )
         })

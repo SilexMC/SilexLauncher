@@ -120,7 +120,6 @@ fn render_floating_install_button(
                 .px(px(34.0))
                 .rounded_full()
                 .bg(tokens.accent)
-                .shadow(tokens.shadow_button_glow())
                 .flex()
                 .flex_row()
                 .items_center()

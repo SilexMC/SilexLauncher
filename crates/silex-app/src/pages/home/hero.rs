@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, Window, div, px, relative,
@@ -305,7 +304,6 @@ fn render_launch_dock(cx: &App, phase: LaunchPhase) -> impl IntoElement {
                 .bg(bg)
                 .border_1()
                 .border_color(border)
-                .when(!is_running, |el| el.shadow(tokens.shadow_button_glow()))
                 .text_color(fg)
                 .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)

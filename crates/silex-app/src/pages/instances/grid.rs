@@ -54,7 +54,7 @@ pub(crate) fn render_instance_grid(
             col.child(render_empty_instances(cx))
         })
         .when(!is_empty, |col| {
-            col.child(div().flex().flex_row().flex_wrap().gap(px(14.0)).children(
+            col.child(div().flex().flex_row().flex_wrap().gap(px(16.0)).children(
                 list.into_iter().enumerate().map(|(idx, inst)| {
                     let is_active = active_id.as_deref() == Some(inst.manifest.id.as_str());
                     let (opacity, offset_y) =
@@ -245,8 +245,8 @@ fn render_instance_tile(
 
     div()
         .id(("inst-tile", idx))
-        .w(px(176.0))
-        .p(px(12.0))
+        .w(px(212.0))
+        .p(px(14.0))
         .rounded(LayoutTokens::radius_card())
         .bg(if is_active {
             tokens.surface_card_elevated
@@ -262,7 +262,7 @@ fn render_instance_tile(
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(12.0))
         .cursor_pointer()
         .hover(move |s| {
             s.bg(tokens.surface_card_hover).border_color(if is_active {
@@ -276,9 +276,8 @@ fn render_instance_tile(
         })
         .child(
             div()
-                .w_full()
-                .h(px(120.0))
-                .rounded(LayoutTokens::radius_sm())
+                .size(px(184.0))
+                .rounded(px(12.0))
                 .bg(if is_active {
                     tokens.accent_soft
                 } else {
@@ -289,19 +288,20 @@ fn render_instance_tile(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 72.0, 10.0)),
+                .child(render_instance_avatar(inst, 114.0, 12.0)),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(px(6.0))
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::BOLD)
                         .text_color(tokens.text_strong)
                         .overflow_hidden()
+                        .whitespace_nowrap()
                         .child(inst.manifest.name.clone()),
                 )
                 .child(
@@ -313,7 +313,7 @@ fn render_instance_tile(
                         .gap(px(6.0))
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(12.0))
                                 .text_color(tokens.text_muted)
                                 .child(meta_text),
                         )

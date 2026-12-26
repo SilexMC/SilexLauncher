@@ -3,16 +3,42 @@
 pub(crate) mod actions;
 pub(crate) mod helpers;
 pub(crate) mod maintenance;
+pub(crate) mod version_switch;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::{Context, Image};
-use silex_content::modrinth::ResourceUpdateCandidate;
+use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate};
 use silex_content::store::{
     GcReport, IndexedBlob, InstanceResourceView, LibraryStorageStats, ResourceKind,
     SyncInstanceReport,
 };
+
+/// 实例内容「切换版本」模态弹窗状态。
+#[derive(Debug, Clone)]
+pub(crate) struct VersionSwitchModalState {
+    /// 目标实例稳定 ID。
+    pub(crate) instance_id: String,
+    /// 实例 Minecraft 版本（用于副标题与过滤）。
+    pub(crate) mc_version: String,
+    /// 展示用项目名称。
+    pub(crate) display_name: String,
+    /// 当前被切换的实例资源视图。
+    pub(crate) view: InstanceResourceView,
+    /// 当前已安装对应的 Modrinth 版本 ID（用于高亮与「当前」标记）。
+    pub(crate) current_version_id: Option<String>,
+    /// 该项目在当前 MC 版本与加载器下的可选版本列表。
+    pub(crate) versions: Vec<ProjectVersion>,
+    /// 用户当前在弹窗中选中的版本 ID。
+    pub(crate) selected_version_id: Option<String>,
+    /// 是否正在拉取版本列表。
+    pub(crate) loading: bool,
+    /// 是否正在执行写时复制版本切换。
+    pub(crate) switching: bool,
+    /// 拉取或切换失败时的错误信息。
+    pub(crate) error: Option<String>,
+}
 
 /// 内容标签页筛选分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,6 +108,8 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) last_gc_report: Option<GcReport>,
     /// 最近一次错误信息。
     pub(crate) last_error: Option<String>,
+    /// 「切换版本」模态弹窗状态（`None` 表示关闭）。
+    pub(crate) version_switch: Option<VersionSwitchModalState>,
 }
 
 impl ResourcesStoreState {
@@ -108,6 +136,23 @@ impl ResourcesStoreState {
             last_sync_report: None,
             last_gc_report: None,
             last_error: None,
+            version_switch: None,
+        }
+    }
+
+    /// 关闭「切换版本」弹窗。
+    pub(crate) fn close_version_switch(&mut self, cx: &mut Context<Self>) {
+        if self.version_switch.is_some() {
+            self.version_switch = None;
+            cx.notify();
+        }
+    }
+
+    /// 在「切换版本」弹窗中选择目标版本 ID。
+    pub(crate) fn select_switch_version(&mut self, version_id: String, cx: &mut Context<Self>) {
+        if let Some(modal) = &mut self.version_switch {
+            modal.selected_version_id = Some(version_id);
+            cx.notify();
         }
     }
 
