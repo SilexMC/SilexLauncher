@@ -15,7 +15,7 @@ use silex_core::java::JavaInstallation;
 use crate::components::EmptyState;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
-use crate::state::settings::import_custom_java;
+use crate::state::settings::{import_custom_java, update_and_persist_config};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};
 
@@ -99,7 +99,13 @@ pub(crate) fn render_language_section(
                         Switch::new("set-auto-game-lang-switch")
                             .checked(auto_game_lang)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.auto_game_language = *checked;
+                                let val = *checked;
+                                this.auto_game_language = val;
+                                update_and_persist_config(
+                                    cx,
+                                    move |cfg| cfg.auto_game_language = val,
+                                    None,
+                                );
                                 cx.notify();
                             })),
                     ),

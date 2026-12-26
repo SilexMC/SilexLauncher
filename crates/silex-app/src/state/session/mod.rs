@@ -194,6 +194,9 @@ async fn run_launch_pipeline(
     let layout_for_spawn = layout.clone();
     let launch_cfg = config.launch.clone();
     let visibility = launch_cfg.launcher_visibility;
+    let target_mc_lang = config
+        .auto_game_language
+        .then(|| cx.update(|cx| cx.global::<AppState>().locale.minecraft_lang_code()));
     let spawn_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {
@@ -201,6 +204,7 @@ async fn run_launch_pipeline(
                     &layout_for_spawn,
                     &instance,
                     &launch_cfg,
+                    target_mc_lang,
                     auth,
                     quick_play_world,
                     &cancel,

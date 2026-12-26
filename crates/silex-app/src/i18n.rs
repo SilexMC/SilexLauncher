@@ -18,6 +18,14 @@ impl AppLocale {
         }
     }
 
+    /// 返回 Minecraft `options.txt` 中 `lang:` 字段使用的语言代码。
+    pub(crate) const fn minecraft_lang_code(self) -> &'static str {
+        match self {
+            Self::ZhCn => "zh_cn",
+            Self::EnUs => "en_us",
+        }
+    }
+
     /// 在简体中文与英文之间切换。
     #[allow(dead_code)]
     pub(crate) const fn toggled(self) -> Self {

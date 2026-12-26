@@ -178,6 +178,9 @@ pub struct AppConfig {
     /// 社区资源列表单页展示条数（`1..=100`，默认 `20`）。
     #[serde(default = "default_community_page_size")]
     pub community_page_size: u32,
+    /// 启动前是否自动将实例游戏语言（`options.txt` 的 `lang`）同步为启动器语言。
+    #[serde(default = "default_true")]
+    pub auto_game_language: bool,
     /// 全局启动选项与高级启动选项。
     #[serde(default)]
     pub launch: GlobalLaunchConfig,
@@ -192,6 +195,7 @@ impl AppConfig {
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
             community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,
+            auto_game_language: true,
             launch: GlobalLaunchConfig::default(),
         }
     }

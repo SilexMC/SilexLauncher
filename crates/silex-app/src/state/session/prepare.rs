@@ -80,10 +80,12 @@ pub(super) async fn prepare_auth(
 }
 
 /// 方案 A：拍平继承链、匹配 Java、解压 natives 至实例目录并拉起受托管游戏进程。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_and_spawn(
     layout: &StorageLayout,
     record: &InstanceRecord,
     launch_cfg: &GlobalLaunchConfig,
+    target_mc_lang: Option<&'static str>,
     auth: LaunchAuthContext,
     quick_play_world: Option<String>,
     cancel: &CancellationToken,
@@ -116,6 +118,9 @@ pub(super) fn prepare_and_spawn(
 
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
+    }
+    if let Some(mc_lang) = target_mc_lang {
+        apply_game_language(&record.instance_dir, mc_lang);
     }
     run_pre_launch_command(&launch_cfg.pre_launch_command, &record.instance_dir);
 
@@ -234,6 +239,35 @@ fn apply_windows_gpu_preference(java_exe: &std::path::Path, high_perf: bool) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_windows_gpu_preference(_java_exe: &std::path::Path, _high_perf: bool) {}
+
+fn apply_game_language(instance_dir: &std::path::Path, mc_lang: &str) {
+    let options_path = instance_dir.join("options.txt");
+    let target_line = format!("lang:{mc_lang}");
+
+    if let Ok(raw) = std::fs::read_to_string(&options_path) {
+        let mut found = false;
+        let mut lines: Vec<String> = raw
+            .lines()
+            .map(|line| {
+                if line.starts_with("lang:") {
+                    found = true;
+                    target_line.clone()
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect();
+        if !found {
+            lines.push(target_line);
+        }
+        let mut out = lines.join("\n");
+        out.push('\n');
+        let _ = std::fs::write(&options_path, out);
+    } else {
+        let _ = std::fs::create_dir_all(instance_dir);
+        let _ = std::fs::write(&options_path, format!("{target_line}\n"));
+    }
+}
 
 fn run_pre_launch_command(cmd_raw: &str, working_dir: &std::path::Path) {
     let trimmed = cmd_raw.trim();
