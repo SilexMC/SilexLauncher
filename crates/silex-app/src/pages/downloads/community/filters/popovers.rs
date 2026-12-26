@@ -1,4 +1,4 @@
-//! Modrinth 筛选栏弹出菜单控件：可手输 MC 版本组合框与分类多选弹出列表。
+//! Modrinth 筛选栏弹出菜单控件：可手输 MC 版本组合框、加载器/排序弹性单选与分类多选弹出列表。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -11,14 +11,15 @@ use gpui_kit::{
     Window, div, px,
 };
 use rust_i18n::t;
+use silex_content::modrinth::SearchSort;
 
-use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::filters::popover_list::{
-    render_category_popover_shell, render_checkbox_option_row, render_mc_popover_shell,
+    render_category_popover_shell, render_checkbox_option_row, render_spring_single_select_shell,
 };
 use crate::pages::downloads::community::filters::{
     FILTER_CONTROL_HEIGHT, format_category_summary, render_column_header, render_control_shell,
 };
+use crate::pages::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
 use crate::state::downloads::community::FilterOption;
 use crate::theme::ThemeTokens;
 
@@ -123,6 +124,120 @@ pub(super) fn render_mc_combobox_column(
     )
 }
 
+/// 渲染加载器单选弹性抽屉列（带共享弹簧悬停滑块）。
+pub(super) fn render_loader_popover_column(
+    page: &DownloadsPage,
+    options: &'static [FilterOption],
+    active_loader: Option<&str>,
+    tokens: ThemeTokens,
+    cx: &mut Context<DownloadsPage>,
+) -> impl IntoElement {
+    let is_active = active_loader.is_some();
+    let summary = active_loader
+        .and_then(|val| options.iter().find(|opt| opt.value.eq_ignore_ascii_case(val)))
+        .map(|opt| t!(opt.i18n_key).to_string())
+        .unwrap_or_else(|| t!("downloads.community_all").to_string());
+    let active_owned = active_loader.map(str::to_owned);
+    let page_entity_toggle = cx.entity().clone();
+    let page_entity_pick = cx.entity().clone();
+    let loader_open = page.loader_popover_open;
+    let loader_epoch = page.loader_popover_epoch;
+
+    let popover = Popover::new("mr-loader-popover")
+        .anchor(Anchor::TopLeft)
+        .trigger_style(full_size_trigger_style())
+        .open(loader_open)
+        .on_open_change(move |open, _window, cx| {
+            page_entity_toggle.update(cx, |this, cx| {
+                if *open && !this.loader_popover_open {
+                    this.loader_popover_epoch = this.loader_popover_epoch.wrapping_add(1);
+                }
+                this.loader_popover_open = *open;
+                cx.notify();
+            });
+        })
+        .trigger(build_dropdown_trigger(
+            "mr-loader-popover-trigger",
+            summary,
+            loader_open,
+            tokens,
+        ))
+        .content(move |_state, window, cx| {
+            render_loader_popover_list(
+                options,
+                active_owned.as_deref(),
+                loader_epoch,
+                page_entity_pick.clone(),
+                tokens,
+                window,
+                cx,
+            )
+        });
+
+    popover_column(
+        t!("downloads.community_filter_loader").to_string(),
+        is_active,
+        render_control_shell(is_active, tokens).child(popover),
+        tokens,
+    )
+}
+
+/// 渲染排序单选弹性抽屉列（带共享弹簧悬停滑块）。
+pub(super) fn render_sort_popover_column(
+    page: &DownloadsPage,
+    active_sort: SearchSort,
+    tokens: ThemeTokens,
+    cx: &mut Context<DownloadsPage>,
+) -> impl IntoElement {
+    let is_active = active_sort != SearchSort::Relevance;
+    let summary = COMMUNITY_SORT_OPTIONS
+        .iter()
+        .find(|(sort, _)| *sort == active_sort)
+        .map(|(_, key)| t!(*key).to_string())
+        .unwrap_or_else(|| t!("downloads.sort_relevance").to_string());
+    let page_entity_toggle = cx.entity().clone();
+    let page_entity_pick = cx.entity().clone();
+    let sort_open = page.sort_popover_open;
+    let sort_epoch = page.sort_popover_epoch;
+
+    let popover = Popover::new("mr-sort-popover")
+        .anchor(Anchor::TopRight)
+        .trigger_style(full_size_trigger_style())
+        .open(sort_open)
+        .on_open_change(move |open, _window, cx| {
+            page_entity_toggle.update(cx, |this, cx| {
+                if *open && !this.sort_popover_open {
+                    this.sort_popover_epoch = this.sort_popover_epoch.wrapping_add(1);
+                }
+                this.sort_popover_open = *open;
+                cx.notify();
+            });
+        })
+        .trigger(build_dropdown_trigger(
+            "mr-sort-popover-trigger",
+            summary,
+            sort_open,
+            tokens,
+        ))
+        .content(move |_state, window, cx| {
+            render_sort_popover_list(
+                active_sort,
+                sort_epoch,
+                page_entity_pick.clone(),
+                tokens,
+                window,
+                cx,
+            )
+        });
+
+    popover_column(
+        t!("downloads.community_filter_sort").to_string(),
+        is_active,
+        render_control_shell(is_active, tokens).child(popover),
+        tokens,
+    )
+}
+
 /// 渲染支持多选勾选的分类筛选弹出列。
 pub(super) fn render_category_multiselect_column(
     page: &DownloadsPage,
@@ -135,22 +250,12 @@ pub(super) fn render_category_multiselect_column(
     let summary = format_category_summary(options, &active_categories);
     let page_entity_toggle = cx.entity().clone();
     let page_entity_pick = cx.entity().clone();
-
-    let mut trigger_style = StyleRefinement::default();
-    trigger_style.size.width = Some(gpui_kit::relative(1.0).into());
-    trigger_style.size.height = Some(gpui_kit::relative(1.0).into());
-
     let cat_open = page.category_popover_open;
     let cat_epoch = page.category_popover_epoch;
-    let cat_chevron = if cat_open {
-        IconName::ChevronUp
-    } else {
-        IconName::ChevronDown
-    };
 
     let popover = Popover::new("mr-category-multiselect-popover")
         .anchor(Anchor::TopLeft)
-        .trigger_style(trigger_style)
+        .trigger_style(full_size_trigger_style())
         .open(cat_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
@@ -161,44 +266,12 @@ pub(super) fn render_category_multiselect_column(
                 cx.notify();
             });
         })
-        .trigger(
-            Button::new("mr-category-multiselect-trigger")
-                .ghost()
-                .w_full()
-                .h(px(FILTER_CONTROL_HEIGHT - 2.0))
-                .py_0()
-                .px(px(10.0))
-                .child(
-                    div()
-                        .w_full()
-                        .h_full()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_left()
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(tokens.text_primary)
-                                .child(summary),
-                        )
-                        .child(
-                            Icon::new(cat_chevron)
-                                .size(px(14.0))
-                                .text_color(if cat_open {
-                                    tokens.accent
-                                } else {
-                                    tokens.text_muted
-                                }),
-                        ),
-                ),
-        )
+        .trigger(build_dropdown_trigger(
+            "mr-category-multiselect-trigger",
+            summary,
+            cat_open,
+            tokens,
+        ))
         .content(move |_state, window, cx| {
             render_category_popover_list(
                 options,
@@ -217,6 +290,62 @@ pub(super) fn render_category_multiselect_column(
         render_control_shell(is_active, tokens).child(popover),
         tokens,
     )
+}
+
+fn full_size_trigger_style() -> StyleRefinement {
+    let mut style = StyleRefinement::default();
+    style.size.width = Some(gpui_kit::relative(1.0).into());
+    style.size.height = Some(gpui_kit::relative(1.0).into());
+    style
+}
+
+fn build_dropdown_trigger(
+    id: &'static str,
+    summary: String,
+    is_open: bool,
+    tokens: ThemeTokens,
+) -> Button {
+    let chevron = if is_open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+    Button::new(id)
+        .ghost()
+        .w_full()
+        .h(px(FILTER_CONTROL_HEIGHT - 2.0))
+        .py_0()
+        .px(px(10.0))
+        .child(
+            div()
+                .w_full()
+                .h_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_left()
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(tokens.text_primary)
+                        .child(summary),
+                )
+                .child(
+                    Icon::new(chevron)
+                        .size(px(14.0))
+                        .text_color(if is_open {
+                            tokens.accent
+                        } else {
+                            tokens.text_muted
+                        }),
+                ),
+        )
 }
 
 fn popover_column(
@@ -283,6 +412,93 @@ fn render_category_popover_list(
     )
 }
 
+fn render_loader_popover_list(
+    options: &'static [FilterOption],
+    active: Option<&str>,
+    open_epoch: u64,
+    page_entity: Entity<DownloadsPage>,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    let all_selected = active.is_none();
+    let entity_all = page_entity.clone();
+    let items = options
+        .iter()
+        .map(|opt| {
+            let is_selected = active.is_some_and(|val| val.eq_ignore_ascii_case(opt.value));
+            let val_owned = opt.value.to_owned();
+            let entity = page_entity.clone();
+            (
+                t!(opt.i18n_key).to_string(),
+                is_selected,
+                move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
+                    let picked = val_owned.clone();
+                    entity.update(cx, |this, cx| {
+                        this.apply_community_loader(Some(picked), cx);
+                    });
+                },
+            )
+        })
+        .collect();
+
+    render_spring_single_select_shell(
+        "mr-loader",
+        open_epoch,
+        180.0,
+        Some((
+            all_selected,
+            Box::new(move |_, _window, cx| {
+                entity_all.update(cx, |this, cx| {
+                    this.apply_community_loader(None, cx);
+                });
+            }),
+        )),
+        items,
+        tokens,
+        window,
+        cx,
+    )
+}
+
+fn render_sort_popover_list(
+    active: SearchSort,
+    open_epoch: u64,
+    page_entity: Entity<DownloadsPage>,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    let items = COMMUNITY_SORT_OPTIONS
+        .iter()
+        .map(|(sort, key)| {
+            let sort_val = *sort;
+            let is_selected = active == sort_val;
+            let entity = page_entity.clone();
+            (
+                t!(*key).to_string(),
+                is_selected,
+                move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
+                    entity.update(cx, |this, cx| {
+                        this.apply_community_sort(sort_val, cx);
+                    });
+                },
+            )
+        })
+        .collect();
+
+    render_spring_single_select_shell(
+        "mr-sort",
+        open_epoch,
+        180.0,
+        None,
+        items,
+        tokens,
+        window,
+        cx,
+    )
+}
+
 fn render_mc_version_popover_list(
     versions: &[String],
     active: Option<&str>,
@@ -300,24 +516,31 @@ fn render_mc_version_popover_list(
             let is_selected = active == Some(ver.as_str());
             let ver_owned = ver.clone();
             let entity = page_entity.clone();
-            (ver.clone(), is_selected, move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                let picked = ver_owned.clone();
-                entity.update(cx, |this, cx| {
-                    this.apply_community_mc_version(Some(picked), window, cx);
-                });
-            })
+            (
+                ver.clone(),
+                is_selected,
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let picked = ver_owned.clone();
+                    entity.update(cx, |this, cx| {
+                        this.apply_community_mc_version(Some(picked), window, cx);
+                    });
+                },
+            )
         })
         .collect();
 
-    render_mc_popover_shell(
+    render_spring_single_select_shell(
+        "mr-mc",
         open_epoch,
         192.0,
-        all_selected,
-        move |_, window, cx| {
-            entity_all.update(cx, |this, cx| {
-                this.apply_community_mc_version(None, window, cx);
-            });
-        },
+        Some((
+            all_selected,
+            Box::new(move |_, window, cx| {
+                entity_all.update(cx, |this, cx| {
+                    this.apply_community_mc_version(None, window, cx);
+                });
+            }),
+        )),
         items,
         tokens,
         window,

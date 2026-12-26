@@ -12,26 +12,19 @@ mod minecraft;
 mod tasks;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::select::{SearchableVec, SelectState};
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
-    Window, div,
+    Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window, div,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::state::AppState;
-use crate::state::downloads::community::{
-    FilterOption, actions as modrinth_actions, category_to_project_type,
-};
+use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
 use crate::state::downloads::{DownloadCategory, actions as download_actions};
 
-pub(crate) type FilterSelect = Entity<SelectState<SearchableVec<SharedString>>>;
-
-/// 社区资源排序选项列表（与排序下拉框索引一一对应）。
+/// 社区资源排序选项列表（与排序弹出列表一一对应）。
 pub(crate) const COMMUNITY_SORT_OPTIONS: &[(SearchSort, &str)] = &[
     (SearchSort::Relevance, "downloads.sort_relevance"),
     (SearchSort::Downloads, "downloads.sort_downloads"),
@@ -39,24 +32,6 @@ pub(crate) const COMMUNITY_SORT_OPTIONS: &[(SearchSort, &str)] = &[
     (SearchSort::Updated, "downloads.sort_updated"),
     (SearchSort::Newest, "downloads.sort_newest"),
 ];
-
-pub(super) fn build_filter_select_items(options: &[FilterOption]) -> Vec<SharedString> {
-    let mut items = Vec::with_capacity(options.len() + 1);
-    items.push(SharedString::from(
-        t!("downloads.community_all").to_string(),
-    ));
-    for opt in options {
-        items.push(SharedString::from(t!(opt.i18n_key).to_string()));
-    }
-    items
-}
-
-pub(super) fn build_sort_select_items() -> Vec<SharedString> {
-    COMMUNITY_SORT_OPTIONS
-        .iter()
-        .map(|(_, key)| SharedString::from(t!(*key).to_string()))
-        .collect()
-}
 
 /// Minecraft 原版清单可折叠手风琴分类展开状态。
 #[derive(Debug, Clone, Copy, Default)]
@@ -79,10 +54,12 @@ pub(crate) struct DownloadsPage {
     pub(crate) community_mc_input: Entity<InputState>,
     pub(crate) mc_version_popover_open: bool,
     pub(crate) mc_version_popover_epoch: u64,
+    pub(crate) loader_popover_open: bool,
+    pub(crate) loader_popover_epoch: u64,
     pub(crate) category_popover_open: bool,
     pub(crate) category_popover_epoch: u64,
-    pub(crate) community_loader_select: FilterSelect,
-    pub(crate) community_sort_select: FilterSelect,
+    pub(crate) sort_popover_open: bool,
+    pub(crate) sort_popover_epoch: u64,
     pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
     filter_synced_project_type: Option<ProjectType>,
@@ -128,18 +105,36 @@ impl DownloadsPage {
         cx.notify();
     }
 
-    /// 一键清空所有社区资源筛选条件并同步重置全部下拉框与版本输入框。
+    /// 选中或清空加载器筛选，关闭弹出列表并立即触发搜索。
+    pub(crate) fn apply_community_loader(
+        &mut self,
+        loader: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.loader_popover_open = false;
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.set_loader(loader, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 选中排序方式，关闭弹出列表并立即触发搜索。
+    pub(crate) fn apply_community_sort(&mut self, sort: SearchSort, cx: &mut Context<Self>) {
+        self.sort_popover_open = false;
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.set_sort(sort, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 一键清空所有社区资源筛选条件并同步重置全部弹出层与版本输入框。
     pub(crate) fn clear_community_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.community_mc_input
             .update(cx, |inp, cx| inp.set_value(String::new(), window, cx));
         self.mc_version_popover_open = false;
+        self.loader_popover_open = false;
         self.category_popover_open = false;
-        self.community_loader_select.update(cx, |sel, cx| {
-            sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
-        });
-        self.community_sort_select.update(cx, |sel, cx| {
-            sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
-        });
+        self.sort_popover_open = false;
         let mr = cx.global::<AppState>().community.clone();
         mr.update(cx, |s, cx| s.clear_filters(cx));
         modrinth_actions::search_projects(cx, true);

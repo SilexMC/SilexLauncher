@@ -1,18 +1,13 @@
 //! 下载中心视图实体初始化、订阅绑定与社区筛选副作用同步。
 
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
-use gpui_kit::{AppContext, Context, SharedString, Window};
+use gpui_kit::{AppContext, Context, Window};
 use rust_i18n::t;
-use silex_content::modrinth::{ProjectType, SearchSort};
+use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::{
-    COMMUNITY_SORT_OPTIONS, DownloadsPage, ManifestAccordions, build_filter_select_items,
-    build_sort_select_items,
-};
+use crate::pages::downloads::{DownloadsPage, ManifestAccordions};
 use crate::state::AppState;
-use crate::state::downloads::community::{actions as modrinth_actions, loader_options_for};
+use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::instances::worlds as worlds_actions;
 
 impl DownloadsPage {
@@ -29,24 +24,6 @@ impl DownloadsPage {
         let community_mc_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("downloads.community_mc_placeholder").to_string())
-        });
-        let community_loader_select = cx.new(|cx| {
-            SelectState::new(
-                SearchableVec::new(build_filter_select_items(loader_options_for(
-                    ProjectType::Mod,
-                ))),
-                Some(IndexPath::new(0)),
-                window,
-                cx,
-            )
-        });
-        let community_sort_select = cx.new(|cx| {
-            SelectState::new(
-                SearchableVec::new(build_sort_select_items()),
-                Some(IndexPath::new(0)),
-                window,
-                cx,
-            )
         });
         let modpack_name_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -114,41 +91,6 @@ impl DownloadsPage {
                 InputEvent::Change | InputEvent::Focus => {}
             },
         );
-        let loader_sub = cx.subscribe(
-            &community_loader_select,
-            |_, sel, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
-                if matches!(event, SelectEvent::Confirm(_)) {
-                    let idx = sel.read(cx).selected_index(cx).map(|p| p.row).unwrap_or(0);
-                    let pt = cx.global::<AppState>().community.read(cx).project_type;
-                    let next = if idx == 0 {
-                        None
-                    } else {
-                        loader_options_for(pt)
-                            .get(idx - 1)
-                            .map(|opt| opt.value.to_owned())
-                    };
-                    let mr = cx.global::<AppState>().community.clone();
-                    mr.update(cx, |s, cx| s.set_loader(next, cx));
-                    modrinth_actions::search_projects(cx, true);
-                }
-            },
-        );
-        let sort_sub = cx.subscribe(
-            &community_sort_select,
-            |_, sel, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
-                if matches!(event, SelectEvent::Confirm(_)) {
-                    let idx = sel.read(cx).selected_index(cx).map(|p| p.row).unwrap_or(0);
-                    let next = COMMUNITY_SORT_OPTIONS
-                        .get(idx)
-                        .map(|(s, _)| *s)
-                        .unwrap_or(SearchSort::Relevance);
-                    let mr = cx.global::<AppState>().community.clone();
-                    mr.update(cx, |s, cx| s.set_sort(next, cx));
-                    modrinth_actions::search_projects(cx, true);
-                }
-            },
-        );
-
         Self {
             search_input,
             instance_name_input,
@@ -156,10 +98,12 @@ impl DownloadsPage {
             community_mc_input,
             mc_version_popover_open: false,
             mc_version_popover_epoch: 0,
+            loader_popover_open: false,
+            loader_popover_epoch: 0,
             category_popover_open: false,
             category_popover_epoch: 0,
-            community_loader_select,
-            community_sort_select,
+            sort_popover_open: false,
+            sort_popover_epoch: 0,
             modpack_name_input,
             accordions: ManifestAccordions::default(),
             filter_synced_project_type: Some(ProjectType::Mod),
@@ -175,8 +119,6 @@ impl DownloadsPage {
                 search_sub,
                 community_search_sub,
                 community_mc_sub,
-                loader_sub,
-                sort_sub,
             ],
         }
     }
@@ -194,7 +136,6 @@ impl DownloadsPage {
             datapack_world_inst,
             filter_sync_seq,
             synced_mc,
-            synced_loader,
         ) = {
             let app = cx.global::<AppState>();
             let mr = app.community.read(cx);
@@ -225,7 +166,6 @@ impl DownloadsPage {
                 dp_inst,
                 mr.filter_sync_seq,
                 mr.game_version.clone(),
-                mr.loader.clone(),
             )
         };
 
@@ -233,27 +173,6 @@ impl DownloadsPage {
         let filter_preset_changed = self.last_filter_sync_seq != filter_sync_seq;
 
         if type_changed || filter_preset_changed {
-            let loader_opts = loader_options_for(project_type);
-            let loader_idx = synced_loader
-                .as_deref()
-                .and_then(|val| {
-                    loader_opts
-                        .iter()
-                        .position(|opt| opt.value.eq_ignore_ascii_case(val))
-                        .map(|i| i + 1)
-                })
-                .unwrap_or(0);
-            if type_changed {
-                let loader_items = build_filter_select_items(loader_opts);
-                self.community_loader_select.update(cx, |sel, cx| {
-                    sel.set_items(SearchableVec::new(loader_items), window, cx);
-                    sel.set_selected_index(Some(IndexPath::new(loader_idx)), window, cx);
-                });
-            } else {
-                self.community_loader_select.update(cx, |sel, cx| {
-                    sel.set_selected_index(Some(IndexPath::new(loader_idx)), window, cx);
-                });
-            }
             if filter_preset_changed {
                 let mc_text = synced_mc.unwrap_or_default();
                 self.community_mc_input
@@ -261,7 +180,9 @@ impl DownloadsPage {
                 self.last_filter_sync_seq = filter_sync_seq;
             }
             self.mc_version_popover_open = false;
+            self.loader_popover_open = false;
             self.category_popover_open = false;
+            self.sort_popover_open = false;
             self.filter_synced_project_type = Some(project_type);
         }
 

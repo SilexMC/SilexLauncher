@@ -7,15 +7,15 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::select::Select;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
-use silex_content::modrinth::{ProjectType, SearchSort};
+use silex_content::modrinth::ProjectType;
 
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::filters::popovers::{
-    render_category_multiselect_column, render_mc_combobox_column,
+    render_category_multiselect_column, render_loader_popover_column, render_mc_combobox_column,
+    render_sort_popover_column,
 };
 use crate::state::AppState;
 use crate::state::downloads::community::{
@@ -104,15 +104,12 @@ pub(super) fn render_filters(
             cx,
         ))
         .when(!loader_opts.is_empty(), |row| {
-            row.child(render_select_column(
-                t!("downloads.community_filter_loader").to_string(),
-                active_loader.is_some(),
+            row.child(render_loader_popover_column(
+                page,
+                loader_opts,
+                active_loader.as_deref(),
                 tokens,
-                Select::new(&page.community_loader_select)
-                    .w_full()
-                    .when(active_loader.is_some(), |s| {
-                        s.border_color(tokens.accent.opacity(0.6))
-                    }),
+                cx,
             ))
         })
         .when(!cat_opts.is_empty(), |row| {
@@ -124,16 +121,7 @@ pub(super) fn render_filters(
                 cx,
             ))
         })
-        .child(render_select_column(
-            t!("downloads.community_filter_sort").to_string(),
-            sort != SearchSort::Relevance,
-            tokens,
-            Select::new(&page.community_sort_select)
-                .w_full()
-                .when(sort != SearchSort::Relevance, |s| {
-                    s.border_color(tokens.accent.opacity(0.6))
-                }),
-        ));
+        .child(render_sort_popover_column(page, sort, tokens, cx));
 
     div()
         .w_full()
@@ -211,20 +199,4 @@ pub(super) fn render_control_shell(is_active: bool, tokens: ThemeTokens) -> gpui
         .flex()
         .flex_row()
         .items_center()
-}
-
-pub(super) fn render_select_column(
-    label: String,
-    is_active: bool,
-    tokens: ThemeTokens,
-    select: impl IntoElement,
-) -> impl IntoElement {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .child(render_column_header(label, is_active, tokens))
-        .child(select)
 }

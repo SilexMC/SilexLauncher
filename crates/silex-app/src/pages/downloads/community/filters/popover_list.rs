@@ -18,9 +18,9 @@ use rust_i18n::t;
 use crate::components::motion::{cascade_row_entrance_with_id, keyed_entrance};
 use crate::theme::ThemeTokens;
 
-/// 版本下拉列表行相对坐标与弹簧悬停高亮快照状态。
+/// 单选下拉列表行相对坐标与弹簧悬停高亮快照状态。
 #[derive(Default)]
-pub(super) struct McHoverLayout {
+struct HoverPillLayout {
     origin_y: Option<Pixels>,
     row_rects: Vec<Option<(Pixels, Pixels)>>,
     last_target: Option<(Pixels, Pixels)>,
@@ -28,17 +28,19 @@ pub(super) struct McHoverLayout {
     snap_epoch: u64,
 }
 
-/// 根据当前悬停版本行索引计算共享弹簧高亮滑块的位置、高度与透明度。
-fn compute_mc_hover_spring(
+/// 根据当前悬停行索引计算共享弹簧高亮滑块的位置、高度与透明度。
+fn compute_hover_spring(
+    id_prefix: &'static str,
     total_rows: usize,
     hovered_idx: Option<usize>,
-    layout_rc: &Rc<RefCell<McHoverLayout>>,
+    layout_rc: &Rc<RefCell<HoverPillLayout>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<(Pixels, Pixels, f32)> {
+    let opacity_id: SharedString = format!("{id_prefix}-hover-opacity").into();
     let opacity_target = if hovered_idx.is_some() { 1.0_f32 } else { 0.0 };
     let opacity = spring(
-        "mr-mc-hover-opacity",
+        opacity_id,
         opacity_target,
         Spring::new(Duration::from_millis(85)).with_damping(0.95),
         window,
@@ -70,48 +72,54 @@ fn compute_mc_hover_spring(
     }
 
     let slide_spring = Spring::new(Duration::from_millis(100)).with_damping(0.9);
-    let top_id: SharedString = format!("mr-mc-hover-top-{snap_epoch}").into();
-    let height_id: SharedString = format!("mr-mc-hover-height-{snap_epoch}").into();
+    let top_id: SharedString = format!("{id_prefix}-hover-top-{snap_epoch}").into();
+    let height_id: SharedString = format!("{id_prefix}-hover-height-{snap_epoch}").into();
     let top = spring(top_id, to_top, slide_spring, window, cx);
     let height = spring(height_id, to_height, slide_spring, window, cx).max(px(0.0));
     Some((top, height, opacity))
 }
 
-/// 渲染「游戏版本」单选抽屉：弹性展开 + 共享弹簧悬停滑块。
+pub(super) type ClearRowHandler =
+    Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// 渲染单选抽屉：弹性展开 + 共享弹簧悬停滑块（游戏版本、加载器、排序共用）。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn render_mc_popover_shell<F, G>(
+pub(super) fn render_spring_single_select_shell<G>(
+    id_prefix: &'static str,
     open_epoch: u64,
     width: f32,
-    all_selected: bool,
-    on_clear: F,
+    all_row: Option<(bool, ClearRowHandler)>,
     items: Vec<(String, bool, G)>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,
 ) -> Div
 where
-    F: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     G: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 {
-    let anim_id = "mr-mc-popover-anim";
+    let anim_id: SharedString = format!("{id_prefix}-popover-anim").into();
     let (drawer_opacity, drawer_offset_y) =
-        keyed_entrance(anim_id, open_epoch, 0, -8.0, 210, window, cx);
+        keyed_entrance(anim_id.clone(), open_epoch, 0, -8.0, 210, window, cx);
 
+    let hovered_key: SharedString = format!("{id_prefix}-hovered-idx").into();
+    let layout_key: SharedString = format!("{id_prefix}-hover-layout").into();
     let hovered_state: Entity<Option<usize>> =
-        window.use_keyed_state("mr-mc-hovered-idx", cx, |_, _| None);
-    let layout_state: Entity<Rc<RefCell<McHoverLayout>>> =
-        window.use_keyed_state("mr-mc-hover-layout", cx, |_, _| {
-            Rc::new(RefCell::new(McHoverLayout::default()))
+        window.use_keyed_state(hovered_key, cx, |_, _| None);
+    let layout_state: Entity<Rc<RefCell<HoverPillLayout>>> =
+        window.use_keyed_state(layout_key, cx, |_, _| {
+            Rc::new(RefCell::new(HoverPillLayout::default()))
         });
     let layout_rc = layout_state.read(cx).clone();
     let total_rows = items.len();
     let hovered_idx = *hovered_state.read(cx);
-    let hover_pill = compute_mc_hover_spring(total_rows, hovered_idx, &layout_rc, window, cx);
+    let hover_pill =
+        compute_hover_spring(id_prefix, total_rows, hovered_idx, &layout_rc, window, cx);
 
+    let list_inner_id: SharedString = format!("{id_prefix}-hover-list-inner").into();
     let origin_layout = layout_rc.clone();
     let list_leave_state = hovered_state.clone();
     let mut list_inner = div()
-        .id("mr-mc-hover-list-inner")
+        .id(list_inner_id)
         .relative()
         .w_full()
         .flex()
@@ -160,14 +168,15 @@ where
     }
 
     for (idx, (label, active, on_click)) in items.into_iter().enumerate() {
-        let row_id: SharedString = format!("{anim_id}-row-{idx}").into();
+        let row_anim_id: SharedString = format!("{anim_id}-row-{idx}").into();
         let (row_opacity, row_offset_y) =
-            cascade_row_entrance_with_id(row_id, open_epoch, idx, 14, 5.0, window, cx);
+            cascade_row_entrance_with_id(row_anim_id, open_epoch, idx, 14, 5.0, window, cx);
         let row_layout = layout_rc.clone();
         let row_hover_state = hovered_state.clone();
+        let row_id: SharedString = format!("{id_prefix}-opt-{idx}").into();
 
         let row = div()
-            .id(("mr-mc-opt", idx))
+            .id(row_id)
             .relative()
             .w_full()
             .px(px(10.0))
@@ -243,7 +252,8 @@ where
         list_inner = list_inner.child(div().opacity(row_opacity).mt(row_offset_y).child(row));
     }
 
-    div()
+    let scroll_id: SharedString = format!("{id_prefix}-scroll").into();
+    let mut shell = div()
         .w(px(width))
         .max_h(px(296.0 * drawer_opacity))
         .overflow_hidden()
@@ -251,30 +261,33 @@ where
         .mt(drawer_offset_y)
         .flex()
         .flex_col()
-        .gap(px(2.0))
-        .child(render_all_row(
-            ("mr-mc-opt-all", 0usize),
-            all_selected,
-            tokens,
-            on_clear,
-        ))
-        .child(
-            div()
-                .h(px(1.0))
-                .w_full()
-                .my(px(2.0))
-                .bg(tokens.border_subtle),
-        )
-        .child(
-            div()
-                .id("mr-mc-version-scroll")
-                .max_h(px(240.0))
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(list_inner)
-                .overflow_y_scrollbar(),
-        )
+        .gap(px(2.0));
+
+    if let Some((all_selected, on_clear)) = all_row {
+        let all_id: SharedString = format!("{id_prefix}-opt-all").into();
+        shell = shell
+            .child(render_all_row(all_id, all_selected, tokens, move |e, w, c| {
+                on_clear(e, w, c);
+            }))
+            .child(
+                div()
+                    .h(px(1.0))
+                    .w_full()
+                    .my(px(2.0))
+                    .bg(tokens.border_subtle),
+            );
+    }
+
+    shell.child(
+        div()
+            .id(scroll_id)
+            .max_h(px(240.0))
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(list_inner)
+            .overflow_y_scrollbar(),
+    )
 }
 
 /// 渲染「分类」多选抽屉：弹性展开 + 勾选框填充与对勾弹跳（overshoot spring）。
@@ -316,7 +329,7 @@ where
         .flex_col()
         .gap(px(2.0))
         .child(render_all_row(
-            ("mr-cat-opt-all", 0usize),
+            SharedString::from("mr-cat-opt-all"),
             all_selected,
             tokens,
             on_clear,
@@ -343,7 +356,7 @@ where
 
 /// 渲染顶置「全部」清除选项行。
 fn render_all_row<F>(
-    id: (&'static str, usize),
+    id: SharedString,
     active: bool,
     tokens: ThemeTokens,
     on_click: F,
