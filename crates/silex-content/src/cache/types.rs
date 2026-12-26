@@ -91,6 +91,8 @@ pub struct ImageCacheRecord {
     pub fetched_at: i64,
     /// 最近一次访问的 Unix 秒级时间戳（供 LRU 淘汰使用）。
     pub last_accessed_at: i64,
+    /// 图标是否需要纯白底色衬托（`None` 表示 v1 存量记录尚未计算）。
+    pub light_backdrop: Option<bool>,
 }
 
 /// 远程缓存占用统计快照。

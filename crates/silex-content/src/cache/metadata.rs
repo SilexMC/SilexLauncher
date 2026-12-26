@@ -233,7 +233,7 @@ impl RemoteCache {
             .query_row(
                 r#"
                 SELECT url_hash, source_url, rel_path, width, height,
-                       size_bytes, etag, fetched_at, last_accessed_at
+                       size_bytes, etag, fetched_at, last_accessed_at, light_backdrop
                 FROM image_cache
                 WHERE url_hash = ?1
                 "#,
@@ -254,6 +254,20 @@ impl RemoteCache {
         Ok(())
     }
 
+    /// 回写指定图片缓存记录的 `light_backdrop` 判定结果。
+    pub(crate) fn update_image_light_backdrop(
+        &self,
+        url_hash: &str,
+        light_backdrop: bool,
+    ) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE image_cache SET light_backdrop = ?2 WHERE url_hash = ?1",
+            params![url_hash, i64::from(light_backdrop)],
+        )?;
+        Ok(())
+    }
+
     /// 写入或更新 `image_cache` 元数据记录，并在超出容量上限时自动执行 LRU 淘汰。
     pub(crate) fn upsert_image_record(&self, record: &ImageCacheRecord) -> Result<()> {
         let should_evict = {
@@ -262,8 +276,8 @@ impl RemoteCache {
                 r#"
                 INSERT INTO image_cache (
                     url_hash, source_url, rel_path, width, height,
-                    size_bytes, etag, fetched_at, last_accessed_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                    size_bytes, etag, fetched_at, last_accessed_at, light_backdrop
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                 ON CONFLICT(url_hash) DO UPDATE SET
                     source_url = excluded.source_url,
                     rel_path = excluded.rel_path,
@@ -272,7 +286,8 @@ impl RemoteCache {
                     size_bytes = excluded.size_bytes,
                     etag = excluded.etag,
                     fetched_at = excluded.fetched_at,
-                    last_accessed_at = excluded.last_accessed_at
+                    last_accessed_at = excluded.last_accessed_at,
+                    light_backdrop = excluded.light_backdrop
                 "#,
                 params![
                     record.url_hash,
@@ -284,6 +299,7 @@ impl RemoteCache {
                     record.etag,
                     record.fetched_at,
                     record.last_accessed_at,
+                    record.light_backdrop.map(i64::from),
                 ],
             )?;
             query_total_bytes(&conn)? > self.max_bytes
@@ -395,6 +411,7 @@ fn row_to_image_record(row: &Row<'_>) -> rusqlite::Result<ImageCacheRecord> {
     let width: i64 = row.get(3)?;
     let height: i64 = row.get(4)?;
     let size_bytes: i64 = row.get(5)?;
+    let light_backdrop: Option<i64> = row.get(9)?;
     Ok(ImageCacheRecord {
         url_hash: row.get(0)?,
         source_url: row.get(1)?,
@@ -405,5 +422,6 @@ fn row_to_image_record(row: &Row<'_>) -> rusqlite::Result<ImageCacheRecord> {
         etag: row.get(6)?,
         fetched_at: row.get(7)?,
         last_accessed_at: row.get(8)?,
+        light_backdrop: light_backdrop.map(|v| v != 0),
     })
 }

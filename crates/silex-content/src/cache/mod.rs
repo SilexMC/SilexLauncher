@@ -19,7 +19,10 @@ pub use image::{
     ImageCache, UrlCandidateResolver,
 };
 pub use image_codec::{
-    ICON_MAX_DIMENSION, icon_needs_light_backdrop, transcode_icon_to_webp_128, url_hash,
+    ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, ICON_MAX_DIMENSION,
+    MAX_ANIMATED_DECODED_BYTES, MAX_REENCODED_ANIMATED_BYTES, icon_needs_light_backdrop,
+    transcode_icon_preserving_animation, transcode_icon_preserving_animation_with_backdrop,
+    transcode_icon_to_webp_128, transcode_icon_to_webp_128_with_backdrop, url_hash,
 };
 pub use metadata::RemoteCache;
 pub use schema::REMOTE_CACHE_SCHEMA_VERSION;
@@ -388,5 +391,264 @@ mod tests {
         assert!(img2.path.is_file());
         assert!(tiny_images.get_cached_image(&url_a).unwrap().is_miss());
         assert!(tiny_images.get_cached_image(&url_b).unwrap().is_fresh());
+    }
+
+    fn make_animated_gif_bytes(width: u32, height: u32, frame_count: usize, delay_ms: u32) -> Vec<u8> {
+        use ::image::codecs::gif::{GifEncoder, Repeat};
+        use ::image::{Delay, Frame};
+
+        let mut frames = Vec::with_capacity(frame_count);
+        for idx in 0..frame_count {
+            let mut img = RgbaImage::from_pixel(width, height, Rgba([0, 0, 0, 0]));
+            let r = ((idx * 37) % 256) as u8;
+            let g = ((idx * 73) % 256) as u8;
+            let b = ((idx * 113) % 256) as u8;
+            for y in (height / 4)..((height * 3) / 4) {
+                for x in (width / 4)..((width * 3) / 4) {
+                    img.put_pixel(x, y, Rgba([r, g, b, 255]));
+                }
+            }
+            frames.push(Frame::from_parts(
+                img,
+                0,
+                0,
+                Delay::from_numer_denom_ms(delay_ms, 1),
+            ));
+        }
+        let mut out = Vec::new();
+        {
+            let mut encoder = GifEncoder::new_with_speed(&mut out, 10);
+            encoder.set_repeat(Repeat::Infinite).unwrap();
+            encoder.encode_frames(frames).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn remote_cache_v1_to_v2_migration_and_light_backdrop_backfill() {
+        let tmp = TempDirGuard::new("v1_to_v2");
+        let db_path = tmp.path().join("remote_cache.db");
+        let images_dir = tmp.path().join("images");
+        fs::create_dir_all(&images_dir).unwrap();
+
+        let source_url = "https://cdn.example.test/cutout.webp";
+        let hash = url_hash(source_url);
+        let rel_path = format!("{}/{}.webp", &hash[..2], hash);
+        let abs_path = images_dir.join(&rel_path);
+        fs::create_dir_all(abs_path.parent().unwrap()).unwrap();
+
+        // 生成透明背景镂空图标（light_backdrop 应为 true）
+        let mut cutout = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 0, 0]));
+        for y in 16..48 {
+            for x in 16..48 {
+                cutout.put_pixel(x, y, Rgba([220, 200, 150, 255]));
+            }
+        }
+        let mut webp_bytes = Vec::new();
+        ::image::DynamicImage::ImageRgba8(cutout)
+            .write_to(&mut Cursor::new(&mut webp_bytes), ImageFormat::WebP)
+            .unwrap();
+        fs::write(&abs_path, &webp_bytes).unwrap();
+
+        // 手工构造 v1 Schema 数据库与存量记录（不含 light_backdrop 列）
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                r#"
+                CREATE TABLE metadata_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    etag TEXT,
+                    last_modified TEXT,
+                    fetched_at INTEGER NOT NULL,
+                    last_accessed_at INTEGER NOT NULL,
+                    size_bytes INTEGER NOT NULL
+                );
+                CREATE TABLE image_cache (
+                    url_hash TEXT PRIMARY KEY,
+                    source_url TEXT NOT NULL,
+                    rel_path TEXT NOT NULL,
+                    width INTEGER NOT NULL,
+                    height INTEGER NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    etag TEXT,
+                    fetched_at INTEGER NOT NULL,
+                    last_accessed_at INTEGER NOT NULL
+                );
+                PRAGMA user_version = 1;
+                "#,
+            )
+            .unwrap();
+            let now = unix_timestamp_secs();
+            conn.execute(
+                r#"
+                INSERT INTO image_cache (
+                    url_hash, source_url, rel_path, width, height,
+                    size_bytes, etag, fetched_at, last_accessed_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?7)
+                "#,
+                rusqlite::params![hash, source_url, rel_path, 64i64, 64i64, webp_bytes.len() as i64, now],
+            )
+            .unwrap();
+        }
+
+        // 用 RemoteCache::open 打开，验证自动幂等迁移至 v2 且存量行 light_backdrop 为 None
+        let remote = Arc::new(
+            RemoteCache::open(db_path.clone(), images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap(),
+        );
+        assert_eq!(remote.schema_version().unwrap(), 2);
+        let before = remote.get_image_record(&hash).unwrap().unwrap();
+        assert_eq!(before.light_backdrop, None);
+
+        // 首次命中应惰性计算并回写 light_backdrop = Some(true)
+        let image_cache = ImageCache::new(
+            Arc::clone(&remote),
+            reqwest::Client::new(),
+            ImageCache::default_url_resolver(),
+        );
+        let hit = image_cache
+            .get_cached_image_with_bytes(source_url)
+            .unwrap()
+            .into_value()
+            .unwrap();
+        assert_eq!(hit.0.light_backdrop, Some(true));
+        assert_eq!(hit.1, webp_bytes);
+
+        let after = remote.get_image_record(&hash).unwrap().unwrap();
+        assert_eq!(after.light_backdrop, Some(true));
+
+        // 再次重新打开数据库验证迁移幂等且持久化值保留
+        let remote_reopened =
+            RemoteCache::open(db_path, images_dir, DEFAULT_MAX_CACHE_BYTES).unwrap();
+        assert_eq!(remote_reopened.schema_version().unwrap(), 2);
+        assert_eq!(
+            remote_reopened
+                .get_image_record(&hash)
+                .unwrap()
+                .unwrap()
+                .light_backdrop,
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn animated_icon_budget_resizes_subsamples_and_degrades_when_oversized() {
+        use ::image::AnimationDecoder as _;
+        use ::image::codecs::gif::GifDecoder;
+
+        // 1. 预算内小动图（64x64x4 帧）应原样保留
+        let small_gif = make_animated_gif_bytes(64, 64, 4, 80);
+        let (kept, kw, kh, kext, klight) =
+            transcode_icon_preserving_animation_with_backdrop(&small_gif).unwrap();
+        assert_eq!(kext, "gif");
+        assert_eq!((kw, kh), (64, 64));
+        assert_eq!(kept, small_gif);
+        assert!(klight);
+
+        // 2. 超预算大动图（256x256x36 帧，每帧 50ms，总时长 1800ms）应缩放到 128x128、抽帧到 <= 24 帧并保持总时长
+        let large_gif = make_animated_gif_bytes(256, 256, 36, 50);
+        let (norm_bytes, nw, nh, next, nlight) =
+            transcode_icon_preserving_animation_with_backdrop(&large_gif).unwrap();
+        assert_eq!(next, "gif");
+        assert_eq!((nw, nh), (128, 128));
+        assert!(norm_bytes.len() <= MAX_REENCODED_ANIMATED_BYTES);
+        assert!(nlight);
+
+        let decoded_frames = GifDecoder::new(Cursor::new(&norm_bytes))
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
+        assert!(decoded_frames.len() >= 2);
+        assert!(decoded_frames.len() <= ANIMATED_ICON_MAX_FRAMES);
+        let decoded_rgba_bytes =
+            (nw as usize) * (nh as usize) * 4 * decoded_frames.len();
+        assert!(decoded_rgba_bytes <= MAX_ANIMATED_DECODED_BYTES);
+
+        let total_ms: u128 = decoded_frames
+            .iter()
+            .map(|f| Duration::from(f.delay()).as_millis())
+            .sum();
+        // 原总时长 36 * 50 = 1800ms，GIF 10ms 粒度量化后应在合理误差范围内
+        assert!(
+            (1700..=1900).contains(&total_ms),
+            "expected preserved total duration near 1800ms, got {total_ms}ms"
+        );
+
+        // 3. 重编码结果超过落盘上限时应自动降级为 128x128 静态 WebP
+        let (fallback_bytes, fw, fh, fext, flight) =
+            crate::cache::image_codec::transcode_icon_preserving_animation_with_budget(
+                &large_gif,
+                64,
+            )
+            .unwrap();
+        assert_eq!(fext, "webp");
+        assert_eq!((fw, fh), (128, 128));
+        assert!(flight);
+        assert_eq!(&fallback_bytes[0..4], b"RIFF");
+        assert_eq!(&fallback_bytes[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn oversized_legacy_cached_icon_self_heals_on_read() {
+        let tmp = TempDirGuard::new("self_heal_oversized");
+        let images_dir = tmp.path().join("images");
+        let remote = Arc::new(
+            RemoteCache::open_in_memory(images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap(),
+        );
+
+        let source_url = "https://cdn.modrinth.com/data/prominence/icon.webp";
+        let hash = url_hash(source_url);
+        let old_rel = format!("{}/{}.webp", &hash[..2], hash);
+        let old_abs = images_dir.join(&old_rel);
+        fs::create_dir_all(old_abs.parent().unwrap()).unwrap();
+
+        // 模拟改造前遗留的 256x256x30 帧超尺寸动图落在 .webp 路径下
+        let oversized_gif = make_animated_gif_bytes(256, 256, 30, 50);
+        fs::write(&old_abs, &oversized_gif).unwrap();
+
+        let now = unix_timestamp_secs();
+        remote
+            .upsert_image_record(&ImageCacheRecord {
+                url_hash: hash.clone(),
+                source_url: source_url.to_owned(),
+                rel_path: old_rel,
+                width: 256,
+                height: 256,
+                size_bytes: oversized_gif.len() as u64,
+                etag: Some("\"legacy\"".to_owned()),
+                fetched_at: now,
+                last_accessed_at: now,
+                light_backdrop: None,
+            })
+            .unwrap();
+
+        let image_cache = ImageCache::new(
+            Arc::clone(&remote),
+            reqwest::Client::new(),
+            ImageCache::default_url_resolver(),
+        );
+
+        let (healed, healed_bytes) = image_cache
+            .get_cached_image_with_bytes(source_url)
+            .unwrap()
+            .into_value()
+            .unwrap();
+        assert!(healed.width <= ICON_MAX_DIMENSION && healed.height <= ICON_MAX_DIMENSION);
+        assert_eq!(healed.light_backdrop, Some(true));
+        assert!(healed.path.is_file());
+        assert!(!healed_bytes.is_empty());
+
+        // 扩展名由 .webp 变为 .gif 后，旧 .webp 文件应已被清理
+        assert_eq!(healed.path.extension().and_then(|s| s.to_str()), Some("gif"));
+        assert!(!old_abs.exists());
+
+        let db_row = remote.get_image_record(&hash).unwrap().unwrap();
+        assert_eq!(db_row.width, 128);
+        assert_eq!(db_row.height, 128);
+        assert_eq!(db_row.light_backdrop, Some(true));
+        assert_eq!(db_row.etag.as_deref(), Some("\"legacy\""));
+        assert!(db_row.rel_path.ends_with(".gif"));
     }
 }

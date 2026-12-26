@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use crate::error::Result;
 
 /// 远程缓存数据库当前 Schema 版本号。
-pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 1;
+pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 2;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 pub(super) const BUSY_TIMEOUT_MS: u64 = 5_000;
@@ -48,12 +48,34 @@ CREATE INDEX IF NOT EXISTS idx_image_cache_last_accessed
     ON image_cache(last_accessed_at);
 "#;
 
+/// v2 增量迁移：为 `image_cache` 补充 `light_backdrop` 持久化列（允许 `NULL` 兼容 v1 存量行）。
+const MIGRATION_V2_SQL: &str = "ALTER TABLE image_cache ADD COLUMN light_backdrop INTEGER;";
+
 /// 按 `PRAGMA user_version` 幂等执行版本化 Schema 迁移。
 pub(super) fn run_migrations(conn: &mut Connection) -> Result<()> {
     let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if current_version < REMOTE_CACHE_SCHEMA_VERSION {
         let tx = conn.transaction()?;
-        tx.execute_batch(MIGRATION_V1_SQL)?;
+        if current_version < 1 {
+            tx.execute_batch(MIGRATION_V1_SQL)?;
+        }
+        if current_version < 2 {
+            let has_light_backdrop = {
+                let mut stmt = tx.prepare("PRAGMA table_info(image_cache)")?;
+                let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+                let mut found = false;
+                for col in cols {
+                    if col? == "light_backdrop" {
+                        found = true;
+                        break;
+                    }
+                }
+                found
+            };
+            if !has_light_backdrop {
+                tx.execute_batch(MIGRATION_V2_SQL)?;
+            }
+        }
         tx.pragma_update(None, "user_version", REMOTE_CACHE_SCHEMA_VERSION)?;
         tx.commit()?;
     }
