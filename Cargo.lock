@@ -6528,7 +6528,10 @@ name = "silex-app"
 version = "0.1.0-alpha.0"
 dependencies = [
  "gpui-kit",
+ "reqwest",
  "rust-i18n",
+ "serde",
+ "serde_json",
  "silex-content",
  "silex-core",
  "tokio",
@@ -6559,6 +6562,7 @@ name = "silex-content"
 version = "0.1.0-alpha.0"
 dependencies = [
  "flate2",
+ "image",
  "reqwest",
  "rusqlite",
  "serde",

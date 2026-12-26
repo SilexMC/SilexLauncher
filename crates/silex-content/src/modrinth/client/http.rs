@@ -22,6 +22,10 @@ pub(super) struct RetryPolicy {
 }
 
 /// 发送请求并解析为可选 JSON（HTTP 404 返回 `Ok(None)`）。
+///
+/// 当 `fast_fallback` 为 `true`（存在后续候选镜像/官方源）时：
+/// - 保留 HTTP 429 限流重试逻辑；
+/// - 遇到 5xx 或传输层错误立即返回错误，由调用方立刻回退至下一个候选地址。
 pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
     client: &reqwest::Client,
     policy: &RetryPolicy,
@@ -29,6 +33,7 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
     url: Url,
     body: Option<&B>,
     cancel: CancellationToken,
+    fast_fallback: bool,
 ) -> Result<Option<T>> {
     let max_attempts = policy.max_retries.saturating_add(1);
     for attempt in 0..max_attempts {
@@ -63,7 +68,12 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                     return Ok(Some(parsed));
                 }
 
-                if attempt + 1 < max_attempts && should_retry_status(status) {
+                let retryable = if fast_fallback {
+                    status == StatusCode::TOO_MANY_REQUESTS
+                } else {
+                    should_retry_status(status)
+                };
+                if attempt + 1 < max_attempts && retryable {
                     let delay = retry_delay(
                         response.headers(),
                         attempt,
@@ -87,7 +97,10 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                 });
             }
             Err(err) => {
-                if attempt + 1 < max_attempts && is_retryable_transport_error(&err) {
+                if !fast_fallback
+                    && attempt + 1 < max_attempts
+                    && is_retryable_transport_error(&err)
+                {
                     let delay =
                         exponential_backoff(attempt, policy.initial_backoff, policy.max_backoff);
                     sleep_cancellable(delay, &cancel).await?;

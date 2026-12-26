@@ -73,6 +73,13 @@ pub enum ContentError {
         /// 失败原因摘要。
         detail: String,
     },
+
+    /// 远程元数据或图标缓存操作失败（如图片解码、转码或拉取失败）。
+    #[error("remote cache error: {detail}")]
+    Cache {
+        /// 失败原因摘要。
+        detail: String,
+    },
 }
 
 impl ContentError {

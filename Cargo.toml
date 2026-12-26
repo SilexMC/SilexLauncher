@@ -20,6 +20,7 @@ directories = "6.0"
 encoding_rs = "0.8"
 flate2 = "1"
 gpui-kit = "1.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 keyring = "4.2"
 mc-authkit = { path = "../MC-AuthKit", features = ["microsoft", "yggdrasil", "offline", "loopback-server", "rustls-tls"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "socks"] }
