@@ -1,6 +1,6 @@
-//! Modrinth 详情页按 Minecraft 版本分组的可折叠版本列表渲染（对齐 `loader_picker` 弹性开合与圆角悬停）。
+//! Modrinth 详情页按加载器 + Minecraft 版本分组的可折叠版本列表（对齐 PCL CE 前置资源卡片 + 极简版本行）。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -9,30 +9,35 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img, px,
 };
 use rust_i18n::t;
-use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
+use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion, VersionType};
 
 use crate::components::motion::{accordion_progress, cascade_row_entrance};
-use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::components::{EmptyState, StatusBadge};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::{card_shell, resolve_install_target};
 use crate::state::AppState;
 use crate::state::downloads::community::{
-    VersionMcGroup, format_file_size, install as modrinth_install, required_dependency_count,
+    VersionMcGroup, actions as modrinth_actions, format_compact_count, format_file_size,
+    install as modrinth_install, required_dependency_count,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
 
-const ESTIMATED_ROW_HEIGHT_PX: f32 = 66.0;
-const DRAWER_MAX_HEIGHT_BUFFER_PX: f32 = 24.0;
+const ESTIMATED_ROW_HEIGHT_PX: f32 = 64.0;
+const ESTIMATED_DEP_CARD_HEIGHT_PX: f32 = 76.0;
+const ESTIMATED_DEP_HEADER_HEIGHT_PX: f32 = 40.0;
+const DRAWER_MAX_HEIGHT_BUFFER_PX: f32 = 48.0;
 
-/// 渲染按 MC 版本分组的可折叠版本列表（含弹性开合动效与圆角悬停高亮）。
+/// 渲染按加载器 + MC 版本分组的可折叠版本列表（含必要/可选前置资源卡片、弹性开合与圆角悬停）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_version_groups(
     groups: Vec<VersionMcGroup>,
     expanded: &HashSet<String>,
+    dep_projects: &HashMap<String, ProjectDetail>,
+    dep_overrides: &HashMap<String, bool>,
     project_type: ProjectType,
     project_title: String,
     modpack_input: Entity<InputState>,
@@ -57,20 +62,46 @@ pub(super) fn render_version_groups(
     }
 
     for (g_idx, group) in groups.into_iter().enumerate() {
-        let is_open = expanded.contains(&group.mc_version);
-        let group_key = group.mc_version.clone();
+        let is_open = expanded.contains(&group.key);
+        let group_key = group.key.clone();
         let expand_progress = accordion_progress(("mr-ver-anim", g_idx), is_open, window, cx);
         let show_drawer = is_open || expand_progress > 0.01;
         let card_group: SharedString = format!("mr-ver-card-group-{g_idx}").into();
 
-        let header_title = if group.mc_version.is_empty() {
-            t!("downloads.community_other_version").to_string()
-        } else {
-            format!("Minecraft {}", group.mc_version)
-        };
+        let header_title = format_group_title(&group);
         let count = group.versions.len();
+
+        let req_key = format!("req:{}", group.key);
+        let opt_key = format!("opt:{}", group.key);
+        let req_open = dep_overrides.get(&req_key).copied().unwrap_or(true);
+        let opt_open = dep_overrides.get(&opt_key).copied().unwrap_or(false);
+        let has_req = !group.required_dep_ids.is_empty();
+        let has_opt = !group.optional_dep_ids.is_empty();
+        let has_any_deps = has_req || has_opt;
+
+        let dep_height = (if has_req {
+            ESTIMATED_DEP_HEADER_HEIGHT_PX
+                + if req_open {
+                    group.required_dep_ids.len() as f32 * ESTIMATED_DEP_CARD_HEIGHT_PX
+                } else {
+                    0.0
+                }
+        } else {
+            0.0
+        }) + (if has_opt {
+            ESTIMATED_DEP_HEADER_HEIGHT_PX
+                + if opt_open {
+                    group.optional_dep_ids.len() as f32 * ESTIMATED_DEP_CARD_HEIGHT_PX
+                } else {
+                    0.0
+                }
+        } else {
+            0.0
+        }) + (if has_any_deps { 32.0 } else { 0.0 });
+
         let max_drawer_h =
-            (count as f32 * ESTIMATED_ROW_HEIGHT_PX + DRAWER_MAX_HEIGHT_BUFFER_PX).max(120.0);
+            (count as f32 * ESTIMATED_ROW_HEIGHT_PX + dep_height + DRAWER_MAX_HEIGHT_BUFFER_PX)
+                .max(140.0);
 
         let header = render_group_header(
             g_idx,
@@ -104,12 +135,49 @@ pub(super) fn render_version_groups(
         if show_drawer {
             let mut body = div()
                 .w_full()
-                .px(px(10.0))
-                .pt(px(4.0))
-                .pb(px(10.0))
+                .px(px(12.0))
+                .pt(px(8.0))
+                .pb(px(12.0))
                 .flex()
                 .flex_col()
-                .gap(px(2.0));
+                .gap(px(4.0));
+
+            if has_req {
+                body = body.child(render_dependency_section(
+                    ("mr-req-dep-hdr", g_idx),
+                    req_key,
+                    true,
+                    t!("downloads.dep_required_section").to_string(),
+                    &group.required_dep_ids,
+                    dep_projects,
+                    req_open,
+                    tokens,
+                ));
+            }
+            if has_opt {
+                body = body.child(render_dependency_section(
+                    ("mr-opt-dep-hdr", g_idx),
+                    opt_key,
+                    false,
+                    t!("downloads.dep_optional_section").to_string(),
+                    &group.optional_dep_ids,
+                    dep_projects,
+                    opt_open,
+                    tokens,
+                ));
+            }
+            if has_any_deps {
+                body = body.child(
+                    div()
+                        .px(px(6.0))
+                        .pt(px(6.0))
+                        .pb(px(2.0))
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens.text_muted)
+                        .child(t!("downloads.community_versions_title").to_string()),
+                );
+            }
 
             let reveal_key = (g_idx, count, is_open);
             for (v_idx, ver) in group.versions.into_iter().enumerate() {
@@ -142,6 +210,206 @@ pub(super) fn render_version_groups(
     }
 
     col
+}
+
+fn format_group_title(group: &VersionMcGroup) -> String {
+    match (&group.loader_label, group.mc_version.is_empty()) {
+        (Some(loader), false) => format!("{loader} {}", group.mc_version),
+        (Some(loader), true) => loader.clone(),
+        (None, false) => format!("Minecraft {}", group.mc_version),
+        (None, true) => t!("downloads.community_other_version").to_string(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_dependency_section(
+    header_id: (&'static str, usize),
+    section_key: String,
+    default_open: bool,
+    title: String,
+    dep_ids: &[String],
+    dep_projects: &HashMap<String, ProjectDetail>,
+    is_open: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let count = dep_ids.len();
+    let mut section = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .id(header_id)
+                .w_full()
+                .px(px(6.0))
+                .py(px(6.0))
+                .rounded(LayoutTokens::radius_sm())
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .hover(move |s| s.bg(tokens.surface_item_hover))
+                .on_click(move |_, _, cx| {
+                    let mr = cx.global::<AppState>().community.clone();
+                    mr.update(cx, |s, cx| {
+                        s.toggle_dep_section(&section_key, default_open, cx);
+                    });
+                })
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(format!("{title} ({count})")),
+                )
+                .child(
+                    Icon::new(if is_open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .size(px(14.0))
+                    .text_color(tokens.text_muted),
+                ),
+        );
+
+    if is_open {
+        let mut list = div().w_full().flex().flex_col().gap(px(4.0));
+        for (idx, dep_id) in dep_ids.iter().enumerate() {
+            let detail = dep_projects.get(dep_id).cloned();
+            let card_id = header_id.1 * 100 + idx;
+            list = list.child(render_dependency_card(
+                card_id,
+                dep_id.clone(),
+                detail,
+                tokens,
+            ));
+        }
+        section = section.child(list);
+    }
+
+    section
+}
+
+fn render_dependency_card(
+    card_id: usize,
+    dep_id: String,
+    detail: Option<ProjectDetail>,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let (title, description, icon_url, downloads) = match detail {
+        Some(p) => (
+            p.title,
+            p.description,
+            p.icon_url.filter(|u| !u.trim().is_empty()),
+            Some(p.downloads),
+        ),
+        None => (dep_id.clone(), String::new(), None, None),
+    };
+
+    let icon_el = match icon_url {
+        Some(url) => img(url)
+            .size(px(40.0))
+            .rounded(px(8.0))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => div()
+            .size(px(40.0))
+            .rounded(px(8.0))
+            .bg(tokens.accent_soft)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                Icon::new(IconName::Puzzle)
+                    .size(px(20.0))
+                    .text_color(tokens.accent),
+            )
+            .into_any_element(),
+    };
+
+    div()
+        .id(("mr-dep-card", card_id))
+        .w_full()
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(LayoutTokens::radius_sm())
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .cursor_pointer()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .hover(move |s| {
+            s.bg(tokens.surface_item_hover)
+                .border_color(tokens.border_subtle)
+        })
+        .on_click(move |_, _, cx| {
+            modrinth_actions::open_project_detail(cx, dep_id.clone());
+        })
+        .child(div().flex_shrink_0().child(icon_el))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .truncate()
+                        .child(title),
+                )
+                .when(!description.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(tokens.text_muted)
+                            .truncate()
+                            .child(description),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_subtle)
+                        .when_some(downloads, |row, dl| {
+                            row.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(Icon::new(IconName::Download).size(px(11.5)))
+                                    .child(format_compact_count(dl)),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(Icon::new(IconName::Globe).size(px(11.5)))
+                                .child("Modrinth"),
+                        ),
+                ),
+        )
+        .child(
+            Icon::new(IconName::ChevronRight)
+                .size(px(14.0))
+                .text_color(tokens.text_subtle),
+        )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -222,14 +490,20 @@ fn render_version_row(
 ) -> impl IntoElement + use<> {
     let row_id = key.0 * 1000 + key.1;
     let info = render_version_row_info(&ver, tokens);
-    let actions =
-        render_version_row_actions(row_id, ver, project_type, project_title, modpack_input, installing);
+    let actions = render_version_row_actions(
+        row_id,
+        ver,
+        project_type,
+        project_title,
+        modpack_input,
+        installing,
+    );
 
     div()
         .id(("mr-ver-row-el", row_id))
         .w_full()
-        .px(px(12.0))
-        .py(px(9.0))
+        .px(px(10.0))
+        .py(px(8.0))
         .rounded(LayoutTokens::radius_sm())
         .border_1()
         .border_color(gpui_kit::transparent_black())
@@ -247,71 +521,90 @@ fn render_version_row(
 }
 
 fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl IntoElement + use<> {
-    let (ch_label, ch_tone) = match ver.version_type {
-        VersionType::Release => (t!("downloads.channel_release").to_string(), Tone::Success),
-        VersionType::Beta => (t!("downloads.channel_beta").to_string(), Tone::Warning),
-        VersionType::Alpha => (t!("downloads.channel_alpha").to_string(), Tone::Danger),
-        VersionType::Unknown => (ver.version_number.clone(), Tone::Neutral),
+    let (ch_letter, ch_bg, ch_fg) = match ver.version_type {
+        VersionType::Release => ("R", tokens.status_success_bg, tokens.status_success),
+        VersionType::Beta => ("B", tokens.status_warning_bg, tokens.status_warning),
+        VersionType::Alpha => ("A", tokens.status_danger_bg, tokens.status_danger),
+        VersionType::Unknown => ("?", tokens.surface_item, tokens.text_muted),
     };
-    let size_label = ver
+
+    let primary_label = ver
         .primary_file()
-        .map(|f| format_file_size(f.size))
-        .unwrap_or_default();
+        .map(|f| {
+            f.filename
+                .strip_suffix(".jar")
+                .or_else(|| f.filename.strip_suffix(".zip"))
+                .or_else(|| f.filename.strip_suffix(".mrpack"))
+                .unwrap_or(&f.filename)
+                .to_owned()
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| ver.version_number.clone());
+
+    let mut meta_parts = vec![primary_label];
     let req_deps = required_dependency_count(ver);
-    let loaders: Vec<String> = ver.loaders.iter().take(3).cloned().collect();
+    if req_deps > 0 {
+        meta_parts.push(t!("downloads.dep_count_inline", count = req_deps).to_string());
+    }
+    if let Some(file) = ver.primary_file() {
+        meta_parts.push(format_file_size(file.size));
+    }
+    if ver.downloads > 0 {
+        meta_parts.push(
+            t!(
+                "downloads.ver_downloads_inline",
+                count = format_compact_count(ver.downloads)
+            )
+            .to_string(),
+        );
+    }
+    let meta_line = meta_parts.join("  |  ");
 
     div()
         .flex_1()
         .min_w_0()
         .flex()
-        .flex_col()
-        .gap(px(4.0))
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
         .child(
             div()
+                .flex_shrink_0()
+                .size(px(32.0))
+                .rounded(px(8.0))
+                .bg(ch_bg)
+                .border_1()
+                .border_color(ch_fg.opacity(0.35))
                 .flex()
-                .flex_row()
-                .flex_wrap()
                 .items_center()
-                .gap(px(6.0))
+                .justify_center()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ch_fg)
+                .child(ch_letter),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
                 .child(
                     div()
                         .text_size(px(13.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(tokens.text_strong)
+                        .truncate()
                         .child(ver.name.clone()),
                 )
-                .child(StatusBadge::new(ch_label).tone(ch_tone))
-                .when(req_deps > 0, |row| {
-                    row.child(
-                        StatusBadge::new(
-                            t!("downloads.dep_required_badge", count = req_deps).to_string(),
-                        )
-                        .tone(Tone::Warning),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.0))
                 .child(
                     div()
                         .text_size(px(12.0))
                         .text_color(tokens.text_muted)
-                        .child(ver.version_number.clone()),
-                )
-                .children(loaders.into_iter().map(StatusBadge::new))
-                .when(!size_label.is_empty(), |row| {
-                    row.child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(tokens.text_muted)
-                            .child(size_label),
-                    )
-                }),
+                        .truncate()
+                        .child(meta_line),
+                ),
         )
 }
 

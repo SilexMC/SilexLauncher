@@ -5,7 +5,7 @@ pub(crate) mod facets;
 pub(crate) mod helpers;
 pub(crate) mod install;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::Context;
 use silex_content::modrinth::{
@@ -18,9 +18,22 @@ use crate::state::downloads::DownloadCategory;
 #[allow(unused_imports)]
 pub(crate) use helpers::{
     FilterOption, PaginationInfo, VersionMcGroup, available_mc_versions, build_install_target,
-    category_options_for, compute_pagination, format_compact_count, format_file_size,
-    group_versions_by_mc, loader_options_for, required_dependency_count,
+    category_options_for, collect_detail_version_filters, compute_pagination, format_compact_count,
+    format_file_size, group_versions_by_mc, is_release_mc_version, loader_options_for,
+    mc_version_major_series, required_dependency_count,
 };
+
+/// 社区资源详情页的快速游戏版本筛选状态。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) enum DetailVersionFilter {
+    /// 显示全部版本分组。
+    #[default]
+    All,
+    /// 仅显示指定正式版大版本系列（如 `1.20`、`26.4`）。
+    Series(String),
+    /// 仅显示快照/预览版分组。
+    Snapshots,
+}
 
 /// 将下载中心左侧分类映射为 Modrinth 项目类型。
 pub(crate) const fn category_to_project_type(category: DownloadCategory) -> Option<ProjectType> {
@@ -46,8 +59,8 @@ pub(crate) struct CommunityStoreState {
     pub(crate) game_version: Option<String>,
     /// 可选加载器筛选（如 `fabric` / `neoforge` / `forge`）。
     pub(crate) loader: Option<String>,
-    /// 可选分类标签筛选。
-    pub(crate) category: Option<String>,
+    /// 可选分类标签多选筛选。
+    pub(crate) categories: Vec<String>,
     /// 排序维度。
     pub(crate) sort: SearchSort,
     /// 分页偏移量。
@@ -64,8 +77,14 @@ pub(crate) struct CommunityStoreState {
     pub(crate) selected_project: Option<ProjectDetail>,
     /// 当前打开项目的版本列表。
     pub(crate) selected_versions: Vec<ProjectVersion>,
+    /// 当前项目各版本引用的前置资源元数据缓存（按项目 ID 索引）。
+    pub(crate) dependency_projects: HashMap<String, ProjectDetail>,
     /// 详情页中已展开的 MC 版本分组键集合。
     pub(crate) expanded_version_groups: HashSet<String>,
+    /// 详情页分组内「必要/可选前置资源」子面板的展开覆盖状态。
+    pub(crate) dep_section_overrides: HashMap<String, bool>,
+    /// 详情页顶部快速版本筛选条件。
+    pub(crate) detail_version_filter: DetailVersionFilter,
     /// 是否正在加载项目详情与版本列表。
     pub(crate) detail_loading: bool,
     /// 目标安装实例稳定 ID。
@@ -107,7 +126,7 @@ impl CommunityStoreState {
             query: String::new(),
             game_version: None,
             loader: None,
-            category: None,
+            categories: Vec::new(),
             sort: SearchSort::Relevance,
             offset: 0,
             limit: limit.clamp(1, 100),
@@ -116,7 +135,10 @@ impl CommunityStoreState {
             searching: false,
             selected_project: None,
             selected_versions: Vec::new(),
+            dependency_projects: HashMap::new(),
             expanded_version_groups: HashSet::new(),
+            dep_section_overrides: HashMap::new(),
+            detail_version_filter: DetailVersionFilter::All,
             detail_loading: false,
             target_instance_id: None,
             target_world_folder: None,
@@ -157,12 +179,11 @@ impl CommunityStoreState {
             .into_iter()
             .collect();
         let categories = self
-            .category
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
+            .categories
+            .iter()
+            .map(|c| c.trim())
+            .filter(|c| !c.is_empty())
             .map(str::to_owned)
-            .into_iter()
             .collect();
 
         SearchQuery {
@@ -195,10 +216,13 @@ impl CommunityStoreState {
             self.hits.clear();
             self.searching = false;
             self.loader = None;
-            self.category = None;
+            self.categories.clear();
             self.selected_project = None;
             self.selected_versions.clear();
+            self.dependency_projects.clear();
             self.expanded_version_groups.clear();
+            self.dep_section_overrides.clear();
+            self.detail_version_filter = DetailVersionFilter::All;
             self.detail_loading = false;
             self.dependency_plan = None;
             self.planned_version_id = None;
@@ -233,10 +257,21 @@ impl CommunityStoreState {
         }
     }
 
-    /// 设置分类标签筛选并重置分页。
-    pub(crate) fn set_category(&mut self, category: Option<String>, cx: &mut Context<Self>) {
-        if self.category != category {
-            self.category = category;
+    /// 切换某个分类标签的选中态（支持多选）并重置分页。
+    pub(crate) fn toggle_category(&mut self, category: String, cx: &mut Context<Self>) {
+        if let Some(pos) = self.categories.iter().position(|c| c == &category) {
+            self.categories.remove(pos);
+        } else {
+            self.categories.push(category);
+        }
+        self.offset = 0;
+        cx.notify();
+    }
+
+    /// 清空已选分类标签并重置分页。
+    pub(crate) fn clear_categories(&mut self, cx: &mut Context<Self>) {
+        if !self.categories.is_empty() {
+            self.categories.clear();
             self.offset = 0;
             cx.notify();
         }
@@ -255,7 +290,7 @@ impl CommunityStoreState {
     pub(crate) fn clear_filters(&mut self, cx: &mut Context<Self>) {
         self.game_version = None;
         self.loader = None;
-        self.category = None;
+        self.categories.clear();
         self.sort = SearchSort::Relevance;
         self.offset = 0;
         cx.notify();
@@ -265,7 +300,7 @@ impl CommunityStoreState {
     pub(crate) fn has_active_filters(&self) -> bool {
         self.game_version.is_some()
             || self.loader.is_some()
-            || self.category.is_some()
+            || !self.categories.is_empty()
             || self.sort != SearchSort::Relevance
     }
 
@@ -298,6 +333,38 @@ impl CommunityStoreState {
         }
     }
 
+    /// 切换详情页顶部快速版本筛选条件。
+    pub(crate) fn set_detail_version_filter(
+        &mut self,
+        filter: DetailVersionFilter,
+        cx: &mut Context<Self>,
+    ) {
+        if self.detail_version_filter != filter {
+            self.detail_version_filter = filter;
+            cx.notify();
+        }
+    }
+
+    /// 查询分组内前置资源子面板当前是否处于展开状态。
+    pub(crate) fn is_dep_section_open(&self, key: &str, default_open: bool) -> bool {
+        self.dep_section_overrides
+            .get(key)
+            .copied()
+            .unwrap_or(default_open)
+    }
+
+    /// 切换分组内前置资源子面板的展开/收起状态。
+    pub(crate) fn toggle_dep_section(
+        &mut self,
+        key: &str,
+        default_open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let cur = self.is_dep_section_open(key, default_open);
+        self.dep_section_overrides.insert(key.to_owned(), !cur);
+        cx.notify();
+    }
+
     /// 展开或折叠详情页中的某个 MC 版本分组。
     pub(crate) fn toggle_version_group(&mut self, mc_version: &str, cx: &mut Context<Self>) {
         if !self.expanded_version_groups.remove(mc_version) {
@@ -327,7 +394,10 @@ impl CommunityStoreState {
         {
             self.selected_project = None;
             self.selected_versions.clear();
+            self.dependency_projects.clear();
             self.expanded_version_groups.clear();
+            self.dep_section_overrides.clear();
+            self.detail_version_filter = DetailVersionFilter::All;
             self.dependency_plan = None;
             self.planned_version_id = None;
             self.detail_loading = false;

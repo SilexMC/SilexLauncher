@@ -11,19 +11,50 @@ mod minecraft;
 mod tasks;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled,
+    Subscription, Window, div,
 };
 use rust_i18n::t;
-use silex_content::modrinth::ProjectType;
+use silex_content::modrinth::{ProjectType, SearchSort};
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::state::AppState;
-use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
+use crate::state::downloads::community::{
+    FilterOption, actions as modrinth_actions, category_to_project_type, loader_options_for,
+};
 use crate::state::downloads::{DownloadCategory, actions as download_actions};
 use crate::state::instances::worlds as worlds_actions;
+
+pub(crate) type FilterSelect = Entity<SelectState<SearchableVec<SharedString>>>;
+
+/// 社区资源排序选项列表（与排序下拉框索引一一对应）。
+pub(crate) const COMMUNITY_SORT_OPTIONS: &[(SearchSort, &str)] = &[
+    (SearchSort::Relevance, "downloads.sort_relevance"),
+    (SearchSort::Downloads, "downloads.sort_downloads"),
+    (SearchSort::Follows, "downloads.sort_follows"),
+    (SearchSort::Updated, "downloads.sort_updated"),
+    (SearchSort::Newest, "downloads.sort_newest"),
+];
+
+fn build_filter_select_items(options: &[FilterOption]) -> Vec<SharedString> {
+    let mut items = Vec::with_capacity(options.len() + 1);
+    items.push(SharedString::from(t!("downloads.community_all").to_string()));
+    for opt in options {
+        items.push(SharedString::from(t!(opt.i18n_key).to_string()));
+    }
+    items
+}
+
+fn build_sort_select_items() -> Vec<SharedString> {
+    COMMUNITY_SORT_OPTIONS
+        .iter()
+        .map(|(_, key)| SharedString::from(t!(*key).to_string()))
+        .collect()
+}
 
 /// Minecraft 原版清单可折叠手风琴分类展开状态。
 #[derive(Debug, Clone, Copy, Default)]
@@ -38,13 +69,19 @@ pub(crate) struct ManifestAccordions {
     pub(crate) april_fools: bool,
 }
 
-/// 持有原生搜索输入状态、安装实例名输入与手风琴展开态的下载中心主视图实体。
+/// 持有原生搜索输入状态、筛选下拉框状态、安装实例名输入与手风琴展开态的下载中心主视图实体。
 pub(crate) struct DownloadsPage {
     pub(crate) search_input: Entity<InputState>,
     pub(crate) instance_name_input: Entity<InputState>,
     pub(crate) community_search_input: Entity<InputState>,
+    pub(crate) community_mc_input: Entity<InputState>,
+    pub(crate) mc_version_popover_open: bool,
+    pub(crate) category_popover_open: bool,
+    pub(crate) community_loader_select: FilterSelect,
+    pub(crate) community_sort_select: FilterSelect,
     pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
+    filter_synced_project_type: Option<ProjectType>,
     last_selected_version: Option<String>,
     last_modpack_project_id: Option<String>,
     manifest_requested: bool,
@@ -61,6 +98,28 @@ impl DownloadsPage {
         });
         let community_search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("downloads.community_search").to_string())
+        });
+        let community_mc_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("downloads.community_mc_placeholder").to_string())
+        });
+        let community_loader_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(build_filter_select_items(loader_options_for(
+                    ProjectType::Mod,
+                ))),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let community_sort_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(build_sort_select_items()),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
         });
         let modpack_name_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -102,13 +161,74 @@ impl DownloadsPage {
                 InputEvent::Focus | InputEvent::Blur => {}
             },
         );
+        let community_mc_sub = cx.subscribe(
+            &community_mc_input,
+            |this, input, event: &InputEvent, cx| match event {
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    let raw = input.read(cx).value().trim().to_owned();
+                    let next = if raw.is_empty() { None } else { Some(raw) };
+                    let current = cx.global::<AppState>().community.read(cx).game_version.clone();
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.mc_version_popover_open = false;
+                    }
+                    if next != current {
+                        let mr = cx.global::<AppState>().community.clone();
+                        mr.update(cx, |s, cx| s.set_game_version(next, cx));
+                        modrinth_actions::search_projects(cx, true);
+                    } else if matches!(event, InputEvent::PressEnter { .. }) {
+                        modrinth_actions::search_projects(cx, true);
+                    }
+                }
+                InputEvent::Change | InputEvent::Focus => {}
+            },
+        );
+        let loader_sub = cx.subscribe(
+            &community_loader_select,
+            |_, sel, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let idx = sel.read(cx).selected_index(cx).map(|p| p.row).unwrap_or(0);
+                    let pt = cx.global::<AppState>().community.read(cx).project_type;
+                    let next = if idx == 0 {
+                        None
+                    } else {
+                        loader_options_for(pt)
+                            .get(idx - 1)
+                            .map(|opt| opt.value.to_owned())
+                    };
+                    let mr = cx.global::<AppState>().community.clone();
+                    mr.update(cx, |s, cx| s.set_loader(next, cx));
+                    modrinth_actions::search_projects(cx, true);
+                }
+            },
+        );
+        let sort_sub = cx.subscribe(
+            &community_sort_select,
+            |_, sel, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    let idx = sel.read(cx).selected_index(cx).map(|p| p.row).unwrap_or(0);
+                    let next = COMMUNITY_SORT_OPTIONS
+                        .get(idx)
+                        .map(|(s, _)| *s)
+                        .unwrap_or(SearchSort::Relevance);
+                    let mr = cx.global::<AppState>().community.clone();
+                    mr.update(cx, |s, cx| s.set_sort(next, cx));
+                    modrinth_actions::search_projects(cx, true);
+                }
+            },
+        );
 
         Self {
             search_input,
             instance_name_input,
             community_search_input,
+            community_mc_input,
+            mc_version_popover_open: false,
+            category_popover_open: false,
+            community_loader_select,
+            community_sort_select,
             modpack_name_input,
             accordions: ManifestAccordions::default(),
+            filter_synced_project_type: Some(ProjectType::Mod),
             last_selected_version: None,
             last_modpack_project_id: None,
             manifest_requested: false,
@@ -119,8 +239,63 @@ impl DownloadsPage {
                 worlds_sub,
                 search_sub,
                 community_search_sub,
+                community_mc_sub,
+                loader_sub,
+                sort_sub,
             ],
         }
+    }
+
+    /// 切换某个分类标签的选中状态（多选，不关闭弹层）并立即触发搜索。
+    pub(crate) fn toggle_community_category(&mut self, category: String, cx: &mut Context<Self>) {
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.toggle_category(category, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 清空已选分类标签并触发搜索。
+    pub(crate) fn clear_community_categories(&mut self, cx: &mut Context<Self>) {
+        self.category_popover_open = false;
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.clear_categories(cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 选中或清空游戏版本筛选，同步输入框文本、关闭下拉面板并触发搜索。
+    pub(crate) fn apply_community_mc_version(
+        &mut self,
+        version: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let display = version.clone().unwrap_or_default();
+        self.community_mc_input
+            .update(cx, |inp, cx| inp.set_value(display, window, cx));
+        self.mc_version_popover_open = false;
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.set_game_version(version, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 一键清空所有社区资源筛选条件并同步重置全部下拉框与版本输入框。
+    pub(crate) fn clear_community_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.community_mc_input
+            .update(cx, |inp, cx| inp.set_value(String::new(), window, cx));
+        self.mc_version_popover_open = false;
+        self.category_popover_open = false;
+        self.community_loader_select.update(cx, |sel, cx| {
+            sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
+        });
+        self.community_sort_select.update(cx, |sel, cx| {
+            sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
+        });
+        let mr = cx.global::<AppState>().community.clone();
+        mr.update(cx, |s, cx| s.clear_filters(cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
     }
 
     fn build_sidebar(&self, cx: &mut Context<Self>) -> SidebarNav {
@@ -219,6 +394,17 @@ impl DownloadsPage {
             };
             (needs_search, modpack_info, dp_inst)
         };
+
+        if self.filter_synced_project_type != Some(project_type) {
+            let loader_items = build_filter_select_items(loader_options_for(project_type));
+            self.community_loader_select.update(cx, |sel, cx| {
+                sel.set_items(SearchableVec::new(loader_items), window, cx);
+                sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
+            });
+            self.mc_version_popover_open = false;
+            self.category_popover_open = false;
+            self.filter_synced_project_type = Some(project_type);
+        }
 
         if needs_search {
             modrinth_actions::switch_project_type_and_search(cx, project_type);

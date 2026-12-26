@@ -5,6 +5,7 @@ use silex_content::modrinth::ProjectType;
 /// 预设兜底 Minecraft 游戏版本筛选列表。
 pub(crate) const CURATED_MC_VERSIONS: &[&str] = &[
     "1.21.4", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2",
+    "1.8.9", "1.7.10",
 ];
 
 /// 社区筛选标签选项（API 参数值 + 双语键名）。
@@ -34,22 +35,6 @@ const MOD_LOADERS: &[FilterOption] = &[
         i18n_key: "downloads.mr_loader_quilt",
     },
 ];
-
-const SHADER_LOADERS: &[FilterOption] = &[
-    FilterOption {
-        value: "iris",
-        i18n_key: "downloads.mr_loader_iris",
-    },
-    FilterOption {
-        value: "optifine",
-        i18n_key: "downloads.mr_loader_optifine",
-    },
-];
-
-const DATAPACK_LOADERS: &[FilterOption] = &[FilterOption {
-    value: "datapack",
-    i18n_key: "downloads.mr_loader_datapack",
-}];
 
 const MOD_CATEGORIES: &[FilterOption] = &[
     FilterOption {
@@ -186,13 +171,14 @@ const SHADER_CATEGORIES: &[FilterOption] = &[
     },
 ];
 
-/// 按项目类型返回可用的加载器筛选项。
+/// 按项目类型返回可用的加载器筛选项（仅模组与整合包需要加载器筛选）。
 pub(crate) const fn loader_options_for(project_type: ProjectType) -> &'static [FilterOption] {
     match project_type {
         ProjectType::Mod | ProjectType::Modpack => MOD_LOADERS,
-        ProjectType::Shader => SHADER_LOADERS,
-        ProjectType::DataPack => DATAPACK_LOADERS,
-        ProjectType::ResourcePack | ProjectType::Unknown => &[],
+        ProjectType::DataPack
+        | ProjectType::ResourcePack
+        | ProjectType::Shader
+        | ProjectType::Unknown => &[],
     }
 }
 

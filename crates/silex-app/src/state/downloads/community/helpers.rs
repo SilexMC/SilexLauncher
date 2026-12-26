@@ -10,11 +10,19 @@ use super::facets::CURATED_MC_VERSIONS;
 #[allow(unused_imports)]
 pub(crate) use super::facets::{FilterOption, category_options_for, loader_options_for};
 
-/// 按主 Minecraft 版本聚合后的项目版本分组。
+/// 按主 Minecraft 版本（模组/整合包附带加载器）聚合后的项目版本分组。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct VersionMcGroup {
+    /// 稳定分组唯一键（用于展开态与动效标识，如 `26.4.1::neoforge` 或 `26.4.1`）。
+    pub(crate) key: String,
     /// 主 Minecraft 版本号（空字符串表示未标注游戏版本）。
     pub(crate) mc_version: String,
+    /// 展示用加载器名称（仅模组与整合包填充，如 `NeoForge` / `Fabric`）。
+    pub(crate) loader_label: Option<String>,
+    /// 该分组内去重后的必要前置项目 ID 列表。
+    pub(crate) required_dep_ids: Vec<String>,
+    /// 该分组内去重后的可选前置项目 ID 列表。
+    pub(crate) optional_dep_ids: Vec<String>,
     /// 该分组下按原始顺序保留的项目版本列表。
     pub(crate) versions: Vec<ProjectVersion>,
 }
@@ -40,14 +48,14 @@ pub(crate) struct PaginationInfo {
 
 /// 合并原版清单最新正式版与常用版本，生成去重且有序的 MC 版本筛选列表。
 pub(crate) fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
-    let mut out = Vec::with_capacity(9);
+    let mut out = Vec::with_capacity(28);
     let mut seen = HashSet::new();
     if let Some(m) = manifest {
         for entry in m
             .versions
             .iter()
             .filter(|v| v.version_type == VersionType::Release)
-            .take(3)
+            .take(20)
         {
             if seen.insert(entry.id.clone()) {
                 out.push(entry.id.clone());
@@ -55,9 +63,6 @@ pub(crate) fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<S
         }
     }
     for &ver in CURATED_MC_VERSIONS {
-        if out.len() >= 9 {
-            break;
-        }
         if seen.insert(ver.to_owned()) {
             out.push(ver.to_owned());
         }
@@ -65,30 +70,217 @@ pub(crate) fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<S
     out
 }
 
-/// 按每个版本的首个游戏版本进行分组，并保持首次出现的顺序。
-pub(crate) fn group_versions_by_mc(versions: &[ProjectVersion]) -> Vec<VersionMcGroup> {
+/// 判断版本字符串是否为标准正式版（由 2~3 段纯数字以 `.` 连接，如 `26.4.1`、`1.21.4`、`1.14`）。
+pub(crate) fn is_release_mc_version(ver: &str) -> bool {
+    let trimmed = ver.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let mut count = 0usize;
+    for part in trimmed.split('.') {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        count += 1;
+    }
+    (2..=3).contains(&count)
+}
+
+/// 提取正式版的主版本系列（前两段 `major.minor`，如 `1.20.4` → `1.20`、`26.4.1` → `26.4`）。
+pub(crate) fn mc_version_major_series(ver: &str) -> Option<String> {
+    if !is_release_mc_version(ver) {
+        return None;
+    }
+    let mut parts = ver.trim().split('.');
+    let major = parts.next()?;
+    let minor = parts.next()?;
+    Some(format!("{major}.{minor}"))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum VersionToken<'a> {
+    Num(u64),
+    Text(&'a str),
+}
+
+fn tokenize_version(s: &str) -> Vec<VersionToken<'_>> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if let Ok(n) = s[start..i].parse::<u64>() {
+                out.push(VersionToken::Num(n));
+            }
+        } else if bytes[i] == b'.' || bytes[i] == b'-' || bytes[i] == b'_' {
+            i += 1;
+        } else {
+            let start = i;
+            while i < bytes.len()
+                && !bytes[i].is_ascii_digit()
+                && bytes[i] != b'.'
+                && bytes[i] != b'-'
+                && bytes[i] != b'_'
+            {
+                i += 1;
+            }
+            out.push(VersionToken::Text(&s[start..i]));
+        }
+    }
+    out
+}
+
+/// 自然数值感知的 MC 版本降序比较（确保 `26.4.1 > 26.4 > 1.21.4 > 1.14` 且 `snapshot-10 > snapshot-8`）。
+fn compare_mc_version_desc(a: &str, b: &str) -> std::cmp::Ordering {
+    let ta = tokenize_version(a);
+    let tb = tokenize_version(b);
+    for (x, y) in ta.iter().zip(tb.iter()) {
+        let ord = match (x, y) {
+            (VersionToken::Num(nx), VersionToken::Num(ny)) => ny.cmp(nx),
+            (VersionToken::Text(sx), VersionToken::Text(sy)) => sy.cmp(sx),
+            (VersionToken::Num(_), VersionToken::Text(_)) => std::cmp::Ordering::Less,
+            (VersionToken::Text(_), VersionToken::Num(_)) => std::cmp::Ordering::Greater,
+        };
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    tb.len().cmp(&ta.len())
+}
+
+/// 从已排序的版本分组中提取快速筛选栏所需的正式版大版本系列及是否存在快照版。
+pub(crate) fn collect_detail_version_filters(groups: &[VersionMcGroup]) -> (Vec<String>, bool) {
+    let mut series = Vec::new();
+    let mut seen = HashSet::new();
+    let mut has_snapshots = false;
+
+    for g in groups {
+        if g.mc_version.is_empty() {
+            continue;
+        }
+        if let Some(major) = mc_version_major_series(&g.mc_version) {
+            if seen.insert(major.clone()) {
+                series.push(major);
+            }
+        } else {
+            has_snapshots = true;
+        }
+    }
+
+    (series, has_snapshots)
+}
+
+fn format_loader_display(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "fabric" => "Fabric".to_owned(),
+        "neoforge" => "NeoForge".to_owned(),
+        "forge" => "Forge".to_owned(),
+        "quilt" => "Quilt".to_owned(),
+        "liteloader" => "LiteLoader".to_owned(),
+        "rift" => "Rift".to_owned(),
+        other if !other.is_empty() => {
+            let mut chars = other.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+/// 按游戏版本（模组与整合包额外按加载器拆分）进行分组：正式版置顶降序排列，快照/预览版排在最低正式版下方降序排列。
+pub(crate) fn group_versions_by_mc(
+    versions: &[ProjectVersion],
+    project_type: ProjectType,
+) -> Vec<VersionMcGroup> {
+    let split_by_loader = matches!(project_type, ProjectType::Mod | ProjectType::Modpack);
     let mut groups: Vec<VersionMcGroup> = Vec::new();
     let mut index_by_key: HashMap<String, usize> = HashMap::new();
 
     for ver in versions {
-        let key = ver
+        let mc = ver
             .game_versions
             .first()
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .unwrap_or("")
             .to_owned();
-        if let Some(&idx) = index_by_key.get(&key) {
-            groups[idx].versions.push(ver.clone());
+        let loader_label = if split_by_loader {
+            ver.loaders
+                .first()
+                .map(|l| format_loader_display(l))
+                .filter(|l| !l.is_empty())
+        } else {
+            None
+        };
+        let key = match &loader_label {
+            Some(loader) => format!("{mc}::{}", loader.to_ascii_lowercase()),
+            None => mc.clone(),
+        };
+
+        let idx = if let Some(&idx) = index_by_key.get(&key) {
+            idx
         } else {
             let idx = groups.len();
             index_by_key.insert(key.clone(), idx);
             groups.push(VersionMcGroup {
-                mc_version: key,
-                versions: vec![ver.clone()],
+                key,
+                mc_version: mc,
+                loader_label,
+                required_dep_ids: Vec::new(),
+                optional_dep_ids: Vec::new(),
+                versions: Vec::new(),
             });
+            idx
+        };
+
+        let grp = &mut groups[idx];
+        for dep in &ver.dependencies {
+            let Some(pid) = dep
+                .project_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            match dep.dependency_type {
+                DependencyType::Required => {
+                    if !grp.required_dep_ids.iter().any(|existing| existing == pid) {
+                        grp.required_dep_ids.push(pid.to_owned());
+                    }
+                }
+                DependencyType::Optional => {
+                    if !grp.optional_dep_ids.iter().any(|existing| existing == pid) {
+                        grp.optional_dep_ids.push(pid.to_owned());
+                    }
+                }
+                _ => {}
+            }
         }
+        grp.versions.push(ver.clone());
     }
+
+    groups.sort_by(|a, b| {
+        let rank = |ver: &str| -> u8 {
+            if is_release_mc_version(ver) {
+                0
+            } else if !ver.is_empty() {
+                1
+            } else {
+                2
+            }
+        };
+        rank(&a.mc_version)
+            .cmp(&rank(&b.mc_version))
+            .then_with(|| compare_mc_version_desc(&a.mc_version, &b.mc_version))
+            .then_with(|| a.loader_label.cmp(&b.loader_label))
+    });
 
     groups
 }

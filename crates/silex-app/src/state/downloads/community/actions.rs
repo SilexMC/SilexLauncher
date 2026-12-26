@@ -94,7 +94,7 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         (app.config.clone(), app.community.clone())
     };
     let cancel = CancellationToken::new();
-    let (preferred_mc, seq) = modrinth.update(cx, |s, cx| {
+    let (preferred_mc, project_type, seq) = modrinth.update(cx, |s, cx| {
         if let Some(prev) = s.detail_cancel.take() {
             prev.cancel();
         }
@@ -104,12 +104,15 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         s.detail_loading = true;
         s.selected_project = None;
         s.selected_versions.clear();
+        s.dependency_projects.clear();
         s.expanded_version_groups.clear();
+        s.dep_section_overrides.clear();
+        s.detail_version_filter = super::DetailVersionFilter::All;
         s.dependency_plan = None;
         s.planned_version_id = None;
         s.last_error = None;
         cx.notify();
-        (s.game_version.clone(), seq)
+        (s.game_version.clone(), s.project_type, seq)
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -117,9 +120,35 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         let api = ModrinthClient::new(client);
         let detail = api.get_project(&project_id, cancel.clone()).await?;
         let versions = api
-            .list_project_versions(&project_id, &ListVersionsQuery::default(), cancel)
+            .list_project_versions(&project_id, &ListVersionsQuery::default(), cancel.clone())
             .await?;
-        Ok::<_, silex_content::ContentError>((detail, versions))
+
+        let mut dep_ids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for ver in &versions {
+            for dep in &ver.dependencies {
+                if matches!(
+                    dep.dependency_type,
+                    silex_content::modrinth::DependencyType::Required
+                        | silex_content::modrinth::DependencyType::Optional
+                ) && let Some(pid) = dep
+                    .project_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    && seen.insert(pid.to_owned())
+                {
+                    dep_ids.push(pid.to_owned());
+                }
+            }
+        }
+        let dep_projects = if dep_ids.is_empty() {
+            Vec::new()
+        } else {
+            api.get_projects(&dep_ids, cancel).await.unwrap_or_default()
+        };
+
+        Ok::<_, silex_content::ContentError>((detail, versions, dep_projects))
     }) else {
         return;
     };
@@ -134,17 +163,21 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                 s.detail_loading = false;
                 s.detail_cancel = None;
                 match outcome {
-                    Ok(Ok((detail, versions))) => {
-                        let groups = group_versions_by_mc(&versions);
+                    Ok(Ok((detail, versions, dep_projects))) => {
+                        let groups = group_versions_by_mc(&versions, project_type);
                         let auto_expand = preferred_mc
                             .as_deref()
-                            .filter(|mc| groups.iter().any(|g| g.mc_version == *mc))
-                            .map(str::to_owned)
-                            .or_else(|| groups.first().map(|g| g.mc_version.clone()));
+                            .and_then(|mc| groups.iter().find(|g| g.mc_version == mc))
+                            .map(|g| g.key.clone())
+                            .or_else(|| groups.first().map(|g| g.key.clone()));
                         s.expanded_version_groups.clear();
                         if let Some(key) = auto_expand {
                             s.expanded_version_groups.insert(key);
                         }
+                        s.dependency_projects = dep_projects
+                            .into_iter()
+                            .map(|p| (p.id.clone(), p))
+                            .collect();
                         s.selected_project = Some(detail);
                         s.selected_versions = versions;
                     }

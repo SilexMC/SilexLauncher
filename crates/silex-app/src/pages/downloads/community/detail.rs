@@ -9,7 +9,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Styled, Window, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, InstallTarget, ProjectDetail, ProjectType};
@@ -18,7 +18,9 @@ use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{detail_versions, project_type_icon, target_picker};
 use crate::state::downloads::community::{
-    build_install_target, format_compact_count, group_versions_by_mc, install as modrinth_install,
+    DetailVersionFilter, build_install_target, collect_detail_version_filters,
+    format_compact_count, group_versions_by_mc, install as modrinth_install, is_release_mc_version,
+    mc_version_major_series,
 };
 use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -31,12 +33,27 @@ pub(super) fn render_detail_view(
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let (detail, versions, expanded, loading, plan, planning_deps, installing, last_error) = {
+    let (
+        detail,
+        versions,
+        dep_projects,
+        expanded,
+        dep_overrides,
+        version_filter,
+        loading,
+        plan,
+        planning_deps,
+        installing,
+        last_error,
+    ) = {
         let mr = cx.global::<AppState>().community.read(cx);
         (
             mr.selected_project.clone(),
             mr.selected_versions.clone(),
+            mr.dependency_projects.clone(),
             mr.expanded_version_groups.clone(),
+            mr.dep_section_overrides.clone(),
+            mr.detail_version_filter.clone(),
             mr.detail_loading,
             mr.dependency_plan.clone(),
             mr.planning_deps,
@@ -90,8 +107,32 @@ pub(super) fn render_detail_view(
     let title_for_install = project.title.clone();
     let modpack_input = page.modpack_name_input.clone();
 
+    let all_groups = group_versions_by_mc(&versions, project_type);
+    let (major_series, has_snapshots) = collect_detail_version_filters(&all_groups);
+    let show_quick_filter = !major_series.is_empty() || has_snapshots;
+
+    let groups = match &version_filter {
+        DetailVersionFilter::All => all_groups,
+        DetailVersionFilter::Series(target) => all_groups
+            .into_iter()
+            .filter(|g| mc_version_major_series(&g.mc_version).as_deref() == Some(target.as_str()))
+            .collect(),
+        DetailVersionFilter::Snapshots => all_groups
+            .into_iter()
+            .filter(|g| !g.mc_version.is_empty() && !is_release_mc_version(&g.mc_version))
+            .collect(),
+    };
+
     scroll_col = scroll_col
         .child(render_project_header(&project, project_type, tokens))
+        .when(show_quick_filter, |col| {
+            col.child(render_detail_version_filter_bar(
+                major_series,
+                has_snapshots,
+                &version_filter,
+                tokens,
+            ))
+        })
         .child(target_picker::render_target_picker(
             page,
             project_type,
@@ -118,10 +159,11 @@ pub(super) fn render_detail_view(
         ));
     }
 
-    let groups = group_versions_by_mc(&versions);
     scroll_col = scroll_col.child(detail_versions::render_version_groups(
         groups,
         &expanded,
+        &dep_projects,
+        &dep_overrides,
         project_type,
         title_for_install,
         modpack_input,
@@ -135,6 +177,136 @@ pub(super) fn render_detail_view(
         .overflow_y_scrollbar()
         .id("mr-detail-scrollbar")
         .into_any_element()
+}
+
+fn render_detail_version_filter_bar(
+    major_series: Vec<String>,
+    has_snapshots: bool,
+    active: &DetailVersionFilter,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let active_owned = active.clone();
+
+    let pills_strip = div()
+        .id("mr-detail-ver-strip")
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_row()
+        .flex_nowrap()
+        .items_center()
+        .gap(px(4.0))
+        .overflow_x_scroll()
+        .child(render_quick_version_pill(
+            ("mr-detail-ver-all", 0usize),
+            t!("downloads.community_all").to_string(),
+            active_owned == DetailVersionFilter::All,
+            tokens,
+            |_, _, cx| {
+                let mr = cx.global::<AppState>().community.clone();
+                mr.update(cx, |s, cx| {
+                    s.set_detail_version_filter(DetailVersionFilter::All, cx);
+                });
+            },
+        ))
+        .children(major_series.into_iter().enumerate().map(|(idx, series)| {
+            let is_active =
+                matches!(&active_owned, DetailVersionFilter::Series(cur) if cur == &series);
+            let series_click = series.clone();
+            render_quick_version_pill(
+                ("mr-detail-ver-series", idx),
+                series,
+                is_active,
+                tokens,
+                move |_, _, cx| {
+                    let mr = cx.global::<AppState>().community.clone();
+                    mr.update(cx, |s, cx| {
+                        s.set_detail_version_filter(
+                            DetailVersionFilter::Series(series_click.clone()),
+                            cx,
+                        );
+                    });
+                },
+            )
+        }))
+        .when(has_snapshots, |row| {
+            row.child(render_quick_version_pill(
+                ("mr-detail-ver-snap", 0usize),
+                t!("downloads.community_snapshots").to_string(),
+                active_owned == DetailVersionFilter::Snapshots,
+                tokens,
+                |_, _, cx| {
+                    let mr = cx.global::<AppState>().community.clone();
+                    mr.update(cx, |s, cx| {
+                        s.set_detail_version_filter(DetailVersionFilter::Snapshots, cx);
+                    });
+                },
+            ))
+        });
+
+    card_shell(tokens)
+        .px(px(14.0))
+        .py(px(9.0))
+        .flex()
+        .flex_row()
+        .flex_nowrap()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_muted)
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .child(t!("downloads.community_detail_version_filter").to_string()),
+        )
+        .child(pills_strip)
+}
+
+fn render_quick_version_pill<F>(
+    id: (&'static str, usize),
+    label: String,
+    active: bool,
+    tokens: ThemeTokens,
+    on_click: F,
+) -> impl IntoElement + use<F>
+where
+    F: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+{
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .px(px(8.0))
+        .py(px(3.5))
+        .rounded(LayoutTokens::radius_pill())
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_weight(if active {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .bg(if active {
+            tokens.accent
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .text_color(if active {
+            tokens.bg_window
+        } else {
+            tokens.accent
+        })
+        .hover(move |s| {
+            if active {
+                s.bg(tokens.accent)
+            } else {
+                s.bg(tokens.accent.opacity(0.14))
+            }
+        })
+        .on_click(on_click)
+        .child(label)
 }
 
 pub(super) fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
