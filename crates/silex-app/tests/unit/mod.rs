@@ -105,16 +105,45 @@ fn throttled_channel_coalesces_burst_and_respects_max_batch() -> std::io::Result
         }
         drop(tx);
 
-        let first = rx.recv_batch(Duration::from_millis(60), 100).await;
+        let first = rx
+            .recv_batch_with_timer(Duration::from_millis(60), 100, tokio::time::sleep)
+            .await;
         assert_eq!(first.as_ref().map(Vec::len), Some(100));
 
-        let second = rx.recv_batch(Duration::from_millis(60), 100).await;
+        let second = rx
+            .recv_batch_with_timer(Duration::from_millis(60), 100, tokio::time::sleep)
+            .await;
         assert_eq!(second.as_ref().map(Vec::len), Some(20));
 
-        let end = rx.recv_batch(Duration::from_millis(10), 100).await;
+        let end = rx
+            .recv_batch_with_timer(Duration::from_millis(10), 100, tokio::time::sleep)
+            .await;
         assert!(end.is_none());
     });
     Ok(())
+}
+
+#[test]
+fn throttled_channel_waits_for_timer_window_without_tokio_reactor() {
+    // 模拟 GPUI 前台执行器：当前线程没有任何 Tokio Runtime / Reactor 上下文，
+    // 发送端在收到首条事件后保持打开，验证不会触发 `there is no reactor running` panic。
+    let (tx, mut rx) = throttled_channel::<u32>(16);
+    assert!(tx.try_send(1));
+    assert!(tx.try_send(2));
+
+    let fut = rx.recv_batch_with_timer(Duration::from_millis(15), 10, |d| async move {
+        std::thread::sleep(d);
+    });
+    let mut fut = std::pin::pin!(fut);
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+
+    let batch = match fut.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(b) => b,
+        std::task::Poll::Pending => panic!("inline sleep timer should resolve synchronously"),
+    };
+    assert_eq!(batch, Some(vec![1, 2]));
+    drop(tx);
 }
 
 #[test]

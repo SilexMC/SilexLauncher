@@ -1,12 +1,19 @@
 //! 高频后台事件节流聚合通道（50–100 ms 时间片合流）。
 //!
-//! 用于将下载字节进度与游戏子进程高频日志流在后台 Tokio 线程按固定时间片聚合成批次，
+//! 用于将下载字节进度与游戏子进程高频日志流按固定时间片聚合成批次，
 //! 避免高频 `cx.notify()` 拖垮 GPUI 渲染帧率。
+//!
+//! 注意：消费端运行在 GPUI 前台执行器上（无 Tokio Reactor），因此合流计时器
+//! 必须使用 GPUI `BackgroundExecutor::timer`（或调用方注入的运行时无关计时器），
+//! 禁止在 GPUI 任务中直接调用 `tokio::time::*`。
 
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
 use std::time::Duration;
 
+use gpui_kit::BackgroundExecutor;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
 
 /// 默认 UI 节流合流时间片（60 ms，约 16 FPS 批量刷新上限）。
 pub(crate) const DEFAULT_THROTTLE_INTERVAL: Duration = Duration::from_millis(60);
@@ -70,22 +77,39 @@ pub(crate) struct ThrottledReceiver<T> {
 impl<T> ThrottledReceiver<T> {
     /// 等待首条事件到达后，在 `interval` 时间片内合流后续事件（最多 `max_batch` 条）并一次返回。
     ///
-    /// 当通道已关闭且缓冲为空时返回 `None`。
+    /// 使用 GPUI [`BackgroundExecutor::timer`] 驱动时间片窗口，可在 GPUI 前台任务中安全 `.await`，
+    /// 无需 Tokio Reactor 上下文。当通道已关闭且缓冲为空时返回 `None`。
     pub(crate) async fn recv_batch(
         &mut self,
+        executor: &BackgroundExecutor,
         interval: Duration,
         max_batch: usize,
     ) -> Option<Vec<T>> {
+        self.recv_batch_with_timer(interval, max_batch, |d| executor.timer(d))
+            .await
+    }
+
+    /// 使用调用方提供的异步计时器工厂执行时间片合流（运行时无关，便于单元测试）。
+    pub(crate) async fn recv_batch_with_timer<F, Fut>(
+        &mut self,
+        interval: Duration,
+        max_batch: usize,
+        mut make_timer: F,
+    ) -> Option<Vec<T>>
+    where
+        F: FnMut(Duration) -> Fut,
+        Fut: Future<Output = ()>,
+    {
         let first = self.rx.recv().await?;
         let limit = max_batch.max(1);
         let mut batch = Vec::with_capacity(limit.min(64));
         batch.push(first);
 
-        if batch.len() >= limit {
+        if batch.len() >= limit || interval.is_zero() {
             return Some(batch);
         }
 
-        let deadline = Instant::now() + interval;
+        let mut timer_fut = pin!(make_timer(interval));
         while batch.len() < limit {
             match self.rx.try_recv() {
                 Ok(item) => {
@@ -96,13 +120,21 @@ impl<T> ThrottledReceiver<T> {
                 Err(mpsc::error::TryRecvError::Empty) => {}
             }
 
-            let now = Instant::now();
-            if now >= deadline {
-                break;
-            }
-            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
-                Ok(Some(item)) => batch.push(item),
-                Ok(None) | Err(_) => break,
+            let mut recv_fut = pin!(self.rx.recv());
+            let next = poll_fn(|cx| {
+                if let Poll::Ready(item) = recv_fut.as_mut().poll(cx) {
+                    return Poll::Ready(Some(item));
+                }
+                if timer_fut.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(None);
+                }
+                Poll::Pending
+            })
+            .await;
+
+            match next {
+                Some(Some(item)) => batch.push(item),
+                Some(None) | None => break,
             }
         }
 

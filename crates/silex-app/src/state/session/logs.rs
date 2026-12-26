@@ -330,8 +330,9 @@ async fn pump_log_batches(
     mut rx: ThrottledReceiver<GameLogEvent>,
     cx: &mut AsyncApp,
 ) {
+    let executor = cx.background_executor().clone();
     while let Some(batch) = rx
-        .recv_batch(DEFAULT_THROTTLE_INTERVAL, DEFAULT_MAX_BATCH_SIZE)
+        .recv_batch(&executor, DEFAULT_THROTTLE_INTERVAL, DEFAULT_MAX_BATCH_SIZE)
         .await
     {
         let updated = weak.update(cx, |store, cx| {

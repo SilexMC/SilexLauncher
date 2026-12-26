@@ -193,8 +193,9 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
 
     let resources_for_pump = resources.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
+        let executor = cx.background_executor().clone();
         while let Some(_batch) = rx
-            .recv_batch(DEFAULT_THROTTLE_INTERVAL, DEFAULT_MAX_BATCH_SIZE)
+            .recv_batch(&executor, DEFAULT_THROTTLE_INTERVAL, DEFAULT_MAX_BATCH_SIZE)
             .await
         {
             cx.update(|cx| {
