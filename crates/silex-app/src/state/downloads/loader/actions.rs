@@ -1,15 +1,14 @@
-//! 四大 Mod Loader 版本列表拉取与联合安装（原版 -> Loader -> Processor -> OptiFine）状态动作。
+//! 四大 Mod Loader 版本列表拉取（SWR 缓存）与联合安装（原版 -> Loader -> Processor -> OptiFine）状态动作。
 
-use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
+use silex_content::cache::CacheLookup;
 use silex_core::CoreError;
 use silex_core::instance::LoaderKind;
-use silex_core::loader::LoaderService;
-use silex_core::net::{
-    DefaultMirrorProvider, DownloaderConfig, HttpClientOptions, MirrorProvider, build_http_client,
-};
+use silex_core::loader::{LoaderService, LoaderVersionSummary};
+use silex_core::net::DownloaderConfig;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -25,39 +24,100 @@ use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::state::session::localize_core_error;
 use crate::state::{AppState, ToastKind};
 
-/// 异步拉取指定 `(mc_version, loader_kind)` 的可安装 Loader 版本列表。
+const LOADER_CACHE_CATEGORY: &str = "loader:list";
+const LOADER_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
+
+const fn loader_cache_id(kind: LoaderKind) -> &'static str {
+    match kind {
+        LoaderKind::Vanilla => "vanilla",
+        LoaderKind::Forge => "forge",
+        LoaderKind::NeoForge => "neoforge",
+        LoaderKind::Fabric => "fabric",
+        LoaderKind::OptiFine => "optifine",
+    }
+}
+
+/// 异步拉取指定 `(mc_version, loader_kind)` 的可安装 Loader 版本列表（启用 SWR 本地缓存）。
 pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: LoaderKind) {
-    let (downloads, config) = {
+    let (downloads, config, http_client, mirror, remote_cache) = {
         let app = cx.global::<AppState>();
-        (app.downloads.clone(), app.config.clone())
+        (
+            app.downloads.clone(),
+            app.config.clone(),
+            app.http_client(),
+            app.mirror_provider(),
+            app.remote_cache(),
+        )
     };
-    let cache_key = (mc_version.clone(), loader_display_name(kind));
+    let slot_key = (mc_version.clone(), loader_display_name(kind));
     let already_loading = matches!(
-        downloads.read(cx).loader_lists.get(&cache_key),
+        downloads.read(cx).loader_lists.get(&slot_key),
         Some(LoaderListSlot::Loading)
     );
     if already_loading {
         return;
     }
 
-    downloads.update(cx, |s, cx| {
-        s.loader_lists
-            .insert(cache_key.clone(), LoaderListSlot::Loading);
-        cx.notify();
-    });
+    let remote_key = format!("loader:{}:{mc_version}", loader_cache_id(kind));
+    let mut silent_revalidate = false;
+
+    if let Some(cache) = &remote_cache
+        && let Ok(lookup) = cache.get_metadata(&remote_key, LOADER_SOFT_TTL)
+    {
+        match lookup {
+            CacheLookup::Fresh(entry) => {
+                if let Ok(list) = serde_json::from_str::<Vec<LoaderVersionSummary>>(&entry.payload)
+                {
+                    downloads.update(cx, |s, cx| {
+                        s.loader_lists
+                            .insert(slot_key, LoaderListSlot::Loaded(list));
+                        cx.notify();
+                    });
+                    return;
+                }
+            }
+            CacheLookup::Stale(entry) => {
+                if let Ok(list) = serde_json::from_str::<Vec<LoaderVersionSummary>>(&entry.payload)
+                {
+                    downloads.update(cx, |s, cx| {
+                        s.loader_lists
+                            .insert(slot_key.clone(), LoaderListSlot::Loaded(list));
+                        cx.notify();
+                    });
+                    silent_revalidate = true;
+                }
+            }
+            CacheLookup::Miss => {}
+        }
+    }
+
+    if !silent_revalidate {
+        downloads.update(cx, |s, cx| {
+            s.loader_lists
+                .insert(slot_key.clone(), LoaderListSlot::Loading);
+            cx.notify();
+        });
+    }
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let mirror: Arc<dyn MirrorProvider> =
-            Arc::new(DefaultMirrorProvider::new(config.mirror.clone()));
         let dl_cfg = DownloaderConfig {
             max_concurrency: config.max_concurrent_downloads.max(1),
             ..DownloaderConfig::default()
         };
-        let service = LoaderService::new(client, mirror, dl_cfg)?;
-        service
+        let service = LoaderService::new(http_client, mirror, dl_cfg)?;
+        let list = service
             .list_versions(kind, &mc_version, CancellationToken::new())
-            .await
+            .await?;
+
+        if let Some(cache) = remote_cache
+            && let Ok(payload) = serde_json::to_string(&list)
+            && let Err(err) =
+                cache.put_metadata(&remote_key, LOADER_CACHE_CATEGORY, &payload, None, None)
+        {
+            tracing::warn!(%err, key = %remote_key, "failed to write loader list to remote_cache");
+        }
+
+        Ok::<_, CoreError>(list)
     }) else {
         return;
     };
@@ -66,12 +126,32 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
         let outcome = task.await;
         cx.update(|cx| {
             downloads.update(cx, |s, cx| {
-                let slot = match outcome {
-                    Ok(Ok(list)) => LoaderListSlot::Loaded(list),
-                    Ok(Err(err)) => LoaderListSlot::Error(err.to_string()),
-                    Err(err) => LoaderListSlot::Error(err.to_string()),
-                };
-                s.loader_lists.insert(cache_key, slot);
+                match outcome {
+                    Ok(Ok(list)) => {
+                        s.loader_lists
+                            .insert(slot_key, LoaderListSlot::Loaded(list));
+                    }
+                    Ok(Err(err)) => {
+                        if silent_revalidate
+                            || matches!(s.loader_lists.get(&slot_key), Some(LoaderListSlot::Loaded(_)))
+                        {
+                            tracing::warn!(%err, "silent loader list revalidation failed, keeping cached list");
+                        } else {
+                            s.loader_lists
+                                .insert(slot_key, LoaderListSlot::Error(err.to_string()));
+                        }
+                    }
+                    Err(err) => {
+                        if silent_revalidate
+                            || matches!(s.loader_lists.get(&slot_key), Some(LoaderListSlot::Loaded(_)))
+                        {
+                            tracing::warn!(%err, "silent loader list revalidation task failed, keeping cached list");
+                        } else {
+                            s.loader_lists
+                                .insert(slot_key, LoaderListSlot::Error(err.to_string()));
+                        }
+                    }
+                }
                 cx.notify();
             });
         });

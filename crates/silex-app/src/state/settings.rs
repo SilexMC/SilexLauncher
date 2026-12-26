@@ -106,13 +106,14 @@ pub(crate) fn update_and_persist_config(
     .detach();
 }
 
-/// 更新下载镜像策略并持久化。
+/// 更新下载镜像策略并持久化（同步刷新共享图片缓存的镜像解析器）。
 pub(crate) fn set_mirror_policy(cx: &mut App, policy: MirrorPolicy) {
     update_and_persist_config(
         cx,
         |cfg| cfg.mirror = policy,
         Some(t!("settings.saved_toast").to_string()),
     );
+    cx.global_mut::<AppState>().rebuild_network_services();
 }
 
 /// 更新社区资源单页展示条数，持久化到配置并立即同步刷新社区检索结果。
@@ -143,7 +144,7 @@ pub(crate) fn set_max_concurrency(cx: &mut App, count: usize) {
     update_and_persist_config(cx, |cfg| cfg.max_concurrent_downloads = clamped, None);
 }
 
-/// 更新网络代理策略（自定义模式先通过 `validate_proxy_url` 校验）并持久化。
+/// 更新网络代理策略（自定义模式先通过 `validate_proxy_url` 校验）并持久化（同步重建共享 HTTP 客户端）。
 #[allow(dead_code)]
 pub(crate) fn set_proxy_config(cx: &mut App, proxy: ProxyConfig) -> Result<(), String> {
     if let ProxyConfig::Custom { ref url } = proxy {
@@ -154,6 +155,7 @@ pub(crate) fn set_proxy_config(cx: &mut App, proxy: ProxyConfig) -> Result<(), S
         |cfg| cfg.proxy = proxy,
         Some(t!("settings.saved_toast").to_string()),
     );
+    cx.global_mut::<AppState>().rebuild_network_services();
     Ok(())
 }
 

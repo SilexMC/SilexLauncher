@@ -1,6 +1,7 @@
 //! Modrinth 详情页按加载器 + Minecraft 版本分组的可折叠版本列表（对齐 PCL CE 前置资源卡片 + 极简版本行）。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -9,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Context, Entity, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img, px,
 };
 use rust_i18n::t;
@@ -37,6 +38,7 @@ pub(super) fn render_version_groups(
     groups: Vec<VersionMcGroup>,
     expanded: &HashSet<String>,
     dep_projects: &HashMap<String, ProjectDetail>,
+    dep_icons: &HashMap<String, Arc<Image>>,
     dep_overrides: &HashMap<String, bool>,
     project_type: ProjectType,
     project_title: String,
@@ -153,6 +155,7 @@ pub(super) fn render_version_groups(
                     t!("downloads.dep_required_section").to_string(),
                     &group.required_dep_ids,
                     dep_projects,
+                    dep_icons,
                     req_open,
                     tokens,
                 ));
@@ -165,6 +168,7 @@ pub(super) fn render_version_groups(
                     t!("downloads.dep_optional_section").to_string(),
                     &group.optional_dep_ids,
                     dep_projects,
+                    dep_icons,
                     opt_open,
                     tokens,
                 ));
@@ -241,6 +245,7 @@ fn render_dependency_section(
     title: String,
     dep_ids: &[String],
     dep_projects: &HashMap<String, ProjectDetail>,
+    dep_icons: &HashMap<String, Arc<Image>>,
     is_open: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -291,11 +296,13 @@ fn render_dependency_section(
         let mut list = div().w_full().flex().flex_col().gap(px(4.0));
         for (idx, dep_id) in dep_ids.iter().enumerate() {
             let detail = dep_projects.get(dep_id).cloned();
+            let icon = dep_icons.get(dep_id).cloned();
             let card_id = header_id.1 * 100 + idx;
             list = list.child(render_dependency_card(
                 card_id,
                 dep_id.clone(),
                 detail,
+                icon,
                 tokens,
             ));
         }
@@ -309,23 +316,28 @@ fn render_dependency_card(
     card_id: usize,
     dep_id: String,
     detail: Option<ProjectDetail>,
+    icon: Option<Arc<Image>>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let (title, description, icon_url, downloads) = match detail {
-        Some(p) => (
-            p.title,
-            p.description,
-            p.icon_url.filter(|u| !u.trim().is_empty()),
-            Some(p.downloads),
-        ),
-        None => (dep_id.clone(), String::new(), None, None),
+    let (title, description, downloads) = match detail {
+        Some(p) => (p.title, p.description, Some(p.downloads)),
+        None => (dep_id.clone(), String::new(), None),
     };
 
-    let icon_el = match icon_url {
-        Some(url) => img(url)
+    let icon_el = match icon {
+        Some(image) => div()
             .size(px(40.0))
             .rounded(px(8.0))
-            .object_fit(ObjectFit::Cover)
+            .bg(tokens.surface_item)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .overflow_hidden()
+            .child(
+                img(image)
+                    .size(px(40.0))
+                    .rounded(px(8.0))
+                    .object_fit(ObjectFit::Cover),
+            )
             .into_any_element(),
         None => div()
             .size(px(40.0))

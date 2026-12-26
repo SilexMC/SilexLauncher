@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -11,8 +12,9 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, px,
+    Context, Entity, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Pixels, SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, canvas,
+    div, img, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchHit};
@@ -47,8 +49,16 @@ pub(super) fn render_result_list(
 ) -> impl IntoElement + use<> {
     let (hits, total_hits, offset, limit, searching, last_error) = {
         let mr = cx.global::<AppState>().community.read(cx);
+        let hits_with_icons: Vec<(SearchHit, Option<Arc<Image>>)> = mr
+            .hits
+            .iter()
+            .map(|hit| {
+                let icon = hit.icon_url.as_deref().and_then(|u| mr.cached_icon(u));
+                (hit.clone(), icon)
+            })
+            .collect();
         (
-            mr.hits.clone(),
+            hits_with_icons,
             mr.total_hits,
             mr.offset,
             mr.limit,
@@ -101,7 +111,7 @@ pub(super) fn render_result_list(
     let reveal_key = (
         project_type,
         offset,
-        hits.first().map(|h| h.project_id.clone()),
+        hits.first().map(|(h, _)| h.project_id.clone()),
     );
 
     let hovered_for_container = hovered_state.clone();
@@ -130,12 +140,13 @@ pub(super) fn render_result_list(
             el.child(render_hover_backdrop(top, height, opacity, tokens))
         });
 
-    for (idx, hit) in hits.into_iter().enumerate() {
+    for (idx, (hit, icon)) in hits.into_iter().enumerate() {
         let (opacity, offset_y) =
             cascade_row_entrance("mr-hit-row", reveal_key.clone(), idx, 22, 10.0, window, cx);
         inner_list = inner_list.child(div().opacity(opacity).mt(offset_y).child(render_hit_row(
             idx,
             hit,
+            icon,
             project_type,
             hovered_state.clone(),
             layout_rc.clone(),
@@ -276,6 +287,7 @@ fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
 fn render_hit_row(
     idx: usize,
     hit: SearchHit,
+    icon: Option<Arc<Image>>,
     project_type: ProjectType,
     hovered_state: Entity<Option<usize>>,
     layout_rc: Rc<RefCell<HitListLayout>>,
@@ -339,23 +351,7 @@ fn render_hit_row(
                 .size_full(),
             ),
         )
-        .child(
-            div()
-                .size(px(44.0))
-                .flex_shrink_0()
-                .rounded(LayoutTokens::radius_sm())
-                .bg(tokens.accent_soft)
-                .border_1()
-                .border_color(tokens.accent.opacity(0.30))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(project_type_icon(project_type))
-                        .size(px(20.0))
-                        .text_color(tokens.accent),
-                ),
-        )
+        .child(render_hit_icon(icon, project_type, tokens))
         .child(render_hit_body(hit, row_group.clone(), tokens))
         .child(render_hit_stats(downloads_label, follows_label, tokens))
         .child(
@@ -364,6 +360,42 @@ fn render_hit_row(
                 .group_hover(row_group, move |s| s.text_color(tokens.accent))
                 .child(Icon::new(IconName::ChevronRight).size(px(15.0))),
         )
+}
+
+fn render_hit_icon(
+    icon: Option<Arc<Image>>,
+    project_type: ProjectType,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let base = div()
+        .size(px(44.0))
+        .flex_shrink_0()
+        .rounded(LayoutTokens::radius_sm())
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center();
+
+    if let Some(image) = icon {
+        base.bg(tokens.surface_item)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                img(image)
+                    .size(px(44.0))
+                    .rounded(LayoutTokens::radius_sm())
+                    .object_fit(ObjectFit::Cover),
+            )
+    } else {
+        base.bg(tokens.accent_soft)
+            .border_1()
+            .border_color(tokens.accent.opacity(0.30))
+            .child(
+                Icon::new(project_type_icon(project_type))
+                    .size(px(20.0))
+                    .text_color(tokens.accent),
+            )
+    }
 }
 
 fn render_hit_body(

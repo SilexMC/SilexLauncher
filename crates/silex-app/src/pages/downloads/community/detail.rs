@@ -1,5 +1,8 @@
 //! Modrinth 资源详情页（头部摘要、安装目标与前置依赖检查横幅）。
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
@@ -8,8 +11,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, ClipboardItem, Context, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, InstallTarget, ProjectDetail, ProjectType};
@@ -35,8 +38,10 @@ pub(super) fn render_detail_view(
     let tokens = SilexTheme::tokens(cx);
     let (
         detail,
+        project_icon,
         versions,
         dep_projects,
+        dep_icons,
         expanded,
         dep_overrides,
         version_filter,
@@ -47,10 +52,25 @@ pub(super) fn render_detail_view(
         last_error,
     ) = {
         let mr = cx.global::<AppState>().community.read(cx);
+        let project_icon = mr
+            .selected_project
+            .as_ref()
+            .and_then(|p| p.icon_url.as_deref())
+            .and_then(|u| mr.cached_icon(u));
+        let dep_icons: HashMap<String, Arc<Image>> = mr
+            .dependency_projects
+            .iter()
+            .filter_map(|(id, dep)| {
+                let icon = dep.icon_url.as_deref().and_then(|u| mr.cached_icon(u))?;
+                Some((id.clone(), icon))
+            })
+            .collect();
         (
             mr.selected_project.clone(),
+            project_icon,
             mr.selected_versions.clone(),
             mr.dependency_projects.clone(),
+            dep_icons,
             mr.expanded_version_groups.clone(),
             mr.dep_section_overrides.clone(),
             mr.detail_version_filter.clone(),
@@ -151,7 +171,12 @@ pub(super) fn render_detail_view(
     };
 
     scroll_col = scroll_col
-        .child(render_project_header(&project, project_type, tokens))
+        .child(render_project_header(
+            &project,
+            project_icon,
+            project_type,
+            tokens,
+        ))
         .when(show_quick_filter, |col| {
             col.child(render_detail_version_filter_bar(
                 major_series,
@@ -190,6 +215,7 @@ pub(super) fn render_detail_view(
         groups,
         &expanded,
         &dep_projects,
+        &dep_icons,
         &dep_overrides,
         project_type,
         title_for_install,
@@ -348,6 +374,7 @@ pub(super) fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
 
 fn render_project_header(
     project: &ProjectDetail,
+    project_icon: Option<Arc<Image>>,
     project_type: ProjectType,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -361,29 +388,45 @@ fn render_project_header(
     );
     let copy_title = project.title.clone();
 
+    let header_icon = {
+        let base = div()
+            .size(px(56.0))
+            .flex_shrink_0()
+            .rounded(LayoutTokens::radius_card())
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center();
+
+        if let Some(image) = project_icon {
+            base.bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .child(
+                    img(image)
+                        .size(px(56.0))
+                        .rounded(LayoutTokens::radius_card())
+                        .object_fit(ObjectFit::Cover),
+                )
+        } else {
+            base.bg(tokens.accent_soft)
+                .border_1()
+                .border_color(tokens.accent.opacity(0.35))
+                .child(
+                    Icon::new(project_type_icon(project_type))
+                        .size(px(26.0))
+                        .text_color(tokens.accent),
+                )
+        }
+    };
+
     card_shell(tokens)
         .p(px(18.0))
         .flex()
         .flex_row()
         .items_start()
         .gap(px(16.0))
-        .child(
-            div()
-                .size(px(56.0))
-                .flex_shrink_0()
-                .rounded(LayoutTokens::radius_card())
-                .bg(tokens.accent_soft)
-                .border_1()
-                .border_color(tokens.accent.opacity(0.35))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(project_type_icon(project_type))
-                        .size(px(26.0))
-                        .text_color(tokens.accent),
-                ),
-        )
+        .child(header_icon)
         .child(
             div()
                 .flex_1()

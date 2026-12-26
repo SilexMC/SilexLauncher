@@ -3,17 +3,21 @@
 pub(crate) mod actions;
 pub(crate) mod facets;
 pub(crate) mod helpers;
+pub(crate) mod icons;
 pub(crate) mod install;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Instant;
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Image};
 use silex_content::modrinth::{
     DependencyPlan, ProjectDetail, ProjectType, ProjectVersion, SearchHit, SearchQuery, SearchSort,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::state::downloads::DownloadCategory;
+use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 
 #[allow(unused_imports)]
 pub(crate) use helpers::{
@@ -112,6 +116,18 @@ pub(crate) struct CommunityStoreState {
     pub(crate) detail_seq: u64,
     /// 程序化预填筛选条件时的同步代次（通知 `DownloadsPage` 同步输入框与下拉控件）。
     pub(crate) filter_sync_seq: u64,
+    /// L1 内存图标 LRU 缓存（按 `icon_url` 索引）。
+    pub(crate) icon_lru: IconLruCache,
+    /// 当前正在加载/转码中的图标 URL 集合（防止重复派生任务）。
+    pub(crate) icon_in_flight: HashSet<String>,
+    /// 图标拉取失败的退避截止时间映射（避免不可达图标在重绘时死循环）。
+    pub(crate) icon_failed_until: HashMap<String, Instant>,
+    /// 当前搜索结果批次的图标预取取消令牌（新搜索或切分类时取消旧批次）。
+    pub(crate) icon_batch_cancel: Option<CancellationToken>,
+    /// 当前详情页及依赖卡片的图标预取取消令牌。
+    pub(crate) detail_icon_cancel: Option<CancellationToken>,
+    /// 图标缓存清空代次（防止清空前在途任务完成后回写旧图）。
+    pub(crate) icon_cache_epoch: u64,
 }
 
 impl CommunityStoreState {
@@ -155,7 +171,57 @@ impl CommunityStoreState {
             detail_cancel: None,
             detail_seq: 0,
             filter_sync_seq: 0,
+            icon_lru: IconLruCache::new(ICON_LRU_CAPACITY),
+            icon_in_flight: HashSet::new(),
+            icon_failed_until: HashMap::new(),
+            icon_batch_cancel: None,
+            detail_icon_cancel: None,
+            icon_cache_epoch: 0,
         }
+    }
+
+    /// 从 L1 LRU 缓存读取已就绪的项目图标。
+    pub(crate) fn cached_icon(&self, url: &str) -> Option<Arc<Image>> {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        self.icon_lru.get(trimmed)
+    }
+
+    /// 清空 L1 内存图标缓存、失败退避记录并取消在途图标拉取。
+    #[allow(dead_code)]
+    pub(crate) fn clear_icon_cache(&mut self) {
+        if let Some(prev) = self.icon_batch_cancel.take() {
+            prev.cancel();
+        }
+        if let Some(prev) = self.detail_icon_cancel.take() {
+            prev.cancel();
+        }
+        self.icon_lru.clear();
+        self.icon_in_flight.clear();
+        self.icon_failed_until.clear();
+        self.icon_cache_epoch = self.icon_cache_epoch.wrapping_add(1);
+    }
+
+    /// 取消前一批次搜索图标预取并生成新的批次取消令牌。
+    pub(crate) fn reset_search_icon_batch(&mut self) -> CancellationToken {
+        if let Some(prev) = self.icon_batch_cancel.take() {
+            prev.cancel();
+        }
+        let next = CancellationToken::new();
+        self.icon_batch_cancel = Some(next.clone());
+        next
+    }
+
+    /// 取消前一批次详情页图标预取并生成新的批次取消令牌。
+    pub(crate) fn reset_detail_icon_batch(&mut self) -> CancellationToken {
+        if let Some(prev) = self.detail_icon_cancel.take() {
+            prev.cancel();
+        }
+        let next = CancellationToken::new();
+        self.detail_icon_cancel = Some(next.clone());
+        next
     }
 
     /// 按指定实例预设搜索筛选（用于实例详情页点击「浏览内容」时直达匹配版本与加载器）。
@@ -171,6 +237,12 @@ impl CommunityStoreState {
             prev.cancel();
         }
         if let Some(prev) = self.detail_cancel.take() {
+            prev.cancel();
+        }
+        if let Some(prev) = self.icon_batch_cancel.take() {
+            prev.cancel();
+        }
+        if let Some(prev) = self.detail_icon_cancel.take() {
             prev.cancel();
         }
         self.search_seq = self.search_seq.wrapping_add(1);
@@ -255,6 +327,12 @@ impl CommunityStoreState {
                 prev.cancel();
             }
             if let Some(prev) = self.detail_cancel.take() {
+                prev.cancel();
+            }
+            if let Some(prev) = self.icon_batch_cancel.take() {
+                prev.cancel();
+            }
+            if let Some(prev) = self.detail_icon_cancel.take() {
                 prev.cancel();
             }
             self.search_seq = self.search_seq.wrapping_add(1);
@@ -443,6 +521,9 @@ impl CommunityStoreState {
     /// 关闭项目详情返回列表视图（同时取消在途详情拉取）。
     pub(crate) fn close_detail(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.detail_cancel.take() {
+            prev.cancel();
+        }
+        if let Some(prev) = self.detail_icon_cancel.take() {
             prev.cancel();
         }
         self.detail_seq = self.detail_seq.wrapping_add(1);

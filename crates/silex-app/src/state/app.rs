@@ -3,11 +3,18 @@
 use std::sync::Arc;
 
 use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
+use silex_content::cache::{
+    DEFAULT_MAX_CACHE_BYTES, ImageCache, RemoteCache, UrlCandidateResolver,
+};
 use silex_core::auth::{AccountService, AccountStore};
-use silex_core::config::{AppConfig, ConfigStore, LauncherPaths};
+use silex_core::config::{AppConfig, ConfigStore, LauncherPaths, MirrorPolicy};
+use silex_core::net::{
+    DefaultMirrorProvider, HttpClientOptions, MirrorProvider, ResourceKind, build_http_client,
+};
 use tokio::sync::Mutex;
 
 use crate::i18n::{self, AppLocale};
+use crate::runtime::TokioRuntime;
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::downloads::community::CommunityStoreState;
@@ -93,6 +100,12 @@ pub(crate) struct AppState {
     pub(crate) logs: Entity<LogStore>,
     /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
     pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
+    /// 全局共享 HTTP 客户端（复用连接池、User-Agent、超时与代理策略）。
+    pub(crate) http_client: reqwest::Client,
+    /// 全局远端元数据与图片索引缓存（`remote_cache.db`）。
+    pub(crate) remote_cache: Option<Arc<RemoteCache>>,
+    /// 全局远端图标缓存与 128x128 WebP 转码管理器。
+    pub(crate) image_cache: Option<Arc<ImageCache>>,
 }
 
 impl Global for AppState {}
@@ -134,6 +147,27 @@ impl AppState {
             )))
         });
 
+        let http_client = build_shared_http_client(&config);
+        let remote_cache = paths.as_ref().and_then(|p| {
+            match RemoteCache::open(
+                p.remote_cache_db(),
+                p.image_cache_dir(),
+                DEFAULT_MAX_CACHE_BYTES,
+            ) {
+                Ok(cache) => Some(Arc::new(cache)),
+                Err(err) => {
+                    tracing::warn!(
+                        %err,
+                        "failed to open remote_cache.db, running without persistent remote cache"
+                    );
+                    None
+                }
+            }
+        });
+        let image_cache =
+            build_image_cache(remote_cache.as_ref(), &http_client, config.mirror.clone());
+        let remote_cache_for_cleanup = remote_cache.clone();
+
         cx.set_global(Self {
             route: NavRoute::Home,
             locale: initial_locale,
@@ -151,13 +185,66 @@ impl AppState {
             worlds,
             logs,
             account_service,
+            http_client,
+            remote_cache,
+            image_cache,
         });
+
+        if let Some(cache) = remote_cache_for_cleanup {
+            let _ = TokioRuntime::spawn(cx, async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    match cache.cleanup_orphan_image_files() {
+                        Ok(removed) if removed > 0 => {
+                            tracing::info!(
+                                removed,
+                                "cleaned up orphan cached image files on startup"
+                            );
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            tracing::warn!(%err, "failed to cleanup orphan cached image files");
+                        }
+                    }
+                })
+                .await;
+            });
+        }
 
         account_actions::load_accounts(cx);
         versions.update(cx, |state, cx| {
             state.refresh_instances(initial_layout, cx);
             state.refresh_javas(cx);
         });
+    }
+
+    /// 获取全局共享 HTTP 客户端克隆（底层 `Arc` 复用连接池）。
+    pub(crate) fn http_client(&self) -> reqwest::Client {
+        self.http_client.clone()
+    }
+
+    /// 获取全局远端元数据与图片索引缓存句柄（若打开失败返回 `None`）。
+    pub(crate) fn remote_cache(&self) -> Option<Arc<RemoteCache>> {
+        self.remote_cache.clone()
+    }
+
+    /// 获取全局远端图标缓存与 128x128 WebP 转码管理器句柄。
+    pub(crate) fn image_cache(&self) -> Option<Arc<ImageCache>> {
+        self.image_cache.clone()
+    }
+
+    /// 基于当前配置构造镜像源路由器。
+    pub(crate) fn mirror_provider(&self) -> Arc<dyn MirrorProvider> {
+        Arc::new(DefaultMirrorProvider::new(self.config.mirror.clone()))
+    }
+
+    /// 根据最新的代理与镜像策略重建共享 HTTP 客户端及图片缓存解析器。
+    pub(crate) fn rebuild_network_services(&mut self) {
+        self.http_client = build_shared_http_client(&self.config);
+        self.image_cache = build_image_cache(
+            self.remote_cache.as_ref(),
+            &self.http_client,
+            self.config.mirror.clone(),
+        );
     }
 
     /// 切换顶栏主路由并刷新窗口。
@@ -269,4 +356,44 @@ impl AppState {
             cx.refresh_windows();
         }
     }
+}
+
+/// 基于当前应用配置构建共享 HTTP 客户端（代理配置非法时安全回退至默认客户端）。
+fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
+    match build_http_client(&HttpClientOptions::from_app_config(config)) {
+        Ok(client) => client,
+        Err(err) => {
+            tracing::warn!(
+                %err,
+                "failed to build configured HTTP client, falling back to default"
+            );
+            build_http_client(&HttpClientOptions::default())
+                .unwrap_or_else(|_| reqwest::Client::new())
+        }
+    }
+}
+
+/// 构造社区 CDN 图片候选地址解析器（基于 `DefaultMirrorProvider` 与 `ResourceKind::CommunityCdn`）。
+fn build_image_url_resolver(policy: MirrorPolicy) -> UrlCandidateResolver {
+    let provider = DefaultMirrorProvider::new(policy);
+    Arc::new(move |url: &str| {
+        provider
+            .resolve_candidates(ResourceKind::CommunityCdn, url)
+            .unwrap_or_else(|_| vec![url.to_owned()])
+    })
+}
+
+/// 构造共享图标缓存管理器。
+fn build_image_cache(
+    remote_cache: Option<&Arc<RemoteCache>>,
+    http_client: &reqwest::Client,
+    policy: MirrorPolicy,
+) -> Option<Arc<ImageCache>> {
+    remote_cache.map(|cache| {
+        Arc::new(ImageCache::new(
+            Arc::clone(cache),
+            http_client.clone(),
+            build_image_url_resolver(policy),
+        ))
+    })
 }

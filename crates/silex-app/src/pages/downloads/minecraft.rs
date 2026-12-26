@@ -183,7 +183,7 @@ fn render_toolbar(page: &DownloadsPage, loading: bool, tokens: ThemeTokens) -> i
             Button::new("dl-refresh-manifest")
                 .icon(IconName::RefreshCw)
                 .label(label.to_string())
-                .on_click(|_, _, cx| download_actions::fetch_manifest(cx)),
+                .on_click(|_, _, cx| download_actions::refresh_manifest(cx)),
         )
 }
 
