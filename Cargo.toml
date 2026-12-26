@@ -22,7 +22,7 @@ flate2 = "1"
 gpui-kit = "1.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 keyring = "4.2"
-mc-authkit = { path = "../MC-AuthKit", features = ["microsoft", "yggdrasil", "offline", "loopback-server", "rustls-tls"] }
+mc-authkit = { version = "2.0.0", features = ["microsoft", "yggdrasil", "offline", "loopback-server", "rustls-tls"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "socks"] }
 rust-i18n = "4.2"
 serde = { version = "1", features = ["derive"] }

@@ -12,7 +12,7 @@ crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + TokioRuntime 2A 桥�
         v             v
 crates/silex-core    (纯 Rust 核心引擎：零 GPUI、零 SQLite，#![forbid(unsafe_code)])
         |
-        +---> mc-authkit (本地路径 ../MC-AuthKit)
+        +---> mc-authkit (crates.io 2.0.0)
 
 crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content，绕过 GPUI 快速联调)
 ```

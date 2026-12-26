@@ -16,7 +16,7 @@
 - [ ] 许可证兼容：新增依赖优先 MIT / Apache-2.0 等宽松许可，未引入 GPL 等强传染许可
 - [ ] `Cargo.lock` 已一并更新且 diff 已人工复核
 - [ ] 依赖边界未破坏：`silex-core` 保持零 GPUI 依赖与 `#![forbid(unsafe_code)]`
-- [ ] `mc-authkit` 本地路径引用与所需 features 正常
+- [ ] `mc-authkit` 版本约束与所需 features 正常
 
 ## 3. 验证
 

@@ -6,7 +6,6 @@
 
 1. 先读 [AGENTS.md](../AGENTS.md)（红线、依赖边界与同步协议）和 [docs/README.md](../docs/README.md)（文档路由）。
 2. 安装 Rust `stable` 工具链（仓库根目录 [rust-toolchain.toml](../rust-toolchain.toml) 已锁定组件 `rustfmt` 与 `clippy`）。
-3. 研发期 `silex-core` 通过相对路径 `../MC-AuthKit` 消费 `mc-authkit`，请确保同级目录下已检出 [SilexMC/MC-AuthKit](https://github.com/SilexMC/MC-AuthKit)。
 
 ## 提交前门禁
 

@@ -4269,6 +4269,8 @@ dependencies = [
 [[package]]
 name = "mc-authkit"
 version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b110bb30a5cc99f2d47f6c8f684f5a837eeed887ab478941d53bbe055edcf5f1"
 dependencies = [
  "base64 0.23.1",
  "jiff 1.1.1",

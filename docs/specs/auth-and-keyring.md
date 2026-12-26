@@ -2,7 +2,7 @@
 
 ## 认证协议边界
 
-`silex-core` 通过 `mc-authkit`（本地路径 `../MC-AuthKit`）完成全部协议交互，不在启动器内重复实现 OAuth2 / XBL / XSTS / Yggdrasil / 离线 UUIDv3 协议：
+`silex-core` 通过 `mc-authkit`（crates.io `2.0.0`）完成全部协议交互，不在启动器内重复实现 OAuth2 / XBL / XSTS / Yggdrasil / 离线 UUIDv3 协议：
 
 - **微软正版**：支持 Device Code Flow、Authorization Code + PKCE（启用 `loopback-server`）与静默 `refresh_token` 续期；保留 `XstsErrorCode` 强类型映射，由 UI 层转换为中文指引。
 - **Yggdrasil / authlib-injector**：自动执行 ALI 元数据探测、两步式多角色选择，并持久化 `prefetched` Base64 原文供启动注入。

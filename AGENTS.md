@@ -10,7 +10,7 @@
 
 ## 项目架构与当前阶段
 
-`SilexLauncher` 是 SilexMC 组织的 100% 纯 Rust Minecraft 桌面启动器，前端采用 GPUI + `gpui-kit`，后端采用纯 Rust，认证协议统一消费独立库 `mc-authkit`（研发期通过本地路径 `../MC-AuthKit` 依赖）。
+`SilexLauncher` 是 SilexMC 组织的 100% 纯 Rust Minecraft 桌面启动器，前端采用 GPUI + `gpui-kit`，后端采用纯 Rust，认证协议统一消费独立库 `mc-authkit`（crates.io `2.0.0`）。
 
 ### Cargo Workspace 分层
 

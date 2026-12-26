@@ -5,7 +5,6 @@
 # - cargo：每周检查一次，patch / minor 合并分组，避免 PR 泛滥；major 单独 PR 便于人工审查。
 # - github-actions：每月检查一次工作流 Action 版本更新。
 #
-# 注意：当前 silex-core 通过本地路径 ../MC-AuthKit 引用 mc-authkit，已忽略。
 # 若后续仓库开启了自动 CI，请留意 Dependabot PR 会触发相应检查。
 version: 2
 updates:
@@ -24,9 +23,6 @@ updates:
         update-types:
           - patch
           - minor
-    ignore:
-      # 本地路径依赖（../MC-AuthKit），不走 crates.io 升版
-      - dependency-name: "mc-authkit"
 
   - package-ecosystem: github-actions
     directory: "/"

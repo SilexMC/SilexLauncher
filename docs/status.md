@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 3-Crate Cargo Workspace 与 Lint 红线 | Workspace | 已验证 | `silex-core` / `silex-app` / `silex-cli` 联编、格式与 Clippy 门禁就绪 |
 | 动态 `AGENTS.md` 与 `docs/` 文档体系 | Repo | 已验证 | 简体中文、零 Emoji、变更触发矩阵与 ADR 就绪 |
-| `mc-authkit` 本地路径依赖接入 | `silex-core` | 已验证 | 已通过 `../MC-AuthKit` 接入并启用全特性 + `loopback-server` |
+| `mc-authkit` 依赖接入 | `silex-core` | 已验证 | 已接入 crates.io `mc-authkit 2.0.0` 并启用全特性 + `loopback-server` |
 | GPUI + `gpui-kit 1.0` 空壳窗口 | `silex-app` | 已验证 | 最小主界面骨架、亮/暗主题基础与中文标题就绪 |
 | GPUI <-> Tokio 桥接（方案 2A） | `silex-app` | 已验证 | `TokioRuntime` Global、Drop 自动 `abort` 与单测验证 |
 | `rust-i18n` v4 双语骨架（`zh-CN` / `en-US`） | `silex-app` | 已验证 | 编译期 YAML 语言包加载与系统 Locale 探测就绪 |

@@ -18,22 +18,10 @@ jobs:
   build-windows:
     name: Build Windows (x64)
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: SilexLauncher
 
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@v7
-        with:
-          path: SilexLauncher
-
-      # Cargo.toml 当前通过 ../MC-AuthKit 本地路径引用 mc-authkit
-      - name: Checkout MC-AuthKit
-        uses: actions/checkout@v7
-        with:
-          repository: SilexMC/MC-AuthKit
-          path: MC-AuthKit
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -42,8 +30,6 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: SilexLauncher
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -62,7 +48,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: silex-app-windows-x64-unsigned
-          path: SilexLauncher/target/release/silex-app.exe
+          path: target/release/silex-app.exe
           if-no-files-found: error
 
       # SignPath 审核通过并配置好仓库 Secret/Variables 后，取消以下注释即可启用自动签名：

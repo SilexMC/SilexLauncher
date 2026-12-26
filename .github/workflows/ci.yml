@@ -26,21 +26,10 @@ jobs:
   gate-windows:
     name: Gate (Windows)
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: SilexLauncher
 
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@v7
-        with:
-          path: SilexLauncher
-
-      - name: Checkout MC-AuthKit
-        uses: actions/checkout@v7
-        with:
-          repository: SilexMC/MC-AuthKit
-          path: MC-AuthKit
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -49,8 +38,6 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: SilexLauncher
 
       - name: Check formatting
         run: cargo fmt --all -- --check
