@@ -56,15 +56,20 @@ pub(crate) enum LaunchPhase {
     Running,
 }
 
+/// 返回加载器类型简短名称（原版返回 `None`，不含版本号）。
+pub(crate) fn loader_kind_label(kind: LoaderKind) -> Option<&'static str> {
+    match kind {
+        LoaderKind::Vanilla => None,
+        LoaderKind::Fabric => Some("Fabric"),
+        LoaderKind::NeoForge => Some("NeoForge"),
+        LoaderKind::Forge => Some("Forge"),
+        LoaderKind::OptiFine => Some("OptiFine"),
+    }
+}
+
 /// 将 [`LoaderSpec`] 格式化为简短徽标文案（原版返回 `None`）。
 pub(crate) fn loader_badge_label(spec: &LoaderSpec) -> Option<String> {
-    let prefix = match spec.kind {
-        LoaderKind::Vanilla => return None,
-        LoaderKind::Fabric => "Fabric",
-        LoaderKind::NeoForge => "NeoForge",
-        LoaderKind::Forge => "Forge",
-        LoaderKind::OptiFine => "OptiFine",
-    };
+    let prefix = loader_kind_label(spec.kind)?;
     match spec
         .version
         .as_deref()

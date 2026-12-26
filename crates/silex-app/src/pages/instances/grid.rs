@@ -16,7 +16,7 @@ use crate::components::motion::stagger_entrance;
 use crate::components::{StatusBadge, Tone};
 use crate::pages::instances::{InstancesPage, import_panel, render_instance_avatar};
 use crate::state::instances::{
-    InstanceSort, actions as version_actions, format_play_time_minutes, loader_badge_label,
+    InstanceSort, actions as version_actions, format_play_time_minutes, loader_kind_label,
 };
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
@@ -232,9 +232,9 @@ fn render_instance_tile(
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement + use<> {
     let inst_id = inst.manifest.id.clone();
-    let loader_badge = loader_badge_label(&inst.manifest.loader);
+    let loader_badge = loader_kind_label(inst.manifest.loader.kind);
     let badge_text = loader_badge
-        .clone()
+        .map(str::to_owned)
         .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
     let play_time = format_play_time_minutes(inst.manifest.play_time_secs);
     let meta_text = if play_time.is_empty() {
@@ -281,7 +281,7 @@ fn render_instance_tile(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 86.0, 10.0)),
+                .child(render_instance_avatar(inst, 108.0, 12.0)),
         )
         .child(
             div()
