@@ -60,7 +60,7 @@ pub(crate) fn prioritize_groups_for_target(
         .map(str::to_ascii_lowercase);
 
     for g in groups.iter_mut() {
-        let mc_match = g.mc_version.eq_ignore_ascii_case(mc)
+        let any_mc = g.mc_version.eq_ignore_ascii_case(mc)
             || g.versions
                 .iter()
                 .any(|v| v.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc)));
@@ -75,16 +75,21 @@ pub(crate) fn prioritize_groups_for_target(
         } else {
             true
         };
-        g.recommended = mc_match && loader_match;
+        g.recommended = any_mc && loader_match;
     }
 
     groups.sort_by_key(|g| {
-        if !g.recommended {
-            2u8
-        } else if g.mc_version.eq_ignore_ascii_case(mc) {
-            0u8
-        } else {
-            1u8
+        let exact_mc = g.mc_version.eq_ignore_ascii_case(mc);
+        let any_mc = exact_mc
+            || g.versions
+                .iter()
+                .any(|v| v.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc)));
+        match (g.recommended, any_mc, exact_mc) {
+            (true, _, true) => 0u8,
+            (true, _, false) => 1u8,
+            (false, true, true) => 2u8,
+            (false, true, false) => 3u8,
+            _ => 4u8,
         }
     });
 }
