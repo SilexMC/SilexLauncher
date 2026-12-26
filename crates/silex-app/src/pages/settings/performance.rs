@@ -65,10 +65,7 @@ pub(crate) fn render_performance_section(
             render_memory_card(page, tokens, mono.clone(), cx),
             tokens,
         ))
-        .child(shadowed_card(
-            render_launch_options_card(page, tokens, mono),
-            tokens,
-        ))
+        .child(render_launch_options_card(page, tokens, mono, cx))
         .child(render_advanced_launch_card(page, tokens, cx))
 }
 
@@ -156,54 +153,99 @@ fn render_launch_options_card(
     page: &SettingsPage,
     tokens: ThemeTokens,
     mono: SharedString,
+    cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    SectionCard::new()
-        .title("启动选项")
+    let open = page.launch_options_open;
+    let chevron = if open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+
+    div()
+        .w_full()
+        .rounded(LayoutTokens::radius_card())
+        .bg(tokens.surface_card)
+        .border_1()
+        .border_color(tokens.border_card)
+        .shadow(tokens.shadow_card())
+        .flex()
+        .flex_col()
         .child(
-            v_col(14.0)
-                .child(option_row(
-                    "窗口大小",
-                    None,
-                    v_col(8.0)
-                        .child(Select::new(&page.window_size_select).w_full())
-                        .when(page.window_size_custom, |col| {
-                            col.child(
-                                h_row(8.0)
-                                    .child(recessed_unit_input(
-                                        &page.window_width_input,
-                                        "px",
-                                        mono.clone(),
-                                        tokens,
-                                    ))
-                                    .child(text_span(
-                                        "×",
-                                        13.0,
-                                        FontWeight::MEDIUM,
-                                        tokens.text_muted,
-                                    ))
-                                    .child(recessed_unit_input(
-                                        &page.window_height_input,
-                                        "px",
-                                        mono,
-                                        tokens,
-                                    )),
-                            )
-                        }),
-                    tokens,
+            h_row(8.0)
+                .id("set-launch-options-toggle")
+                .px(px(18.0))
+                .py(px(15.0))
+                .justify_between()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.launch_options_open = !this.launch_options_open;
+                    cx.notify();
+                }))
+                .child(text_span(
+                    "启动选项",
+                    14.0,
+                    FontWeight::SEMIBOLD,
+                    tokens.text_strong,
                 ))
-                .child(option_row(
-                    "启动器可见性",
-                    None,
-                    Select::new(&page.launcher_visibility_select).w_full(),
-                    tokens,
-                ))
-                .child(option_row(
-                    "自定义信息",
-                    Some("显示在游戏主界面左下角与 F3 调试左上角"),
-                    recessed_input_box(&page.custom_info_input, tokens),
-                    tokens,
-                )),
+                .child(
+                    Icon::new(chevron)
+                        .size(px(16.0))
+                        .text_color(tokens.text_muted),
+                ),
         )
+        .when(open, |card| {
+            card.child(
+                v_col(14.0)
+                    .px(px(18.0))
+                    .pb(px(18.0))
+                    .pt(px(14.0))
+                    .border_t_1()
+                    .border_color(tokens.border_subtle)
+                    .child(option_row(
+                        "窗口大小",
+                        None,
+                        v_col(8.0)
+                            .child(Select::new(&page.window_size_select).w_full())
+                            .when(page.window_size_custom, |col| {
+                                col.child(
+                                    h_row(8.0)
+                                        .child(recessed_unit_input(
+                                            &page.window_width_input,
+                                            "px",
+                                            mono.clone(),
+                                            tokens,
+                                        ))
+                                        .child(text_span(
+                                            "×",
+                                            13.0,
+                                            FontWeight::MEDIUM,
+                                            tokens.text_muted,
+                                        ))
+                                        .child(recessed_unit_input(
+                                            &page.window_height_input,
+                                            "px",
+                                            mono,
+                                            tokens,
+                                        )),
+                                )
+                            }),
+                        tokens,
+                    ))
+                    .child(option_row(
+                        "启动器可见性",
+                        None,
+                        Select::new(&page.launcher_visibility_select).w_full(),
+                        tokens,
+                    ))
+                    .child(option_row(
+                        "自定义信息",
+                        None,
+                        recessed_input_box(&page.custom_info_input, tokens),
+                        tokens,
+                    )),
+            )
+        })
 }
 
 fn render_advanced_launch_card(

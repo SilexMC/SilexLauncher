@@ -606,11 +606,12 @@ fn init_runtime_controls(
 impl SettingsPage {
     /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (mirror, launch, locale, versions, resources) = {
+        let (mirror, launch, auto_game_language, locale, versions, resources) = {
             let app = cx.global::<AppState>();
             (
                 app.config.mirror.clone(),
                 app.config.launch.clone(),
+                app.config.auto_game_language,
                 app.locale,
                 app.instances.clone(),
                 app.resources.clone(),
@@ -645,7 +646,7 @@ impl SettingsPage {
             hide_quilt_loader: true,
             auto_install_mod_deps: true,
             language_select: rt.language_select,
-            auto_game_language: true,
+            auto_game_language,
             memory_auto: launch.memory_auto,
             memory_max_mb: launch.memory_max_mb,
             memory_min_mb: launch.memory_min_mb,
@@ -660,6 +661,7 @@ impl SettingsPage {
             jvm_args_input: rt.jvm_args_input,
             game_args_input: rt.game_args_input,
             pre_launch_cmd_input: rt.pre_launch_cmd_input,
+            launch_options_open: false,
             advanced_launch_open: false,
             java_auto: true,
             java_mode_select: rt.java_mode_select,

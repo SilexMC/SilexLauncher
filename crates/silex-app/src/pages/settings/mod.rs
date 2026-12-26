@@ -83,6 +83,7 @@ pub(crate) struct SettingsPage {
     pub(crate) jvm_args_input: Entity<InputState>,
     pub(crate) game_args_input: Entity<InputState>,
     pub(crate) pre_launch_cmd_input: Entity<InputState>,
+    pub(crate) launch_options_open: bool,
     pub(crate) advanced_launch_open: bool,
     // Java
     pub(crate) java_auto: bool,
