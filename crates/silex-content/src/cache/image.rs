@@ -17,9 +17,10 @@ use tokio::sync::{Semaphore, broadcast};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use crate::cache::image_codec::write_webp_atomically;
+use crate::cache::image_codec::write_icon_atomically;
 pub use crate::cache::image_codec::{
-    ICON_MAX_DIMENSION, icon_needs_light_backdrop, transcode_icon_to_webp_128, url_hash,
+    ICON_MAX_DIMENSION, icon_needs_light_backdrop, transcode_icon_preserving_animation,
+    transcode_icon_to_webp_128, url_hash,
 };
 use crate::cache::metadata::{CacheLookup, ImageCacheRecord, RemoteCache, is_fresh};
 use crate::cache::schema::unix_timestamp_secs;
@@ -244,10 +245,11 @@ impl ImageCache {
         let hash_owned = hash.to_owned();
         let (rel_path, final_path, width, height, size_bytes) =
             tokio::task::spawn_blocking(move || -> Result<(String, PathBuf, u32, u32, u64)> {
-                let (webp_bytes, width, height) = transcode_icon_to_webp_128(&raw_bytes)?;
+                let (icon_bytes, width, height, ext) =
+                    transcode_icon_preserving_animation(&raw_bytes)?;
                 let (rel_path, final_path) =
-                    write_webp_atomically(&images_dir, &hash_owned, &webp_bytes)?;
-                Ok((rel_path, final_path, width, height, webp_bytes.len() as u64))
+                    write_icon_atomically(&images_dir, &hash_owned, ext, &icon_bytes)?;
+                Ok((rel_path, final_path, width, height, icon_bytes.len() as u64))
             })
             .await
             .map_err(|err| ContentError::Cache {

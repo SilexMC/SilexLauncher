@@ -13,6 +13,9 @@ use crate::error::{ContentError, Result};
 /// 图标转码后的最大边长（像素）。
 pub const ICON_MAX_DIMENSION: u32 = 128;
 
+/// 动图图标原始字节保留上限（超过则降级为静态 128x128 WebP）。
+pub const MAX_ANIMATED_ICON_BYTES: usize = 5 * 1024 * 1024;
+
 /// 原子写临时文件自增序号，避免同进程并发写冲突。
 static TEMP_FILE_NONCE: AtomicU64 = AtomicU64::new(1);
 
@@ -115,27 +118,91 @@ pub fn icon_needs_light_backdrop(bytes: &[u8]) -> bool {
     total > 0 && (transparent as f32 / total as f32) > 0.15
 }
 
-/// 将 WebP 字节原子写入 `<images_dir>/<prefix>/<hash>.webp`，返回 `(rel_path, final_path)`。
-pub(super) fn write_webp_atomically(
+/// 检测 GIF 字节是否为多帧动图（仅解析头部/前两帧，避免全量解码）。
+fn is_animated_gif(bytes: &[u8]) -> bool {
+    if bytes.len() < 14 || (!bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a")) {
+        return false;
+    }
+    use image::AnimationDecoder as _;
+    let Ok(decoder) = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)) else {
+        return false;
+    };
+    decoder.into_frames().take(2).count() >= 2
+}
+
+/// 检测 WebP 字节是否为动图（通过 RIFF/WEBP 容器中的 `VP8X` 动画标志位 `0x02` 判断）。
+fn is_animated_webp(bytes: &[u8]) -> bool {
+    if bytes.len() < 21 || !bytes.starts_with(b"RIFF") || &bytes[8..12] != b"WEBP" {
+        return false;
+    }
+    let mut offset = 12usize;
+    while offset + 8 <= bytes.len() {
+        let chunk_id = &bytes[offset..offset + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[offset + 4],
+            bytes[offset + 5],
+            bytes[offset + 6],
+            bytes[offset + 7],
+        ]) as usize;
+        if chunk_id == b"VP8X" && offset + 9 <= bytes.len() {
+            return (bytes[offset + 8] & 0x02) != 0;
+        }
+        let padded = chunk_size.saturating_add(chunk_size & 1);
+        let Some(next) = offset.checked_add(8).and_then(|v| v.checked_add(padded)) else {
+            return false;
+        };
+        offset = next;
+    }
+    false
+}
+
+/// 将图标字节转换为可落盘的缓存格式；多帧 GIF / 动图 WebP 在体积上限内原样保留动画。
+///
+/// 返回 `(bytes, width, height, extension)`，其中 `extension` 为 `"gif"` 或 `"webp"`。
+pub fn transcode_icon_preserving_animation(
+    raw_bytes: &[u8],
+) -> Result<(Vec<u8>, u32, u32, &'static str)> {
+    if raw_bytes.len() <= MAX_ANIMATED_ICON_BYTES {
+        let anim_ext = if is_animated_gif(raw_bytes) {
+            Some("gif")
+        } else if is_animated_webp(raw_bytes) {
+            Some("webp")
+        } else {
+            None
+        };
+        if let Some(ext) = anim_ext
+            && let Ok(img) = image::load_from_memory(raw_bytes)
+        {
+            let (w, h) = img.dimensions();
+            return Ok((raw_bytes.to_vec(), w, h, ext));
+        }
+    }
+    let (webp, w, h) = transcode_icon_to_webp_128(raw_bytes)?;
+    Ok((webp, w, h, "webp"))
+}
+
+/// 将图标字节原子写入 `<images_dir>/<prefix>/<hash>.<ext>`，返回 `(rel_path, final_path)`。
+pub(super) fn write_icon_atomically(
     images_dir: &Path,
     hash: &str,
-    webp_bytes: &[u8],
+    ext: &str,
+    bytes: &[u8],
 ) -> Result<(String, PathBuf)> {
     let prefix = &hash[..2];
-    let rel_path = format!("{prefix}/{hash}.webp");
+    let rel_path = format!("{prefix}/{hash}.{ext}");
     let subdir = images_dir.join(prefix);
     fs::create_dir_all(&subdir).map_err(|source| ContentError::Io {
         path: subdir.clone(),
         source,
     })?;
 
-    let final_path = subdir.join(format!("{hash}.webp"));
+    let final_path = subdir.join(format!("{hash}.{ext}"));
     let nonce = TEMP_FILE_NONCE.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = subdir.join(format!("{hash}.webp.tmp.{}.{nonce}", std::process::id()));
+    let tmp_path = subdir.join(format!("{hash}.{ext}.tmp.{}.{nonce}", std::process::id()));
 
     let write_res = (|| -> std::io::Result<()> {
         let mut file = File::create(&tmp_path)?;
-        file.write_all(webp_bytes)?;
+        file.write_all(bytes)?;
         file.flush()?;
         Ok(())
     })();
@@ -157,4 +224,14 @@ pub(super) fn write_webp_atomically(
     }
 
     Ok((rel_path, final_path))
+}
+
+/// 将 WebP 字节原子写入 `<images_dir>/<prefix>/<hash>.webp`，返回 `(rel_path, final_path)`。
+#[allow(dead_code)]
+pub(super) fn write_webp_atomically(
+    images_dir: &Path,
+    hash: &str,
+    webp_bytes: &[u8],
+) -> Result<(String, PathBuf)> {
+    write_icon_atomically(images_dir, hash, "webp", webp_bytes)
 }

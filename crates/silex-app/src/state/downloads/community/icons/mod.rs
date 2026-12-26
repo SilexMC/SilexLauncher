@@ -209,6 +209,14 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
     }
 }
 
+fn detect_image_format(bytes: &[u8]) -> ImageFormat {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        ImageFormat::Gif
+    } else {
+        ImageFormat::Webp
+    }
+}
+
 fn load_single_icon(
     url: String,
     image_cache: Arc<ImageCache>,
@@ -231,10 +239,9 @@ fn load_single_icon(
         let disk_outcome = disk_task.await;
         cx.update(|cx| match disk_outcome {
             Ok(Ok(DiskIconLookup::Fresh(bytes, light_backdrop))) => {
-                let icon = CachedIcon::new(
-                    Arc::new(Image::from_bytes(ImageFormat::Webp, bytes)),
-                    light_backdrop,
-                );
+                let fmt = detect_image_format(&bytes);
+                let icon =
+                    CachedIcon::new(Arc::new(Image::from_bytes(fmt, bytes)), light_backdrop);
                 community.update(cx, |s, cx| {
                     if s.icon_cache_epoch != epoch {
                         return;
@@ -246,8 +253,9 @@ fn load_single_icon(
                 });
             }
             Ok(Ok(DiskIconLookup::Stale(old_bytes, light_backdrop))) => {
+                let fmt = detect_image_format(&old_bytes);
                 let old_icon = CachedIcon::new(
-                    Arc::new(Image::from_bytes(ImageFormat::Webp, old_bytes)),
+                    Arc::new(Image::from_bytes(fmt, old_bytes)),
                     light_backdrop,
                 );
                 let still_valid = community.update(cx, |s, cx| {
@@ -325,8 +333,9 @@ fn spawn_network_icon_fetch(
                 s.icon_in_flight.remove(&url);
                 match outcome {
                     Ok(FetchOutcome::Loaded(bytes, light_backdrop)) => {
+                        let fmt = detect_image_format(&bytes);
                         let icon = CachedIcon::new(
-                            Arc::new(Image::from_bytes(ImageFormat::Webp, bytes)),
+                            Arc::new(Image::from_bytes(fmt, bytes)),
                             light_backdrop,
                         );
                         s.icon_failed_until.remove(&url);
