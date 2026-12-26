@@ -247,8 +247,11 @@ impl AppState {
         cx.refresh_windows();
     }
 
-    /// 在系统文件管理器中打开指定目录（非阻塞后台启动）。
+    /// 在系统文件管理器中打开指定目录（若目录尚不存在则先自动创建，避免 Windows Explorer 回退到「文档」）。
     pub(crate) fn open_folder(path: &std::path::Path) {
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(path);
+        }
         #[cfg(target_os = "windows")]
         let _ = std::process::Command::new("explorer").arg(path).spawn();
         #[cfg(target_os = "macos")]
