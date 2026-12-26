@@ -3,7 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use silex_content::store::ResourceManager;
+use silex_content::modrinth::{
+    InstallTarget, ListVersionsQuery, ModrinthClient, ModrinthInstallOptions, ModrinthInstaller,
+    VersionType,
+};
+use silex_content::store::{ResourceKind, ResourceManager};
 use silex_core::CoreError;
 use silex_core::config::{AppConfig, LauncherPaths, StorageLayout};
 use silex_core::instance::LoaderKind;
@@ -67,7 +71,7 @@ pub(super) async fn execute_combined_install(
     let instance_id = instance.manifest.id.clone();
 
     if selection.primary.is_some() || selection.optifine.is_some() {
-        let service = LoaderService::new(client, mirror, dl_cfg)?;
+        let service = LoaderService::new(client.clone(), mirror, dl_cfg)?;
         let binding = InstanceBinding::new(layout.clone(), instance_id.clone());
 
         if let Some((kind, loader_ver)) = &selection.primary {
@@ -87,6 +91,16 @@ pub(super) async fn execute_combined_install(
                 &tx,
             )
             .await?;
+
+            if *kind == LoaderKind::Fabric {
+                let _ = tx.try_send(InstallTaskEvent::Stage(
+                    DownloadTaskStage::InstallingContent,
+                    Some("Fabric API".to_owned()),
+                ));
+                let mr_client = ModrinthClient::new(client.clone());
+                install_default_fabric_api(mr_client, &layout, &mc_version, &instance_id, &cancel)
+                    .await?;
+            }
         }
 
         if let Some(of_ver) = &selection.optifine {
@@ -265,6 +279,87 @@ async fn install_optifine(
         .await;
     }
     Ok(())
+}
+
+/// 安装 Fabric 实例时自动从 Modrinth 拉取并安装适配当前 MC 版本的最新版 Fabric API。
+async fn install_default_fabric_api(
+    mr_client: ModrinthClient,
+    layout: &StorageLayout,
+    mc_version: &str,
+    instance_id: &str,
+    cancel: &CancellationToken,
+) -> silex_core::Result<()> {
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+
+    let query = ListVersionsQuery {
+        loaders: vec!["fabric".to_owned()],
+        game_versions: vec![mc_version.to_owned()],
+        featured: None,
+    };
+    let versions = match mr_client
+        .list_project_versions("fabric-api", &query, cancel.clone())
+        .await
+    {
+        Ok(list) => list,
+        Err(err) if err.is_cancelled() => return Err(CoreError::Cancelled),
+        Err(err) => {
+            tracing::warn!(
+                mc_version,
+                error = %err,
+                "failed to query default Fabric API versions from Modrinth; skipping"
+            );
+            return Ok(());
+        }
+    };
+
+    let chosen = versions
+        .iter()
+        .find(|v| v.version_type == VersionType::Release)
+        .or_else(|| versions.first());
+    let Some(version) = chosen else {
+        tracing::warn!(
+            mc_version,
+            "no compatible Fabric API release found on Modrinth; skipping"
+        );
+        return Ok(());
+    };
+
+    let mgr = match ResourceManager::open(layout.clone()) {
+        Ok(mgr) => mgr,
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to open resource manager for Fabric API");
+            return Ok(());
+        }
+    };
+    let installer = ModrinthInstaller::new(mr_client, mgr);
+    let opts = ModrinthInstallOptions {
+        game_version: Some(mc_version.to_owned()),
+        loader: Some("fabric".to_owned()),
+        resolve_required_dependencies: false,
+        lookup_existing_hashes_online: false,
+    };
+    let target = InstallTarget::InstanceDir {
+        instance_id: instance_id.to_owned(),
+        kind: ResourceKind::Mod,
+    };
+    match installer
+        .install_version(version, &target, &opts, cancel.clone())
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(err) if err.is_cancelled() => Err(CoreError::Cancelled),
+        Err(err) => {
+            tracing::warn!(
+                mc_version,
+                version_id = %version.id,
+                error = %err,
+                "failed to install default Fabric API; continuing without it"
+            );
+            Ok(())
+        }
+    }
 }
 
 async fn detect_java_for_version(
