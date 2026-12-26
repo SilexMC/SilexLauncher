@@ -9,6 +9,7 @@ use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
+use rust_i18n::t;
 use silex_content::modrinth::{ProjectVersion, VersionType};
 
 use crate::pages::instances::InstancesPage;
@@ -41,11 +42,11 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
         && !is_same_as_current;
 
     let confirm_label = if modal.switching {
-        "正在切换...".to_owned()
+        t!("versions.switch_ver_switching").to_string()
     } else if is_same_as_current {
-        "当前已安装".to_owned()
+        t!("versions.switch_ver_current_installed").to_string()
     } else {
-        "切换至此版本".to_owned()
+        t!("versions.switch_ver_confirm").to_string()
     };
 
     let kind = modal.view.reference.kind;
@@ -131,7 +132,7 @@ fn render_modal_header(
                                 .text_size(px(15.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)
-                                .child("切换版本"),
+                                .child(t!("versions.switch_ver_title").to_string()),
                         )
                         .child(
                             div()
@@ -189,7 +190,7 @@ fn render_modal_body(
                 .justify_center()
                 .text_size(px(13.0))
                 .text_color(tokens.text_muted)
-                .child("正在获取可用版本..."),
+                .child(t!("versions.switch_ver_loading").to_string()),
         );
     } else if let Some(err) = &modal.error {
         body = body.child(
@@ -341,7 +342,7 @@ fn render_version_option(
                             .text_size(px(10.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(tokens.text_secondary)
-                            .child("当前"),
+                            .child(t!("versions.switch_ver_current_badge").to_string()),
                     )
                 })
                 .child(
@@ -373,7 +374,7 @@ fn render_modal_footer(
         .child(
             Button::new("inst-ver-switch-cancel")
                 .disabled(switching)
-                .label("取消")
+                .label(t!("common.cancel").to_string())
                 .on_click(|_, _, cx| {
                     let res = cx.global::<AppState>().resources.clone();
                     res.update(cx, |s, cx| s.close_version_switch(cx));

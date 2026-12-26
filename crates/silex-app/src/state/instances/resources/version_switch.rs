@@ -1,6 +1,7 @@
 //! 实例资源「切换小版本」与「点击名称跳转下载详情」异步动作。
 
 use gpui_kit::{App, AsyncApp};
+use rust_i18n::t;
 use silex_content::modrinth::{
     HashAlgorithmKind, ListVersionsQuery, ModrinthClient, ModrinthInstaller, ProjectType,
     ProjectVersion, ResourceUpdateCandidate,
@@ -120,9 +121,7 @@ pub(crate) fn open_version_switch_modal(
                             modal.current_version_id = Some(id);
                         }
                         if versions.is_empty() {
-                            modal.error = Some(
-                                "未在 Modrinth 找到适配当前游戏版本的可用版本".to_owned(),
-                            );
+                            modal.error = Some(t!("versions.switch_ver_none_found").to_string());
                         } else {
                             let default_sel = modal
                                 .current_version_id
@@ -229,7 +228,12 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,
-                    format!("已切换 {display_name} 至 {target_ver_num}"),
+                    t!(
+                        "versions.switch_ver_done_toast",
+                        name = display_name,
+                        version = target_ver_num
+                    )
+                    .to_string(),
                 );
             }
             Ok(Err(err)) => {
@@ -277,7 +281,7 @@ pub(crate) fn open_resource_in_downloads(cx: &mut App, view: InstanceResourceVie
         AppState::push_toast(
             cx,
             ToastKind::Info,
-            "该本地资源未关联 Modrinth 项目".to_owned(),
+            t!("versions.resource_not_linked_modrinth").to_string(),
         );
         return;
     };
@@ -302,7 +306,7 @@ pub(crate) fn open_resource_in_downloads(cx: &mut App, view: InstanceResourceVie
                 AppState::push_toast(
                     cx,
                     ToastKind::Info,
-                    "未在 Modrinth 找到该本地资源对应项目".to_owned(),
+                    t!("versions.resource_modrinth_not_found").to_string(),
                 );
             }
             Ok(Err(err)) => {

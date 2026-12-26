@@ -216,15 +216,25 @@ fn render_table_header(tokens: ThemeTokens) -> impl IntoElement {
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(tokens.text_muted)
-        .child(div().flex_1().min_w_0().child("项目"))
-        .child(div().w(px(340.0)).flex_shrink_0().child("版本"))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(t!("versions.content_col_project").to_string()),
+        )
+        .child(
+            div()
+                .w(px(340.0))
+                .flex_shrink_0()
+                .child(t!("versions.content_col_version").to_string()),
+        )
         .child(
             div()
                 .w(px(84.0))
                 .flex_shrink_0()
                 .flex()
                 .justify_end()
-                .child("操作"),
+                .child(t!("versions.content_col_actions").to_string()),
         )
 }
 

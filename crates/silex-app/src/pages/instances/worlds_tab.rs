@@ -76,40 +76,41 @@ pub(crate) fn render_worlds_tab(
         ));
     }
 
-    let body = if filtered.is_empty() {
-        let message = if loading {
-            t!("versions.worlds_scanning").to_string()
-        } else if total_worlds > 0 {
-            t!("versions.content_empty_filtered").to_string()
+    let body =
+        if filtered.is_empty() {
+            let message = if loading {
+                t!("versions.worlds_scanning").to_string()
+            } else if total_worlds > 0 {
+                t!("versions.content_empty_filtered").to_string()
+            } else {
+                t!("versions.worlds_empty").to_string()
+            };
+            let icon = if loading {
+                IconName::RefreshCw
+            } else if total_worlds > 0 {
+                IconName::Search
+            } else {
+                IconName::Globe
+            };
+            div()
+                .w_full()
+                .py(px(44.0))
+                .rounded(LayoutTokens::radius_card())
+                .bg(tokens.surface_card)
+                .border_1()
+                .border_color(tokens.border_card)
+                .child(EmptyState::new(icon, message))
+                .into_any_element()
         } else {
-            t!("versions.worlds_empty").to_string()
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .children(filtered.into_iter().enumerate().map(|(idx, world)| {
+                    render_world_card(idx, world, inst_id.clone(), now_ms, tokens)
+                }))
+                .into_any_element()
         };
-        let icon = if loading {
-            IconName::RefreshCw
-        } else if total_worlds > 0 {
-            IconName::Search
-        } else {
-            IconName::Globe
-        };
-        div()
-            .w_full()
-            .py(px(44.0))
-            .rounded(LayoutTokens::radius_card())
-            .bg(tokens.surface_card)
-            .border_1()
-            .border_color(tokens.border_card)
-            .child(EmptyState::new(icon, message))
-            .into_any_element()
-    } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .children(filtered.into_iter().enumerate().map(|(idx, world)| {
-                render_world_card(idx, world, inst_id.clone(), now_ms, tokens)
-            }))
-            .into_any_element()
-    };
 
     container.child(body)
 }
@@ -233,7 +234,7 @@ fn render_world_card(
                                     div()
                                         .text_size(px(12.0))
                                         .text_color(tokens.text_muted)
-                                        .child("单人游戏"),
+                                        .child(t!("versions.singleplayer").to_string()),
                                 ),
                         )
                         .child(

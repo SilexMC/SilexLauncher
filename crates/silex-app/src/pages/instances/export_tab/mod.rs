@@ -1,10 +1,9 @@
 //! 实例详情页「导出」标签视图（双卡片闭环结构：左统一配置卡 + 右打包清单与导出操作卡）。
 
+mod footer;
 mod include_card;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,7 +15,6 @@ use silex_core::instance::{InstanceRecord, LoaderKind};
 use crate::components::{InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
-use crate::state::downloads::community::format_file_size;
 use crate::state::instances::helpers::build_export_filename;
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::helpers::count_by_filter;
@@ -108,7 +106,10 @@ fn render_left_config_card(
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(section_title(t!("versions.export_format").to_string(), tokens))
+                .child(section_title(
+                    t!("versions.export_format").to_string(),
+                    tokens,
+                ))
                 .child(render_format_cards(mono, tokens)),
         )
         // 区块二：整合包元数据（名称 + 版本 3:1 同行，下方紧凑文本域）
@@ -144,7 +145,10 @@ fn render_left_config_card(
                                 .flex()
                                 .flex_col()
                                 .gap(px(5.0))
-                                .child(field_label("版本".to_owned(), tokens))
+                                .child(field_label(
+                                    t!("versions.export_version").to_string(),
+                                    tokens,
+                                ))
                                 .child(recessed_input(&page.export_version_input, tokens)),
                         ),
                 )
@@ -153,7 +157,10 @@ fn render_left_config_card(
                         .flex()
                         .flex_col()
                         .gap(px(5.0))
-                        .child(field_label("简介（可选）".to_owned(), tokens))
+                        .child(field_label(
+                            t!("versions.export_summary_label").to_string(),
+                            tokens,
+                        ))
                         .child(
                             div()
                                 .w_full()
@@ -222,7 +229,7 @@ fn render_left_config_card(
                     ))
                 })
                 .when_some(last_report, |col, report| {
-                    col.child(render_last_export_banner(report))
+                    col.child(footer::render_last_export_banner(report))
                 }),
         )
 }
@@ -260,7 +267,7 @@ fn render_format_cards(mono: gpui_kit::SharedString, tokens: ThemeTokens) -> imp
         .child(format_card(
             "Modrinth",
             ".mrpack",
-            "轻量标准格式",
+            t!("versions.export_fmt_mrpack_desc").to_string(),
             true,
             mono.clone(),
             tokens,
@@ -268,7 +275,7 @@ fn render_format_cards(mono: gpui_kit::SharedString, tokens: ThemeTokens) -> imp
         .child(format_card(
             "CurseForge",
             ".zip",
-            "兼容传统整合包（敬请期待）",
+            t!("versions.export_fmt_curseforge_desc").to_string(),
             false,
             mono,
             tokens,
@@ -278,7 +285,7 @@ fn render_format_cards(mono: gpui_kit::SharedString, tokens: ThemeTokens) -> imp
 fn format_card(
     title: &'static str,
     ext_badge: &'static str,
-    desc: &'static str,
+    desc: String,
     active: bool,
     mono: gpui_kit::SharedString,
     tokens: ThemeTokens,
@@ -346,34 +353,6 @@ fn format_card(
                 .text_size(px(11.5))
                 .text_color(tokens.text_muted)
                 .child(desc),
-        )
-}
-
-fn render_last_export_banner(report: &MrpackExportReport) -> impl IntoElement {
-    let open_dir = report
-        .output_path
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| report.output_path.clone());
-    let summary = t!(
-        "versions.export_last_result",
-        remote = report.remote_file_count,
-        overrides = report.override_file_count,
-        size = format_file_size(report.archive_size_bytes)
-    )
-    .to_string();
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(10.0))
-        .child(div().flex_1().child(InlineHint::new(Tone::Success, summary)))
-        .child(
-            Button::new("inst-export-open-dir")
-                .icon(IconName::FolderOpen)
-                .label(t!("versions.export_open_dir").to_string())
-                .on_click(move |_, _, _| AppState::open_folder(&open_dir)),
         )
 }
 

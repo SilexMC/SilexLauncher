@@ -26,40 +26,47 @@ pub(crate) fn render_java_card(
     let inherited_text = javas
         .iter()
         .max_by_key(|j| j.major_version)
-        .map(|j| format!("当前继承全局设置：Java {} ({})", j.major_version, j.raw_version))
-        .unwrap_or_else(|| "当前继承全局设置：启动时自动探测并匹配最佳 Java".to_owned());
+        .map(|j| {
+            t!(
+                "versions.java_inherited_detected",
+                major = j.major_version,
+                version = j.raw_version.as_str()
+            )
+            .to_string()
+        })
+        .unwrap_or_else(|| t!("versions.java_inherited_auto").to_string());
 
-    settings_card("运行环境（Java）", tokens)
+    settings_card(t!("versions.java_section_title").to_string(), tokens)
         .min_h(px(232.0))
         .child(
-        div()
-            .pt(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(render_java_segmented_control(manual, tokens, cx))
-            .when(!manual, |col| {
-                col.child(
-                    div()
-                        .w_full()
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(LayoutTokens::radius_sm())
-                        .bg(tokens.surface_input)
-                        .border_1()
-                        .border_color(tokens.border_subtle)
-                        .font_family(mono.clone())
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_secondary)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(inherited_text),
-                )
-            })
-            .when(manual, |col| {
-                col.child(render_custom_java_picker(page, javas, mono, tokens, cx))
-            }),
-    )
+            div()
+                .pt(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(render_java_segmented_control(manual, tokens, cx))
+                .when(!manual, |col| {
+                    col.child(
+                        div()
+                            .w_full()
+                            .px(px(12.0))
+                            .py(px(8.0))
+                            .rounded(LayoutTokens::radius_sm())
+                            .bg(tokens.surface_input)
+                            .border_1()
+                            .border_color(tokens.border_subtle)
+                            .font_family(mono.clone())
+                            .text_size(px(11.5))
+                            .text_color(tokens.text_secondary)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(inherited_text),
+                    )
+                })
+                .when(manual, |col| {
+                    col.child(render_custom_java_picker(page, javas, mono, tokens, cx))
+                }),
+        )
 }
 
 fn render_java_segmented_control(
@@ -68,8 +75,16 @@ fn render_java_segmented_control(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let modes = [
-        ("inst-java-global", false, "跟随全局"),
-        ("inst-java-manual", true, "自定义"),
+        (
+            "inst-java-global",
+            false,
+            t!("versions.java_follow_global").to_string(),
+        ),
+        (
+            "inst-java-manual",
+            true,
+            t!("versions.java_custom").to_string(),
+        ),
     ];
 
     div()
@@ -131,7 +146,7 @@ fn render_custom_java_picker(
     let path_text = selected_path
         .as_ref()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "尚未选择 Java 可执行文件（javaw.exe / java）".to_owned());
+        .unwrap_or_else(|| t!("versions.java_not_selected").to_string());
 
     div()
         .flex()

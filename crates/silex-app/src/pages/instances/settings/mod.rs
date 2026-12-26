@@ -1,6 +1,7 @@
 //! 实例详情页「设置」标签视图（紧凑双栏零滚动：左侧运行环境与实例管理 + 右侧基本信息 + 统一脏状态悬浮底栏）。
 
-mod manage_panel;
+mod basic_info_card;
+mod manage_card;
 mod runtime_form;
 
 use gpui_kit::assets::IconName;
@@ -43,7 +44,7 @@ pub(crate) fn render_settings_tab(
                 .flex_col()
                 .gap(px(14.0))
                 .child(runtime_form::render_java_card(page, &javas, cx))
-                .child(manage_panel::render_manage_card(
+                .child(manage_card::render_manage_card(
                     page,
                     inst,
                     confirm_delete,
@@ -56,7 +57,7 @@ pub(crate) fn render_settings_tab(
                 .flex_shrink_0()
                 .flex()
                 .flex_col()
-                .child(manage_panel::render_basic_info_card(page, inst, cx)),
+                .child(basic_info_card::render_basic_info_card(page, inst, cx)),
         )
 }
 
@@ -129,7 +130,7 @@ pub(crate) fn render_settings_dirty_bar(
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(tokens.text_primary)
-                                .child("有未保存的更改"),
+                                .child(t!("versions.settings_unsaved_changes").to_string()),
                         ),
                 )
                 .child(
@@ -160,7 +161,7 @@ pub(crate) fn render_settings_dirty_bar(
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.reset_settings_form(&inst_for_reset, window, cx);
                                 }))
-                                .child("重置"),
+                                .child(t!("versions.settings_reset").to_string()),
                         )
                         .child(
                             div()
@@ -186,18 +187,14 @@ pub(crate) fn render_settings_dirty_bar(
                                         .size(px(13.0))
                                         .text_color(tokens.accent_fg),
                                 )
-                                .child("保存更改"),
+                                .child(t!("versions.settings_save_changes").to_string()),
                         ),
                 ),
         )
         .into_any_element()
 }
 
-fn save_all_settings(
-    page: &InstancesPage,
-    inst: &InstanceRecord,
-    cx: &mut Context<InstancesPage>,
-) {
+fn save_all_settings(page: &InstancesPage, inst: &InstanceRecord, cx: &mut Context<InstancesPage>) {
     let raw_name = page.rename_input.read(cx).value().to_string();
     let name_changed = raw_name.trim() != inst.manifest.name.trim();
     let next_name = if name_changed {
@@ -231,7 +228,7 @@ fn save_all_settings(
 }
 
 /// 统一设置分组卡片容器（紧凑内边距 + 1px 细腻描边 + 轻投影）。
-pub(super) fn settings_card(title: &'static str, tokens: ThemeTokens) -> gpui_kit::Div {
+pub(super) fn settings_card(title: impl Into<String>, tokens: ThemeTokens) -> gpui_kit::Div {
     div()
         .w_full()
         .p(px(16.0))
@@ -250,7 +247,7 @@ pub(super) fn settings_card(title: &'static str, tokens: ThemeTokens) -> gpui_ki
                 .text_size(px(13.5))
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens.text_strong)
-                .child(title),
+                .child(title.into()),
         )
 }
 
@@ -264,10 +261,7 @@ pub(super) fn field_label(text: impl Into<String>, tokens: ThemeTokens) -> gpui_
 }
 
 /// 内凹感输入框外壳（比卡片稍深一阶）。
-pub(super) fn recessed_input(
-    state: &Entity<InputState>,
-    tokens: ThemeTokens,
-) -> gpui_kit::Div {
+pub(super) fn recessed_input(state: &Entity<InputState>, tokens: ThemeTokens) -> gpui_kit::Div {
     div()
         .h(px(34.0))
         .px(px(10.0))
