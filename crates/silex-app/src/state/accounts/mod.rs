@@ -2,9 +2,14 @@
 
 pub(crate) mod actions;
 pub(crate) mod login_flows;
+pub(crate) mod skin_cache;
 
-use gpui_kit::{Context, Task};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui_kit::{Context, RenderImage, Task};
 use silex_core::auth::{AccountSummary, PendingYggdrasilSelection, VaultMode};
+use silex_skin::SkinTexture;
 use uuid::Uuid;
 
 /// 顶栏账号浮层小菜单当前子视图。
@@ -69,6 +74,14 @@ pub(crate) struct AccountStoreState {
     pub(crate) pkce_authorize_url: Option<String>,
     /// Yggdrasil 多角色待选中间态。
     pub(crate) pending_yggdrasil: Option<PendingYggdrasilSelection>,
+    /// 已裁剪的账号头像 `RenderImage` 缓存（按 `record_id` 索引）。
+    pub(crate) skin_avatars: HashMap<Uuid, Arc<RenderImage>>,
+    /// 已解码的账号原始皮肤纹理缓存（供 3D 衣柜直接复用）。
+    pub(crate) skin_textures: HashMap<Uuid, SkinTexture>,
+    /// 正在后台拉取皮肤的账号 ID。
+    pub(crate) skin_in_flight: HashSet<Uuid>,
+    /// 本轮拉取失败的账号 ID（显式刷新后重试）。
+    pub(crate) skin_failed: HashSet<Uuid>,
     auth_task: Option<Task<()>>,
 }
 
@@ -90,8 +103,22 @@ impl AccountStoreState {
             device_code: None,
             pkce_authorize_url: None,
             pending_yggdrasil: None,
+            skin_avatars: HashMap::new(),
+            skin_textures: HashMap::new(),
+            skin_in_flight: HashSet::new(),
+            skin_failed: HashSet::new(),
             auth_task: None,
         }
+    }
+
+    /// 获取指定账号已缓存的头部像素头像。
+    pub(crate) fn avatar_image(&self, record_id: Uuid) -> Option<Arc<RenderImage>> {
+        self.skin_avatars.get(&record_id).cloned()
+    }
+
+    /// 获取指定账号已缓存的原始皮肤纹理。
+    pub(crate) fn skin_texture(&self, record_id: Uuid) -> Option<SkinTexture> {
+        self.skin_textures.get(&record_id).cloned()
     }
 
     /// 返回当前活跃账号摘要（若未显式指定则回落至首项）。
@@ -104,7 +131,7 @@ impl AccountStoreState {
         self.accounts.first()
     }
 
-    /// 批量替换账号列表与活跃 ID。
+    /// 批量替换账号列表与活跃 ID，并清理已删除账号的皮肤缓存。
     pub(crate) fn apply_snapshot(
         &mut self,
         accounts: Vec<AccountSummary>,
@@ -112,6 +139,10 @@ impl AccountStoreState {
         vault_mode: VaultMode,
         cx: &mut Context<Self>,
     ) {
+        let valid_ids: HashSet<Uuid> = accounts.iter().map(|a| a.record_id).collect();
+        self.skin_avatars.retain(|id, _| valid_ids.contains(id));
+        self.skin_textures.retain(|id, _| valid_ids.contains(id));
+        self.skin_failed.retain(|id| valid_ids.contains(id));
         self.accounts = accounts;
         self.active_account_id = active_account_id;
         self.vault_mode = vault_mode;

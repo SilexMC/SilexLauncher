@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::config::resolve_microsoft_client_id;
 use crate::runtime::TokioRuntime;
-use crate::state::accounts::{AccountMenuView, AccountStoreState};
+use crate::state::accounts::{AccountMenuView, AccountStoreState, skin_cache};
 use crate::state::app::{AppState, ToastKind};
 
 /// 账号列表快照元组（账号列表、活跃 ID、当前凭据库模式）。
@@ -41,6 +41,7 @@ pub(crate) fn load_accounts(cx: &mut App) {
                     let _ = weak.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
                     });
+                    cx.update(skin_cache::prefetch_account_skins);
                 }
             },
         )
@@ -161,6 +162,7 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
 
     accounts.update(cx, |state, cx| {
         state.close_menu(cx);
+        let refreshed_id = active.record_id;
         let ui_task = cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok((name, (list, active, mode)))) => {
@@ -169,6 +171,8 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
                         state.finish_auth_flow(false, cx);
                     });
                     cx.update(|cx| {
+                        skin_cache::invalidate_account_skin(cx, refreshed_id);
+                        skin_cache::prefetch_account_skins(cx);
                         AppState::push_toast(
                             cx,
                             ToastKind::Success,
@@ -333,6 +337,7 @@ pub(crate) fn finish_login_result(
                 s.finish_auth_flow(true, cx);
             });
             cx.update(|cx| {
+                skin_cache::prefetch_account_skins(cx);
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,

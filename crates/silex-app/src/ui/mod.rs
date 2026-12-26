@@ -3,5 +3,6 @@
 mod header;
 pub(crate) mod overlays;
 mod shell;
+mod window_controls;
 
 pub(crate) use shell::LauncherShell;

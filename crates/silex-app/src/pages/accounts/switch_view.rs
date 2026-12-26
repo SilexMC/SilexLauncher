@@ -4,8 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    StatefulInteractiveElement, Styled, StyledImage as _, div, img, px,
 };
 use rust_i18n::t;
 use silex_core::auth::{AccountKind, AccountSummary};
@@ -142,7 +142,7 @@ fn render_switch_account_row(
                 });
             }
         })
-        .child(render_avatar(&acc.username, 30.0, 6.0))
+        .child(render_account_avatar(cx, acc, 30.0, 0.0))
         .child(
             div()
                 .flex_1()
@@ -169,9 +169,30 @@ fn render_switch_account_row(
         })
 }
 
-/// 渲染方形圆角玩家像素头像（基于玩家名确定性生成 8x8 像素画）。
-pub(crate) fn render_avatar(seed: &str, size: f32, radius: f32) -> impl IntoElement {
-    PixelAvatar::new(seed.to_owned(), size).rounded(px(radius))
+/// 渲染方形圆角玩家头像（优先使用真实皮肤头部纹理，未就绪时回落至像素占位头像）。
+pub(crate) fn render_account_avatar(
+    cx: &App,
+    acc: &AccountSummary,
+    size: f32,
+    radius: f32,
+) -> AnyElement {
+    if let Some(image) = cx
+        .global::<AppState>()
+        .accounts
+        .read(cx)
+        .avatar_image(acc.record_id)
+    {
+        return img(image)
+            .id(("acct-skin-avatar", acc.record_id.as_u128() as usize))
+            .size(px(size))
+            .rounded(px(radius))
+            .object_fit(ObjectFit::Cover)
+            .flex_shrink_0()
+            .into_any_element();
+    }
+    PixelAvatar::new(acc.username.clone(), size)
+        .rounded(px(radius))
+        .into_any_element()
 }
 
 /// 渲染账号身份副标题徽章（微软正版 / 外置皮肤站域名 / 离线模式）。

@@ -4,12 +4,15 @@
 //! 左侧几何燧石徽标与版本标识 + 视觉居中 4 项纯净二字导航胶囊 +
 //! 右侧独立日志窗快捷钮、当前玩家头像胶囊与极简窗口三键。
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, WindowControlArea, div, px,
+    App, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderImage,
+    SharedString, StatefulInteractiveElement, Styled, StyledImage as _, WindowControlArea, div,
+    img, px,
 };
 use rust_i18n::t;
 
@@ -17,6 +20,14 @@ use crate::components::{PillNavItem, PixelAvatar, TopNavTrack};
 use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::window_controls::render_window_controls;
+
+struct AccountPillProps {
+    menu_open: bool,
+    seed: Option<SharedString>,
+    avatar: Option<Arc<RenderImage>>,
+    name: SharedString,
+}
 
 fn drag_spacer() -> gpui_kit::Div {
     div()
@@ -38,12 +49,20 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
     );
     let account_state = app_state.accounts.read(cx);
     let account_menu_open = account_state.menu_open;
-    let account_seed: Option<SharedString> = account_state
-        .active_account()
-        .map(|a| a.username.clone().into());
+    let active_account = account_state.active_account();
+    let account_seed: Option<SharedString> = active_account.map(|a| a.username.clone().into());
+    let account_avatar: Option<Arc<RenderImage>> =
+        active_account.and_then(|a| account_state.avatar_image(a.record_id));
     let account_name: SharedString = account_seed
         .clone()
         .unwrap_or_else(|| t!("accounts.guest").to_string().into());
+
+    let account_pill = AccountPillProps {
+        menu_open: account_menu_open,
+        seed: account_seed,
+        avatar: account_avatar,
+        name: account_name,
+    };
 
     div()
         .h(px(LayoutTokens::HEADER_H))
@@ -66,9 +85,7 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
             log_open,
             game_running,
             is_maximized,
-            account_menu_open,
-            account_seed,
-            account_name,
+            account_pill,
         ))
 }
 
@@ -155,9 +172,7 @@ fn render_right_controls(
     log_open: bool,
     game_running: bool,
     is_maximized: bool,
-    account_menu_open: bool,
-    account_seed: Option<SharedString>,
-    account_name: SharedString,
+    account_pill: AccountPillProps,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
 
@@ -168,12 +183,7 @@ fn render_right_controls(
         .justify_end()
         .gap(px(6.0))
         .child(render_log_button(cx, log_open, game_running))
-        .child(render_account_pill(
-            cx,
-            account_menu_open,
-            account_seed,
-            account_name,
-        ))
+        .child(render_account_pill(cx, account_pill))
         .child(
             div()
                 .w(px(1.0))
@@ -230,12 +240,13 @@ fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoE
         })
 }
 
-fn render_account_pill(
-    cx: &App,
-    menu_open: bool,
-    account_seed: Option<SharedString>,
-    account_name: SharedString,
-) -> impl IntoElement {
+fn render_account_pill(cx: &App, props: AccountPillProps) -> impl IntoElement {
+    let AccountPillProps {
+        menu_open,
+        seed: account_seed,
+        avatar: account_avatar,
+        name: account_name,
+    } = props;
     let tokens = SilexTheme::tokens(cx);
     let (border, bg, hover_bg, hover_border, name_fg, chevron_fg, chevron_icon) = if menu_open {
         (
@@ -258,13 +269,17 @@ fn render_account_pill(
             IconName::ChevronDown,
         )
     };
-    let avatar = match account_seed {
-        Some(seed) => PixelAvatar::new(seed, 18.0)
-            .rounded(px(4.5))
-            .into_any_element(),
-        None => div()
+    let avatar = match (account_avatar, account_seed) {
+        (Some(image), _) => img(image)
             .size(px(18.0))
-            .rounded(px(4.5))
+            .object_fit(ObjectFit::Cover)
+            .flex_shrink_0()
+            .into_any_element(),
+        (None, Some(seed)) => PixelAvatar::new(seed, 18.0)
+            .rounded(px(0.0))
+            .into_any_element(),
+        (None, None) => div()
+            .size(px(18.0))
             .bg(tokens.accent_soft)
             .flex()
             .items_center()
@@ -315,81 +330,5 @@ fn render_account_pill(
                 .size(px(12.0))
                 .flex_shrink_0()
                 .text_color(chevron_fg),
-        )
-}
-
-fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    let (max_icon, max_px) = if is_maximized {
-        (IconName::WindowRestore, 13.0)
-    } else {
-        (IconName::Square, 11.0)
-    };
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(2.0))
-        .child(render_win_btn(
-            "win-minimize",
-            IconName::Minus,
-            13.0,
-            false,
-            tokens,
-            |window, _| window.minimize_window(),
-        ))
-        .child(render_win_btn(
-            "win-maximize",
-            max_icon,
-            max_px,
-            false,
-            tokens,
-            |window, _| window.zoom_window(),
-        ))
-        .child(render_win_btn(
-            "win-close",
-            IconName::X,
-            13.0,
-            true,
-            tokens,
-            |_, cx| cx.quit(),
-        ))
-}
-
-fn render_win_btn(
-    id: &'static str,
-    icon: IconName,
-    icon_px: f32,
-    is_close: bool,
-    tokens: crate::theme::ThemeTokens,
-    on_click: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let (hover_bg, hover_fg): (gpui_kit::Hsla, gpui_kit::Hsla) = if is_close {
-        (tokens.status_danger_solid, gpui_kit::rgb(0xFFFFFF).into())
-    } else {
-        (tokens.surface_item_hover, tokens.text_strong)
-    };
-
-    div()
-        .id(id)
-        .group(id)
-        .w(px(30.0))
-        .h(px(28.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(LayoutTokens::radius_xs())
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
-        })
-        .child(
-            gpui_kit::svg()
-                .path(icon.path())
-                .size(px(icon_px))
-                .text_color(tokens.text_secondary)
-                .group_hover(id, move |s| s.text_color(hover_fg)),
         )
 }

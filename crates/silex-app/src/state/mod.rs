@@ -12,6 +12,7 @@ pub(crate) mod accounts;
 pub(crate) mod app;
 pub(crate) mod downloads;
 pub(crate) mod instances;
+mod network;
 pub(crate) mod session;
 pub(crate) mod settings;
 
