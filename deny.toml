@@ -1,0 +1,65 @@
+# SilexLauncher 依赖合规、安全与许可证审计配置（cargo-deny）
+# 运行方式：cargo deny check
+
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+all-features = false
+
+[advisories]
+# 仅对工作区直接依赖检查 unmaintained，避免上游 UI 依赖树的深层间接依赖阻断
+unmaintained = "workspace"
+# 发现已撤回（yanked）的 crate 版本时发出警告
+yanked = "warn"
+# 如有上游间接依赖导致的不可规避安全告警，须逐条记录原因与跟踪日期（严禁盲目忽略真实漏洞）
+ignore = []
+
+[licenses]
+# 许可证文本匹配阈值
+confidence-threshold = 0.8
+# 允许使用的开源许可证（SPDX 标识符），与本项目 MIT 协议兼容
+allow = [
+    "0BSD",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+# 忽略未发布到 crates.io 的工作区内部 crate
+ignore = true
+
+[bans]
+# 存在同一 crate 的多个主版本时给出警告，便于持续收敛依赖树
+multiple-versions = "warn"
+# 对通配符版本给出警告（当前工作区内部 crate 未声明 publish = false，path 依赖会被视为通配符；
+# 若后续为内部 crate 补齐 publish = false，可将此处收紧为 "deny"）
+wildcards = "warn"
+allow-wildcard-paths = true
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# 仅允许官方 crates.io 注册表，禁止未知注册表与未审核 Git 依赖
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

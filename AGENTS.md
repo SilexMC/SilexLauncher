@@ -31,18 +31,19 @@
 
 - **Rust 内存与健壮性**：
   - 工具链基线：Rust `edition = "2024"`，因 `gpui-kit 1.0` 使用 `str::trim_prefix`，稳定版工具链要求 `>= 1.100`（见 `rust-toolchain.toml` 与 `docs/pitfalls.md`）。
-  - `silex-core` 全 crate 强制 `#![forbid(unsafe_code)]`。
+  - `silex-core` 与 `silex-content` 全 crate 强制 `#![forbid(unsafe_code)]`。
   - Workspace 全局禁止 `unwrap()`、`expect()`、`panic!()`（`clippy::unwrap_used` / `expect_used` / `panic` 均为 `deny`；测试代码仅在明确测试目标内允许必要断言）。
   - 所有公开 API 必须补齐简体中文文档注释（`missing_docs = "warn"`）。
   - 单文件保持职责单一、精炼可读（软警戒 280 行，硬红线 400 行，按文件总行数统计）。
   - **生产与测试物理分离**：生产 `.rs` 文件严禁内联 `#[cfg(test)] mod tests { ... }` 测试代码块；公开 API 测试统一置于 `crates/<crate>/tests/`，确需访问私有项的测试必须外置为独立 `tests.rs`（生产文件至多保留 `#[cfg(test)] mod tests;` 一行声明）。
 - **凭据与日志安全**：
-  - v0.1 **严格仅使用 OS Keyring**（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保存令牌，严禁将任何 `access_token`、`refresh_token`、`client_token` 明文写入配置文件或日志。
+  - 当前阶段（v0.1 / v0.2）**严格仅使用 OS Keyring**（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保存令牌，严禁将任何 `access_token`、`refresh_token`、`client_token` 明文写入配置文件或日志。
   - 若运行环境 Keyring 不可用，仅允许本次会话内存态运行并明确提示用户，严禁静默降级为明文文件存储。
   - 微软正版登录属于 OAuth 2.0 Public Client，仅由 `silex-app` / `silex-cli` 注入官方默认公开 `client_id`（支持 `SILEX_MS_CLIENT_ID` 覆写），严禁引入任何 `client_secret`。
   - 启动器日志、游戏子进程输出、命令预览与诊断导出必须经过统一 `LogSanitizer` 脱敏管线。
-- **治理纪律**：
-  - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy 或 rustfmt 规则。
+- **工程配置与治理纪律**：
+  - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy、`rustfmt` 或 `cargo-deny` 规则（严禁盲目 `ignore` 真实安全漏洞）。
+  - 根目录工程配置分工明确：`rustfmt.toml` 仅允许 stable 选项；`.cargo/config.toml` 仅放跨平台安全别名与网络配置（禁止硬编码单机链接器）；`deny.toml` 负责许可证、来源与安全漏洞审计；`cliff.toml` 与 `CHANGELOG.md` 负责基于提交历史自动生成发版变更日志。
   - 严禁从上游参考仓（`../Cache/`）直接复制源码；所有借鉴须按本仓边界以地道 Rust 重新实现并遵守 MIT 协议。
 
 ## 动态文档与 AGENTS.md 同步协议
@@ -60,7 +61,9 @@
 | 修改清单解析、`MirrorProvider`、下载校验或代理策略 | `docs/specs/download-and-mirrors.md` |
 | 修改版本隔离、Java 探测、`authlib-injector`、进程启动或 `LogSanitizer` | `docs/specs/launch-and-isolation.md` |
 | 踩到或解决非显而易见的平台、协议或 GPUI 坑点 | `docs/pitfalls.md` |
-| 变更验证门禁命令、语言策略、范围边界或工具链基线 | `AGENTS.md` |
+| 变更验证门禁命令、语言策略、范围边界或工具链/工程配置基线 | `AGENTS.md` |
+| 新增、升级依赖或调整 `deny.toml` | 运行 `cargo deny check` 确认许可证、来源与漏洞状态 |
+| 准备发版 / 标记版本 Tag | 使用 `git cliff --tag vX.Y.Z -o CHANGELOG.md` 更新 `CHANGELOG.md` |
 
 ### AI 会话标准工作流
 
@@ -71,16 +74,20 @@
 
 ## 本地验证门禁命令
 
-日常迭代核心引擎时可优先跑单 crate 命令提速，提交前必须执行全量门禁：
+`.cargo/config.toml` 已封装常用工作区别名。日常迭代核心引擎时可优先跑单核命令提速，提交前必须执行全量门禁：
 
 - **格式检查**：
-  - `cargo fmt --all -- --check`
+  - `cargo fmt-check`（等价于 `cargo fmt --all -- --check`）
 - **快速核心验证（跳过 GPUI 重编）**：
-  - `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`
-  - `cargo test -q -p silex-core -p silex-content -p silex-cli`
+  - `cargo clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`）
+  - `cargo test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`）
 - **全量 Workspace 门禁（提交前必跑）**：
-  - `cargo clippy -q --workspace --all-targets -- -D warnings`
-  - `cargo test -q --workspace`
+  - `cargo clippy-all`（等价于 `cargo clippy -q --workspace --all-targets -- -D warnings`）
+  - `cargo test-all`（等价于 `cargo test -q --workspace`）
+- **依赖安全与合规审计（修改 `Cargo.toml` / `Cargo.lock` 或发版前必跑）**：
+  - `cargo deny check`（离线快速核验：`cargo deny --offline check bans licenses sources`）
+- **变更日志生成（发版前必跑，需安装 `git-cliff`）**：
+  - `git cliff --unreleased`（预览未发布变更） / `git cliff --tag vX.Y.Z -o CHANGELOG.md`（按提交历史更新 `CHANGELOG.md`）
 - **防腐静态门禁（提交前必跑：零内联测试块 + 生产文件总行数 <= 400 + 任意 src/tests 目录平铺 <= 8 个 .rs 文件）**：
   - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | Where-Object { $_.Name -ne 'tests.rs' -and $_.Name -notlike '*_tests.rs' } | ForEach-Object { $c = Get-Content $_.FullName; $r = Get-Content $_.FullName -Raw; if ($c.Count -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
 
