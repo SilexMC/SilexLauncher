@@ -1,131 +1,136 @@
-//! 实例设置页「方案 A 隔离说明、Java、内存/窗口、JVM 参数与确认删除」表单。
+//! 实例设置页「运行环境（Java）」分组卡片（标准分段控制器：跟随全局 / 自定义路径）。
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::config::InstanceIsolationOverride;
-use silex_core::instance::InstanceRecord;
 use silex_core::java::JavaInstallation;
 
-use crate::components::{InlineHint, SectionCard, StatusBadge, Tone};
 use crate::pages::instances::InstancesPage;
-use crate::pages::instances::settings::{field_label, option_chip};
-use crate::state::instances::actions as version_actions;
-use crate::state::{AppState, ToastKind};
+use crate::pages::instances::settings::{preset_chip, settings_card};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
-/// 渲染单实例运行参数覆写卡片（恒定方案 A 完全隔离）。
-pub(crate) fn render_runtime_form(
-    page: &InstancesPage,
-    inst: &InstanceRecord,
-    javas: &[JavaInstallation],
-    confirm_delete: bool,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    SectionCard::new()
-        .title(t!("versions.runtime_title").to_string())
-        .child(render_plan_a_isolation_block(cx))
-        .child(render_java_block(page, javas, cx))
-        .child(render_memory_and_window_block(page, cx))
-        .child(render_jvm_args_block(page, cx))
-        .child(render_actions_bar(inst, confirm_delete, cx))
-}
-
-fn render_plan_a_isolation_block(cx: &mut Context<InstancesPage>) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(field_label(t!("versions.isolation").to_string(), tokens))
-                .child(
-                    StatusBadge::new(t!("versions.isolation_plan_a_badge").to_string())
-                        .tone(Tone::Accent),
-                ),
-        )
-        .child(InlineHint::new(
-            Tone::Info,
-            t!("versions.isolation_plan_a_desc").to_string(),
-        ))
-}
-
-fn render_java_block(
+/// 左上卡片：「运行环境（Java）」（标准分段控制器 + 继承信息只读框 / 自定义路径展开区）。
+pub(crate) fn render_java_card(
     page: &InstancesPage,
     javas: &[JavaInstallation],
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let mono = cx.theme().mono_font_family.clone();
     let manual = page.draft.manual_java;
+
+    let inherited_text = javas
+        .iter()
+        .max_by_key(|j| j.major_version)
+        .map(|j| {
+            format!(
+                "当前继承：Java {} ({}) · {}",
+                j.major_version,
+                j.raw_version,
+                j.executable.display()
+            )
+        })
+        .unwrap_or_else(|| "当前继承：启动时自动探测并匹配最佳全局 Java".to_owned());
+
+    settings_card("运行环境（Java）", tokens)
+        .min_h(px(232.0))
+        .child(
+        div()
+            .pt(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(render_java_segmented_control(manual, tokens, cx))
+            .when(!manual, |col| {
+                col.child(
+                    div()
+                        .w_full()
+                        .px(px(12.0))
+                        .py(px(8.0))
+                        .rounded(LayoutTokens::radius_sm())
+                        .bg(tokens.surface_input)
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .font_family(mono.clone())
+                        .text_size(px(11.5))
+                        .text_color(tokens.text_secondary)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(inherited_text),
+                )
+            })
+            .when(manual, |col| {
+                col.child(render_custom_java_picker(page, javas, mono, tokens, cx))
+            }),
+    )
+}
+
+fn render_java_segmented_control(
+    manual: bool,
+    tokens: ThemeTokens,
+    cx: &mut Context<InstancesPage>,
+) -> impl IntoElement {
     let modes = [
-        ("inst-java-global", false, t!("versions.java_follow_global")),
-        ("inst-java-manual", true, t!("versions.java_manual")),
+        ("inst-java-global", false, "跟随全局"),
+        ("inst-java-manual", true, "自定义"),
     ];
 
     div()
+        .self_start()
+        .p(px(3.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(tokens.surface_pill_track)
+        .border_1()
+        .border_color(tokens.border_subtle)
         .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(field_label(t!("versions.java").to_string(), tokens))
-        .child(
+        .flex_row()
+        .items_center()
+        .gap(px(2.0))
+        .children(modes.into_iter().map(|(id, is_manual, label)| {
+            let active = manual == is_manual;
             div()
+                .id(id)
+                .h(px(26.0))
+                .px(px(13.0))
+                .rounded(LayoutTokens::radius_xs())
+                .when(active, |el| {
+                    el.bg(tokens.surface_card_elevated)
+                        .border_1()
+                        .border_color(tokens.border_card)
+                })
                 .flex()
-                .flex_row()
                 .items_center()
-                .gap(px(8.0))
-                .children(modes.into_iter().map(|(id, is_manual, label)| {
-                    option_chip(id, label.to_string(), manual == is_manual, tokens).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.draft.manual_java = is_manual;
-                            cx.notify();
-                        }),
-                    )
+                .text_size(px(12.0))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    tokens.text_strong
+                } else {
+                    tokens.text_secondary
+                })
+                .cursor_pointer()
+                .when(!active, |el| {
+                    el.hover(move |s| s.text_color(tokens.text_primary))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.draft.manual_java = is_manual;
+                    cx.notify();
                 }))
-                .when(manual, |row| {
-                    row.child(
-                        Button::new("inst-java-browse")
-                            .label(t!("versions.browse_java").to_string())
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                    files: true,
-                                    directories: false,
-                                    multiple: false,
-                                    prompt: None,
-                                });
-                                cx.spawn(async move |weak, cx| {
-                                    if let Ok(Ok(Some(paths))) = receiver.await
-                                        && let Some(file) = paths.into_iter().next()
-                                    {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            this.draft.manual_java = true;
-                                            this.draft.java_path = Some(file);
-                                            cx.notify();
-                                        });
-                                    }
-                                })
-                                .detach();
-                            })),
-                    )
-                }),
-        )
-        .when(manual, |col| {
-            col.child(render_java_picker(page, javas, tokens, cx))
-        })
+                .child(label)
+        }))
 }
 
-fn render_java_picker(
+fn render_custom_java_picker(
     page: &InstancesPage,
     javas: &[JavaInstallation],
+    mono: gpui_kit::SharedString,
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
@@ -133,7 +138,7 @@ fn render_java_picker(
     let path_text = selected_path
         .as_ref()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| t!("common.empty").to_string());
+        .unwrap_or_else(|| "尚未选择 Java 可执行文件（javaw.exe / java）".to_owned());
 
     div()
         .flex()
@@ -141,151 +146,87 @@ fn render_java_picker(
         .gap(px(8.0))
         .child(
             div()
-                .text_size(px(11.5))
-                .text_color(tokens.text_secondary)
-                .child(path_text),
-        )
-        .child(div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
-            javas.iter().enumerate().map(|(idx, java)| {
-                let path = java.executable.clone();
-                let active = selected_path.as_ref() == Some(&path);
-                let text = format!("Java {} ({})", java.major_version, java.raw_version);
-                option_chip(("inst-java-pick", idx), text, active, tokens).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.draft.java_path = Some(path.clone());
-                        cx.notify();
-                    },
-                ))
-            }),
-        ))
-}
-
-fn render_memory_and_window_block(
-    page: &InstancesPage,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    let fields = [
-        (t!("versions.min_memory_mb"), &page.min_mem_input),
-        (t!("versions.max_memory_mb"), &page.max_mem_input),
-        (t!("versions.window_width"), &page.win_w_input),
-        (t!("versions.window_height"), &page.win_h_input),
-    ];
-
-    div()
-        .flex()
-        .flex_row()
-        .gap(px(12.0))
-        .children(fields.into_iter().map(|(label, input)| {
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(field_label(label.to_string(), tokens))
-                .child(Input::new(input))
-        }))
-}
-
-fn render_jvm_args_block(
-    page: &InstancesPage,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(field_label(
-            t!("versions.custom_jvm_args").to_string(),
-            tokens,
-        ))
-        .child(Input::new(&page.jvm_args_input))
-}
-
-fn render_actions_bar(
-    inst: &InstanceRecord,
-    confirm_delete: bool,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    let save_id = inst.manifest.id.clone();
-    let delete_id = inst.manifest.id.clone();
-
-    div()
-        .pt(px(6.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(10.0))
-        .child(
-            Button::new("inst-settings-save")
-                .primary()
-                .label(t!("versions.save_settings").to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let min_raw = this.min_mem_input.read(cx).value().to_string();
-                    let max_raw = this.max_mem_input.read(cx).value().to_string();
-                    let w_raw = this.win_w_input.read(cx).value().to_string();
-                    let h_raw = this.win_h_input.read(cx).value().to_string();
-                    let jvm_raw = this.jvm_args_input.read(cx).value().to_string();
-                    let java_path = this
-                        .draft
-                        .manual_java
-                        .then(|| this.draft.java_path.clone())
-                        .flatten();
-                    match version_actions::parse_instance_config_form(
-                        InstanceIsolationOverride::ForceIsolated,
-                        java_path,
-                        &min_raw,
-                        &max_raw,
-                        &w_raw,
-                        &h_raw,
-                        &jvm_raw,
-                    ) {
-                        Ok(cfg) => version_actions::save_instance_config(cx, save_id.clone(), cfg),
-                        Err(msg) => {
-                            AppState::push_toast(cx, ToastKind::Warning, msg);
-                        }
-                    }
-                })),
-        )
-        .child(
-            div()
-                .id("inst-settings-delete")
-                .h(px(LayoutTokens::CONTROL_H))
-                .px(px(14.0))
+                .w_full()
+                .h(px(34.0))
+                .pl(px(10.0))
+                .pr(px(4.0))
                 .rounded(LayoutTokens::radius_sm())
-                .bg(if confirm_delete {
-                    tokens.status_danger_solid
-                } else {
-                    tokens.status_danger_bg
-                })
+                .bg(tokens.surface_input)
+                .border_1()
+                .border_color(tokens.border_card)
                 .flex()
+                .flex_row()
                 .items_center()
-                .text_size(px(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if confirm_delete {
-                    tokens.accent_fg
-                } else {
-                    tokens.status_danger
-                })
-                .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    if confirm_delete {
-                        version_actions::delete_instance(cx, delete_id.clone());
-                    } else {
-                        let v = cx.global::<AppState>().instances.clone();
-                        v.update(cx, |s, cx| {
-                            s.confirm_delete_id = Some(delete_id.clone());
-                            cx.notify();
-                        });
-                    }
-                })
-                .child(if confirm_delete {
-                    t!("versions.confirm_delete").to_string()
-                } else {
-                    t!("versions.delete").to_string()
-                }),
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(mono)
+                        .text_size(px(11.5))
+                        .text_color(if selected_path.is_some() {
+                            tokens.text_primary
+                        } else {
+                            tokens.text_muted
+                        })
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(path_text),
+                )
+                .child(
+                    div()
+                        .id("inst-java-browse")
+                        .flex_shrink_0()
+                        .h(px(26.0))
+                        .px(px(10.0))
+                        .rounded(LayoutTokens::radius_xs())
+                        .bg(tokens.surface_item)
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens.text_primary)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(tokens.surface_item_hover))
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                files: true,
+                                directories: false,
+                                multiple: false,
+                                prompt: None,
+                            });
+                            cx.spawn(async move |weak, cx| {
+                                if let Ok(Ok(Some(paths))) = receiver.await
+                                    && let Some(file) = paths.into_iter().next()
+                                {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.draft.manual_java = true;
+                                        this.draft.java_path = Some(file);
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .detach();
+                        }))
+                        .child(t!("versions.browse_java").to_string()),
+                ),
         )
+        .when(!javas.is_empty(), |col| {
+            col.child(div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
+                javas.iter().enumerate().map(|(idx, java)| {
+                    let path = java.executable.clone();
+                    let active = selected_path.as_ref() == Some(&path);
+                    let text = format!("Java {} ({})", java.major_version, java.raw_version);
+                    preset_chip(("inst-java-pick", idx), text, active, tokens).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.draft.java_path = Some(path.clone());
+                            cx.notify();
+                        }),
+                    )
+                }),
+            ))
+        })
 }
