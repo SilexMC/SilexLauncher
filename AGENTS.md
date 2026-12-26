@@ -94,7 +94,8 @@
 ## Git 与工作区纪律
 
 - **仓库边界**：本仓库根目录为 `SilexLauncher/`，严禁在上级非 Git 目录 `SilexMC/` 执行任何 Git 操作，严禁将 `../Debug/` 或真实账号令牌提交进仓库。
-- **提交信息规范**：使用**简体中文 Conventional Commits**，零 Emoji。示例：
+- **原子化提交**：每次提交只承载一个清晰、独立、可回滚的逻辑变更，严禁将无关功能、重构、格式调整与工程配置混杂在同一提交中；提交前先核对 `git status` 与 `git diff`，按主题精准暂存分批提交。
+- **提交信息规范与善用 `git-cliff`**：统一使用**简体中文 Conventional Commits**，零 Emoji。本仓已接入 `git-cliff`（`cliff.toml`）直接按提交历史生成 `CHANGELOG.md`，提交标题即未来变更日志条目，须准确选用 `type(scope)` 并写出面向读者的清晰描述；日常可用 `git cliff --unreleased` 审阅未发布变更，里程碑收口或发版时用 `git cliff -o CHANGELOG.md` / `git cliff --tag vX.Y.Z -o CHANGELOG.md` 自动更新日志，避免手写流水账。示例：
   - `feat(core): 实现版本清单解析与镜像源自动回退`
   - `feat(app): 接入账号管理页与双语切换`
   - `fix(launch): 修复 Windows 控制台日志 GBK 编码乱码`
