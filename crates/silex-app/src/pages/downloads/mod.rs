@@ -82,6 +82,7 @@ pub(crate) struct DownloadsPage {
     pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
     filter_synced_project_type: Option<ProjectType>,
+    last_filter_sync_seq: u64,
     last_selected_version: Option<String>,
     last_modpack_project_id: Option<String>,
     manifest_requested: bool,
@@ -229,6 +230,7 @@ impl DownloadsPage {
             modpack_name_input,
             accordions: ManifestAccordions::default(),
             filter_synced_project_type: Some(ProjectType::Mod),
+            last_filter_sync_seq: 0,
             last_selected_version: None,
             last_modpack_project_id: None,
             manifest_requested: false,
@@ -368,7 +370,14 @@ impl DownloadsPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (needs_search, selected_modpack, datapack_world_inst) = {
+        let (
+            needs_search,
+            selected_modpack,
+            datapack_world_inst,
+            filter_sync_seq,
+            synced_mc,
+            synced_loader,
+        ) = {
             let app = cx.global::<AppState>();
             let mr = app.community.read(cx);
             let ver = app.instances.read(cx);
@@ -392,15 +401,47 @@ impl DownloadsPage {
             } else {
                 None
             };
-            (needs_search, modpack_info, dp_inst)
+            (
+                needs_search,
+                modpack_info,
+                dp_inst,
+                mr.filter_sync_seq,
+                mr.game_version.clone(),
+                mr.loader.clone(),
+            )
         };
 
-        if self.filter_synced_project_type != Some(project_type) {
-            let loader_items = build_filter_select_items(loader_options_for(project_type));
-            self.community_loader_select.update(cx, |sel, cx| {
-                sel.set_items(SearchableVec::new(loader_items), window, cx);
-                sel.set_selected_index(Some(IndexPath::new(0)), window, cx);
-            });
+        let type_changed = self.filter_synced_project_type != Some(project_type);
+        let filter_preset_changed = self.last_filter_sync_seq != filter_sync_seq;
+
+        if type_changed || filter_preset_changed {
+            let loader_opts = loader_options_for(project_type);
+            let loader_idx = synced_loader
+                .as_deref()
+                .and_then(|val| {
+                    loader_opts
+                        .iter()
+                        .position(|opt| opt.value.eq_ignore_ascii_case(val))
+                        .map(|i| i + 1)
+                })
+                .unwrap_or(0);
+            if type_changed {
+                let loader_items = build_filter_select_items(loader_opts);
+                self.community_loader_select.update(cx, |sel, cx| {
+                    sel.set_items(SearchableVec::new(loader_items), window, cx);
+                    sel.set_selected_index(Some(IndexPath::new(loader_idx)), window, cx);
+                });
+            } else {
+                self.community_loader_select.update(cx, |sel, cx| {
+                    sel.set_selected_index(Some(IndexPath::new(loader_idx)), window, cx);
+                });
+            }
+            if filter_preset_changed {
+                let mc_text = synced_mc.unwrap_or_default();
+                self.community_mc_input
+                    .update(cx, |inp, cx| inp.set_value(mc_text, window, cx));
+                self.last_filter_sync_seq = filter_sync_seq;
+            }
             self.mc_version_popover_open = false;
             self.category_popover_open = false;
             self.filter_synced_project_type = Some(project_type);

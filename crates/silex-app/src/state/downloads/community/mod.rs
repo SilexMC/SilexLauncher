@@ -19,8 +19,9 @@ use crate::state::downloads::DownloadCategory;
 pub(crate) use helpers::{
     FilterOption, PaginationInfo, VersionMcGroup, available_mc_versions, build_install_target,
     category_options_for, collect_detail_version_filters, compute_pagination, format_compact_count,
-    format_file_size, group_versions_by_mc, is_release_mc_version, loader_options_for,
-    mc_version_major_series, required_dependency_count,
+    format_file_size, group_versions_by_mc, instance_loader_slug, is_release_mc_version,
+    loader_options_for, mc_version_major_series, prioritize_groups_for_target,
+    required_dependency_count,
 };
 
 /// 社区资源详情页的快速游戏版本筛选状态。
@@ -109,6 +110,8 @@ pub(crate) struct CommunityStoreState {
     pub(crate) detail_cancel: Option<CancellationToken>,
     /// 单调递增的项目详情请求代次（防止切页后旧详情弹窗回写）。
     pub(crate) detail_seq: u64,
+    /// 程序化预填筛选条件时的同步代次（通知 `DownloadsPage` 同步输入框与下拉控件）。
+    pub(crate) filter_sync_seq: u64,
 }
 
 impl CommunityStoreState {
@@ -151,7 +154,53 @@ impl CommunityStoreState {
             search_seq: 0,
             detail_cancel: None,
             detail_seq: 0,
+            filter_sync_seq: 0,
         }
+    }
+
+    /// 按指定实例预设搜索筛选（用于实例详情页点击「浏览内容」时直达匹配版本与加载器）。
+    pub(crate) fn preset_for_instance(
+        &mut self,
+        project_type: ProjectType,
+        instance_id: String,
+        mc_version: String,
+        loader: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(prev) = self.search_cancel.take() {
+            prev.cancel();
+        }
+        if let Some(prev) = self.detail_cancel.take() {
+            prev.cancel();
+        }
+        self.search_seq = self.search_seq.wrapping_add(1);
+        self.detail_seq = self.detail_seq.wrapping_add(1);
+        self.project_type = project_type;
+        self.target_instance_id = Some(instance_id);
+        self.target_world_folder = None;
+        self.game_version = Some(mc_version).filter(|s| !s.trim().is_empty());
+        self.loader = if matches!(project_type, ProjectType::Mod | ProjectType::Modpack) {
+            loader
+        } else {
+            None
+        };
+        self.categories.clear();
+        self.offset = 0;
+        self.total_hits = 0;
+        self.hits.clear();
+        self.searching = false;
+        self.selected_project = None;
+        self.selected_versions.clear();
+        self.dependency_projects.clear();
+        self.expanded_version_groups.clear();
+        self.dep_section_overrides.clear();
+        self.detail_version_filter = DetailVersionFilter::All;
+        self.detail_loading = false;
+        self.dependency_plan = None;
+        self.planned_version_id = None;
+        self.last_error = None;
+        self.filter_sync_seq = self.filter_sync_seq.wrapping_add(1);
+        cx.notify();
     }
 
     /// 根据当前筛选状态构建强类型 [`SearchQuery`]。
@@ -362,6 +411,15 @@ impl CommunityStoreState {
     ) {
         let cur = self.is_dep_section_open(key, default_open);
         self.dep_section_overrides.insert(key.to_owned(), !cur);
+        cx.notify();
+    }
+
+    /// 仅展开指定的版本分组键（用于切换目标实例时自动展开推荐组）。
+    pub(crate) fn set_expanded_single_group(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.expanded_version_groups.clear();
+        if let Some(k) = key {
+            self.expanded_version_groups.insert(k);
+        }
         cx.notify();
     }
 

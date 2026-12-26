@@ -193,9 +193,22 @@ pub(crate) fn cascade_row_entrance<K: PartialEq + Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> (f32, Pixels) {
-    let capped_idx = index.min(10) as u64;
+    cascade_row_entrance_with_id((prefix, index), key, index, step_ms, offset_px, window, cx)
+}
+
+/// 带自定义全局唯一 ID 的错峰瀑布流入场（用于同时展开多个手风琴分组时避免行索引冲突）。
+pub(crate) fn cascade_row_entrance_with_id<K: PartialEq + Clone + 'static>(
+    id: impl Into<ElementId>,
+    key: K,
+    stagger_index: usize,
+    step_ms: u64,
+    offset_px: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> (f32, Pixels) {
+    let capped_idx = stagger_index.min(10) as u64;
     keyed_entrance(
-        (prefix, index),
+        id,
         key,
         capped_idx * step_ms,
         offset_px,

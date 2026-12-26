@@ -11,7 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
 use crate::state::AppState;
-use crate::state::downloads::community::helpers::group_versions_by_mc;
+use crate::state::downloads::community::helpers::{
+    group_versions_by_mc, instance_loader_slug, prioritize_groups_for_target,
+};
 
 /// 切换 Modrinth 项目类型并立即发起首屏检索。
 pub(crate) fn switch_project_type_and_search(cx: &mut App, project_type: ProjectType) {
@@ -89,12 +91,16 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
 
 /// 打开指定项目的详情与全量版本列表（按 MC 版本分组并自动展开首组或当前筛选版本组）。
 pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
-    let (config, modrinth) = {
+    let (config, modrinth, instances) = {
         let app = cx.global::<AppState>();
-        (app.config.clone(), app.community.clone())
+        (
+            app.config.clone(),
+            app.community.clone(),
+            app.instances.clone(),
+        )
     };
     let cancel = CancellationToken::new();
-    let (preferred_mc, project_type, seq) = modrinth.update(cx, |s, cx| {
+    let (preferred_mc, preferred_loader, project_type, seq) = modrinth.update(cx, |s, cx| {
         if let Some(prev) = s.detail_cancel.take() {
             prev.cancel();
         }
@@ -112,7 +118,7 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         s.planned_version_id = None;
         s.last_error = None;
         cx.notify();
-        (s.game_version.clone(), s.project_type, seq)
+        (s.game_version.clone(), s.loader.clone(), s.project_type, seq)
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -164,12 +170,34 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                 s.detail_cancel = None;
                 match outcome {
                     Ok(Ok((detail, versions, dep_projects))) => {
-                        let groups = group_versions_by_mc(&versions, project_type);
-                        let auto_expand = preferred_mc
-                            .as_deref()
-                            .and_then(|mc| groups.iter().find(|g| g.mc_version == mc))
-                            .map(|g| g.key.clone())
-                            .or_else(|| groups.first().map(|g| g.key.clone()));
+                        let (target_mc, target_loader) = if project_type == ProjectType::Modpack {
+                            (preferred_mc.clone(), preferred_loader.clone())
+                        } else {
+                            let ver_store = instances.read(cx);
+                            let target_inst = s
+                                .target_instance_id
+                                .as_deref()
+                                .and_then(|id| {
+                                    ver_store.instances.iter().find(|i| i.manifest.id == id)
+                                })
+                                .or_else(|| ver_store.active_instance());
+                            match target_inst {
+                                Some(inst) => (
+                                    Some(inst.manifest.mc_version.clone()),
+                                    instance_loader_slug(inst.manifest.loader.kind)
+                                        .map(str::to_owned),
+                                ),
+                                None => (preferred_mc.clone(), preferred_loader.clone()),
+                            }
+                        };
+                        let mut groups = group_versions_by_mc(&versions, project_type);
+                        prioritize_groups_for_target(
+                            &mut groups,
+                            project_type,
+                            target_mc.as_deref(),
+                            target_loader.as_deref(),
+                        );
+                        let auto_expand = groups.first().map(|g| g.key.clone());
                         s.expanded_version_groups.clear();
                         if let Some(key) = auto_expand {
                             s.expanded_version_groups.insert(key);

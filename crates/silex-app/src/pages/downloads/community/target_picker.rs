@@ -16,6 +16,9 @@ use crate::components::motion::accordion_progress;
 use crate::components::{InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
+use crate::state::downloads::community::{
+    group_versions_by_mc, instance_loader_slug, prioritize_groups_for_target,
+};
 use crate::state::instances::loader_badge_label;
 use crate::state::instances::worlds as worlds_actions;
 use crate::theme::{LayoutTokens, ThemeTokens};
@@ -37,22 +40,32 @@ pub(super) fn render_target_picker(
         let mr = app.community.read(cx);
         let ver = app.instances.read(cx);
         let ws = app.worlds.read(cx);
+        let home_active_id = ver.active_instance().map(|i| i.manifest.id.clone());
         let active_id = mr
             .target_instance_id
             .clone()
-            .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
-        let inst_items: Vec<(String, String, String, Option<String>)> = ver
-            .instances
-            .iter()
-            .map(|inst| {
-                (
-                    inst.manifest.id.clone(),
-                    inst.manifest.name.clone(),
-                    inst.manifest.mc_version.clone(),
-                    loader_badge_label(&inst.manifest.loader),
-                )
-            })
-            .collect();
+            .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
+            .or_else(|| home_active_id.clone());
+        let mut inst_items: Vec<(String, String, String, Option<String>, Option<&'static str>)> =
+            ver.instances
+                .iter()
+                .map(|inst| {
+                    (
+                        inst.manifest.id.clone(),
+                        inst.manifest.name.clone(),
+                        inst.manifest.mc_version.clone(),
+                        loader_badge_label(&inst.manifest.loader),
+                        instance_loader_slug(inst.manifest.loader.kind),
+                    )
+                })
+                .collect();
+        if let Some(ref home_id) = home_active_id
+            && let Some(pos) = inst_items.iter().position(|(id, ..)| id == home_id)
+            && pos > 0
+        {
+            let home_item = inst_items.remove(pos);
+            inst_items.insert(0, home_item);
+        }
         let world_items: Vec<(String, String)> = ws
             .worlds
             .iter()
@@ -73,7 +86,7 @@ pub(super) fn render_target_picker(
     let show_drawer = is_open || expand_progress > 0.01;
 
     let selected_summary = selected_instance_id.as_deref().and_then(|sel_id| {
-        instances.iter().find_map(|(id, name, mc_ver, loader)| {
+        instances.iter().find_map(|(id, name, mc_ver, loader, _)| {
             if id == sel_id {
                 Some(match loader {
                     Some(l) => format!("{name} ({mc_ver} / {l})"),
@@ -200,7 +213,7 @@ pub(super) fn render_target_picker(
                 .flex_wrap()
                 .gap(px(8.0))
                 .children(instances.into_iter().enumerate().map(
-                    |(idx, (id, name, mc_ver, loader))| {
+                    |(idx, (id, name, mc_ver, loader, loader_slug))| {
                         let active = selected_instance_id.as_deref() == Some(id.as_str());
                         let label = match loader {
                             Some(l) => format!("{name} ({mc_ver} / {l})"),
@@ -213,7 +226,23 @@ pub(super) fn render_target_picker(
                             tokens,
                             move |_, _, cx| {
                                 let mr = cx.global::<AppState>().community.clone();
-                                mr.update(cx, |s, cx| s.set_target_instance(Some(id.clone()), cx));
+                                mr.update(cx, |s, cx| {
+                                    s.set_target_instance(Some(id.clone()), cx);
+                                    if !s.selected_versions.is_empty() {
+                                        let mut groups = group_versions_by_mc(
+                                            &s.selected_versions,
+                                            project_type,
+                                        );
+                                        prioritize_groups_for_target(
+                                            &mut groups,
+                                            project_type,
+                                            Some(&mc_ver),
+                                            loader_slug,
+                                        );
+                                        let auto_expand = groups.first().map(|g| g.key.clone());
+                                        s.set_expanded_single_group(auto_expand, cx);
+                                    }
+                                });
                                 if is_datapack {
                                     worlds_actions::refresh_instance_worlds(cx, id.clone());
                                 }

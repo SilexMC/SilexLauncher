@@ -165,6 +165,10 @@ fn render_instance_row(
             versions.update(cx, |state, cx| {
                 state.select_instance(select_id.clone(), cx);
             });
+            let community = cx.global::<AppState>().community.clone();
+            community.update(cx, |state, cx| {
+                state.set_target_instance(Some(select_id.clone()), cx);
+            });
         })
         .child(PixelBlock::new(PixelBlockKind::from_seed(&row.id), 36.0).rounded(px(6.0)))
         .child(

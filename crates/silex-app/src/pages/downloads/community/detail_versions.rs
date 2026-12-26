@@ -15,8 +15,8 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion, VersionType};
 
-use crate::components::motion::{accordion_progress, cascade_row_entrance};
-use crate::components::{EmptyState, StatusBadge};
+use crate::components::motion::{accordion_progress, cascade_row_entrance_with_id};
+use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::{card_shell, resolve_install_target};
 use crate::state::AppState;
@@ -64,9 +64,11 @@ pub(super) fn render_version_groups(
     for (g_idx, group) in groups.into_iter().enumerate() {
         let is_open = expanded.contains(&group.key);
         let group_key = group.key.clone();
-        let expand_progress = accordion_progress(("mr-ver-anim", g_idx), is_open, window, cx);
+        let recommended = group.recommended;
+        let anim_id: SharedString = format!("mr-ver-anim-{}", group.key).into();
+        let expand_progress = accordion_progress(anim_id, is_open, window, cx);
         let show_drawer = is_open || expand_progress > 0.01;
-        let card_group: SharedString = format!("mr-ver-card-group-{g_idx}").into();
+        let card_group: SharedString = format!("mr-ver-card-group-{}", group.key).into();
 
         let header_title = format_group_title(&group);
         let count = group.versions.len();
@@ -105,9 +107,10 @@ pub(super) fn render_version_groups(
 
         let header = render_group_header(
             g_idx,
-            group_key,
+            group_key.clone(),
             header_title,
             count,
+            recommended,
             is_open,
             show_drawer,
             card_group.clone(),
@@ -179,10 +182,19 @@ pub(super) fn render_version_groups(
                 );
             }
 
-            let reveal_key = (g_idx, count, is_open);
+            let reveal_key = (group_key.clone(), count, is_open);
             for (v_idx, ver) in group.versions.into_iter().enumerate() {
-                let (opacity, offset) =
-                    cascade_row_entrance("mr-ver-row", reveal_key, v_idx, 20, 8.0, window, cx);
+                let row_anim_id: SharedString =
+                    format!("mr-ver-row-{group_key}-{v_idx}").into();
+                let (opacity, offset) = cascade_row_entrance_with_id(
+                    row_anim_id,
+                    reveal_key.clone(),
+                    v_idx,
+                    20,
+                    8.0,
+                    window,
+                    cx,
+                );
                 body = body.child(div().opacity(opacity).mt(offset).child(render_version_row(
                     (g_idx, v_idx),
                     ver,
@@ -418,6 +430,7 @@ fn render_group_header(
     group_key: String,
     header_title: String,
     count: usize,
+    recommended: bool,
     is_open: bool,
     show_drawer: bool,
     card_group: SharedString,
@@ -458,6 +471,9 @@ fn render_group_header(
                         .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent))
                         .child(header_title),
                 )
+                .when(recommended, |row| {
+                    row.child(StatusBadge::new("推荐").tone(Tone::Accent))
+                })
                 .child(StatusBadge::new(count.to_string())),
         )
         .child(

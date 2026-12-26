@@ -19,8 +19,8 @@ use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{detail_versions, project_type_icon, target_picker};
 use crate::state::downloads::community::{
     DetailVersionFilter, build_install_target, collect_detail_version_filters,
-    format_compact_count, group_versions_by_mc, install as modrinth_install, is_release_mc_version,
-    mc_version_major_series,
+    format_compact_count, group_versions_by_mc, install as modrinth_install, instance_loader_slug,
+    is_release_mc_version, mc_version_major_series, prioritize_groups_for_target,
 };
 use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -107,8 +107,35 @@ pub(super) fn render_detail_view(
     let title_for_install = project.title.clone();
     let modpack_input = page.modpack_name_input.clone();
 
-    let all_groups = group_versions_by_mc(&versions, project_type);
+    let (target_mc, target_loader) = if project_type == ProjectType::Modpack {
+        let mr = cx.global::<AppState>().community.read(cx);
+        (mr.game_version.clone(), mr.loader.clone())
+    } else {
+        let app = cx.global::<AppState>();
+        let mr = app.community.read(cx);
+        let ver = app.instances.read(cx);
+        let target_inst = mr
+            .target_instance_id
+            .as_deref()
+            .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
+            .or_else(|| ver.active_instance());
+        match target_inst {
+            Some(inst) => (
+                Some(inst.manifest.mc_version.clone()),
+                instance_loader_slug(inst.manifest.loader.kind).map(str::to_owned),
+            ),
+            None => (mr.game_version.clone(), mr.loader.clone()),
+        }
+    };
+
+    let mut all_groups = group_versions_by_mc(&versions, project_type);
     let (major_series, has_snapshots) = collect_detail_version_filters(&all_groups);
+    prioritize_groups_for_target(
+        &mut all_groups,
+        project_type,
+        target_mc.as_deref(),
+        target_loader.as_deref(),
+    );
     let show_quick_filter = !major_series.is_empty() || has_snapshots;
 
     let groups = match &version_filter {

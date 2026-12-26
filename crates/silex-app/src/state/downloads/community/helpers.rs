@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use silex_content::modrinth::{DependencyType, InstallTarget, ProjectType, ProjectVersion};
 use silex_content::store::ResourceKind;
+use silex_core::instance::LoaderKind;
 use silex_core::minecraft::{VersionManifest, VersionType};
 
 use super::facets::CURATED_MC_VERSIONS;
@@ -19,12 +20,73 @@ pub(crate) struct VersionMcGroup {
     pub(crate) mc_version: String,
     /// 展示用加载器名称（仅模组与整合包填充，如 `NeoForge` / `Fabric`）。
     pub(crate) loader_label: Option<String>,
+    /// 是否精确匹配当前目标实例的游戏版本与加载器（用于置顶推荐展示）。
+    pub(crate) recommended: bool,
     /// 该分组内去重后的必要前置项目 ID 列表。
     pub(crate) required_dep_ids: Vec<String>,
     /// 该分组内去重后的可选前置项目 ID 列表。
     pub(crate) optional_dep_ids: Vec<String>,
     /// 该分组下按原始顺序保留的项目版本列表。
     pub(crate) versions: Vec<ProjectVersion>,
+}
+
+/// 将实例 [`LoaderKind`] 转换为 Modrinth 标准加载器标识（原版与独立 OptiFine 返回 `None`）。
+pub(crate) const fn instance_loader_slug(kind: LoaderKind) -> Option<&'static str> {
+    match kind {
+        LoaderKind::Fabric => Some("fabric"),
+        LoaderKind::NeoForge => Some("neoforge"),
+        LoaderKind::Forge => Some("forge"),
+        LoaderKind::Vanilla | LoaderKind::OptiFine => None,
+    }
+}
+
+/// 标记与目标实例（MC 版本 + 加载器）精确匹配的版本分组并将其稳定置顶。
+pub(crate) fn prioritize_groups_for_target(
+    groups: &mut [VersionMcGroup],
+    project_type: ProjectType,
+    target_mc: Option<&str>,
+    target_loader: Option<&str>,
+) {
+    let Some(mc) = target_mc.map(str::trim).filter(|s| !s.is_empty()) else {
+        for g in groups.iter_mut() {
+            g.recommended = false;
+        }
+        return;
+    };
+    let require_loader = matches!(project_type, ProjectType::Mod | ProjectType::Modpack);
+    let loader_norm = target_loader
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+
+    for g in groups.iter_mut() {
+        let mc_match = g.mc_version.eq_ignore_ascii_case(mc)
+            || g.versions
+                .iter()
+                .any(|v| v.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc)));
+        let loader_match = if require_loader {
+            match &loader_norm {
+                Some(want) => g
+                    .loader_label
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(want)),
+                None => true,
+            }
+        } else {
+            true
+        };
+        g.recommended = mc_match && loader_match;
+    }
+
+    groups.sort_by_key(|g| {
+        if !g.recommended {
+            2u8
+        } else if g.mc_version.eq_ignore_ascii_case(mc) {
+            0u8
+        } else {
+            1u8
+        }
+    });
 }
 
 /// 搜索结果分页摘要信息。
@@ -232,6 +294,7 @@ pub(crate) fn group_versions_by_mc(
                 key,
                 mc_version: mc,
                 loader_label,
+                recommended: false,
                 required_dep_ids: Vec::new(),
                 optional_dep_ids: Vec::new(),
                 versions: Vec::new(),
