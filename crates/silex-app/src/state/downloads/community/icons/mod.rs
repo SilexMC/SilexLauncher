@@ -13,6 +13,9 @@ use crate::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::CommunityStoreState;
 
+#[cfg(test)]
+mod tests;
+
 /// 已解码的社区/资源图标句柄及是否需要纯白底色衬托。
 #[derive(Clone)]
 pub(crate) struct CachedIcon {
@@ -257,15 +260,7 @@ fn load_single_icon(
                     true
                 });
                 if still_valid && !cancel.is_cancelled() {
-                    spawn_network_icon_fetch(
-                        url,
-                        image_cache,
-                        community,
-                        epoch,
-                        cancel,
-                        true,
-                        cx,
-                    );
+                    spawn_network_icon_fetch(url, image_cache, community, epoch, cancel, true, cx);
                 } else {
                     clear_in_flight(&community, epoch, &url, cx);
                 }
@@ -274,15 +269,7 @@ fn load_single_icon(
                 if cancel.is_cancelled() {
                     clear_in_flight(&community, epoch, &url, cx);
                 } else {
-                    spawn_network_icon_fetch(
-                        url,
-                        image_cache,
-                        community,
-                        epoch,
-                        cancel,
-                        false,
-                        cx,
-                    );
+                    spawn_network_icon_fetch(url, image_cache, community, epoch, cancel, false, cx);
                 }
             }
         });
@@ -380,42 +367,4 @@ fn spawn_network_icon_fetch(
         });
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn dummy_image(seed: u8) -> CachedIcon {
-        CachedIcon::new(
-            Arc::new(Image::from_bytes(ImageFormat::Webp, vec![seed; 8])),
-            false,
-        )
-    }
-
-    #[test]
-    fn lru_evicts_least_recently_used_entry() {
-        let mut cache = IconLruCache::new(2);
-        cache.insert("https://a.test/1.png".to_owned(), dummy_image(1));
-        cache.insert("https://a.test/2.png".to_owned(), dummy_image(2));
-
-        // Touch entry 1 so entry 2 becomes least recently used.
-        assert!(cache.get("https://a.test/1.png").is_some());
-
-        cache.insert("https://a.test/3.png".to_owned(), dummy_image(3));
-        assert_eq!(cache.len(), 2);
-        assert!(cache.contains("https://a.test/1.png"));
-        assert!(!cache.contains("https://a.test/2.png"));
-        assert!(cache.contains("https://a.test/3.png"));
-    }
-
-    #[test]
-    fn lru_clear_empties_entries() {
-        let mut cache = IconLruCache::new(4);
-        cache.insert("https://a.test/1.png".to_owned(), dummy_image(1));
-        assert_eq!(cache.len(), 1);
-        cache.clear();
-        assert_eq!(cache.len(), 0);
-        assert!(cache.get("https://a.test/1.png").is_none());
-    }
 }

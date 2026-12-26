@@ -1,0 +1,145 @@
+//! Modrinth 社区状态实体的详情页分组展开、前置面板与目标实例状态方法。
+
+use gpui_kit::Context;
+use silex_content::modrinth::ProjectType;
+
+use crate::state::downloads::community::store::{CommunityStoreState, DetailVersionFilter};
+use crate::state::downloads::community::version_grouping::{
+    group_versions_by_mc, prioritize_groups_for_target,
+};
+
+impl CommunityStoreState {
+    /// 清空当前打开的项目详情、版本分组与前置依赖缓存字段。
+    pub(crate) fn reset_detail_fields(&mut self) {
+        self.selected_project = None;
+        self.selected_versions.clear();
+        self.dependency_projects.clear();
+        self.expanded_version_groups.clear();
+        self.dep_section_overrides.clear();
+        self.detail_version_filter = DetailVersionFilter::All;
+        self.dependency_plan = None;
+        self.planned_version_id = None;
+        self.detail_loading = false;
+    }
+
+    /// 选择目标安装实例，同步清空已选存档与过期依赖预检。
+    pub(crate) fn set_target_instance(
+        &mut self,
+        instance_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.target_instance_id != instance_id {
+            self.target_instance_id = instance_id;
+            self.target_world_folder = None;
+            self.dependency_plan = None;
+            self.planned_version_id = None;
+            cx.notify();
+        }
+    }
+
+    /// 选择目标安装实例并按其游戏版本/加载器自动重排并展开首个推荐版本分组。
+    pub(crate) fn select_target_instance_and_regroup(
+        &mut self,
+        instance_id: String,
+        project_type: ProjectType,
+        mc_version: &str,
+        loader_slug: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_target_instance(Some(instance_id), cx);
+        if !self.selected_versions.is_empty() {
+            let mut groups = group_versions_by_mc(&self.selected_versions, project_type);
+            prioritize_groups_for_target(&mut groups, project_type, Some(mc_version), loader_slug);
+            let auto_expand = groups.first().map(|g| g.key.clone());
+            self.set_expanded_single_group(auto_expand, cx);
+        }
+    }
+
+    /// 选择数据包目标存档文件夹，清空过期依赖预检。
+    pub(crate) fn set_target_world(
+        &mut self,
+        world_folder: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.target_world_folder != world_folder {
+            self.target_world_folder = world_folder;
+            self.dependency_plan = None;
+            self.planned_version_id = None;
+            cx.notify();
+        }
+    }
+
+    /// 切换详情页顶部快速版本筛选条件。
+    pub(crate) fn set_detail_version_filter(
+        &mut self,
+        filter: DetailVersionFilter,
+        cx: &mut Context<Self>,
+    ) {
+        if self.detail_version_filter != filter {
+            self.detail_version_filter = filter;
+            cx.notify();
+        }
+    }
+
+    /// 查询分组内前置资源子面板当前是否处于展开状态。
+    pub(crate) fn is_dep_section_open(&self, key: &str, default_open: bool) -> bool {
+        self.dep_section_overrides
+            .get(key)
+            .copied()
+            .unwrap_or(default_open)
+    }
+
+    /// 切换分组内前置资源子面板的展开/收起状态。
+    pub(crate) fn toggle_dep_section(
+        &mut self,
+        key: &str,
+        default_open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let cur = self.is_dep_section_open(key, default_open);
+        self.dep_section_overrides.insert(key.to_owned(), !cur);
+        cx.notify();
+    }
+
+    /// 仅展开指定的版本分组键（用于切换目标实例时自动展开推荐组）。
+    pub(crate) fn set_expanded_single_group(
+        &mut self,
+        key: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.expanded_version_groups.clear();
+        if let Some(k) = key {
+            self.expanded_version_groups.insert(k);
+        }
+        cx.notify();
+    }
+
+    /// 展开或折叠详情页中的某个 MC 版本分组。
+    pub(crate) fn toggle_version_group(&mut self, mc_version: &str, cx: &mut Context<Self>) {
+        if !self.expanded_version_groups.remove(mc_version) {
+            self.expanded_version_groups.insert(mc_version.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// 清除当前展示的前置依赖预检结果。
+    pub(crate) fn clear_dependency_plan(&mut self, cx: &mut Context<Self>) {
+        if self.dependency_plan.is_some() || self.planned_version_id.is_some() {
+            self.dependency_plan = None;
+            self.planned_version_id = None;
+            cx.notify();
+        }
+    }
+
+    /// 关闭项目详情返回列表视图（同时取消在途详情拉取）。
+    pub(crate) fn close_detail(&mut self, cx: &mut Context<Self>) {
+        self.cancel_detail();
+        if self.selected_project.is_some()
+            || !self.selected_versions.is_empty()
+            || self.detail_loading
+        {
+            self.reset_detail_fields();
+            cx.notify();
+        }
+    }
+}

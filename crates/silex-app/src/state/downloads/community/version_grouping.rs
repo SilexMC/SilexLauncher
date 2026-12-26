@@ -1,15 +1,11 @@
-//! Modrinth 社区资源检索筛选、版本分组、分页与展示格式化纯函数。
+//! Modrinth 社区资源版本解析、自然排序、按 MC 版本分组与依赖计数纯函数。
 
 use std::collections::{HashMap, HashSet};
 
-use silex_content::modrinth::{DependencyType, InstallTarget, ProjectType, ProjectVersion};
-use silex_content::store::ResourceKind;
-use silex_core::instance::LoaderKind;
+use silex_content::modrinth::{DependencyType, ProjectType, ProjectVersion};
 use silex_core::minecraft::{VersionManifest, VersionType};
 
 use super::facets::CURATED_MC_VERSIONS;
-#[allow(unused_imports)]
-pub(crate) use super::facets::{FilterOption, category_options_for, loader_options_for};
 
 /// 按主 Minecraft 版本（模组/整合包附带加载器）聚合后的项目版本分组。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,16 +24,6 @@ pub(crate) struct VersionMcGroup {
     pub(crate) optional_dep_ids: Vec<String>,
     /// 该分组下按原始顺序保留的项目版本列表。
     pub(crate) versions: Vec<ProjectVersion>,
-}
-
-/// 将实例 [`LoaderKind`] 转换为 Modrinth 标准加载器标识（原版与独立 OptiFine 返回 `None`）。
-pub(crate) const fn instance_loader_slug(kind: LoaderKind) -> Option<&'static str> {
-    match kind {
-        LoaderKind::Fabric => Some("fabric"),
-        LoaderKind::NeoForge => Some("neoforge"),
-        LoaderKind::Forge => Some("forge"),
-        LoaderKind::Vanilla | LoaderKind::OptiFine => None,
-    }
 }
 
 /// 标记与目标实例（MC 版本 + 加载器）精确匹配的版本分组并将其稳定置顶。
@@ -94,25 +80,6 @@ pub(crate) fn prioritize_groups_for_target(
     });
 }
 
-/// 搜索结果分页摘要信息。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PaginationInfo {
-    /// 当前页起始条目序号（1-indexed，空结果时为 0）。
-    pub(crate) start: u32,
-    /// 当前页结束条目序号（1-indexed，空结果时为 0）。
-    pub(crate) end: u32,
-    /// 总命中条目数。
-    pub(crate) total: u32,
-    /// 当前页码（1-indexed）。
-    pub(crate) page: u32,
-    /// 总页数（至少为 1）。
-    pub(crate) total_pages: u32,
-    /// 是否存在上一页。
-    pub(crate) has_prev: bool,
-    /// 是否存在下一页。
-    pub(crate) has_next: bool,
-}
-
 /// 合并原版清单最新正式版与常用版本，生成去重且有序的 MC 版本筛选列表。
 pub(crate) fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
     let mut out = Vec::with_capacity(28);
@@ -153,7 +120,7 @@ pub(crate) fn is_release_mc_version(ver: &str) -> bool {
     (2..=3).contains(&count)
 }
 
-/// 提取正式版的主版本系列（前两段 `major.minor`，如 `1.20.4` → `1.20`、`26.4.1` → `26.4`）。
+/// 提取正式版的主版本系列（前两段 `major.minor`，如 `1.20.4` -> `1.20`、`26.4.1` -> `26.4`）。
 pub(crate) fn mc_version_major_series(ver: &str) -> Option<String> {
     if !is_release_mc_version(ver) {
         return None;
@@ -323,10 +290,10 @@ pub(crate) fn group_versions_by_mc(
                         grp.required_dep_ids.push(pid.to_owned());
                     }
                 }
-                DependencyType::Optional => {
-                    if !grp.optional_dep_ids.iter().any(|existing| existing == pid) {
-                        grp.optional_dep_ids.push(pid.to_owned());
-                    }
+                DependencyType::Optional
+                    if !grp.optional_dep_ids.iter().any(|existing| existing == pid) =>
+                {
+                    grp.optional_dep_ids.push(pid.to_owned());
                 }
                 _ => {}
             }
@@ -360,108 +327,4 @@ pub(crate) fn required_dependency_count(version: &ProjectVersion) -> usize {
         .iter()
         .filter(|dep| dep.dependency_type == DependencyType::Required)
         .count()
-}
-
-/// 计算分页区间与上下页可用状态。
-pub(crate) fn compute_pagination(
-    offset: u32,
-    limit: u32,
-    total_hits: u32,
-    current_len: usize,
-) -> PaginationInfo {
-    let safe_limit = limit.max(1);
-    let total_pages = if total_hits == 0 {
-        1
-    } else {
-        total_hits.div_ceil(safe_limit)
-    };
-    let page = (offset / safe_limit).saturating_add(1).min(total_pages);
-
-    if total_hits == 0 || current_len == 0 {
-        return PaginationInfo {
-            start: 0,
-            end: 0,
-            total: total_hits,
-            page,
-            total_pages,
-            has_prev: offset > 0,
-            has_next: false,
-        };
-    }
-
-    let len_u32 = u32::try_from(current_len).unwrap_or(u32::MAX);
-    let start = offset.saturating_add(1);
-    let end = offset.saturating_add(len_u32).min(total_hits);
-    PaginationInfo {
-        start,
-        end,
-        total: total_hits,
-        page,
-        total_pages,
-        has_prev: offset > 0,
-        has_next: offset.saturating_add(len_u32) < total_hits,
-    }
-}
-
-/// 将下载量/关注数格式化为紧凑计数（如 `1.2K` / `3.4M`）。
-pub(crate) fn format_compact_count(count: u64) -> String {
-    if count >= 1_000_000 {
-        format!("{:.1}M", count as f64 / 1_000_000.0)
-    } else if count >= 1_000 {
-        format!("{:.1}K", count as f64 / 1_000.0)
-    } else {
-        count.to_string()
-    }
-}
-
-/// 将字节大小格式化为可读文本（`B` / `KB` / `MB` / `GB`）。
-pub(crate) fn format_file_size(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = KB * 1024.0;
-    const GB: f64 = MB * 1024.0;
-
-    let size = bytes as f64;
-    if size >= GB {
-        format!("{:.2} GB", size / GB)
-    } else if size >= MB {
-        format!("{:.1} MB", size / MB)
-    } else if size >= KB {
-        format!("{:.0} KB", size / KB)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
-/// 根据项目类型与选定实例/存档构造 [`InstallTarget`]。
-pub(crate) fn build_install_target(
-    project_type: ProjectType,
-    instance_id: &str,
-    world_folder: Option<&str>,
-) -> Option<InstallTarget> {
-    let inst = instance_id.trim();
-    if inst.is_empty() {
-        return None;
-    }
-    match project_type {
-        ProjectType::Mod => Some(InstallTarget::InstanceDir {
-            instance_id: inst.to_owned(),
-            kind: ResourceKind::Mod,
-        }),
-        ProjectType::ResourcePack => Some(InstallTarget::InstanceDir {
-            instance_id: inst.to_owned(),
-            kind: ResourceKind::ResourcePack,
-        }),
-        ProjectType::Shader => Some(InstallTarget::InstanceDir {
-            instance_id: inst.to_owned(),
-            kind: ResourceKind::ShaderPack,
-        }),
-        ProjectType::DataPack => {
-            let world = world_folder.map(str::trim).filter(|w| !w.is_empty())?;
-            Some(InstallTarget::WorldDataPack {
-                instance_id: inst.to_owned(),
-                world_folder: world.to_owned(),
-            })
-        }
-        ProjectType::Modpack | ProjectType::Unknown => None,
-    }
 }

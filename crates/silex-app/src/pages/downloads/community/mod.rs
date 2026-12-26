@@ -1,10 +1,11 @@
 //! Modrinth 5 类社区资源检索、筛选、分页与详情安装视图入口。
 
 mod detail;
-mod detail_versions;
 mod filters;
 mod list;
 mod target_picker;
+mod target_picker_worlds;
+mod widgets;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;

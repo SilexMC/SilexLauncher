@@ -1,0 +1,125 @@
+//! Modrinth 搜索与项目详情 SWR 本地缓存键规范化与 JSON 读写工具。
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use silex_content::cache::{CacheLookup, RemoteCache, url_hash};
+use silex_content::modrinth::SearchQuery;
+
+pub(super) const SEARCH_CACHE_CATEGORY: &str = "modrinth:search";
+pub(super) const PROJECT_CACHE_CATEGORY: &str = "modrinth:project";
+pub(super) const VERSIONS_CACHE_CATEGORY: &str = "modrinth:versions";
+
+pub(super) const SEARCH_SOFT_TTL: Duration = Duration::from_secs(10 * 60);
+pub(super) const PROJECT_SOFT_TTL: Duration = Duration::from_secs(60 * 60);
+pub(super) const VERSIONS_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// 构建确定性规范化 Modrinth 搜索缓存键：`modrinth:search:<sha256>`。
+pub(super) fn canonical_search_cache_key(query: &SearchQuery) -> String {
+    let q = query.query.as_deref().map(str::trim).unwrap_or("");
+    let project_type = query.project_type.map(|t| t.as_str()).unwrap_or("");
+
+    let mut game_versions: Vec<&str> = query
+        .game_versions
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    game_versions.sort_unstable();
+    game_versions.dedup();
+
+    let mut loaders: Vec<String> = query
+        .loaders
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    loaders.sort_unstable();
+    loaders.dedup();
+
+    let mut categories: Vec<&str> = query
+        .categories
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    categories.sort_unstable();
+    categories.dedup();
+
+    let mut extra_facets: Vec<Vec<&str>> = query
+        .extra_facets
+        .iter()
+        .map(|group| {
+            let mut cleaned: Vec<&str> = group
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            cleaned.sort_unstable();
+            cleaned.dedup();
+            cleaned
+        })
+        .filter(|g| !g.is_empty())
+        .collect();
+    extra_facets.sort();
+    extra_facets.dedup();
+
+    let canonical = format!(
+        "q={q}\npt={project_type}\ngv={}\nld={}\ncat={}\nef={extra_facets:?}\nidx={}\noff={}\nlim={}",
+        game_versions.join(","),
+        loaders.join(","),
+        categories.join(","),
+        query.index.as_str(),
+        query.offset,
+        query.effective_limit(),
+    );
+    format!("modrinth:search:{}", url_hash(&canonical))
+}
+
+/// 构造 Modrinth 项目详情缓存键。
+pub(super) fn project_cache_key(project_id: &str) -> String {
+    format!("modrinth:project:{project_id}")
+}
+
+/// 构造 Modrinth 项目版本列表缓存键。
+pub(super) fn versions_cache_key(project_id: &str) -> String {
+    format!("modrinth:versions:{project_id}")
+}
+
+/// 将可序列化值写入本地元数据缓存。
+pub(super) fn cache_put_json<T: serde::Serialize>(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    category: &str,
+    value: &T,
+) {
+    if let Some(cache) = cache
+        && let Ok(payload) = serde_json::to_string(value)
+        && let Err(err) = cache.put_metadata(key, category, &payload, None, None)
+    {
+        tracing::warn!(%err, key, "failed to write modrinth metadata to remote_cache");
+    }
+}
+
+/// 从本地元数据缓存读取并反序列化 JSON 值。
+pub(super) fn cache_get_json<T: serde::de::DeserializeOwned>(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    soft_ttl: Duration,
+) -> CacheLookup<T> {
+    let Some(cache) = cache else {
+        return CacheLookup::Miss;
+    };
+    let Ok(lookup) = cache.get_metadata(key, soft_ttl) else {
+        return CacheLookup::Miss;
+    };
+    match lookup {
+        CacheLookup::Fresh(entry) => serde_json::from_str::<T>(&entry.payload)
+            .map(CacheLookup::Fresh)
+            .unwrap_or(CacheLookup::Miss),
+        CacheLookup::Stale(entry) => serde_json::from_str::<T>(&entry.payload)
+            .map(CacheLookup::Stale)
+            .unwrap_or(CacheLookup::Miss),
+        CacheLookup::Miss => CacheLookup::Miss,
+    }
+}
