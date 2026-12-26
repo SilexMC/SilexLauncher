@@ -213,6 +213,16 @@ impl LauncherPaths {
         self.cache_dir.join("images")
     }
 
+    /// 返回 3D 皮肤衣柜本地持久化目录（`<data_dir>/skins`）。
+    pub fn skins_dir(&self) -> PathBuf {
+        self.data_dir.join("skins")
+    }
+
+    /// 返回 3D 皮肤静态 WebP 预览图磁盘缓存目录（`<cache_dir>/skin_previews`）。
+    pub fn skin_preview_cache_dir(&self) -> PathBuf {
+        self.cache_dir.join("skin_previews")
+    }
+
     /// 基于指定基准目录构建独立沙盒路径（主要用于自动化测试）。
     pub fn from_root(root: impl AsRef<Path>) -> Self {
         let root = root.as_ref();

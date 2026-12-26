@@ -119,6 +119,10 @@ pub enum CoreError {
         detail: String,
     },
 
+    /// 皮肤纹理校验或离线快照渲染失败。
+    #[error("skin error: {0}")]
+    Skin(#[from] silex_skin::SkinError),
+
     /// 异步操作被主动取消。
     #[error("operation cancelled")]
     Cancelled,

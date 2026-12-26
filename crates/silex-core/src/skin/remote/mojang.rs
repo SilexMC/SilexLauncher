@@ -1,0 +1,160 @@
+//! Mojang / Microsoft 官方 Minecraft Services 皮肤与披风接口实现。
+
+use reqwest::multipart::{Form, Part};
+use serde::Deserialize;
+
+use super::{RemoteCape, RemoteProfileSkins, ensure_success_status};
+use crate::error::{CoreError, Result};
+use crate::skin::model::SkinModelVariant;
+
+/// Mojang Minecraft Services 官方档案与皮肤接口基地址。
+pub const MOJANG_SERVICES_BASE_URL: &str = "https://api.minecraftservices.com";
+
+/// 从指定 Mojang Services 基地址拉取正版账号皮肤与披风（便于测试注入 mock 地址）。
+pub async fn fetch_microsoft_profile_skins_from(
+    client: &reqwest::Client,
+    base_url: &str,
+    access_token: &str,
+) -> Result<RemoteProfileSkins> {
+    let url = format!("{}/minecraft/profile", base_url.trim_end_matches('/'));
+    let resp = client
+        .get(&url)
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .map_err(|err| CoreError::Mirror {
+            url: url.clone(),
+            detail: err.to_string(),
+        })?;
+    ensure_success_status(&resp, &url)?;
+
+    let profile: MojangProfileResponse =
+        resp.json()
+            .await
+            .map_err(|err| CoreError::InvalidMetadata {
+                detail: format!("failed to parse mojang profile skins: {err}"),
+            })?;
+
+    let active_skin = profile
+        .skins
+        .iter()
+        .find(|s| s.state.eq_ignore_ascii_case("ACTIVE"))
+        .or_else(|| profile.skins.first());
+
+    let skin_url = active_skin.map(|s| s.url.clone());
+    let skin_variant = match active_skin.map(|s| s.variant.as_str()) {
+        Some(v) if v.eq_ignore_ascii_case("SLIM") => SkinModelVariant::Slim,
+        _ => SkinModelVariant::Classic,
+    };
+
+    let capes = profile
+        .capes
+        .into_iter()
+        .map(|cape| RemoteCape {
+            id: Some(cape.id),
+            alias: cape.alias,
+            url: cape.url,
+            active: cape.state.eq_ignore_ascii_case("ACTIVE"),
+        })
+        .collect();
+
+    Ok(RemoteProfileSkins {
+        skin_url,
+        skin_variant,
+        capes,
+    })
+}
+
+/// 向指定 Mojang Services 基地址上传正版皮肤（`POST /minecraft/profile/skins`）。
+pub async fn upload_microsoft_skin_to(
+    client: &reqwest::Client,
+    base_url: &str,
+    access_token: &str,
+    png_bytes: Vec<u8>,
+    variant: SkinModelVariant,
+) -> Result<()> {
+    let url = format!("{}/minecraft/profile/skins", base_url.trim_end_matches('/'));
+    let file_part = Part::bytes(png_bytes)
+        .file_name("skin.png")
+        .mime_str("image/png")
+        .map_err(|err| CoreError::InvalidConfig {
+            detail: err.to_string(),
+        })?;
+    let form = Form::new()
+        .text("variant", variant.as_str().to_string())
+        .part("file", file_part);
+
+    let resp = client
+        .post(&url)
+        .bearer_auth(access_token)
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|err| CoreError::Mirror {
+            url: url.clone(),
+            detail: err.to_string(),
+        })?;
+    ensure_success_status(&resp, &url)
+}
+
+/// 切换或隐藏正版账号的激活披风（`cape_id = Some(id)` 装备，`None` 隐藏）。
+pub async fn set_microsoft_active_cape(
+    client: &reqwest::Client,
+    access_token: &str,
+    cape_id: Option<&str>,
+) -> Result<()> {
+    set_microsoft_active_cape_at(client, MOJANG_SERVICES_BASE_URL, access_token, cape_id).await
+}
+
+/// 向指定 Mojang Services 基地址切换或隐藏正版披风。
+pub async fn set_microsoft_active_cape_at(
+    client: &reqwest::Client,
+    base_url: &str,
+    access_token: &str,
+    cape_id: Option<&str>,
+) -> Result<()> {
+    let url = format!(
+        "{}/minecraft/profile/capes/active",
+        base_url.trim_end_matches('/')
+    );
+    let req = match cape_id {
+        Some(id) => client
+            .put(&url)
+            .bearer_auth(access_token)
+            .json(&serde_json::json!({ "capeId": id })),
+        None => client.delete(&url).bearer_auth(access_token),
+    };
+
+    let resp = req.send().await.map_err(|err| CoreError::Mirror {
+        url: url.clone(),
+        detail: err.to_string(),
+    })?;
+    ensure_success_status(&resp, &url)
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangProfileResponse {
+    #[serde(default)]
+    skins: Vec<MojangSkinEntry>,
+    #[serde(default)]
+    capes: Vec<MojangCapeEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangSkinEntry {
+    #[serde(default)]
+    state: String,
+    url: String,
+    #[serde(default)]
+    variant: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MojangCapeEntry {
+    id: String,
+    #[serde(default)]
+    state: String,
+    url: String,
+    #[serde(default)]
+    alias: String,
+}
