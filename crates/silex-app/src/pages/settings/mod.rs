@@ -12,6 +12,9 @@ mod runtime_sections;
 mod storage;
 
 use std::path::PathBuf;
+use std::time::Instant;
+
+use silex_core::platform::memory::SystemMemoryInfo;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
@@ -72,6 +75,8 @@ pub(crate) struct SettingsPage {
     pub(crate) memory_auto: bool,
     pub(crate) memory_max_mb: u32,
     pub(crate) memory_min_mb: u32,
+    pub(crate) sys_memory: Option<SystemMemoryInfo>,
+    pub(crate) sys_memory_updated_at: Instant,
     pub(crate) xmx_slider: Entity<SliderState>,
     pub(crate) xms_slider: Entity<SliderState>,
     pub(crate) window_size_select: Entity<SelectState<SearchableVec<SharedString>>>,

@@ -293,10 +293,16 @@ fn init_runtime_controls(
         window,
         cx,
     );
-    let xmx_gb = (launch.memory_max_mb as f32 / 1024.0).clamp(1.0, 12.0);
-    let xms_gb = (launch.memory_min_mb as f32 / 1024.0).clamp(0.25, 8.0);
-    let xmx_slider = new_slider(1.0, 12.0, xmx_gb, cx);
-    let xms_slider = new_slider(0.25, 8.0, xms_gb, cx);
+    let sys_memory = silex_core::platform::memory::probe_system_memory();
+    let slider_max_gb = sys_memory
+        .as_ref()
+        .map(|m| ((m.total_mb as f32 / 1024.0) - 1.0).floor().clamp(4.0, 64.0))
+        .unwrap_or(12.0);
+    let xms_slider_max_gb = slider_max_gb.min(16.0).max(2.0);
+    let xmx_gb = (launch.memory_max_mb as f32 / 1024.0).clamp(1.0, slider_max_gb);
+    let xms_gb = (launch.memory_min_mb as f32 / 1024.0).clamp(0.25, xms_slider_max_gb);
+    let xmx_slider = new_slider(1.0, slider_max_gb, xmx_gb, cx);
+    let xms_slider = new_slider(0.25, xms_slider_max_gb, xms_gb, cx);
 
     let (win_idx, win_custom, init_w, init_h) = match launch.window_size {
         WindowSizePreset::Default => (0, false, 854, 480),
@@ -650,6 +656,8 @@ impl SettingsPage {
             memory_auto: launch.memory_auto,
             memory_max_mb: launch.memory_max_mb,
             memory_min_mb: launch.memory_min_mb,
+            sys_memory: silex_core::platform::memory::probe_system_memory(),
+            sys_memory_updated_at: std::time::Instant::now(),
             xmx_slider: rt.xmx_slider,
             xms_slider: rt.xms_slider,
             window_size_select: rt.window_size_select,

@@ -12,16 +12,17 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use std::time::{Duration, Instant};
+
 use crate::components::SectionCard;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{section_heading, shadowed_card};
 use crate::state::AppState;
 use crate::state::settings::update_and_persist_config;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
 
-const PREVIEW_TOTAL_MEM_GB: f32 = 15.7;
-const PREVIEW_SYS_USED_GB: f32 = 10.1;
-const AUTO_ALLOC_MEM_GB: f32 = 3.6;
+const MEM_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
 fn h_row(gap: f32) -> Div {
     div().flex().flex_row().items_center().gap(px(gap))
@@ -50,11 +51,16 @@ fn mono_span(text: String, mono: SharedString, size: f32, weight: FontWeight, co
 
 /// 渲染「启动」设置区：游戏内存卡片 + 启动选项卡片 + 可折叠高级启动选项卡片。
 pub(crate) fn render_performance_section(
-    page: &SettingsPage,
+    page: &mut SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
+
+    if page.sys_memory_updated_at.elapsed() >= MEM_REFRESH_INTERVAL {
+        page.sys_memory = probe_system_memory();
+        page.sys_memory_updated_at = Instant::now();
+    }
 
     v_col(16.0)
         .child(section_heading(
@@ -75,20 +81,28 @@ fn render_memory_card(
     mono: SharedString,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
+    let sys_mem = page.sys_memory;
     let xmx_gb = if page.memory_auto {
-        4.0
+        sys_mem
+            .map(|m| m.recommended_max_mb() as f32 / 1024.0)
+            .unwrap_or(page.memory_max_mb as f32 / 1024.0)
     } else {
         page.memory_max_mb as f32 / 1024.0
     };
     let xms_gb = if page.memory_auto {
-        0.5
+        sys_mem
+            .map(|m| m.recommended_min_mb() as f32 / 1024.0)
+            .unwrap_or(page.memory_min_mb as f32 / 1024.0)
     } else {
         page.memory_min_mb as f32 / 1024.0
     };
     let alloc_gb = if page.memory_auto {
-        AUTO_ALLOC_MEM_GB
+        xmx_gb
+    } else if let Some(m) = sys_mem {
+        let avail_gb = m.available_mb as f32 / 1024.0;
+        xmx_gb.min(avail_gb.max(0.5))
     } else {
-        xmx_gb.min((PREVIEW_TOTAL_MEM_GB - PREVIEW_SYS_USED_GB).max(0.5))
+        xmx_gb
     };
 
     SectionCard::new()
@@ -146,7 +160,7 @@ fn render_memory_card(
                     mono.clone(),
                 )),
         )
-        .child(render_proto_memory_bar(alloc_gb, tokens, mono))
+        .child(render_proto_memory_bar(sys_mem, alloc_gb, tokens, mono))
 }
 
 fn render_launch_options_card(
@@ -595,12 +609,24 @@ fn render_slider_row(
 }
 
 fn render_proto_memory_bar(
+    sys_mem: Option<SystemMemoryInfo>,
     alloc_gb: f32,
     tokens: ThemeTokens,
     mono: SharedString,
 ) -> impl IntoElement {
-    let sys_pct = (PREVIEW_SYS_USED_GB / PREVIEW_TOTAL_MEM_GB).clamp(0.0, 1.0);
-    let game_pct = (alloc_gb / PREVIEW_TOTAL_MEM_GB).clamp(0.0, 1.0 - sys_pct);
+    let (sys_pct, game_pct, usage_text) = if let Some(m) = sys_mem {
+        let total_gb = (m.total_mb as f32 / 1024.0).max(0.1);
+        let used_gb = m.used_mb() as f32 / 1024.0;
+        let sys_pct = (used_gb / total_gb).clamp(0.0, 1.0);
+        let game_pct = (alloc_gb / total_gb).clamp(0.0, 1.0 - sys_pct);
+        (
+            sys_pct,
+            game_pct,
+            format!("{used_gb:.1} GiB / {total_gb:.1} GiB"),
+        )
+    } else {
+        (0.0, 0.0, "-- / --".to_owned())
+    };
 
     v_col(8.0)
         .pt(px(10.0))
@@ -641,7 +667,7 @@ fn render_proto_memory_bar(
             h_row(8.0)
                 .justify_between()
                 .child(mono_span(
-                    format!("{PREVIEW_SYS_USED_GB:.1} GiB / {PREVIEW_TOTAL_MEM_GB:.1} GiB"),
+                    usage_text,
                     mono.clone(),
                     14.0,
                     FontWeight::BOLD,

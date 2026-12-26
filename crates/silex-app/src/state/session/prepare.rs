@@ -135,7 +135,18 @@ pub(super) fn prepare_and_spawn(
     )?;
 
     // 将全局启动设置（内存、窗口、自定义信息、高级参数）合并到未覆写的实例字段中。
-    if !launch_cfg.memory_auto {
+    if launch_cfg.memory_auto {
+        if let Some(sys_mem) = silex_core::platform::memory::probe_system_memory() {
+            if record.manifest.overrides.max_memory_mb.is_none() {
+                options.instance.max_memory_mb = sys_mem.recommended_max_mb();
+            }
+            if record.manifest.overrides.min_memory_mb.is_none() {
+                options.instance.min_memory_mb = sys_mem
+                    .recommended_min_mb()
+                    .min(options.instance.max_memory_mb);
+            }
+        }
+    } else {
         if record.manifest.overrides.max_memory_mb.is_none() {
             options.instance.max_memory_mb = launch_cfg.memory_max_mb.max(512);
         }

@@ -28,6 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
 sha2 = "0.10"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 silex-content = { path = "crates/silex-content" }
 silex-core = { path = "crates/silex-core" }
 thiserror = "2"
