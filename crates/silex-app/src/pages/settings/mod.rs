@@ -115,18 +115,6 @@ impl SettingsPage {
                 SettingsSection::General,
             ),
             (
-                "set-nav-download",
-                t!("settings.cat_download").to_string(),
-                IconName::Download,
-                SettingsSection::Download,
-            ),
-            (
-                "set-nav-language",
-                t!("settings.cat_language").to_string(),
-                IconName::Languages,
-                SettingsSection::Language,
-            ),
-            (
                 "set-nav-performance",
                 t!("settings.cat_performance").to_string(),
                 IconName::Play,
@@ -139,10 +127,22 @@ impl SettingsPage {
                 SettingsSection::Java,
             ),
             (
+                "set-nav-download",
+                t!("settings.cat_download").to_string(),
+                IconName::Download,
+                SettingsSection::Download,
+            ),
+            (
                 "set-nav-theme",
                 t!("settings.cat_theme").to_string(),
                 IconName::Palette,
                 SettingsSection::Theme,
+            ),
+            (
+                "set-nav-language",
+                t!("settings.cat_language").to_string(),
+                IconName::Languages,
+                SettingsSection::Language,
             ),
             (
                 "set-nav-about",
