@@ -337,7 +337,14 @@ fn render_dependency_card(
                 .border_1()
                 .border_color(tokens.border_subtle)
                 .overflow_hidden()
-                .child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
+                .child(
+                    inner.child(
+                        img(cached.image)
+                            .size_full()
+                            .rounded(px(8.0))
+                            .object_fit(ObjectFit::Cover),
+                    ),
+                )
                 .into_any_element()
         }
         None => div()

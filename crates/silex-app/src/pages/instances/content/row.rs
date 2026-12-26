@@ -69,7 +69,14 @@ pub(super) fn render_resource_icon(
         if cached.light_backdrop {
             inner = inner.bg(gpui_kit::rgb(0xFFFFFF));
         }
-        icon_box.child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
+        icon_box.child(
+            inner.child(
+                img(cached.image)
+                    .size_full()
+                    .rounded(LayoutTokens::radius_sm())
+                    .object_fit(ObjectFit::Cover),
+            ),
+        )
     } else {
         icon_box.child(
             Icon::new(kind_icon(kind))

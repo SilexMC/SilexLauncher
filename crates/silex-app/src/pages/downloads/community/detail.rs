@@ -409,7 +409,14 @@ fn render_project_header(
             base.bg(tokens.surface_item)
                 .border_1()
                 .border_color(tokens.border_subtle)
-                .child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
+                .child(
+                    inner.child(
+                        img(cached.image)
+                            .size_full()
+                            .rounded(LayoutTokens::radius_card())
+                            .object_fit(ObjectFit::Cover),
+                    ),
+                )
         } else {
             base.bg(tokens.accent_soft)
                 .border_1()
