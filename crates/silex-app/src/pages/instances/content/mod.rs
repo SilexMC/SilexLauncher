@@ -5,7 +5,7 @@ mod row;
 mod toolbar;
 pub(crate) mod version_switch_modal;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -27,11 +27,10 @@ use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 /// 内容标签渲染所需的只读状态快照。
 struct ContentTabSnapshot {
     toolbar: toolbar::ToolbarSnapshot,
-    filtered_items: Vec<InstanceResourceView>,
+    filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
     updates: Vec<ResourceUpdateCandidate>,
     updating_single_path: Option<String>,
     last_error: Option<String>,
-    icon_cache: HashMap<String, CachedIcon>,
     installed_hashes: HashSet<String>,
     has_search: bool,
 }
@@ -83,7 +82,6 @@ pub(crate) fn render_content_tab(
     let list_body = render_content_list_body(
         snap.filtered_items,
         &snap.updates,
-        &snap.icon_cache,
         snap.updating_single_path.as_deref(),
         (syncing, total_count, snap.has_search, any_updating),
         inst_id,
@@ -104,6 +102,15 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
         .map(|v| v.reference.blob_sha256.clone())
         .collect();
 
+    let filtered_items = res
+        .filtered_items()
+        .into_iter()
+        .map(|view| {
+            let icon = res.icon_cache.get(&view.reference.blob_sha256);
+            (view.clone(), icon)
+        })
+        .collect();
+
     ContentTabSnapshot {
         toolbar: toolbar::ToolbarSnapshot {
             filter: res.filter,
@@ -114,11 +121,10 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
             library_drawer_open: res.library_drawer_open,
             instance_id,
         },
-        filtered_items: res.filtered_items().into_iter().cloned().collect(),
+        filtered_items,
         updates: res.updates.clone(),
         updating_single_path: res.updating_single_path.clone(),
         last_error: res.last_error.clone(),
-        icon_cache: res.icon_cache.clone(),
         installed_hashes,
         has_search: !res.search_query.trim().is_empty(),
     }
@@ -127,9 +133,8 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
 /// 渲染资源三列表格主体或空状态卡片。
 #[allow(clippy::too_many_arguments)]
 fn render_content_list_body(
-    filtered_items: Vec<InstanceResourceView>,
+    filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
     updates: &[ResourceUpdateCandidate],
-    icon_cache: &HashMap<String, CachedIcon>,
     updating_single_path: Option<&str>,
     flags: (bool, usize, bool, bool),
     inst_id: String,
@@ -175,12 +180,11 @@ fn render_content_list_body(
         .flex()
         .flex_col()
         .child(render_table_header(tokens))
-        .children(filtered_items.into_iter().enumerate().map(|(idx, view)| {
+        .children(filtered_items.into_iter().enumerate().map(|(idx, (view, icon))| {
             let candidate = updates
                 .iter()
                 .find(|c| c.reference.relative_path == view.reference.relative_path)
                 .cloned();
-            let icon = icon_cache.get(&view.reference.blob_sha256).cloned();
             let is_updating_this =
                 updating_single_path == Some(view.reference.relative_path.as_str());
             row::render_content_row(

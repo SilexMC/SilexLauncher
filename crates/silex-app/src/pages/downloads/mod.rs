@@ -153,12 +153,18 @@ impl DownloadsPage {
                 .active(active == cat)
                 .on_click(move |_, _, cx| {
                     let dl = cx.global::<AppState>().downloads.clone();
+                    let prev_cat = dl.read(cx).category;
                     dl.update(cx, |s, cx| s.set_category(cat, cx));
                     if let Some(pt) = category_to_project_type(cat) {
                         modrinth_actions::switch_project_type_and_search(cx, pt);
                     } else {
                         let mr = cx.global::<AppState>().community.clone();
-                        mr.update(cx, |s, cx| s.close_detail(cx));
+                        mr.update(cx, |s, cx| {
+                            s.close_detail(cx);
+                            if category_to_project_type(prev_cat).is_some() {
+                                s.clear_icon_cache(cx);
+                            }
+                        });
                     }
                 })
         };

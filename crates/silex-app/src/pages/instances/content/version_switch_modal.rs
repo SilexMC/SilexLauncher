@@ -26,7 +26,7 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
         let modal = res.version_switch.clone();
         let icon = modal
             .as_ref()
-            .and_then(|m| res.icon_cache.get(&m.view.reference.blob_sha256).cloned());
+            .and_then(|m| res.icon_cache.get(&m.view.reference.blob_sha256));
         (modal, icon)
     };
 

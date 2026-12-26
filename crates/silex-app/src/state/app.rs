@@ -256,28 +256,56 @@ impl AppState {
         );
     }
 
-    /// 切换顶栏主路由并刷新窗口。
-    pub(crate) fn set_route(cx: &mut App, route: NavRoute) {
-        let changed = {
+    /// 统一处理主路由切换：离页时主动释放对应页面的 GPUI 图片资产，切回下载页时无缝恢复当前列表图标。
+    fn transition_route(cx: &mut App, next_route: NavRoute, pending_settings: Option<SettingsSection>) {
+        let (prev_route, community, resources, downloads) = {
             let state = cx.global_mut::<Self>();
-            if state.route != route {
-                state.route = route;
-                true
-            } else {
-                false
+            let prev = state.route;
+            if let Some(section) = pending_settings {
+                state.pending_settings_section = Some(section);
             }
+            state.route = next_route;
+            (
+                prev,
+                state.community.clone(),
+                state.resources.clone(),
+                state.downloads.clone(),
+            )
         };
-        if changed {
+
+        if prev_route != next_route {
+            match prev_route {
+                NavRoute::Downloads => {
+                    community.update(cx, |s, cx| s.clear_icon_cache(cx));
+                }
+                NavRoute::Instances => {
+                    resources.update(cx, |s, cx| s.clear_icon_cache(cx));
+                }
+                NavRoute::Home | NavRoute::Settings => {}
+            }
+
+            if next_route == NavRoute::Downloads {
+                let category = downloads.read(cx).category;
+                if crate::state::downloads::community::category_to_project_type(category).is_some()
+                {
+                    crate::state::downloads::community::icons::prefetch_current_community_icons(cx);
+                }
+            }
+
+            cx.refresh_windows();
+        } else if pending_settings.is_some() {
             cx.refresh_windows();
         }
     }
 
+    /// 切换顶栏主路由并刷新窗口。
+    pub(crate) fn set_route(cx: &mut App, route: NavRoute) {
+        Self::transition_route(cx, route, None);
+    }
+
     /// 切换至设置页并直达指定子分区。
     pub(crate) fn open_settings_section(cx: &mut App, section: SettingsSection) {
-        let state = cx.global_mut::<Self>();
-        state.pending_settings_section = Some(section);
-        state.route = NavRoute::Settings;
-        cx.refresh_windows();
+        Self::transition_route(cx, NavRoute::Settings, Some(section));
     }
 
     /// 获取带 2 秒节流缓存的本机物理内存探测快照。

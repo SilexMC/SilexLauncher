@@ -35,20 +35,18 @@ pub(super) fn render_library_drawer(
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let (blobs, loading, filter, query, icon_cache) = {
+    let (loading, filtered) = {
         let res = cx.global::<AppState>().resources.read(cx);
-        (
-            res.global_blobs.clone(),
-            res.library_loading,
-            res.filter,
-            res.library_search_query.clone(),
-            res.icon_cache.clone(),
-        )
+        let items: Vec<(IndexedBlob, Option<CachedIcon>)> =
+            reusable_global_blobs(&res.global_blobs, res.filter, &res.library_search_query)
+                .into_iter()
+                .map(|blob| {
+                    let icon = res.icon_cache.get(&blob.hashes.sha256);
+                    (blob.clone(), icon)
+                })
+                .collect();
+        (res.library_loading, items)
     };
-    let filtered: Vec<IndexedBlob> = reusable_global_blobs(&blobs, filter, &query)
-        .into_iter()
-        .cloned()
-        .collect();
 
     div()
         .w_full()
@@ -77,9 +75,8 @@ pub(super) fn render_library_drawer(
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .children(filtered.into_iter().enumerate().map(|(idx, blob)| {
+                .children(filtered.into_iter().enumerate().map(|(idx, (blob, icon))| {
                     let already = installed_hashes.contains(&blob.hashes.sha256);
-                    let icon = icon_cache.get(&blob.hashes.sha256).cloned();
                     render_library_row(idx, blob, icon, already, instance_id.clone(), tokens)
                 }))
                 .into_any_element()

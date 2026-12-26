@@ -5,14 +5,14 @@ pub(crate) mod helpers;
 pub(crate) mod maintenance;
 pub(crate) mod version_switch;
 
-use std::collections::HashMap;
-
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate};
 use silex_content::store::{
     GcReport, IndexedBlob, InstanceResourceView, LibraryStorageStats, ResourceKind,
     SyncInstanceReport,
 };
+
+use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 
 /// 实例内容「切换版本」模态弹窗状态。
 #[derive(Debug, Clone)]
@@ -73,8 +73,8 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) items: Vec<InstanceResourceView>,
     /// 全局资源库搜索结果（供一键复用抽屉展示）。
     pub(crate) global_blobs: Vec<IndexedBlob>,
-    /// 归档内嵌图标内存缓存（键为 `sha256`）。
-    pub(crate) icon_cache: HashMap<String, crate::state::downloads::community::icons::CachedIcon>,
+    /// 归档内嵌图标有界 L1 LRU 缓存（键为 `sha256`，自动维护 GPUI 图片资产引用计数）。
+    pub(crate) icon_cache: IconLruCache,
     /// 当前实例检测到可更新的 Modrinth 资源候选。
     pub(crate) updates: Vec<ResourceUpdateCandidate>,
     /// 内容分类筛选。
@@ -118,7 +118,7 @@ impl ResourcesStoreState {
             active_instance_id: None,
             items: Vec::new(),
             global_blobs: Vec::new(),
-            icon_cache: HashMap::new(),
+            icon_cache: IconLruCache::new(ICON_LRU_CAPACITY),
             updates: Vec::new(),
             filter: ResourceFilterKind::All,
             search_query: String::new(),
@@ -137,6 +137,11 @@ impl ResourcesStoreState {
             last_error: None,
             version_switch: None,
         }
+    }
+
+    /// 清空实例归档内嵌图标缓存并释放全部已登记 GPUI 图片资产。
+    pub(crate) fn clear_icon_cache(&mut self, cx: &mut App) {
+        self.icon_cache.clear_with_cx(cx);
     }
 
     /// 关闭「切换版本」弹窗。

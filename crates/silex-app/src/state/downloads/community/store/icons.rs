@@ -1,5 +1,6 @@
 //! Modrinth 社区状态实体的 L1 图标缓存读取、清空与批次取消令牌管理。
 
+use gpui_kit::App;
 use tokio_util::sync::CancellationToken;
 
 use crate::state::downloads::community::icons::CachedIcon;
@@ -15,16 +16,15 @@ impl CommunityStoreState {
         self.icon_lru.get(trimmed)
     }
 
-    /// 清空 L1 内存图标缓存、失败退避记录并取消在途图标拉取。
-    #[allow(dead_code)]
-    pub(crate) fn clear_icon_cache(&mut self) {
+    /// 清空 L1 内存图标缓存、释放全部已登记 GPUI 图片资产、清理失败退避记录并取消在途图标拉取。
+    pub(crate) fn clear_icon_cache(&mut self, cx: &mut App) {
         if let Some(prev) = self.icon_batch_cancel.take() {
             prev.cancel();
         }
         if let Some(prev) = self.detail_icon_cancel.take() {
             prev.cancel();
         }
-        self.icon_lru.clear();
+        self.icon_lru.clear_with_cx(cx);
         self.icon_in_flight.clear();
         self.icon_failed_until.clear();
         self.icon_cache_epoch = self.icon_cache_epoch.wrapping_add(1);

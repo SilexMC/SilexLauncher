@@ -1,31 +1,28 @@
 //! 实例资源自动纳管、启停/移除、本地导入与全局复用异步动作。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::{App, AsyncApp, Image};
+use gpui_kit::{App, AsyncApp, Image, ImageFormat};
 use rust_i18n::t;
-use silex_content::cache::icon_needs_light_backdrop;
+use silex_content::cache::transcode_icon_to_webp_128_with_backdrop;
 use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceKind, ResourceManager};
 
 use crate::runtime::TokioRuntime;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::ResourceFilterKind;
-use crate::state::instances::resources::helpers::{detect_image_format, infer_import_kind};
+use crate::state::instances::resources::helpers::infer_import_kind;
 use crate::state::{AppState, ToastKind};
 
 /// 单次同步/检索最多提取的归档内嵌图标数量上限。
 const MAX_ICONS_PER_LOAD: usize = 128;
 
-fn load_icons_for_blobs(
-    mgr: &ResourceManager,
-    blobs: &[&IndexedBlob],
-) -> HashMap<String, CachedIcon> {
-    let mut cache = HashMap::new();
+fn load_icons_for_blobs(mgr: &ResourceManager, blobs: &[&IndexedBlob]) -> Vec<(String, CachedIcon)> {
+    let mut icons = Vec::new();
     let mut seen = HashSet::new();
     for blob in blobs {
-        if cache.len() >= MAX_ICONS_PER_LOAD {
+        if icons.len() >= MAX_ICONS_PER_LOAD {
             break;
         }
         let sha = blob.hashes.sha256.as_str();
@@ -38,16 +35,20 @@ fn load_icons_for_blobs(
         let Ok(Some(bytes)) = mgr.read_blob_icon_bytes(sha, icon_entry) else {
             continue;
         };
-        let Some(fmt) = detect_image_format(icon_entry, &bytes) else {
+        let Ok((webp_bytes, _w, _h, light_backdrop)) =
+            transcode_icon_to_webp_128_with_backdrop(&bytes)
+        else {
             continue;
         };
-        let light_backdrop = icon_needs_light_backdrop(&bytes);
-        cache.insert(
+        icons.push((
             sha.to_owned(),
-            CachedIcon::new(Arc::new(Image::from_bytes(fmt, bytes)), light_backdrop),
-        );
+            CachedIcon::new(
+                Arc::new(Image::from_bytes(ImageFormat::Webp, webp_bytes)),
+                light_backdrop,
+            ),
+        ));
     }
-    cache
+    icons
 }
 
 /// 异步执行实例资源目录自动纳管并加载合并展示视图与内嵌图标。
@@ -56,10 +57,12 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
         let app = cx.global::<AppState>();
         (app.config.storage_layout(), app.resources.clone())
     };
+    let expected_instance_id = instance_id.clone();
     resources.update(cx, |s, cx| {
         if s.active_instance_id.as_deref() != Some(instance_id.as_str()) {
             s.updates.clear();
             s.updating_single_path = None;
+            s.clear_icon_cache(cx);
             s.active_instance_id = Some(instance_id.clone());
         }
         s.syncing = true;
@@ -85,12 +88,17 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
+                if s.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
+                    return;
+                }
                 s.syncing = false;
                 match outcome {
                     Ok(Ok(Ok((report, items, icons)))) => {
                         s.last_sync_report = Some(report);
                         s.items = items;
-                        s.icon_cache.extend(icons);
+                        for (sha, icon) in icons {
+                            s.icon_cache.insert_with_cx(sha, icon, cx);
+                        }
                     }
                     Ok(Ok(Err(err))) => s.last_error = Some(err.to_string()),
                     Ok(Err(err)) => s.last_error = Some(err.to_string()),
@@ -322,7 +330,9 @@ pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
                 s.library_loading = false;
                 if let Ok(Ok(Ok((blobs, icons)))) = outcome {
                     s.global_blobs = blobs;
-                    s.icon_cache.extend(icons);
+                    for (sha, icon) in icons {
+                        s.icon_cache.insert_with_cx(sha, icon, cx);
+                    }
                 }
                 cx.notify();
             });

@@ -6,6 +6,7 @@ use silex_content::store::{IndexedBlob, InstanceResourceView, ResourceKind};
 use crate::state::instances::resources::ResourceFilterKind;
 
 /// 识别图标字节流的图片格式（优先魔数，缺失时回退至路径扩展名）。
+#[allow(dead_code)]
 pub(crate) fn detect_image_format(path: &str, bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(ImageFormat::Png);
