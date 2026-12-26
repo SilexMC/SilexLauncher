@@ -168,6 +168,7 @@ pub(super) fn render_project_header(
     let copy_title = project.title.clone();
 
     let header_icon = render_project_icon(
+        gpui_kit::SharedString::from(format!("mr-detail-icon-{}", project.id)),
         project_icon,
         project_type_icon(project_type),
         px(116.0),

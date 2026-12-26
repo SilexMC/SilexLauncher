@@ -258,6 +258,7 @@ fn render_dependency_card(
     };
 
     let icon_el = render_project_icon(
+        gpui_kit::SharedString::from(format!("mr-dep-icon-{card_id}-{dep_id}")),
         icon,
         IconName::Puzzle,
         px(40.0),

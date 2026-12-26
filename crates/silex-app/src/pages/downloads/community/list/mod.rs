@@ -256,6 +256,7 @@ fn render_hit_row(
             ),
         )
         .child(render_project_icon(
+            SharedString::from(format!("mr-hit-icon-{idx}")),
             icon,
             project_type_icon(project_type),
             px(64.0),

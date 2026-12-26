@@ -3,7 +3,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    Div, IntoElement, ObjectFit, ParentElement, Pixels, Styled, StyledImage as _, div, img,
+    Div, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, SharedString, Styled,
+    StyledImage as _, div, img,
 };
 
 use crate::state::downloads::community::icons::CachedIcon;
@@ -20,8 +21,10 @@ pub(super) fn card_shell(tokens: ThemeTokens) -> Div {
         .shadow(tokens.shadow_card())
 }
 
-/// 渲染社区项目图标（已解码图片自动处理浅色底衬托，未就绪时展示占位图标）。
+/// 渲染社区项目图标（已解码图片自动处理浅色底衬托，并绑定稳定 ID 以启用 GPUI 动图帧动画）。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_project_icon(
+    img_id: SharedString,
     icon: Option<CachedIcon>,
     fallback_icon: IconName,
     size: Pixels,
@@ -50,6 +53,7 @@ pub(super) fn render_project_icon(
             .child(
                 inner.child(
                     img(cached.image)
+                        .id(img_id)
                         .size_full()
                         .rounded(radius)
                         .object_fit(ObjectFit::Cover),
