@@ -93,7 +93,7 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
 }
 
 fn render_modal_header(
-    icon: Option<std::sync::Arc<gpui_kit::Image>>,
+    icon: Option<crate::state::downloads::community::icons::CachedIcon>,
     kind: silex_content::store::ResourceKind,
     enabled: bool,
     subtitle: String,

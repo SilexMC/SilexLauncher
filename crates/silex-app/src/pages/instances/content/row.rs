@@ -1,13 +1,11 @@
 //! 单个实例资源表格行渲染（项目列、版本与更新列、启停与移除操作列）。
 
-use std::sync::Arc;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     StatefulInteractiveElement, Styled, StyledImage as _, div, img, px,
 };
 use rust_i18n::t;
@@ -15,6 +13,7 @@ use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::{InstanceResourceView, ResourceKind};
 use silex_core::instance::LoaderKind;
 
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::resources::helpers::{
     format_authors_summary, resource_display_name, resource_file_name,
@@ -45,7 +44,7 @@ pub(super) fn kind_label(kind: ResourceKind) -> String {
 
 /// 渲染资源行左侧 40x40 图标容器（优先归档内嵌图，否则回退类别图标）。
 pub(super) fn render_resource_icon(
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     kind: ResourceKind,
     enabled: bool,
     tokens: ThemeTokens,
@@ -62,13 +61,15 @@ pub(super) fn render_resource_icon(
         .items_center()
         .justify_center();
 
-    if let Some(image) = icon {
-        icon_box.bg(gpui_kit::rgb(0xFFFFFF)).child(
-            img(image)
-                .size(px(40.0))
-                .rounded(LayoutTokens::radius_sm())
-                .object_fit(ObjectFit::Cover),
-        )
+    if let Some(cached) = icon {
+        let mut inner = div()
+            .size_full()
+            .overflow_hidden()
+            .rounded(LayoutTokens::radius_sm());
+        if cached.light_backdrop {
+            inner = inner.bg(gpui_kit::rgb(0xFFFFFF));
+        }
+        icon_box.child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
     } else {
         icon_box.child(
             Icon::new(kind_icon(kind))
@@ -88,7 +89,7 @@ pub(super) fn render_content_row(
     idx: usize,
     is_last: bool,
     view: InstanceResourceView,
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     update_candidate: Option<ResourceUpdateCandidate>,
     is_updating_this: bool,
     any_updating: bool,

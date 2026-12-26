@@ -1,7 +1,6 @@
 //! 全局 CAS 资源库一键复用抽屉（按当前分类与搜索词筛选并硬链接挂载到本实例）。
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -10,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, FontWeight, Image, InteractiveElement, IntoElement, ParentElement,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
@@ -21,6 +20,7 @@ use crate::pages::instances::InstancesPage;
 use crate::pages::instances::content::row::{kind_label, render_resource_icon};
 use crate::state::AppState;
 use crate::state::downloads::community::format_file_size;
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::resources::helpers::{
     format_authors_summary, reusable_global_blobs, suggest_blob_filename,
@@ -195,7 +195,7 @@ fn render_drawer_header(
 fn render_library_row(
     idx: usize,
     blob: IndexedBlob,
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     installed: bool,
     instance_id: String,
     tokens: ThemeTokens,

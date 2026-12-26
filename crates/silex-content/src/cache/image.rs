@@ -453,3 +453,57 @@ pub fn transcode_icon_to_webp_128(raw_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32
 
     Ok((out_bytes, out_w, out_h))
 }
+
+/// 检测图标字节是否具有明显透明背景（用于决定是否在 UI 图标容器内垫纯白底色）。
+///
+/// 仅采样四条边中间 50% 区域（避开圆角矩形或圆形图标的四角透明区），
+/// 避免给本身不透明的方形/圆角方形图标误加白底与白边。
+pub fn icon_needs_light_backdrop(bytes: &[u8]) -> bool {
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return false;
+    };
+    if !img.color().has_alpha() {
+        return false;
+    }
+
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return false;
+    }
+
+    let mut transparent = 0usize;
+    let mut total = 0usize;
+
+    let x_start = w / 4;
+    let x_end = (w * 3) / 4;
+    let y_start = h / 4;
+    let y_end = (h * 3) / 4;
+    let depth = (w.min(h) / 16).clamp(1, 3);
+
+    for x in x_start..x_end {
+        for d in 0..depth {
+            if rgba.get_pixel(x, d)[3] < 200 {
+                transparent += 1;
+            }
+            if rgba.get_pixel(x, h - 1 - d)[3] < 200 {
+                transparent += 1;
+            }
+            total += 2;
+        }
+    }
+
+    for y in y_start..y_end {
+        for d in 0..depth {
+            if rgba.get_pixel(d, y)[3] < 200 {
+                transparent += 1;
+            }
+            if rgba.get_pixel(w - 1 - d, y)[3] < 200 {
+                transparent += 1;
+            }
+            total += 2;
+        }
+    }
+
+    total > 0 && (transparent as f32 / total as f32) > 0.15
+}

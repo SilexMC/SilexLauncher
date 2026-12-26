@@ -1,7 +1,6 @@
 //! Modrinth 资源详情页（头部摘要、安装目标与前置依赖检查横幅）。
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -11,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, Context, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit,
+    App, ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img, px,
 };
 use rust_i18n::t;
@@ -20,6 +19,7 @@ use silex_content::modrinth::{DependencyPlan, InstallTarget, ProjectDetail, Proj
 use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{detail_versions, project_type_icon, target_picker};
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     DetailVersionFilter, build_install_target, collect_detail_version_filters,
     format_compact_count, group_versions_by_mc, install as modrinth_install, instance_loader_slug,
@@ -57,7 +57,7 @@ pub(super) fn render_detail_view(
             .as_ref()
             .and_then(|p| p.icon_url.as_deref())
             .and_then(|u| mr.cached_icon(u));
-        let dep_icons: HashMap<String, Arc<Image>> = mr
+        let dep_icons: HashMap<String, CachedIcon> = mr
             .dependency_projects
             .iter()
             .filter_map(|(id, dep)| {
@@ -374,7 +374,7 @@ pub(super) fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
 
 fn render_project_header(
     project: &ProjectDetail,
-    project_icon: Option<Arc<Image>>,
+    project_icon: Option<CachedIcon>,
     project_type: ProjectType,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -398,16 +398,18 @@ fn render_project_header(
             .items_center()
             .justify_center();
 
-        if let Some(image) = project_icon {
-            base.bg(gpui_kit::rgb(0xFFFFFF))
+        if let Some(cached) = project_icon {
+            let mut inner = div()
+                .size_full()
+                .overflow_hidden()
+                .rounded(LayoutTokens::radius_card());
+            if cached.light_backdrop {
+                inner = inner.bg(gpui_kit::rgb(0xFFFFFF));
+            }
+            base.bg(tokens.surface_item)
                 .border_1()
                 .border_color(tokens.border_subtle)
-                .child(
-                    img(image)
-                        .size(px(56.0))
-                        .rounded(LayoutTokens::radius_card())
-                        .object_fit(ObjectFit::Cover),
-                )
+                .child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
         } else {
             base.bg(tokens.accent_soft)
                 .border_1()

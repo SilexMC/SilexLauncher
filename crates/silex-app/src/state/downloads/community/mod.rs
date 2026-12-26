@@ -7,10 +7,9 @@ pub(crate) mod icons;
 pub(crate) mod install;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::Instant;
 
-use gpui_kit::{Context, Image};
+use gpui_kit::Context;
 use silex_content::modrinth::{
     DependencyPlan, ProjectDetail, ProjectType, ProjectVersion, SearchHit, SearchQuery, SearchSort,
 };
@@ -181,7 +180,7 @@ impl CommunityStoreState {
     }
 
     /// 从 L1 LRU 缓存读取已就绪的项目图标。
-    pub(crate) fn cached_icon(&self, url: &str) -> Option<Arc<Image>> {
+    pub(crate) fn cached_icon(&self, url: &str) -> Option<icons::CachedIcon> {
         let trimmed = url.trim();
         if trimmed.is_empty() {
             return None;

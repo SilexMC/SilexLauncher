@@ -6,13 +6,12 @@ mod toolbar;
 pub(crate) mod version_switch_modal;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{Context, FontWeight, Image, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::InstanceResourceView;
@@ -21,6 +20,7 @@ use silex_core::instance::InstanceRecord;
 use crate::components::{EmptyState, InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -31,7 +31,7 @@ struct ContentTabSnapshot {
     updates: Vec<ResourceUpdateCandidate>,
     updating_single_path: Option<String>,
     last_error: Option<String>,
-    icon_cache: HashMap<String, Arc<Image>>,
+    icon_cache: HashMap<String, CachedIcon>,
     installed_hashes: HashSet<String>,
     has_search: bool,
 }
@@ -129,7 +129,7 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
 fn render_content_list_body(
     filtered_items: Vec<InstanceResourceView>,
     updates: &[ResourceUpdateCandidate],
-    icon_cache: &HashMap<String, Arc<Image>>,
+    icon_cache: &HashMap<String, CachedIcon>,
     updating_single_path: Option<&str>,
     flags: (bool, usize, bool, bool),
     inst_id: String,

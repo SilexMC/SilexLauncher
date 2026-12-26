@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -12,7 +11,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     Pixels, SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, canvas,
     div, img, px,
 };
@@ -24,6 +23,7 @@ use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::{project_type_icon, project_type_title};
 use crate::state::AppState;
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     PaginationInfo, actions as modrinth_actions, compute_pagination, format_compact_count,
 };
@@ -49,7 +49,7 @@ pub(super) fn render_result_list(
 ) -> impl IntoElement + use<> {
     let (hits, total_hits, offset, limit, searching, last_error) = {
         let mr = cx.global::<AppState>().community.read(cx);
-        let hits_with_icons: Vec<(SearchHit, Option<Arc<Image>>)> = mr
+        let hits_with_icons: Vec<(SearchHit, Option<CachedIcon>)> = mr
             .hits
             .iter()
             .map(|hit| {
@@ -287,7 +287,7 @@ fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
 fn render_hit_row(
     idx: usize,
     hit: SearchHit,
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     project_type: ProjectType,
     hovered_state: Entity<Option<usize>>,
     layout_rc: Rc<RefCell<HitListLayout>>,
@@ -363,7 +363,7 @@ fn render_hit_row(
 }
 
 fn render_hit_icon(
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     project_type: ProjectType,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -376,16 +376,18 @@ fn render_hit_icon(
         .items_center()
         .justify_center();
 
-    if let Some(image) = icon {
-        base.bg(gpui_kit::rgb(0xFFFFFF))
+    if let Some(cached) = icon {
+        let mut inner = div()
+            .size_full()
+            .overflow_hidden()
+            .rounded(LayoutTokens::radius_sm());
+        if cached.light_backdrop {
+            inner = inner.bg(gpui_kit::rgb(0xFFFFFF));
+        }
+        base.bg(tokens.surface_item)
             .border_1()
             .border_color(tokens.border_subtle)
-            .child(
-                img(image)
-                    .size(px(44.0))
-                    .rounded(LayoutTokens::radius_sm())
-                    .object_fit(ObjectFit::Cover),
-            )
+            .child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
     } else {
         base.bg(tokens.accent_soft)
             .border_1()

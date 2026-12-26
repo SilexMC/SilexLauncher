@@ -10,7 +10,8 @@ pub mod schema;
 
 pub use image::{
     CachedImage, DEFAULT_IMAGE_CONCURRENCY, DEFAULT_IMAGE_REQUEST_TIMEOUT, DEFAULT_IMAGE_SOFT_TTL,
-    ICON_MAX_DIMENSION, ImageCache, UrlCandidateResolver, transcode_icon_to_webp_128, url_hash,
+    ICON_MAX_DIMENSION, ImageCache, UrlCandidateResolver, icon_needs_light_backdrop,
+    transcode_icon_to_webp_128, url_hash,
 };
 pub use metadata::{
     CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, ImageCacheRecord,
@@ -204,6 +205,42 @@ mod tests {
         let rect_png = make_png_bytes(256, 128);
         let (_, rw, rh) = transcode_icon_to_webp_128(&rect_png).unwrap();
         assert_eq!((rw, rh), (128, 64));
+    }
+
+    #[test]
+    fn icon_needs_light_backdrop_distinguishes_opaque_rounded_and_cutout_icons() {
+        // 1. 完全不透明图片 -> false
+        let opaque = make_png_bytes(64, 64);
+        assert!(!icon_needs_light_backdrop(&opaque));
+
+        // 2. 仅四角透明的圆角方形图标 -> false
+        let mut rounded = RgbaImage::from_pixel(64, 64, Rgba([40, 120, 220, 255]));
+        for y in 0..10 {
+            for x in 0..10 {
+                rounded.put_pixel(x, y, Rgba([0, 0, 0, 0]));
+                rounded.put_pixel(63 - x, y, Rgba([0, 0, 0, 0]));
+                rounded.put_pixel(x, 63 - y, Rgba([0, 0, 0, 0]));
+                rounded.put_pixel(63 - x, 63 - y, Rgba([0, 0, 0, 0]));
+            }
+        }
+        let mut rounded_bytes = Vec::new();
+        ::image::DynamicImage::ImageRgba8(rounded)
+            .write_to(&mut Cursor::new(&mut rounded_bytes), ImageFormat::Png)
+            .unwrap();
+        assert!(!icon_needs_light_backdrop(&rounded_bytes));
+
+        // 3. 透明背景镂空图标（如中心卷轴/圆环） -> true
+        let mut cutout = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 0, 0]));
+        for y in 16..48 {
+            for x in 16..48 {
+                cutout.put_pixel(x, y, Rgba([220, 200, 150, 255]));
+            }
+        }
+        let mut cutout_bytes = Vec::new();
+        ::image::DynamicImage::ImageRgba8(cutout)
+            .write_to(&mut Cursor::new(&mut cutout_bytes), ImageFormat::Png)
+            .unwrap();
+        assert!(icon_needs_light_backdrop(&cutout_bytes));
     }
 
     #[tokio::test]

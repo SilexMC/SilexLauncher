@@ -6,12 +6,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AsyncApp, Entity, Image, ImageFormat};
-use silex_content::cache::{CacheLookup, ImageCache};
+use silex_content::cache::{CacheLookup, ImageCache, icon_needs_light_backdrop};
 use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::CommunityStoreState;
+
+/// 已解码的社区/资源图标句柄及是否需要纯白底色衬托。
+#[derive(Clone)]
+pub(crate) struct CachedIcon {
+    pub(crate) image: Arc<Image>,
+    pub(crate) light_backdrop: bool,
+}
+
+impl CachedIcon {
+    pub(crate) fn new(image: Arc<Image>, light_backdrop: bool) -> Self {
+        Self {
+            image,
+            light_backdrop,
+        }
+    }
+}
 
 /// L1 内存图标 LRU 缓存默认容量上限（条目数）。
 pub(crate) const ICON_LRU_CAPACITY: usize = 384;
@@ -20,7 +36,7 @@ pub(crate) const ICON_LRU_CAPACITY: usize = 384;
 pub(crate) const ICON_FAILURE_BACKOFF: Duration = Duration::from_secs(30);
 
 struct LruEntry {
-    image: Arc<Image>,
+    icon: CachedIcon,
     last_used: AtomicU64,
 }
 
@@ -46,10 +62,10 @@ impl IconLruCache {
     }
 
     /// 读取已缓存的图标句柄并刷新其最近使用序号。
-    pub(crate) fn get(&self, url: &str) -> Option<Arc<Image>> {
+    pub(crate) fn get(&self, url: &str) -> Option<CachedIcon> {
         let entry = self.entries.get(url)?;
         entry.last_used.store(self.next_tick(), Ordering::Relaxed);
-        Some(Arc::clone(&entry.image))
+        Some(entry.icon.clone())
     }
 
     /// 检查指定 URL 是否已在 L1 缓存中。
@@ -58,10 +74,10 @@ impl IconLruCache {
     }
 
     /// 写入或刷新图标缓存条目；达到容量上限时淘汰最久未使用的条目。
-    pub(crate) fn insert(&mut self, url: String, image: Arc<Image>) {
+    pub(crate) fn insert(&mut self, url: String, icon: CachedIcon) {
         let tick = self.next_tick();
         if let Some(existing) = self.entries.get_mut(&url) {
-            existing.image = image;
+            existing.icon = icon;
             existing.last_used.store(tick, Ordering::Relaxed);
             return;
         }
@@ -79,7 +95,7 @@ impl IconLruCache {
         self.entries.insert(
             url,
             LruEntry {
-                image,
+                icon,
                 last_used: AtomicU64::new(tick),
             },
         );
@@ -102,13 +118,13 @@ fn is_http_icon_url(url: &str) -> bool {
 }
 
 enum DiskIconLookup {
-    Fresh(Vec<u8>),
-    Stale(Vec<u8>),
+    Fresh(Vec<u8>, bool),
+    Stale(Vec<u8>, bool),
     Miss,
 }
 
 enum FetchOutcome {
-    Loaded(Vec<u8>),
+    Loaded(Vec<u8>, bool),
     Cancelled,
     Failed(String),
 }
@@ -116,11 +132,17 @@ enum FetchOutcome {
 fn read_disk_cached_icon(image_cache: &ImageCache, url: &str) -> DiskIconLookup {
     match image_cache.get_cached_image(url) {
         Ok(CacheLookup::Fresh(cached)) => match std::fs::read(&cached.path) {
-            Ok(bytes) if !bytes.is_empty() => DiskIconLookup::Fresh(bytes),
+            Ok(bytes) if !bytes.is_empty() => {
+                let light = icon_needs_light_backdrop(&bytes);
+                DiskIconLookup::Fresh(bytes, light)
+            }
             _ => DiskIconLookup::Miss,
         },
         Ok(CacheLookup::Stale(cached)) => match std::fs::read(&cached.path) {
-            Ok(bytes) if !bytes.is_empty() => DiskIconLookup::Stale(bytes),
+            Ok(bytes) if !bytes.is_empty() => {
+                let light = icon_needs_light_backdrop(&bytes);
+                DiskIconLookup::Stale(bytes, light)
+            }
             _ => DiskIconLookup::Miss,
         },
         Ok(CacheLookup::Miss) | Err(_) => DiskIconLookup::Miss,
@@ -205,26 +227,32 @@ fn load_single_icon(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let disk_outcome = disk_task.await;
         cx.update(|cx| match disk_outcome {
-            Ok(Ok(DiskIconLookup::Fresh(bytes))) => {
-                let image = Arc::new(Image::from_bytes(ImageFormat::Webp, bytes));
+            Ok(Ok(DiskIconLookup::Fresh(bytes, light_backdrop))) => {
+                let icon = CachedIcon::new(
+                    Arc::new(Image::from_bytes(ImageFormat::Webp, bytes)),
+                    light_backdrop,
+                );
                 community.update(cx, |s, cx| {
                     if s.icon_cache_epoch != epoch {
                         return;
                     }
                     s.icon_in_flight.remove(&url);
                     s.icon_failed_until.remove(&url);
-                    s.icon_lru.insert(url, image);
+                    s.icon_lru.insert(url, icon);
                     cx.notify();
                 });
             }
-            Ok(Ok(DiskIconLookup::Stale(old_bytes))) => {
-                let old_image = Arc::new(Image::from_bytes(ImageFormat::Webp, old_bytes));
+            Ok(Ok(DiskIconLookup::Stale(old_bytes, light_backdrop))) => {
+                let old_icon = CachedIcon::new(
+                    Arc::new(Image::from_bytes(ImageFormat::Webp, old_bytes)),
+                    light_backdrop,
+                );
                 let still_valid = community.update(cx, |s, cx| {
                     if s.icon_cache_epoch != epoch {
                         return false;
                     }
                     s.icon_failed_until.remove(&url);
-                    s.icon_lru.insert(url.clone(), old_image);
+                    s.icon_lru.insert(url.clone(), old_icon);
                     cx.notify();
                     true
                 });
@@ -276,8 +304,17 @@ fn spawn_network_icon_fetch(
         match image_cache.fetch_and_cache(&url_for_fetch, cancel).await {
             Ok(cached) => {
                 let path = cached.path;
-                match tokio::task::spawn_blocking(move || std::fs::read(&path)).await {
-                    Ok(Ok(bytes)) if !bytes.is_empty() => FetchOutcome::Loaded(bytes),
+                match tokio::task::spawn_blocking(move || {
+                    std::fs::read(&path).map(|bytes| {
+                        let light = !bytes.is_empty() && icon_needs_light_backdrop(&bytes);
+                        (bytes, light)
+                    })
+                })
+                .await
+                {
+                    Ok(Ok((bytes, light))) if !bytes.is_empty() => {
+                        FetchOutcome::Loaded(bytes, light)
+                    }
                     Ok(Ok(_)) => FetchOutcome::Failed("cached webp file is empty".to_owned()),
                     Ok(Err(err)) => FetchOutcome::Failed(err.to_string()),
                     Err(err) => FetchOutcome::Failed(err.to_string()),
@@ -300,10 +337,13 @@ fn spawn_network_icon_fetch(
                 }
                 s.icon_in_flight.remove(&url);
                 match outcome {
-                    Ok(FetchOutcome::Loaded(bytes)) => {
-                        let image = Arc::new(Image::from_bytes(ImageFormat::Webp, bytes));
+                    Ok(FetchOutcome::Loaded(bytes, light_backdrop)) => {
+                        let icon = CachedIcon::new(
+                            Arc::new(Image::from_bytes(ImageFormat::Webp, bytes)),
+                            light_backdrop,
+                        );
                         s.icon_failed_until.remove(&url);
-                        s.icon_lru.insert(url, image);
+                        s.icon_lru.insert(url, icon);
                         cx.notify();
                     }
                     Ok(FetchOutcome::Cancelled) => {}
@@ -346,8 +386,11 @@ fn spawn_network_icon_fetch(
 mod tests {
     use super::*;
 
-    fn dummy_image(seed: u8) -> Arc<Image> {
-        Arc::new(Image::from_bytes(ImageFormat::Webp, vec![seed; 8]))
+    fn dummy_image(seed: u8) -> CachedIcon {
+        CachedIcon::new(
+            Arc::new(Image::from_bytes(ImageFormat::Webp, vec![seed; 8])),
+            false,
+        )
     }
 
     #[test]

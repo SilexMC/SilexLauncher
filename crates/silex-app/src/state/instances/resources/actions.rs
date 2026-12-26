@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp, Image};
 use rust_i18n::t;
+use silex_content::cache::icon_needs_light_backdrop;
 use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceKind, ResourceManager};
 
 use crate::runtime::TokioRuntime;
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::helpers::{detect_image_format, infer_import_kind};
 use crate::state::{AppState, ToastKind};
@@ -19,7 +21,7 @@ const MAX_ICONS_PER_LOAD: usize = 128;
 fn load_icons_for_blobs(
     mgr: &ResourceManager,
     blobs: &[&IndexedBlob],
-) -> HashMap<String, Arc<Image>> {
+) -> HashMap<String, CachedIcon> {
     let mut cache = HashMap::new();
     let mut seen = HashSet::new();
     for blob in blobs {
@@ -39,7 +41,11 @@ fn load_icons_for_blobs(
         let Some(fmt) = detect_image_format(icon_entry, &bytes) else {
             continue;
         };
-        cache.insert(sha.to_owned(), Arc::new(Image::from_bytes(fmt, bytes)));
+        let light_backdrop = icon_needs_light_backdrop(&bytes);
+        cache.insert(
+            sha.to_owned(),
+            CachedIcon::new(Arc::new(Image::from_bytes(fmt, bytes)), light_backdrop),
+        );
     }
     cache
 }

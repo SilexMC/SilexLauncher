@@ -1,7 +1,6 @@
 //! Modrinth 详情页按加载器 + Minecraft 版本分组的可折叠版本列表（对齐 PCL CE 前置资源卡片 + 极简版本行）。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -10,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, Image, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img, px,
 };
 use rust_i18n::t;
@@ -21,6 +20,7 @@ use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::{card_shell, resolve_install_target};
 use crate::state::AppState;
+use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     VersionMcGroup, actions as modrinth_actions, format_compact_count, format_file_size,
     install as modrinth_install, required_dependency_count,
@@ -38,7 +38,7 @@ pub(super) fn render_version_groups(
     groups: Vec<VersionMcGroup>,
     expanded: &HashSet<String>,
     dep_projects: &HashMap<String, ProjectDetail>,
-    dep_icons: &HashMap<String, Arc<Image>>,
+    dep_icons: &HashMap<String, CachedIcon>,
     dep_overrides: &HashMap<String, bool>,
     project_type: ProjectType,
     project_title: String,
@@ -245,7 +245,7 @@ fn render_dependency_section(
     title: String,
     dep_ids: &[String],
     dep_projects: &HashMap<String, ProjectDetail>,
-    dep_icons: &HashMap<String, Arc<Image>>,
+    dep_icons: &HashMap<String, CachedIcon>,
     is_open: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -316,7 +316,7 @@ fn render_dependency_card(
     card_id: usize,
     dep_id: String,
     detail: Option<ProjectDetail>,
-    icon: Option<Arc<Image>>,
+    icon: Option<CachedIcon>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let (title, description, downloads) = match detail {
@@ -325,20 +325,21 @@ fn render_dependency_card(
     };
 
     let icon_el = match icon {
-        Some(image) => div()
-            .size(px(40.0))
-            .rounded(px(8.0))
-            .bg(gpui_kit::rgb(0xFFFFFF))
-            .border_1()
-            .border_color(tokens.border_subtle)
-            .overflow_hidden()
-            .child(
-                img(image)
-                    .size(px(40.0))
-                    .rounded(px(8.0))
-                    .object_fit(ObjectFit::Cover),
-            )
-            .into_any_element(),
+        Some(cached) => {
+            let mut inner = div().size_full().overflow_hidden().rounded(px(8.0));
+            if cached.light_backdrop {
+                inner = inner.bg(gpui_kit::rgb(0xFFFFFF));
+            }
+            div()
+                .size(px(40.0))
+                .rounded(px(8.0))
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .overflow_hidden()
+                .child(inner.child(img(cached.image).size_full().object_fit(ObjectFit::Cover)))
+                .into_any_element()
+        }
         None => div()
             .size(px(40.0))
             .rounded(px(8.0))

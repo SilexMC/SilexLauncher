@@ -6,9 +6,8 @@ pub(crate) mod maintenance;
 pub(crate) mod version_switch;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use gpui_kit::{Context, Image};
+use gpui_kit::Context;
 use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate};
 use silex_content::store::{
     GcReport, IndexedBlob, InstanceResourceView, LibraryStorageStats, ResourceKind,
@@ -75,7 +74,7 @@ pub(crate) struct ResourcesStoreState {
     /// 全局资源库搜索结果（供一键复用抽屉展示）。
     pub(crate) global_blobs: Vec<IndexedBlob>,
     /// 归档内嵌图标内存缓存（键为 `sha256`）。
-    pub(crate) icon_cache: HashMap<String, Arc<Image>>,
+    pub(crate) icon_cache: HashMap<String, crate::state::downloads::community::icons::CachedIcon>,
     /// 当前实例检测到可更新的 Modrinth 资源候选。
     pub(crate) updates: Vec<ResourceUpdateCandidate>,
     /// 内容分类筛选。
