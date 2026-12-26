@@ -16,6 +16,15 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// 默认单次读取空闲超时时长。
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// 共享客户端连接池空闲超时时长。
+const DEFAULT_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// 共享客户端单主机最大空闲连接数。
+const DEFAULT_POOL_MAX_IDLE_PER_HOST: usize = 16;
+
+/// 共享客户端 TCP keepalive 探测间隔。
+const DEFAULT_TCP_KEEPALIVE: Duration = Duration::from_secs(60);
+
 /// 返回启动器默认的 `User-Agent` 字符串（格式为 `SilexLauncher/<version>`）。
 pub fn default_user_agent() -> String {
     format!("SilexLauncher/{}", env!("CARGO_PKG_VERSION"))
@@ -189,7 +198,10 @@ pub fn build_http_client(options: &HttpClientOptions) -> Result<reqwest::Client>
     let mut builder = reqwest::Client::builder()
         .user_agent(user_agent)
         .connect_timeout(options.connect_timeout)
-        .read_timeout(options.read_timeout);
+        .read_timeout(options.read_timeout)
+        .pool_idle_timeout(DEFAULT_POOL_IDLE_TIMEOUT)
+        .pool_max_idle_per_host(DEFAULT_POOL_MAX_IDLE_PER_HOST)
+        .tcp_keepalive(DEFAULT_TCP_KEEPALIVE);
 
     if let Some(timeout) = options.request_timeout {
         builder = builder.timeout(timeout);

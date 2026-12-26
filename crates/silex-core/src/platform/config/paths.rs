@@ -203,6 +203,16 @@ impl LauncherPaths {
         self.data_dir.join("tools").join("authlib-injector")
     }
 
+    /// 返回远端响应缓存 SQLite 数据库路径（`<cache_dir>/remote_cache.db`）。
+    pub fn remote_cache_db(&self) -> PathBuf {
+        self.cache_dir.join("remote_cache.db")
+    }
+
+    /// 返回远端图片本地磁盘缓存目录（`<cache_dir>/images`）。
+    pub fn image_cache_dir(&self) -> PathBuf {
+        self.cache_dir.join("images")
+    }
+
     /// 基于指定基准目录构建独立沙盒路径（主要用于自动化测试）。
     pub fn from_root(root: impl AsRef<Path>) -> Self {
         let root = root.as_ref();
@@ -212,5 +222,20 @@ impl LauncherPaths {
             cache_dir: root.join("cache"),
             logs_dir: root.join("logs"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_paths_resolve_under_cache_dir() {
+        let paths = LauncherPaths::from_root("/tmp/silex-test");
+        assert_eq!(
+            paths.remote_cache_db(),
+            paths.cache_dir.join("remote_cache.db")
+        );
+        assert_eq!(paths.image_cache_dir(), paths.cache_dir.join("images"));
     }
 }

@@ -20,5 +20,6 @@ pub use fetch::{
 };
 pub use hash::{ExpectedHash, HashAlgorithm, StreamingHasher, hash_bytes, hash_file, verify_file};
 pub use mirror::{
-    DEFAULT_BMCLAPI_BASE, DefaultMirrorProvider, MirrorPolicy, MirrorProvider, ResourceKind,
+    DEFAULT_BMCLAPI_BASE, DEFAULT_MCIM_BASE, DefaultMirrorProvider, MirrorPolicy, MirrorProvider,
+    ResourceKind,
 };

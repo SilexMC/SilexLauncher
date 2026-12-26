@@ -9,6 +9,9 @@ use crate::platform::config::validate_safe_id;
 /// 默认 BMCLAPI 镜像基址。
 pub const DEFAULT_BMCLAPI_BASE: &str = "https://bmclapi2.bangbang93.com";
 
+/// 默认 MCIM（Modrinth 社区资源）镜像基址。
+pub const DEFAULT_MCIM_BASE: &str = "https://mod.mcimirror.top";
+
 /// 下载资源类别，用于决定精确的域级镜像重写策略。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -24,6 +27,10 @@ pub enum ResourceKind {
     LoaderMetadata,
     /// 外置登录组件（`authlib-injector.yushi.moe`）。
     AuthlibInjector,
+    /// 社区资源平台 API（如 Modrinth `api.modrinth.com`）。
+    CommunityApi,
+    /// 社区资源平台 CDN 文件与图片（如 Modrinth `cdn.modrinth.com`）。
+    CommunityCdn,
 }
 
 /// 镜像源候选地址解析接口。
@@ -59,13 +66,27 @@ impl MirrorProvider for DefaultMirrorProvider {
         match &self.policy {
             MirrorPolicy::OfficialOnly => Ok(vec![official_url.to_owned()]),
             MirrorPolicy::BmclapiOnly => {
-                let mirrored = rewrite_for_bmclapi_compatible(kind, &parsed, DEFAULT_BMCLAPI_BASE)?;
+                let mirrored = if matches!(
+                    kind,
+                    ResourceKind::CommunityApi | ResourceKind::CommunityCdn
+                ) {
+                    rewrite_for_mcim(kind, &parsed, DEFAULT_MCIM_BASE)?
+                } else {
+                    rewrite_for_bmclapi_compatible(kind, &parsed, DEFAULT_BMCLAPI_BASE)?
+                };
                 Ok(vec![mirrored.unwrap_or_else(|| official_url.to_owned())])
             }
             MirrorPolicy::Auto => {
                 let mut candidates = Vec::with_capacity(2);
-                if let Some(mirrored) =
+                let mirrored = if matches!(
+                    kind,
+                    ResourceKind::CommunityApi | ResourceKind::CommunityCdn
+                ) {
+                    rewrite_for_mcim(kind, &parsed, DEFAULT_MCIM_BASE)?
+                } else {
                     rewrite_for_bmclapi_compatible(kind, &parsed, DEFAULT_BMCLAPI_BASE)?
+                };
+                if let Some(mirrored) = mirrored
                     && mirrored != official_url
                 {
                     candidates.push(mirrored);
@@ -176,6 +197,7 @@ fn rewrite_for_bmclapi_compatible(
                 None
             }
         }
+        ResourceKind::CommunityApi | ResourceKind::CommunityCdn => None,
     };
 
     if let Some(ref candidate) = rewritten {
@@ -269,4 +291,158 @@ fn build_forge_metadata_url(mirror_base: &str, mc: &str) -> Result<String> {
         segments.extend(["forge", "minecraft", mc]);
     }
     Ok(url.into())
+}
+
+/// 按 MCIM 镜像规范将 Modrinth API / CDN 官方 URL 重写为镜像 URL。
+fn rewrite_for_mcim(
+    kind: ResourceKind,
+    official: &Url,
+    mcim_base: &str,
+) -> Result<Option<String>> {
+    let host = official.host_str().unwrap_or_default();
+    let path_and_query = match official.query() {
+        Some(q) => format!("{}?{q}", official.path()),
+        None => official.path().to_owned(),
+    };
+
+    let rewritten = match kind {
+        ResourceKind::CommunityApi => {
+            if host == "api.modrinth.com" {
+                Some(format!("{mcim_base}/modrinth{path_and_query}"))
+            } else {
+                None
+            }
+        }
+        ResourceKind::CommunityCdn => {
+            if host == "cdn.modrinth.com" {
+                Some(format!("{mcim_base}{path_and_query}"))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    if let Some(ref candidate) = rewritten {
+        let _ = Url::parse(candidate).map_err(|err| CoreError::InvalidConfig {
+            detail: format!("invalid rewritten mcim url '{candidate}': {err}"),
+        })?;
+    }
+
+    Ok(rewritten)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn community_api_auto_rewrites_to_mcim_with_official_fallback() -> Result<()> {
+        let provider = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+        let official = "https://api.modrinth.com/v2/search?query=sodium&limit=20";
+        let candidates = provider.resolve_candidates(ResourceKind::CommunityApi, official)?;
+        assert_eq!(
+            candidates,
+            vec![
+                format!("{DEFAULT_MCIM_BASE}/modrinth/v2/search?query=sodium&limit=20"),
+                official.to_owned(),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn community_cdn_auto_rewrites_to_mcim_with_official_fallback() -> Result<()> {
+        let provider = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+        let official = "https://cdn.modrinth.com/data/AANobbMI/icon.png";
+        let candidates = provider.resolve_candidates(ResourceKind::CommunityCdn, official)?;
+        assert_eq!(
+            candidates,
+            vec![
+                format!("{DEFAULT_MCIM_BASE}/data/AANobbMI/icon.png"),
+                official.to_owned(),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn community_official_only_keeps_official_url() -> Result<()> {
+        let provider = DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly);
+        let api_url = "https://api.modrinth.com/v2/project/sodium";
+        let cdn_url = "https://cdn.modrinth.com/data/AANobbMI/versions/1/sodium.jar";
+
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityApi, api_url)?,
+            vec![api_url.to_owned()]
+        );
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityCdn, cdn_url)?,
+            vec![cdn_url.to_owned()]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn community_bmclapi_only_prefers_mcim_without_official_fallback() -> Result<()> {
+        let provider = DefaultMirrorProvider::new(MirrorPolicy::BmclapiOnly);
+        let api_url = "https://api.modrinth.com/v2/project/sodium";
+        let cdn_url = "https://cdn.modrinth.com/data/AANobbMI/icon.png";
+
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityApi, api_url)?,
+            vec![format!("{DEFAULT_MCIM_BASE}/modrinth/v2/project/sodium")]
+        );
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityCdn, cdn_url)?,
+            vec![format!("{DEFAULT_MCIM_BASE}/data/AANobbMI/icon.png")]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn community_custom_policy_falls_back_to_official() -> Result<()> {
+        let provider = DefaultMirrorProvider::new(MirrorPolicy::Custom {
+            base_url: "https://mirror.example.com".to_owned(),
+            fallback_official: false,
+        });
+        let api_url = "https://api.modrinth.com/v2/search?q=iris";
+        let cdn_url = "https://cdn.modrinth.com/data/abc/icon.png";
+
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityApi, api_url)?,
+            vec![api_url.to_owned()]
+        );
+        assert_eq!(
+            provider.resolve_candidates(ResourceKind::CommunityCdn, cdn_url)?,
+            vec![cdn_url.to_owned()]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn community_non_modrinth_hosts_are_not_rewritten() -> Result<()> {
+        let auto = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+        let bmcl = DefaultMirrorProvider::new(MirrorPolicy::BmclapiOnly);
+        let other_api = "https://api.curseforge.com/v1/mods/search";
+        let other_cdn = "https://edge.forgecdn.net/files/1234/mod.jar";
+
+        assert_eq!(
+            auto.resolve_candidates(ResourceKind::CommunityApi, other_api)?,
+            vec![other_api.to_owned()]
+        );
+        assert_eq!(
+            bmcl.resolve_candidates(ResourceKind::CommunityApi, other_api)?,
+            vec![other_api.to_owned()]
+        );
+        assert_eq!(
+            auto.resolve_candidates(ResourceKind::CommunityCdn, other_cdn)?,
+            vec![other_cdn.to_owned()]
+        );
+        assert_eq!(
+            bmcl.resolve_candidates(ResourceKind::CommunityCdn, other_cdn)?,
+            vec![other_cdn.to_owned()]
+        );
+        Ok(())
+    }
 }
