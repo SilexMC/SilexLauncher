@@ -106,12 +106,18 @@ pub(super) fn build_placeholders<'a>(
         AccountKind::Yggdrasil { .. } => "mojang",
         AccountKind::Offline => "legacy",
     };
-    let version_type = match ver.version_type {
+    let default_version_type = match ver.version_type {
         Some(VersionType::Release) | Some(VersionType::Unknown) | None => "release",
         Some(VersionType::Snapshot) => "snapshot",
         Some(VersionType::OldBeta) => "old_beta",
         Some(VersionType::OldAlpha) => "old_alpha",
     };
+    let version_type = options
+        .custom_version_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_version_type);
     let mut vars = BTreeMap::from([
         ("natives_directory", p(&options.natives_dir)),
         ("launcher_name", options.launcher_name.clone()),

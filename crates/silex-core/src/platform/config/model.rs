@@ -44,6 +44,102 @@ pub enum IsolationPolicy {
     Isolated,
 }
 
+/// 默认自定义启动信息（显示在游戏主界面左下角与 F3 调试左上角）。
+const DEFAULT_CUSTOM_INFO: &str = "SilexLauncher";
+/// 默认全局 JVM 参数头部。
+const DEFAULT_GLOBAL_JVM_ARGS: &str = "-XX:+UseG1GC -XX:-UseAdaptiveSizePolicy -XX:-OmitStackTraceInFastThrow -Dlog4j2.formatMsgNoLookups=true";
+
+/// 游戏启动后的启动器窗口可见性策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LauncherVisibility {
+    /// 游戏启动后保持不变。
+    #[default]
+    KeepOpen,
+    /// 游戏启动后收纳到托盘/最小化。
+    MinimizeToTray,
+    /// 游戏启动后关闭启动器。
+    CloseOnLaunch,
+}
+
+/// 全局默认游戏窗口尺寸策略。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum WindowSizePreset {
+    /// 使用 Minecraft 默认窗口尺寸（854×480）。
+    #[default]
+    Default,
+    /// 以全屏模式启动（传入 `--fullscreen`）。
+    Fullscreen,
+    /// 自定义固定窗口宽高。
+    Custom {
+        /// 窗口宽度（px）。
+        width: u32,
+        /// 窗口高度（px）。
+        height: u32,
+    },
+}
+
+/// 启动器全局启动与高级启动选项配置（持久化至 `config.toml`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GlobalLaunchConfig {
+    /// 是否自动分配游戏内存。
+    #[serde(default = "default_true")]
+    pub memory_auto: bool,
+    /// 手动模式最大内存（MiB）。
+    #[serde(default = "default_max_memory_mb")]
+    pub memory_max_mb: u32,
+    /// 手动模式初始内存（MiB）。
+    #[serde(default = "default_min_memory_mb")]
+    pub memory_min_mb: u32,
+    /// 游戏窗口大小策略。
+    #[serde(default)]
+    pub window_size: WindowSizePreset,
+    /// 游戏启动后的启动器可见性策略。
+    #[serde(default)]
+    pub launcher_visibility: LauncherVisibility,
+    /// 自定义信息（注入 `--versionType`，显示在游戏主界面左下角与 F3 左上角）。
+    #[serde(default = "default_custom_info")]
+    pub custom_info: String,
+    /// 高级选项：全局 JVM 参数头部。
+    #[serde(default = "default_global_jvm_args")]
+    pub jvm_args: String,
+    /// 高级选项：全局游戏参数尾部。
+    #[serde(default)]
+    pub game_args: String,
+    /// 高级选项：启动前执行命令。
+    #[serde(default)]
+    pub pre_launch_command: String,
+    /// 高级选项：要求 Java 使用高性能显卡。
+    #[serde(default = "default_true")]
+    pub high_perf_gpu: bool,
+    /// 高级选项：使用 `java.exe` 而不是 `javaw.exe`。
+    #[serde(default)]
+    pub prefer_java_exe: bool,
+    /// 高级选项：锁定内存分配（`-Xms = -Xmx`）。
+    #[serde(default)]
+    pub lock_memory: bool,
+}
+
+impl Default for GlobalLaunchConfig {
+    fn default() -> Self {
+        Self {
+            memory_auto: true,
+            memory_max_mb: default_max_memory_mb(),
+            memory_min_mb: default_min_memory_mb(),
+            window_size: WindowSizePreset::Default,
+            launcher_visibility: LauncherVisibility::KeepOpen,
+            custom_info: default_custom_info(),
+            jvm_args: default_global_jvm_args(),
+            game_args: String::new(),
+            pre_launch_command: String::new(),
+            high_perf_gpu: true,
+            prefer_java_exe: false,
+            lock_memory: false,
+        }
+    }
+}
+
 /// 网络代理模式。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
@@ -82,6 +178,9 @@ pub struct AppConfig {
     /// 社区资源列表单页展示条数（`1..=100`，默认 `20`）。
     #[serde(default = "default_community_page_size")]
     pub community_page_size: u32,
+    /// 全局启动选项与高级启动选项。
+    #[serde(default)]
+    pub launch: GlobalLaunchConfig,
 }
 
 impl AppConfig {
@@ -93,6 +192,7 @@ impl AppConfig {
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
             community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,
+            launch: GlobalLaunchConfig::default(),
         }
     }
 
@@ -124,4 +224,24 @@ fn default_max_concurrent_downloads() -> usize {
 /// 返回社区资源单页默认条数（供 Serde `default` 使用）。
 fn default_community_page_size() -> u32 {
     DEFAULT_COMMUNITY_PAGE_SIZE
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_memory_mb() -> u32 {
+    4096
+}
+
+fn default_min_memory_mb() -> u32 {
+    512
+}
+
+fn default_custom_info() -> String {
+    DEFAULT_CUSTOM_INFO.to_owned()
+}
+
+fn default_global_jvm_args() -> String {
+    DEFAULT_GLOBAL_JVM_ARGS.to_owned()
 }

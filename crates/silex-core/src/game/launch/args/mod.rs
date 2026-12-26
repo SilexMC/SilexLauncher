@@ -61,6 +61,14 @@ pub struct LaunchOptions {
     pub launcher_version: String,
     /// 可选单人存档快捷启动目录名（仅 Minecraft 1.20+ 支持，注入 `--quickPlaySingleplayer`）。
     pub quick_play_singleplayer: Option<String>,
+    /// 可选自定义版本类型信息（覆写 `${version_type}` / `--versionType`，显示在主界面左下角与 F3 左上角）。
+    pub custom_version_type: Option<String>,
+    /// 是否以全屏模式启动（传入 `--fullscreen`）。
+    pub fullscreen: bool,
+    /// 追加到游戏参数尾部的额外参数列表。
+    pub extra_game_args: Vec<String>,
+    /// 是否锁定内存分配（`-Xms = -Xmx`）。
+    pub lock_memory: bool,
 }
 
 impl LaunchOptions {
@@ -93,6 +101,10 @@ impl LaunchOptions {
             launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
             launcher_version: launcher_version.into(),
             quick_play_singleplayer: None,
+            custom_version_type: None,
+            fullscreen: false,
+            extra_game_args: Vec::new(),
+            lock_memory: false,
         })
     }
 
@@ -216,7 +228,12 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         .as_ref()
         .map(AuthlibInjectorSpec::to_jvm_args)
         .unwrap_or_default();
-    raw_jvm.push(format!("-Xms{}m", inst.min_memory_mb));
+    let min_mb = if options.lock_memory {
+        inst.max_memory_mb
+    } else {
+        inst.min_memory_mb
+    };
+    raw_jvm.push(format!("-Xms{}m", min_mb));
     raw_jvm.push(format!("-Xmx{}m", inst.max_memory_mb));
     raw_jvm.extend(inst.custom_jvm_args.iter().cloned());
 
@@ -252,6 +269,12 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
             "--height".to_owned(),
             inst.window_height.to_string(),
         ]);
+    }
+    if options.fullscreen && !game_args.iter().any(|a| a == "--fullscreen") {
+        game_args.push("--fullscreen".to_owned());
+    }
+    if !options.extra_game_args.is_empty() {
+        game_args.extend(options.extra_game_args.iter().cloned());
     }
     if let Some(world_folder) = options.quick_play_singleplayer.as_deref()
         && !game_args.iter().any(|a| a == "--quickPlaySingleplayer")
