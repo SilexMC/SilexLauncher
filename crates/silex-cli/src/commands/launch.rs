@@ -94,6 +94,10 @@ pub(crate) async fn run(args: LaunchArgs) -> Result<()> {
         launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
         launcher_version: env!("CARGO_PKG_VERSION").to_owned(),
         quick_play_singleplayer: args.quick_play_world.clone(),
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
     };
     let command = build_launch_command(&options)?;
 
