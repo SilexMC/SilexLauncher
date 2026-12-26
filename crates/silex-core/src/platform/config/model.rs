@@ -9,6 +9,8 @@ use crate::platform::config::paths::StorageLayout;
 
 /// 默认最大并发下载数。
 const DEFAULT_MAX_CONCURRENT_DOWNLOADS: usize = 32;
+/// 社区资源每页默认展示条数。
+const DEFAULT_COMMUNITY_PAGE_SIZE: u32 = 20;
 
 /// 下载镜像源策略。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -77,6 +79,9 @@ pub struct AppConfig {
     /// 全局网络代理配置（同时注入下载器与 `mc-authkit`）。
     #[serde(default)]
     pub proxy: ProxyConfig,
+    /// 社区资源列表单页展示条数（`1..=100`，默认 `20`）。
+    #[serde(default = "default_community_page_size")]
+    pub community_page_size: u32,
 }
 
 impl AppConfig {
@@ -87,6 +92,7 @@ impl AppConfig {
             mirror: MirrorPolicy::Auto,
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
+            community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,
         }
     }
 
@@ -113,4 +119,9 @@ impl AppConfig {
 /// 返回默认最大并发下载数（供 Serde `default` 使用）。
 fn default_max_concurrent_downloads() -> usize {
     DEFAULT_MAX_CONCURRENT_DOWNLOADS
+}
+
+/// 返回社区资源单页默认条数（供 Serde `default` 使用）。
+fn default_community_page_size() -> u32 {
+    DEFAULT_COMMUNITY_PAGE_SIZE
 }
