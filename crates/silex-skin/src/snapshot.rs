@@ -59,6 +59,7 @@ impl SnapshotConfig {
             yaw_rad: self.yaw_rad,
             pitch_rad: self.pitch_rad,
             camera_distance: 4.35,
+            camera_target_y: -0.02,
             ground_shadow: self.ground_shadow,
             spotlight: None,
         }

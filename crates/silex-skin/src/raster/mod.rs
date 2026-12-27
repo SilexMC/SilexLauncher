@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 pub use self::backdrop::SpotlightConfig;
 use self::backdrop::{draw_ground_shadow, draw_stage_spotlight};
 pub use self::framebuffer::FrameBuffer;
-use self::framebuffer::resolve_to_bgra;
+use self::framebuffer::{resolve_backdrop_only_to_bgra, resolve_to_bgra};
 use self::triangle::{LightRig, rasterize_triangle};
 use crate::error::SkinError;
 use crate::model::{BoneId, PlayerModel, Pose, Triangle};
@@ -30,6 +30,8 @@ pub struct RenderConfig {
     pub pitch_rad: f32,
     /// 相机距角色中心的基准距离（默认 `4.35`，数值越小角色在画面中占比越大）。
     pub camera_distance: f32,
+    /// 相机注视目标的 Y 轴偏移（默认 `-0.02`，开启底部聚光灯舞台时可设为 `-0.08` 留出脚底光斑空间）。
+    pub camera_target_y: f32,
     /// 是否绘制脚底柔和接触阴影。
     pub ground_shadow: bool,
     /// 可选舞台聚光灯效果（为 `Some` 时在角色背后与脚底绘制柔和光晕与光斑）。
@@ -47,6 +49,7 @@ impl RenderConfig {
             yaw_rad: -0.35,
             pitch_rad: 0.16,
             camera_distance: 4.35,
+            camera_target_y: -0.02,
             ground_shadow: true,
             spotlight: None,
         }
@@ -76,6 +79,25 @@ impl Renderer {
         self.render_with_cape(model, texture, None, pose, config, fb)
     }
 
+    /// 仅将舞台聚光灯与脚底阴影光栅化到 1× `fb` 中（供上层 UI 独立缓存叠加，
+    /// 避免聚光灯高光 RGB 在 GPU 双线性采样时渗入深色角色轮廓产生白边，同时省去每帧重绘开销）。
+    pub fn render_backdrop(
+        &self,
+        config: &RenderConfig,
+        fb: &mut FrameBuffer,
+    ) -> Result<(), SkinError> {
+        fb.prepare(config.width, config.height, false)?;
+        let (_, view_proj) = compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
+        if let Some(spotlight) = config.spotlight {
+            draw_stage_spotlight(view_proj, spotlight, fb);
+        }
+        if config.ground_shadow {
+            draw_ground_shadow(view_proj, fb);
+        }
+        resolve_backdrop_only_to_bgra(fb);
+        Ok(())
+    }
+
     /// 将玩家模型及可选披风按指定姿态与配置光栅化到 `fb` 中（支持双 Pass 半透明混合）。
     pub fn render_with_cape(
         &self,
@@ -88,30 +110,8 @@ impl Renderer {
     ) -> Result<(), SkinError> {
         fb.prepare(config.width, config.height, config.ssaa)?;
 
-        let rw = fb.width() as f32;
-        let rh = fb.height() as f32;
-        let aspect = rw / rh.max(1.0);
-
-        // 透视相机：FOV 36°，距离约 4.35 单位，保证不同宽高比下角色完整居中留白
-        let fov_y = 36.0_f32.to_radians();
-        let proj = Mat4::perspective_rh(fov_y, aspect, 0.1, 20.0);
-
-        let base_dist = config.camera_distance.clamp(2.8, 7.0);
-        let dist = if aspect < 0.62 {
-            base_dist * (0.62 / aspect)
-        } else {
-            base_dist
-        };
-        let pitch = config.pitch_rad.clamp(-0.6, 0.6);
-        let eye = Vec3::new(0.0, dist * pitch.sin() + 0.05, dist * pitch.cos());
-        let target_y = if config.spotlight.is_some() {
-            -0.08
-        } else {
-            -0.02
-        };
-        let target = Vec3::new(0.0, target_y, 0.0);
-        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-        let view_proj = proj * view;
+        let (view, view_proj) =
+            compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
 
         let root_rot = Mat4::from_rotation_y(config.yaw_rad);
         let lights = LightRig::default();
@@ -199,9 +199,29 @@ impl Renderer {
         }
 
         // 4. 解析 4× RGSS MSAA 样本并与 1× 背景层合成到最终 BGRA 输出缓冲
-        resolve_to_bgra(fb);
+        let pure_foreground = config.spotlight.is_none() && !config.ground_shadow;
+        resolve_to_bgra(fb, pure_foreground);
         Ok(())
     }
+}
+
+/// 计算统一的透视相机 `view` 与 `view_proj` 矩阵（角色与独立背景层严格对齐）。
+fn compute_camera_matrices(rw: f32, rh: f32, config: &RenderConfig) -> (Mat4, Mat4) {
+    let aspect = rw / rh.max(1.0);
+    let fov_y = 36.0_f32.to_radians();
+    let proj = Mat4::perspective_rh(fov_y, aspect, 0.1, 20.0);
+
+    let base_dist = config.camera_distance.clamp(2.8, 7.0);
+    let dist = if aspect < 0.62 {
+        base_dist * (0.62 / aspect)
+    } else {
+        base_dist
+    };
+    let pitch = config.pitch_rad.clamp(-0.6, 0.6);
+    let eye = Vec3::new(0.0, dist * pitch.sin() + 0.05, dist * pitch.cos());
+    let target = Vec3::new(0.0, config.camera_target_y, 0.0);
+    let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+    (view, proj * view)
 }
 
 struct TranslucentDraw<'a> {

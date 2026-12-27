@@ -107,7 +107,7 @@ impl FrameBuffer {
 }
 
 /// 将角色样本缓冲（1× 或 4× RGSS MSAA）与 1× 背景层合成，并解析为直通 BGRA 输出缓冲。
-pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer) {
+pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer, dilate_edges: bool) {
     if !fb.msaa_4x {
         for ((fg, bg), dst) in fb
             .color_premul
@@ -118,6 +118,9 @@ pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer) {
             .zip(fb.output_bgra.as_chunks_mut::<4>().0.iter_mut())
         {
             write_composited_bgra(fg[0], fg[1], fg[2], fg[3], bg, dst);
+        }
+        if dilate_edges {
+            dilate_transparent_edges(fb.out_w, fb.out_h, &mut fb.output_bgra);
         }
         return;
     }
@@ -182,6 +185,96 @@ pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer) {
         }
 
         write_composited_bgra(fg_r, fg_g, fg_b, fg_a, bg, dst);
+    }
+
+    if dilate_edges {
+        dilate_transparent_edges(fb.out_w, fb.out_h, &mut fb.output_bgra);
+    }
+}
+
+/// 仅将 1× 背景层（聚光灯与脚底阴影）解析为直通 BGRA 输出缓冲。
+pub(super) fn resolve_backdrop_only_to_bgra(fb: &mut FrameBuffer) {
+    for (bg, dst) in fb
+        .bg_premul
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(fb.output_bgra.as_chunks_mut::<4>().0.iter_mut())
+    {
+        if bg[3] == 0 {
+            dst[0] = 0;
+            dst[1] = 0;
+            dst[2] = 0;
+            dst[3] = 0;
+        } else {
+            let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
+            dst[0] = b;
+            dst[1] = g;
+            dst[2] = r;
+            dst[3] = a;
+        }
+    }
+}
+
+/// 透明边缘颜色扩张（Color Bleed / Alpha Padding）：
+///
+/// 对所有 `alpha == 0` 且紧邻不透明/半透明角色像素的透明像素，复制相邻前景像素的 BGR 颜色
+/// 并保持 `alpha == 0`。这样 GPU 在双线性采样直通 BGRA 纹理时，黑边与白边均不会出现任何
+/// 伪白边或伪黑边（原地无分配，仅读取 `alpha > 0` 邻居，完全与遍历顺序无关）。
+fn dilate_transparent_edges(width: u32, height: u32, bgra: &mut [u8]) {
+    let w = width as usize;
+    let h = height as usize;
+    if w < 2 || h < 2 || bgra.len() < w * h * 4 {
+        return;
+    }
+
+    const CARDINAL: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    const DIAGONAL: [(isize, isize); 4] = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
+
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            if bgra[idx + 3] != 0 {
+                continue;
+            }
+
+            let mut best = [0_u8; 3];
+            let mut best_a = 0_u8;
+
+            for (dx, dy) in CARDINAL {
+                let nx = x as isize + dx;
+                let ny = y as isize + dy;
+                if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                    let n_idx = (ny as usize * w + nx as usize) * 4;
+                    let na = bgra[n_idx + 3];
+                    if na > best_a {
+                        best_a = na;
+                        best = [bgra[n_idx], bgra[n_idx + 1], bgra[n_idx + 2]];
+                    }
+                }
+            }
+
+            if best_a == 0 {
+                for (dx, dy) in DIAGONAL {
+                    let nx = x as isize + dx;
+                    let ny = y as isize + dy;
+                    if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                        let n_idx = (ny as usize * w + nx as usize) * 4;
+                        let na = bgra[n_idx + 3];
+                        if na > best_a {
+                            best_a = na;
+                            best = [bgra[n_idx], bgra[n_idx + 1], bgra[n_idx + 2]];
+                        }
+                    }
+                }
+            }
+
+            if best_a > 0 {
+                bgra[idx] = best[0];
+                bgra[idx + 1] = best[1];
+                bgra[idx + 2] = best[2];
+            }
+        }
     }
 }
 
