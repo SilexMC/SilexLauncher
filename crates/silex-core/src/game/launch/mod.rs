@@ -7,6 +7,7 @@ use crate::platform::config::StorageLayout;
 pub mod args;
 pub mod authlib;
 pub mod encoding;
+pub mod offline_skin;
 pub mod runner;
 pub mod sanitizer;
 
@@ -22,6 +23,7 @@ pub use authlib::{
     fetch_latest_artifact_from_url_with_cancel, fetch_latest_artifact_with_cancel,
 };
 pub use encoding::decode_log_line;
+pub use offline_skin::{OfflineSkinProfile, OfflineSkinServer};
 pub use runner::{
     DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LOG_DRAIN_TIMEOUT, LogStream,
     MAX_LOG_LINE_BYTES, ProcessExitStatus, ProcessHandle, SpawnedGameProcess, infer_log_level,
