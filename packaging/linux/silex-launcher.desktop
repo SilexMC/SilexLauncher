@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SilexLauncher
+GenericName=Minecraft Launcher
+Comment=Pure-Rust Minecraft desktop launcher built with GPUI
+Exec=silex-launcher %U
+Icon=silex-launcher
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=silex-app
