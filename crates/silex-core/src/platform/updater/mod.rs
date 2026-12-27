@@ -5,6 +5,10 @@
 mod apply;
 mod github;
 mod version;
+mod web_fallback;
+
+#[cfg(test)]
+mod tests;
 
 pub use apply::{
     UpdateDownloadProgress, apply_downloaded_update, cleanup_old_binary, download_update_asset,

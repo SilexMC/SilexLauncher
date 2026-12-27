@@ -463,12 +463,14 @@ fn render_available_card(
                                 .text_color(tokens.text_primary)
                                 .child(asset.name.clone()),
                         )
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(tokens.text_muted)
-                                .child(format_bytes(asset.size)),
-                        )
+                        .when(asset.size > 0, |col| {
+                            col.child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(tokens.text_muted)
+                                    .child(format_bytes(asset.size)),
+                            )
+                        })
                         .into_any_element(),
                     None => div()
                         .text_size(px(12.0))

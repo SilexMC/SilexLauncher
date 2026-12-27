@@ -14,6 +14,9 @@ pub const DEFAULT_GITHUB_REPO: &str = "SilexLauncher";
 /// 默认 GitHub Releases API 根地址。
 const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
 
+/// 默认 GitHub 网页端根地址（REST API 限流时的降级通道）。
+const DEFAULT_GITHUB_WEB_BASE: &str = "https://github.com";
+
 /// GitHub Release 单个附件资产信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAsset {
@@ -53,6 +56,8 @@ pub struct ReleaseInfo {
 pub struct UpdateCheckOptions {
     /// GitHub API 根地址（默认 `https://api.github.com`，测试可覆写为 wiremock 地址）。
     pub api_base: String,
+    /// GitHub 网页端根地址（默认 `https://github.com`，当 API 触发 403/429 限流时自动降级至此地址）。
+    pub web_base: String,
     /// GitHub 仓库所有者。
     pub owner: String,
     /// GitHub 仓库名称。
@@ -71,6 +76,7 @@ impl UpdateCheckOptions {
     ) -> Self {
         Self {
             api_base: DEFAULT_GITHUB_API_BASE.to_owned(),
+            web_base: DEFAULT_GITHUB_WEB_BASE.to_owned(),
             owner: DEFAULT_GITHUB_OWNER.to_owned(),
             repo: DEFAULT_GITHUB_REPO.to_owned(),
             current_version: current_version.into(),
@@ -154,6 +160,20 @@ pub async fn check_github_release(
     if status == reqwest::StatusCode::NOT_FOUND {
         return Ok(UpdateCheckResult::NoReleases);
     }
+    if matches!(
+        status,
+        reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::TOO_MANY_REQUESTS
+    ) {
+        tracing::warn!(
+            status = status.as_u16(),
+            url = %url,
+            "GitHub Releases API rate limited or forbidden, falling back to github.com web endpoints"
+        );
+        return crate::platform::updater::web_fallback::check_github_release_via_web(
+            client, options, &current,
+        )
+        .await;
+    }
     if !status.is_success() {
         return Err(CoreError::Mirror {
             url,
@@ -223,8 +243,8 @@ pub async fn check_github_release(
     })))
 }
 
-/// 从 GitHub API 的 `digest` 字段（如 `"sha256:abcdef..."`）中提取 64 位小写 SHA-256。
-fn parse_sha256_digest(raw: Option<&str>) -> Option<String> {
+/// 从 GitHub API 或网页摘要中提取 64 位小写 SHA-256（如 `"sha256:abcdef..."`）。
+pub(super) fn parse_sha256_digest(raw: Option<&str>) -> Option<String> {
     let value = raw?.trim();
     let hex = value
         .strip_prefix("sha256:")
@@ -360,130 +380,4 @@ fn score_asset_for_platform(name: &str, target_os: &str, target_arch: &str) -> O
     }
 
     Some(score)
-}
-
-#[cfg(test)]
-mod tests {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    use super::{
-        ReleaseAsset, UpdateCheckOptions, UpdateCheckResult, check_github_release,
-        parse_sha256_digest, select_platform_asset,
-    };
-
-    #[test]
-    fn selects_best_windows_x64_asset() {
-        let assets = vec![
-            ReleaseAsset {
-                name: "silex-app-windows-x64.exe.sha256".to_owned(),
-                download_url: "https://example.invalid/sha".to_owned(),
-                size: 64,
-                sha256: None,
-            },
-            ReleaseAsset {
-                name: "silex-app-windows-arm64.exe".to_owned(),
-                download_url: "https://example.invalid/arm64".to_owned(),
-                size: 100,
-                sha256: None,
-            },
-            ReleaseAsset {
-                name: "silex-app-windows-x64.zip".to_owned(),
-                download_url: "https://example.invalid/zip".to_owned(),
-                size: 100,
-                sha256: None,
-            },
-            ReleaseAsset {
-                name: "silex-app-windows-x64.exe".to_owned(),
-                download_url: "https://example.invalid/exe".to_owned(),
-                size: 100,
-                sha256: None,
-            },
-        ];
-
-        let picked = select_platform_asset(&assets, "windows", "x86_64").unwrap();
-        assert_eq!(picked.name, "silex-app-windows-x64.exe");
-    }
-
-    #[test]
-    fn parses_valid_sha256_digest_only() {
-        let valid = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        assert_eq!(
-            parse_sha256_digest(Some(valid)).as_deref(),
-            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-        );
-        assert!(parse_sha256_digest(Some("sha256:short")).is_none());
-        assert!(parse_sha256_digest(Some("md5:1234")).is_none());
-    }
-
-    #[tokio::test]
-    async fn checks_github_releases_respecting_prerelease_flag() {
-        let server = MockServer::start().await;
-        let payload = serde_json::json!([
-            {
-                "tag_name": "v0.2.0-beta.1",
-                "name": "SilexLauncher v0.2.0 Beta 1",
-                "body": "Beta changelog",
-                "html_url": "https://github.com/SilexMC/SilexLauncher/releases/tag/v0.2.0-beta.1",
-                "published_at": "2026-12-27T00:00:00Z",
-                "draft": false,
-                "prerelease": true,
-                "assets": [
-                    {
-                        "name": "silex-app-windows-x64.exe",
-                        "browser_download_url": "https://example.invalid/silex.exe",
-                        "size": 123456
-                    }
-                ]
-            },
-            {
-                "tag_name": "v0.1.0",
-                "name": "SilexLauncher v0.1.0",
-                "body": "Stable release",
-                "html_url": "https://github.com/SilexMC/SilexLauncher/releases/tag/v0.1.0",
-                "published_at": "2026-12-20T00:00:00Z",
-                "draft": false,
-                "prerelease": false,
-                "assets": []
-            }
-        ]);
-
-        Mock::given(method("GET"))
-            .and(path("/repos/SilexMC/SilexLauncher/releases"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(payload))
-            .mount(&server)
-            .await;
-
-        let client = reqwest::Client::new();
-
-        // 不含预发布：0.1.0 相比 0.1.0 已是最新
-        let opts_stable = UpdateCheckOptions {
-            api_base: server.uri(),
-            owner: "SilexMC".to_owned(),
-            repo: "SilexLauncher".to_owned(),
-            current_version: "0.1.0".to_owned(),
-            include_prerelease: false,
-        };
-        let res_stable = check_github_release(&client, &opts_stable).await.unwrap();
-        assert_eq!(
-            res_stable,
-            UpdateCheckResult::UpToDate {
-                latest_tag: "v0.1.0".to_owned()
-            }
-        );
-
-        // 包含预发布：发现 v0.2.0-beta.1
-        let opts_pre = UpdateCheckOptions {
-            include_prerelease: true,
-            ..opts_stable
-        };
-        let res_pre = check_github_release(&client, &opts_pre).await.unwrap();
-        match res_pre {
-            UpdateCheckResult::UpdateAvailable(info) => {
-                assert_eq!(info.tag_name, "v0.2.0-beta.1");
-                assert!(info.prerelease);
-            }
-            other => panic!("expected UpdateAvailable, got {other:?}"),
-        }
-    }
 }
