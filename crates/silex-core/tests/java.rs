@@ -493,3 +493,91 @@ fn inspects_java_executable_preferring_release_file() {
         })
     );
 }
+
+#[test]
+fn scans_and_removes_managed_runtimes_and_ignores_staging() {
+    use silex_core::java::{
+        find_java_executable_in_dir, is_managed_runtime_path, remove_managed_runtime,
+        scan_managed_runtimes,
+    };
+
+    let root = TempDirGuard(
+        std::env::temp_dir().join(format!("silex-managed-java-test-{}", uuid::Uuid::new_v4())),
+    );
+    let exe_name = if cfg!(windows) { "java.exe" } else { "java" };
+
+    // 1. Standard layout: java-25-adoptium/bin/java(.exe)
+    let j25 = root.0.join("java-25-adoptium");
+    let j25_exe = j25.join("bin").join(exe_name);
+    assert!(std::fs::create_dir_all(j25.join("bin")).is_ok());
+    assert!(std::fs::write(&j25_exe, b"").is_ok());
+    assert!(
+        std::fs::write(
+            j25.join("release"),
+            "JAVA_VERSION=\"25.0.1\"\nOS_ARCH=\"amd64\"\nIMPLEMENTOR=\"Eclipse Adoptium\"\n",
+        )
+        .is_ok()
+    );
+
+    // 2. macOS bundle layout: java-21-zulu/Contents/Home/bin/java(.exe)
+    let j21 = root.0.join("java-21-zulu");
+    let j21_home = j21.join("Contents").join("Home");
+    let j21_exe = j21_home.join("bin").join(exe_name);
+    assert!(std::fs::create_dir_all(j21_home.join("bin")).is_ok());
+    assert!(std::fs::write(&j21_exe, b"").is_ok());
+    assert!(
+        std::fs::write(
+            j21_home.join("release"),
+            "JAVA_VERSION=\"21.0.6\"\nOS_ARCH=\"amd64\"\nIMPLEMENTOR=\"Azul Systems\"\n",
+        )
+        .is_ok()
+    );
+
+    // 3. Staging dir must be ignored
+    let staging = root.0.join("java-17-mojang.staging");
+    assert!(std::fs::create_dir_all(staging.join("bin")).is_ok());
+    assert!(std::fs::write(staging.join("bin").join(exe_name), b"").is_ok());
+    assert!(
+        std::fs::write(
+            staging.join("release"),
+            "JAVA_VERSION=\"17.0.12\"\nOS_ARCH=\"amd64\"\n",
+        )
+        .is_ok()
+    );
+
+    assert_eq!(find_java_executable_in_dir(&j25), Some(j25_exe.clone()));
+    assert_eq!(find_java_executable_in_dir(&j21), Some(j21_exe.clone()));
+
+    let scanned = scan_managed_runtimes(&root.0);
+    assert_eq!(scanned.len(), 2);
+    assert_eq!(scanned[0].major_version, 25);
+    assert_eq!(scanned[1].major_version, 21);
+
+    assert!(is_managed_runtime_path(&root.0, &j25_exe));
+    let removed = remove_managed_runtime(&root.0, &j25_exe);
+    assert!(matches!(removed, Ok(true)));
+    assert!(!j25.exists());
+    assert!(j21.exists());
+}
+
+#[test]
+fn resolves_java_runtime_source_order() {
+    use silex_core::java::{
+        JavaRuntimeSource, recommended_downloadable_javas, resolve_source_order,
+    };
+
+    let majors: Vec<u32> = recommended_downloadable_javas()
+        .iter()
+        .map(|s| s.major_version)
+        .collect();
+    assert_eq!(majors, vec![25, 21, 17, 8]);
+
+    let order_25 = resolve_source_order(25, JavaRuntimeSource::Auto);
+    assert_eq!(order_25.first(), Some(&JavaRuntimeSource::Adoptium));
+    assert!(order_25.contains(&JavaRuntimeSource::AzulZulu));
+
+    assert_eq!(
+        resolve_source_order(21, JavaRuntimeSource::AzulZulu),
+        vec![JavaRuntimeSource::AzulZulu]
+    );
+}

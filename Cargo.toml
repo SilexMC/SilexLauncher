@@ -63,6 +63,7 @@ silex-content = { path = "crates/silex-content" }
 silex-core = { path = "crates/silex-core" }
 silex-skin = { path = "crates/silex-skin" }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+tar = "0.4"
 thiserror = "2"
 tokio = {
     version = "1",

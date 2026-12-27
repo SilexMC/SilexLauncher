@@ -2,6 +2,7 @@
 
 pub mod detect;
 pub mod model;
+pub mod runtime;
 #[cfg(unix)]
 mod unix;
 pub mod version;
@@ -13,6 +14,12 @@ pub use detect::{
     select_java_for_version,
 };
 pub use model::{JavaArch, JavaDetector, JavaInstallation};
+pub use runtime::{
+    DownloadableJavaSpec, JavaInstallPhase, JavaInstallProgress, JavaProgressCallback,
+    JavaRuntimeSource, detect_all_javas, find_java_executable_in_dir, install_managed_java,
+    is_managed_runtime_path, managed_runtime_dir, recommended_downloadable_javas,
+    remove_managed_runtime, resolve_source_order, scan_managed_runtimes,
+};
 pub use version::{
     DEFAULT_JAVA_INSPECT_TIMEOUT, JavaReleaseInfo, inspect_java_executable,
     inspect_java_executable_with_timeout, parse_java_major_version, parse_java_version_output,
