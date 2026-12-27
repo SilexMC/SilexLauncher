@@ -108,7 +108,12 @@ fn extract_prefix_entries(
         let mut entry = archive.by_index(idx).map_err(|err| ContentError::Modpack {
             detail: format!("failed to read zip entry #{idx}: {err}"),
         })?;
-        let raw_name = entry.name().replace('\\', "/");
+        let raw_name = entry
+            .name()
+            .map_err(|err| ContentError::Modpack {
+                detail: format!("failed to decode zip entry name #{idx}: {err}"),
+            })?
+            .replace('\\', "/");
         let Some(sub_rel) = raw_name.strip_prefix(prefix) else {
             continue;
         };

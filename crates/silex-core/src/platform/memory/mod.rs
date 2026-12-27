@@ -283,8 +283,10 @@ fn has_shaderpacks(shaderpacks_dir: &Path) -> bool {
 /// 探测本机物理内存总量与当前可用内存（基于 `sysinfo`，跨平台且零 `unsafe`）。
 pub fn probe_system_memory() -> Option<SystemMemoryInfo> {
     const MIB: u64 = 1024 * 1024;
-    let sys =
-        System::new_with_specifics(RefreshKind::new().with_memory(MemoryRefreshKind::everything()));
+    let sys = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()),
+    )
+    .ok()?;
     let total_mb = sys.total_memory() / MIB;
     if total_mb == 0 {
         return None;

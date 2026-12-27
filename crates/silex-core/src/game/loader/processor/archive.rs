@@ -86,7 +86,12 @@ pub(crate) fn extract_embedded_maven_paths(
             .map_err(|err| CoreError::InvalidMetadata {
                 detail: format!("failed to read zip entry at index {idx}: {err}"),
             })?;
-        let name = entry.name().to_owned();
+        let name = entry
+            .name()
+            .map_err(|err| CoreError::InvalidMetadata {
+                detail: format!("failed to decode zip entry name at index {idx}: {err}"),
+            })?
+            .into_owned();
         if entry.is_dir() || !name.starts_with("maven/") {
             continue;
         }

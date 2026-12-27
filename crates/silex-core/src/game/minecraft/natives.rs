@@ -103,7 +103,10 @@ fn extract_native_reader_inner<R: Read + Seek>(
         let entry = archive
             .by_index(index)
             .map_err(|err| map_zip_error(source_label, err))?;
-        let raw_name = entry.name().to_owned();
+        let raw_name = entry
+            .name()
+            .map_err(|err| map_zip_error(source_label, err))?
+            .into_owned();
 
         // 先对原始条目名做严格 Zip Slip 拦截，无论该条目是否为目录或非动态库。
         let enclosed_path =

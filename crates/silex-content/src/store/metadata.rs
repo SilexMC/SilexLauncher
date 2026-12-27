@@ -212,7 +212,7 @@ fn parse_pack_mcmeta<R: Read + Seek>(
     let mut has_assets = false;
     let mut has_data = false;
     let mut has_pack_icon = false;
-    for name in archive.file_names() {
+    for name in archive.file_names().flatten() {
         let normalized = name.trim_start_matches("./");
         if normalized.starts_with("assets/") {
             has_assets = true;
@@ -244,7 +244,7 @@ fn parse_pack_mcmeta<R: Read + Seek>(
 
 /// 通过归档路径特征识别光影包（支持根目录或单层子目录包裹的 `shaders/` 结构）。
 fn detect_shader_pack<R: Read + Seek>(archive: &ZipArchive<R>) -> bool {
-    for raw_name in archive.file_names() {
+    for raw_name in archive.file_names().flatten() {
         let normalized = raw_name.trim_start_matches("./").to_ascii_lowercase();
         let in_shaders_dir = normalized.starts_with("shaders/") || normalized.contains("/shaders/");
         if !in_shaders_dir {
