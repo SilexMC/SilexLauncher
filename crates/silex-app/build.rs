@@ -1,7 +1,7 @@
 //! `silex-app` 构建脚本：
 //! - 跨平台注入编译期元数据环境变量（`SILEX_GIT_HASH`、`SILEX_BUILD_TARGET`、`SILEX_BUILD_PROFILE`）；
-//! - Windows 平台零依赖调用 Windows SDK `rc.exe`，将应用图标（`ICON`）、版本信息（`VERSIONINFO`）
-//!   与应用清单（`RT_MANIFEST`：PerMonitorV2 / 长路径 / UTF-8 / asInvoker）编入 `silex-app.exe`。
+//! - Windows 平台零依赖调用 Windows SDK `rc.exe`，将应用图标（`ICON`）与版本信息（`VERSIONINFO`）
+//!   编入 `silex-app.exe`（`RT_MANIFEST` 已由上游 `gpui` 内置，避免重复嵌入导致 MSVC `CVT1100` 冲突）。
 
 use std::env;
 use std::fs;
@@ -11,7 +11,6 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icons/silex-logo.ico");
-    println!("cargo:rerun-if-changed=../../packaging/windows/silex-app.manifest");
 
     emit_build_metadata();
 
@@ -51,7 +50,10 @@ fn emit_build_metadata() {
     println!("cargo:rustc-env=SILEX_BUILD_PROFILE={profile}");
 }
 
-/// 在 Windows 平台编译并链接图标、版本信息（`VERSIONINFO`）与应用清单（`RT_MANIFEST`）。
+/// 在 Windows 平台编译并链接图标与版本信息（`VERSIONINFO`）。
+///
+/// 注意：不在此处嵌入 `RT_MANIFEST`（资源类型 24 / ID 1），因为上游 `gpui` 已内置同名清单资源，
+/// 重复嵌入会在 MSVC `cvtres` 阶段触发 `CVT1100` 资源冲突。
 fn embed_windows_resources() {
     let manifest_dir = match env::var("CARGO_MANIFEST_DIR") {
         Ok(dir) => PathBuf::from(dir),
@@ -71,12 +73,6 @@ fn embed_windows_resources() {
         .join("assets")
         .join("icons")
         .join("silex-logo.ico");
-    let app_manifest_path = manifest_dir
-        .join("..")
-        .join("..")
-        .join("packaging")
-        .join("windows")
-        .join("silex-app.manifest");
 
     let mut rc_content = String::new();
 
@@ -85,16 +81,6 @@ fn embed_windows_resources() {
         rc_content.push_str(&format!("1 ICON \"{escaped_ico}\"\r\n"));
     } else {
         println!("cargo:warning=silex-logo.ico not found; skipping Windows icon embedding");
-    }
-
-    if app_manifest_path.is_file() {
-        let escaped_manifest = escape_rc_path(&app_manifest_path);
-        // 资源类型 24 为 RT_MANIFEST，ID 1 为可执行程序主清单（CREATEPROCESS_MANIFEST_RESOURCE_ID）
-        rc_content.push_str(&format!("1 24 \"{escaped_manifest}\"\r\n"));
-    } else {
-        println!(
-            "cargo:warning=packaging/windows/silex-app.manifest not found; skipping Windows manifest embedding"
-        );
     }
 
     rc_content.push_str(&build_version_info_rc());
