@@ -135,7 +135,7 @@ where
             gpui_kit::transparent_black()
         })
         .text_color(if active {
-            tokens.bg_window
+            tokens.accent_fg
         } else {
             tokens.accent
         })

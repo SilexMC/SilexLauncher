@@ -185,7 +185,7 @@ pub(super) fn render_add_silhouette_slot(
 
     let body_fill = tokens.text_muted.opacity(0.28);
     let limb_fill = tokens.text_muted.opacity(0.22);
-    let eye_fill = tokens.bg_window.opacity(0.85);
+    let eye_fill = tokens.bg_base.opacity(0.85);
     let border_col = tokens.border_strong.opacity(0.45);
 
     div()
@@ -278,7 +278,7 @@ pub(super) fn render_add_silhouette_slot(
                                         .px(px(6.0 * scale))
                                         .py(px(4.0 * scale))
                                         .rounded(LayoutTokens::radius_xs())
-                                        .bg(tokens.bg_window.opacity(0.42))
+                                        .bg(tokens.bg_base.opacity(0.42))
                                         .flex()
                                         .items_center()
                                         .justify_center()

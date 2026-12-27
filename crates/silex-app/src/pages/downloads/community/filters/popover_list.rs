@@ -479,7 +479,7 @@ where
                         Icon::new(IconName::Check)
                             .size(px(icon_size))
                             .opacity(fill_t)
-                            .text_color(tokens.bg_window),
+                            .text_color(tokens.accent_fg),
                     )
                 }),
         )
