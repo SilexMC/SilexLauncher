@@ -1,5 +1,8 @@
 //! 经镜像源自动回退、带大小上限与取消保护的远程文本抓取辅助。
 
+use std::time::Instant;
+
+use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
@@ -61,11 +64,19 @@ pub async fn fetch_text_with_mirror_limited(
             return Err(CoreError::Cancelled);
         }
         last_url = candidate.clone();
+        let started = Instant::now();
 
         match fetch_single_text(client, &candidate, max_bytes, cancel).await {
-            Ok(body) => return Ok(body),
+            Ok(body) => {
+                mirror.report_success(&candidate, started.elapsed());
+                return Ok(body);
+            }
             Err(SingleFetchError::Cancelled) => return Err(CoreError::Cancelled),
-            Err(SingleFetchError::Retryable(detail)) => {
+            Err(SingleFetchError::Retryable {
+                detail,
+                is_rate_limited,
+            }) => {
+                mirror.report_failure(&candidate, is_rate_limited);
                 last_detail = detail;
             }
         }
@@ -80,7 +91,19 @@ pub async fn fetch_text_with_mirror_limited(
 /// 单候选源抓取错误分类。
 enum SingleFetchError {
     Cancelled,
-    Retryable(String),
+    Retryable {
+        detail: String,
+        is_rate_limited: bool,
+    },
+}
+
+impl SingleFetchError {
+    fn retryable(detail: String) -> Self {
+        Self::Retryable {
+            detail,
+            is_rate_limited: false,
+        }
+    }
 }
 
 /// 向单个候选 URL 发起 GET 请求并在大小上限内读取完整 UTF-8 文本。
@@ -96,7 +119,7 @@ async fn fetch_single_text(
         res = client.get(url).send() => match res {
             Ok(resp) => resp,
             Err(err) => {
-                return Err(SingleFetchError::Retryable(format!(
+                return Err(SingleFetchError::retryable(format!(
                     "request error: {err}"
                 )));
             }
@@ -105,15 +128,16 @@ async fn fetch_single_text(
 
     let status = resp.status();
     if !status.is_success() {
-        return Err(SingleFetchError::Retryable(format!(
-            "unexpected http status {status}"
-        )));
+        return Err(SingleFetchError::Retryable {
+            detail: format!("unexpected http status {status}"),
+            is_rate_limited: status == StatusCode::TOO_MANY_REQUESTS,
+        });
     }
 
     if let Some(len) = resp.content_length()
         && len > max_bytes
     {
-        return Err(SingleFetchError::Retryable(format!(
+        return Err(SingleFetchError::retryable(format!(
             "response body exceeds limit ({len} bytes > {max_bytes} bytes)"
         )));
     }
@@ -126,7 +150,7 @@ async fn fetch_single_text(
             res = resp.chunk() => match res {
                 Ok(chunk) => chunk,
                 Err(err) => {
-                    return Err(SingleFetchError::Retryable(format!(
+                    return Err(SingleFetchError::retryable(format!(
                         "failed to read response body: {err}"
                     )));
                 }
@@ -137,7 +161,7 @@ async fn fetch_single_text(
             break;
         };
         if (raw_bytes.len() as u64).saturating_add(bytes.len() as u64) > max_bytes {
-            return Err(SingleFetchError::Retryable(format!(
+            return Err(SingleFetchError::retryable(format!(
                 "response body exceeded max size limit ({max_bytes} bytes)"
             )));
         }
@@ -145,6 +169,6 @@ async fn fetch_single_text(
     }
 
     String::from_utf8(raw_bytes).map_err(|err| {
-        SingleFetchError::Retryable(format!("response body is not valid utf-8: {err}"))
+        SingleFetchError::retryable(format!("response body is not valid utf-8: {err}"))
     })
 }

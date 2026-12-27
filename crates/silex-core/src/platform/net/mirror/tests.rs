@@ -167,3 +167,144 @@ fn community_file_name_format_sanitizes_and_deduplicates_prefix() {
         "[Create] create-1.21.1-6.0.4.jar"
     );
 }
+
+#[test]
+fn rate_limit_429_immediately_demotes_host_and_recovers_after_cooldown() -> Result<()> {
+    let provider = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+    let official = "https://api.modrinth.com/v2/search?query=sodium";
+    let mirror = format!("{DEFAULT_MCIM_BASE}/modrinth/v2/search?query=sodium");
+    let t0 = Instant::now();
+
+    assert_eq!(
+        provider.resolve_candidates_at(ResourceKind::CommunityApi, official, t0)?,
+        vec![mirror.clone(), official.to_owned()]
+    );
+
+    // 429 立即触发 45s 熔断降级
+    provider.report_failure_at(&mirror, true, t0);
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::CommunityApi,
+            official,
+            t0 + Duration::from_secs(10),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::CommunityApi,
+            official,
+            t0 + Duration::from_secs(44),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+
+    // 冷却期满（45s）自动恢复原优先级
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::CommunityApi,
+            official,
+            t0 + Duration::from_secs(45),
+        )?,
+        vec![mirror, official.to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn consecutive_failures_apply_exponential_cooldown_and_success_resets() -> Result<()> {
+    let provider = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+    let official = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    let mirror = format!("{DEFAULT_BMCLAPI_BASE}/mc/game/version_manifest_v2.json");
+    let t0 = Instant::now();
+
+    // 第 1 次普通失败：15s 冷却
+    provider.report_failure_at(&mirror, false, t0);
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t0 + Duration::from_secs(14),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t0 + Duration::from_secs(15),
+        )?,
+        vec![mirror.clone(), official.to_owned()]
+    );
+
+    // 第 2 次连续失败：30s 冷却
+    let t1 = t0 + Duration::from_secs(15);
+    provider.report_failure_at(&mirror, false, t1);
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t1 + Duration::from_secs(29),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+
+    // 第 3 次连续失败：60s 冷却
+    let t2 = t1 + Duration::from_secs(30);
+    provider.report_failure_at(&mirror, false, t2);
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t2 + Duration::from_secs(59),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+
+    // 上报成功后立刻清零连续失败并解除冷却
+    provider.report_success(&mirror, Duration::from_millis(80));
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t2 + Duration::from_secs(1),
+        )?,
+        vec![mirror, official.to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn ema_latency_promotes_significantly_faster_candidate_with_hysteresis() -> Result<()> {
+    let provider = DefaultMirrorProvider::new(MirrorPolicy::Auto);
+    let official = "https://api.modrinth.com/v2/project/sodium";
+    let mirror = format!("{DEFAULT_MCIM_BASE}/modrinth/v2/project/sodium");
+    let now = Instant::now();
+
+    // 差距很小时（120ms vs 100ms）受滞后防抖保护，保持默认优先级
+    provider.report_success(&mirror, Duration::from_millis(120));
+    provider.report_success(official, Duration::from_millis(100));
+    assert_eq!(
+        provider.resolve_candidates_at(ResourceKind::CommunityApi, official, now)?,
+        vec![mirror.clone(), official.to_owned()]
+    );
+
+    // 当官方源显著更快（镜像 EMA 升高，官方 60ms）时，自动将官方源排到前面
+    for _ in 0..5 {
+        provider.report_success(&mirror, Duration::from_millis(400));
+        provider.report_success(official, Duration::from_millis(60));
+    }
+    assert_eq!(
+        provider.resolve_candidates_at(ResourceKind::CommunityApi, official, now)?,
+        vec![official.to_owned(), mirror]
+    );
+
+    // 单源模式不受 EMA 排序影响
+    let official_only = DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly);
+    official_only.report_success(official, Duration::from_millis(500));
+    assert_eq!(
+        official_only.resolve_candidates_at(ResourceKind::CommunityApi, official, now)?,
+        vec![official.to_owned()]
+    );
+    Ok(())
+}
