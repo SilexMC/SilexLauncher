@@ -131,3 +131,38 @@ fn external_import_form_validation_checks_required_fields() -> Result<(), &'stat
     assert!(!req.include_saves);
     Ok(())
 }
+
+#[test]
+fn locale_and_theme_config_mappings_roundtrip() {
+    use crate::i18n::AppLocale;
+    use crate::theme::{AccentId, SilexThemeMode, WindowBackdropMode};
+    use gpui_kit::WindowAppearance;
+
+    for locale in AppLocale::all() {
+        assert_eq!(AppLocale::from_code(locale.code()), Some(*locale));
+    }
+    assert_eq!(AppLocale::from_code("zh_cn"), Some(AppLocale::ZhCn));
+    assert_eq!(AppLocale::from_code("unknown"), None);
+
+    for mode in [SilexThemeMode::Dark, SilexThemeMode::Light] {
+        assert_eq!(SilexThemeMode::from_config(mode.to_config()), mode);
+    }
+    assert_eq!(
+        SilexThemeMode::from_window_appearance(WindowAppearance::Dark),
+        SilexThemeMode::Dark
+    );
+    assert_eq!(
+        SilexThemeMode::from_window_appearance(WindowAppearance::VibrantLight),
+        SilexThemeMode::Light
+    );
+
+    for accent in AccentId::all() {
+        assert_eq!(AccentId::from_id(accent.id()), *accent);
+    }
+    for backdrop in WindowBackdropMode::all() {
+        assert_eq!(
+            WindowBackdropMode::from_config(backdrop.to_config()),
+            *backdrop
+        );
+    }
+}

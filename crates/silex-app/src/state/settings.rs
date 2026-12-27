@@ -8,7 +8,7 @@ use silex_core::config::{
     AppConfig, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle, ProxyConfig,
     SourceMirrorMode,
 };
-use silex_core::java::inspect_java_executable;
+use silex_core::java::{JavaRuntimeSource, inspect_java_executable};
 use silex_core::net::validate_proxy_url;
 
 use crate::runtime::TokioRuntime;
@@ -205,7 +205,43 @@ pub(crate) fn set_proxy_config(cx: &mut App, proxy: ProxyConfig) -> Result<(), S
     Ok(())
 }
 
-/// 异步验证用户手动选择的 `java.exe` 路径并将其并入已探测 Java 列表。
+/// 更新诊断日志开关并持久化。
+pub(crate) fn set_diagnostic_log(cx: &mut App, enabled: bool) {
+    update_and_persist_config(cx, |cfg| cfg.diagnostic_log = enabled, None);
+}
+
+/// 更新检查更新时是否包含预发布版本开关并持久化。
+pub(crate) fn set_update_include_prerelease(cx: &mut App, include: bool) {
+    update_and_persist_config(
+        cx,
+        |cfg| cfg.update_include_prerelease = Some(include),
+        None,
+    );
+}
+
+/// 更新全局 Java 自动匹配模式开关并持久化。
+pub(crate) fn set_java_auto_select(cx: &mut App, auto_select: bool) {
+    update_and_persist_config(cx, |cfg| cfg.java.auto_select = auto_select, None);
+}
+
+/// 切换为手动指定全局 Java 可执行文件路径并持久化。
+pub(crate) fn set_selected_java_path(cx: &mut App, executable: PathBuf) {
+    update_and_persist_config(
+        cx,
+        move |cfg| {
+            cfg.java.auto_select = false;
+            cfg.java.selected_java_path = Some(executable);
+        },
+        None,
+    );
+}
+
+/// 更新托管 Java 运行时下载源偏好并持久化。
+pub(crate) fn set_java_download_source(cx: &mut App, source: JavaRuntimeSource) {
+    update_and_persist_config(cx, |cfg| cfg.java.download_source = source, None);
+}
+
+/// 异步验证用户手动选择的 `java.exe` 路径并将其并入已探测 Java 列表与持久化配置。
 pub(crate) fn import_custom_java(cx: &mut App, executable: PathBuf) {
     let versions = cx.global::<AppState>().instances.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -219,12 +255,22 @@ pub(crate) fn import_custom_java(cx: &mut App, executable: PathBuf) {
         cx.update(|cx| match outcome {
             Ok(Ok(Some(java))) => {
                 let label = format!("Java {} ({})", java.major_version, java.raw_version);
+                let exec_path = java.executable.clone();
                 versions.update(cx, |state, cx| {
                     if !state.javas.iter().any(|j| j.executable == java.executable) {
                         state.javas.insert(0, java);
                     }
                     cx.notify();
                 });
+                update_and_persist_config(
+                    cx,
+                    move |cfg| {
+                        if !cfg.java.custom_java_paths.contains(&exec_path) {
+                            cfg.java.custom_java_paths.push(exec_path);
+                        }
+                    },
+                    None,
+                );
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,

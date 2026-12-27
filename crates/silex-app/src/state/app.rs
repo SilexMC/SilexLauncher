@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
+use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global, WindowAppearance};
 use silex_content::cache::{DEFAULT_MAX_CACHE_BYTES, ImageCache, RemoteCache};
 use silex_core::auth::{AccountService, AccountStore};
-use silex_core::config::{AppConfig, ConfigStore, GlobalLaunchConfig, LauncherPaths};
+use silex_core::config::{AppConfig, ConfigStore, GlobalLaunchConfig, LauncherPaths, ThemeConfig};
 use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
 use silex_core::net::{DefaultMirrorProvider, MirrorProvider};
 use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
@@ -145,6 +145,14 @@ impl AppState {
                 AppConfig::with_default_minecraft_dir(fallback_mc)
             });
 
+        let effective_locale = config
+            .locale
+            .as_deref()
+            .and_then(AppLocale::from_code)
+            .unwrap_or(initial_locale);
+        i18n::apply_locale(effective_locale);
+        SilexTheme::init_from_config(cx, &config.theme);
+
         let accounts = cx.new(|_| AccountStoreState::new());
         let versions = cx.new(|_| InstanceStoreState::new());
         let downloads = cx.new(|_| DownloadStoreState::new());
@@ -186,7 +194,7 @@ impl AppState {
             pending_settings_section: None,
             pending_java_download_major: None,
             sys_memory_cache: None,
-            locale: initial_locale,
+            locale: effective_locale,
             config,
             paths,
             log_window: None,
@@ -353,22 +361,88 @@ impl AppState {
         launch_cfg.memory_max_mb.max(512)
     }
 
-    /// 热切换界面语言并显式刷新全部窗口（同步更新独立日志窗）。
+    /// 热切换界面语言、持久化至 `config.toml` 并显式刷新全部窗口（同步更新独立日志窗）。
     pub(crate) fn set_locale(cx: &mut App, locale: AppLocale) {
         cx.global_mut::<Self>().locale = locale;
         i18n::apply_locale(locale);
-        cx.refresh_windows();
+        crate::state::settings::update_and_persist_config(
+            cx,
+            move |cfg| cfg.locale = Some(locale.code().to_owned()),
+            None,
+        );
     }
 
-    /// 热切换明暗主题与强调色，并刷新全部窗口。
+    /// 热切换明暗主题与强调色、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
         SilexTheme::apply(cx, mode, accent);
+        crate::state::settings::update_and_persist_config(
+            cx,
+            move |cfg| {
+                cfg.theme.mode = mode.to_config();
+                cfg.theme.accent = accent.id().to_owned();
+            },
+            None,
+        );
     }
 
-    /// 热切换窗口级系统毛玻璃材质与背景不透明度，并刷新全部窗口。
-    pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
+    /// 切换「跟随系统主题」开关并持久化至 `config.toml`；开启时立即同步当前系统外观，关闭时恢复手动模式。
+    pub(crate) fn set_follow_system_theme(
+        cx: &mut App,
+        follow: bool,
+        system_appearance: WindowAppearance,
+    ) {
+        let cur = SilexTheme::current(cx);
+        let target_mode = if follow {
+            SilexThemeMode::from_window_appearance(system_appearance)
+        } else {
+            SilexThemeMode::from_config(cx.global::<Self>().config.theme.mode)
+        };
+        SilexTheme::apply(cx, target_mode, cur.accent);
+        crate::state::settings::update_and_persist_config(
+            cx,
+            move |cfg| cfg.theme.follow_system = follow,
+            None,
+        );
+    }
+
+    /// 若当前启用了「跟随系统主题」，按操作系统窗口外观实时同步明暗模式（不触发写盘）。
+    pub(crate) fn sync_system_theme_if_following(
+        cx: &mut App,
+        system_appearance: WindowAppearance,
+    ) {
+        if !cx.global::<Self>().config.theme.follow_system {
+            return;
+        }
+        let cur = SilexTheme::current(cx);
+        let target_mode = SilexThemeMode::from_window_appearance(system_appearance);
+        if cur.mode != target_mode {
+            SilexTheme::apply(cx, target_mode, cur.accent);
+            cx.refresh_windows();
+        }
+    }
+
+    /// 实时预览窗口级系统毛玻璃材质与背景不透明度（滑块拖动期间使用，不触发写盘）。
+    pub(crate) fn set_backdrop_preview(
+        cx: &mut App,
+        backdrop: WindowBackdropMode,
+        backdrop_opacity: f32,
+    ) {
         SilexTheme::apply_backdrop(cx, backdrop, backdrop_opacity);
         cx.refresh_windows();
+    }
+
+    /// 热切换窗口级系统毛玻璃材质与背景不透明度、持久化至 `config.toml` 并刷新全部窗口。
+    pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
+        SilexTheme::apply_backdrop(cx, backdrop, backdrop_opacity);
+        let opacity_percent = ThemeConfig::opacity_f32_to_percent(backdrop_opacity);
+        crate::state::settings::update_and_persist_config(
+            cx,
+            move |cfg| {
+                cfg.theme.backdrop = backdrop.to_config();
+                cfg.theme.backdrop_opacity_percent = opacity_percent;
+            },
+            None,
+        );
     }
 
     /// 记录或清理独立日志窗口句柄。

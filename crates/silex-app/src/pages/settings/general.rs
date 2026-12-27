@@ -16,6 +16,7 @@ use rust_i18n::t;
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
 use crate::state::session::focus_log_window_or_toast;
+use crate::state::settings::set_diagnostic_log;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。
@@ -263,7 +264,9 @@ fn render_logs_card(
                     Switch::new("set-diagnostic-log-switch")
                         .checked(diagnostic_on)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.diagnostic_log = *checked;
+                            let enabled = *checked;
+                            this.diagnostic_log = enabled;
+                            set_diagnostic_log(cx, enabled);
                             cx.notify();
                         })),
                 ),

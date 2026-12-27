@@ -101,8 +101,9 @@ fn render_appearance_card(
                 .child(
                     Switch::new("set-theme-follow-system")
                         .checked(follow_system)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                        .on_change(cx.listener(|this, checked: &bool, window, cx| {
                             this.follow_system_theme = *checked;
+                            AppState::set_follow_system_theme(cx, *checked, window.appearance());
                             cx.notify();
                         })),
                 ),
@@ -338,7 +339,7 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_secondary)
-                        .child("v0.1.0"),
+                        .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
                 ),
         )
         .child(group_title(

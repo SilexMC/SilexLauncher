@@ -4,6 +4,7 @@ mod id;
 pub mod isolation;
 pub mod model;
 pub mod paths;
+pub mod preferences;
 pub mod store;
 
 pub use id::validate_safe_id;
@@ -13,4 +14,9 @@ pub use model::{
     MirrorPolicy, ModListStyle, ProxyConfig, SourceMirrorMode, WindowSizePreset,
 };
 pub use paths::{LauncherPaths, StorageLayout};
+pub use preferences::{
+    DEFAULT_ACCENT_ID, DEFAULT_BACKDROP_OPACITY_PERCENT, JavaSettingsConfig,
+    MAX_BACKDROP_OPACITY_PERCENT, MIN_BACKDROP_OPACITY_PERCENT, ThemeConfig, ThemeModeConfig,
+    WindowBackdropConfig,
+};
 pub use store::{ConfigLoadOutcome, ConfigLoadStatus, ConfigStore};

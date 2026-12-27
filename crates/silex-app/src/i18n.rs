@@ -46,6 +46,20 @@ impl AppLocale {
         }
     }
 
+    /// 按持久化语言代码解析对应枚举，未知值返回 `None`。
+    pub(crate) fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "zh-cn" | "zh_cn" => Some(Self::ZhCn),
+            "zh-tw" | "zh_tw" => Some(Self::ZhTw),
+            "en-us" | "en_us" => Some(Self::EnUs),
+            "ja-jp" | "ja_jp" => Some(Self::JaJp),
+            "ru-ru" | "ru_ru" => Some(Self::RuRu),
+            "es-es" | "es_es" => Some(Self::EsEs),
+            "pt-br" | "pt_br" => Some(Self::PtBr),
+            _ => None,
+        }
+    }
+
     /// 返回语言选择器中展示的原生语言名称。
     pub(crate) const fn label(self) -> &'static str {
         match self {

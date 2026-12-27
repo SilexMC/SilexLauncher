@@ -6,7 +6,8 @@ use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountKind, AccountService, AccountSummary};
 use silex_core::config::{
-    AppConfig, GlobalLaunchConfig, LauncherPaths, StorageLayout, WindowSizePreset,
+    AppConfig, GlobalLaunchConfig, JavaSettingsConfig, LauncherPaths, StorageLayout,
+    WindowSizePreset,
 };
 use silex_core::instance::{InstanceManager, InstanceRecord, ResolvedInstanceSettings};
 use silex_core::java::{
@@ -196,6 +197,7 @@ pub(super) fn prepare_and_spawn(
     layout: &StorageLayout,
     record: &InstanceRecord,
     launch_cfg: &GlobalLaunchConfig,
+    java_cfg: &JavaSettingsConfig,
     target_mc_lang: Option<&'static str>,
     auth: LaunchAuthContext,
     quick_play_world: Option<String>,
@@ -211,7 +213,7 @@ pub(super) fn prepare_and_spawn(
         .manifest
         .overrides
         .resolve_for_instance(record.instance_dir.clone())?;
-    let mut java = resolve_java(layout, &resolved_preview, required_java)?;
+    let mut java = resolve_java(layout, &resolved_preview, java_cfg, required_java)?;
     apply_prefer_java_exe(&mut java, launch_cfg.prefer_java_exe);
     apply_windows_gpu_preference(&java.executable, launch_cfg.high_perf_gpu);
 
@@ -433,6 +435,7 @@ fn run_pre_launch_command(cmd_raw: &str, working_dir: &std::path::Path) {
 fn resolve_java(
     layout: &StorageLayout,
     instance: &ResolvedInstanceSettings,
+    java_cfg: &JavaSettingsConfig,
     required_major: u32,
 ) -> silex_core::Result<JavaInstallation> {
     if let Some(explicit) = instance.java_path.as_deref() {
@@ -442,7 +445,25 @@ fn resolve_java(
         java.ensure_compatible_with(required_major)?;
         return Ok(java);
     }
-    let installations = detect_all_javas(&layout.shared_runtimes_dir())?;
+    if !java_cfg.auto_select
+        && let Some(selected) = java_cfg.selected_java_path.as_deref()
+    {
+        let java = inspect_java_executable(selected).ok_or_else(|| CoreError::InvalidConfig {
+            detail: format!("invalid_java_path:{}", selected.display()),
+        })?;
+        java.ensure_compatible_with(required_major)?;
+        return Ok(java);
+    }
+    let mut installations = detect_all_javas(&layout.shared_runtimes_dir())?;
+    for custom_path in &java_cfg.custom_java_paths {
+        if let Some(java) = inspect_java_executable(custom_path)
+            && !installations
+                .iter()
+                .any(|j| j.executable == java.executable)
+        {
+            installations.push(java);
+        }
+    }
     select_java_for_version(&installations, required_major).cloned()
 }
 

@@ -5,6 +5,7 @@ pub(crate) mod tokens;
 
 use gpui_kit::component::Theme;
 use gpui_kit::{App, BoxShadow, Global};
+use silex_core::config::ThemeConfig;
 
 pub(crate) use palettes::{AccentId, AccentPalette, SilexThemeMode, WindowBackdropMode};
 pub(crate) use tokens::{LayoutTokens, ThemeTokens};
@@ -64,6 +65,7 @@ impl SilexTheme {
     }
 
     /// 初始化 Silex 主题并同步至 `gpui-kit` 全局 `Theme`。
+    #[allow(dead_code)]
     pub(crate) fn init(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
         Self::apply_full(
             cx,
@@ -71,6 +73,17 @@ impl SilexTheme {
             accent,
             WindowBackdropMode::Opaque,
             DEFAULT_BACKDROP_OPACITY,
+        );
+    }
+
+    /// 根据持久化 [`ThemeConfig`] 初始化 Silex 主题并同步至 `gpui-kit` 全局 `Theme`。
+    pub(crate) fn init_from_config(cx: &mut App, cfg: &ThemeConfig) {
+        Self::apply_full(
+            cx,
+            SilexThemeMode::from_config(cfg.mode),
+            AccentId::from_id(&cfg.accent),
+            WindowBackdropMode::from_config(cfg.backdrop),
+            cfg.clamped_opacity_f32(),
         );
     }
 

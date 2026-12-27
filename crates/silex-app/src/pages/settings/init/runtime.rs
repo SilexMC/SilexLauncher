@@ -5,14 +5,18 @@ use gpui_kit::component::select::SelectEvent;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use rust_i18n::t;
-use silex_core::config::{GlobalLaunchConfig, LauncherVisibility, WindowSizePreset};
+use silex_core::config::{
+    GlobalLaunchConfig, JavaSettingsConfig, LauncherVisibility, WindowSizePreset,
+};
 use silex_core::java::JavaRuntimeSource;
 
 use crate::i18n::AppLocale;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::init::{StringSelect, new_select, new_slider, slider_value};
 use crate::state::AppState;
-use crate::state::settings::update_and_persist_config;
+use crate::state::settings::{
+    set_java_auto_select, set_java_download_source, update_and_persist_config,
+};
 
 pub(super) struct RuntimeControls {
     pub(super) language_select: StringSelect,
@@ -255,6 +259,7 @@ fn init_window_controls(
 pub(super) fn init_runtime_controls(
     locale: AppLocale,
     launch: &GlobalLaunchConfig,
+    java: &JavaSettingsConfig,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> (RuntimeControls, Vec<Subscription>) {
@@ -262,15 +267,22 @@ pub(super) fn init_runtime_controls(
     let lang_idx = locales.iter().position(|l| *l == locale).unwrap_or(0);
     let lang_labels: Vec<&'static str> = locales.iter().map(|l| l.label()).collect();
     let language_select = new_select(&lang_labels, lang_idx, window, cx);
+    let java_mode_idx = if java.auto_select { 0 } else { 1 };
     let java_mode_select = new_select(
         &[
             t!("settings.java_mode_auto"),
             t!("settings.java_mode_manual"),
         ],
-        0,
+        java_mode_idx,
         window,
         cx,
     );
+    let java_source_idx = match java.download_source {
+        JavaRuntimeSource::Auto => 0,
+        JavaRuntimeSource::Mojang => 1,
+        JavaRuntimeSource::Adoptium => 2,
+        JavaRuntimeSource::AzulZulu => 3,
+    };
     let java_source_select = new_select(
         &[
             t!("settings.java_source_auto"),
@@ -278,7 +290,7 @@ pub(super) fn init_runtime_controls(
             t!("settings.java_source_adoptium"),
             t!("settings.java_source_zulu"),
         ],
-        0,
+        java_source_idx,
         window,
         cx,
     );
@@ -329,7 +341,9 @@ pub(super) fn init_runtime_controls(
         &java_mode_select,
         |this, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_)) {
-                this.java_auto = entity.read(cx).selected_index(cx).map(|ix| ix.row) != Some(1);
+                let auto = entity.read(cx).selected_index(cx).map(|ix| ix.row) != Some(1);
+                this.java_auto = auto;
+                set_java_auto_select(cx, auto);
                 cx.notify();
             }
         },
@@ -338,13 +352,14 @@ pub(super) fn init_runtime_controls(
         &java_source_select,
         |this, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_)) {
-                this.java_download_source =
-                    match entity.read(cx).selected_index(cx).map(|ix| ix.row) {
-                        Some(1) => JavaRuntimeSource::Mojang,
-                        Some(2) => JavaRuntimeSource::Adoptium,
-                        Some(3) => JavaRuntimeSource::AzulZulu,
-                        _ => JavaRuntimeSource::Auto,
-                    };
+                let source = match entity.read(cx).selected_index(cx).map(|ix| ix.row) {
+                    Some(1) => JavaRuntimeSource::Mojang,
+                    Some(2) => JavaRuntimeSource::Adoptium,
+                    Some(3) => JavaRuntimeSource::AzulZulu,
+                    _ => JavaRuntimeSource::Auto,
+                };
+                this.java_download_source = source;
+                set_java_download_source(cx, source);
                 cx.notify();
             }
         },

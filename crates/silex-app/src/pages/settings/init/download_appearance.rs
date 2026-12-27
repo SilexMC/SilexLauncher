@@ -286,7 +286,12 @@ pub(super) fn init_appearance_controls(
     let backdrop_opacity_sub =
         cx.subscribe(&backdrop_opacity_slider, |_, _, event: &SliderEvent, cx| {
             let backdrop = SilexTheme::current(cx).backdrop;
-            AppState::set_backdrop(cx, backdrop, slider_value(event));
+            let opacity = slider_value(event);
+            if matches!(event, SliderEvent::Release(_)) {
+                AppState::set_backdrop(cx, backdrop, opacity);
+            } else {
+                AppState::set_backdrop_preview(cx, backdrop, opacity);
+            }
         });
 
     (

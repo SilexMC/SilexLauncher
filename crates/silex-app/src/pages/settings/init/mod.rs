@@ -77,7 +77,8 @@ impl SettingsPage {
         let (dl, download_subs) = download_appearance::init_download_controls(&config, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
             download_appearance::init_appearance_controls(window, cx);
-        let (rt, runtime_subs) = runtime::init_runtime_controls(locale, launch, window, cx);
+        let (rt, runtime_subs) =
+            runtime::init_runtime_controls(locale, launch, &config.java, window, cx);
 
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
@@ -92,7 +93,7 @@ impl SettingsPage {
 
         Self {
             section: SettingsSection::General,
-            diagnostic_log: false,
+            diagnostic_log: config.diagnostic_log,
             remote_cache_stats: None,
             remote_cache_loading,
             remote_cache_clearing: false,
@@ -124,22 +125,22 @@ impl SettingsPage {
             pre_launch_cmd_input: rt.pre_launch_cmd_input,
             launch_options_open: false,
             advanced_launch_open: false,
-            java_auto: true,
+            java_auto: config.java.auto_select,
             java_mode_select: rt.java_mode_select,
-            selected_java_path: None,
+            selected_java_path: config.java.selected_java_path.clone(),
             java_download_open: false,
-            java_download_source: silex_core::java::JavaRuntimeSource::Auto,
+            java_download_source: config.java.download_source,
             java_source_select: rt.java_source_select,
             java_highlighted_major: None,
-            follow_system_theme: false,
+            follow_system_theme: config.theme.follow_system,
             accent_select,
             backdrop_select,
             backdrop_opacity_slider,
             update_state: crate::pages::settings::update::UpdaterUiState::Idle,
-            update_include_prerelease: silex_core::updater::SemVer::parse(env!(
-                "CARGO_PKG_VERSION"
-            ))
-            .is_some_and(|v| v.is_prerelease()),
+            update_include_prerelease: config.update_include_prerelease.unwrap_or_else(|| {
+                silex_core::updater::SemVer::parse(env!("CARGO_PKG_VERSION"))
+                    .is_some_and(|v| v.is_prerelease())
+            }),
             update_cancel_token: None,
             last_locale: locale,
             _subscriptions: subscriptions,

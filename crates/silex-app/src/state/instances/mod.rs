@@ -11,7 +11,7 @@ use rust_i18n::t;
 use silex_content::modpack::MrpackExportReport;
 use silex_core::config::StorageLayout;
 use silex_core::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
-use silex_core::java::{JavaInstallation, detect_all_javas};
+use silex_core::java::{JavaInstallation, detect_all_javas, inspect_java_executable};
 use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
@@ -363,15 +363,28 @@ impl InstanceStoreState {
         );
     }
 
-    /// 异步探测托管目录与本机已安装的 Java 运行时列表。
+    /// 异步探测托管目录与本机已安装的 Java 运行时列表（合并用户手动导入的自定义路径）。
     pub(crate) fn refresh_javas(&mut self, cx: &mut Context<Self>) {
-        let runtimes_dir = cx
-            .global::<crate::state::AppState>()
-            .config
-            .storage_layout()
-            .shared_runtimes_dir();
+        let (runtimes_dir, custom_paths) = {
+            let config = &cx.global::<crate::state::AppState>().config;
+            (
+                config.storage_layout().shared_runtimes_dir(),
+                config.java.custom_java_paths.clone(),
+            )
+        };
         let Some(task) = TokioRuntime::spawn(cx, async move {
-            tokio::task::spawn_blocking(move || detect_all_javas(&runtimes_dir)).await
+            tokio::task::spawn_blocking(move || {
+                let mut list = detect_all_javas(&runtimes_dir)?;
+                for path in custom_paths {
+                    if let Some(java) = inspect_java_executable(&path)
+                        && !list.iter().any(|j| j.executable == java.executable)
+                    {
+                        list.push(java);
+                    }
+                }
+                Ok::<_, silex_core::CoreError>(list)
+            })
+            .await
         }) else {
             return;
         };

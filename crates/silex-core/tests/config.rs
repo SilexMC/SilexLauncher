@@ -362,3 +362,66 @@ fn try_instance_dir_and_resolve_game_dir_checked_validate_ids() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn theme_locale_java_and_misc_preferences_roundtrip_via_store() -> Result<()> {
+    use silex_core::config::{
+        JavaSettingsConfig, ThemeConfig, ThemeModeConfig, WindowBackdropConfig,
+    };
+    use silex_core::java::JavaRuntimeSource;
+
+    let temp = TempDirGuard::new("prefs")?;
+    let config_path = temp.path().join("config.toml");
+    let default_mc = temp.path().join("mc");
+    let store = ConfigStore::new(config_path, default_mc.clone());
+
+    let mut cfg = AppConfig::with_default_minecraft_dir(default_mc);
+    cfg.locale = Some("en-US".to_owned());
+    cfg.diagnostic_log = true;
+    cfg.update_include_prerelease = Some(true);
+    cfg.theme = ThemeConfig {
+        follow_system: true,
+        mode: ThemeModeConfig::Light,
+        accent: "emerald".to_owned(),
+        backdrop: WindowBackdropConfig::Mica,
+        backdrop_opacity_percent: 64,
+    };
+    cfg.java = JavaSettingsConfig {
+        auto_select: false,
+        selected_java_path: Some(Path::new("C:/Java/jdk-21/bin/java.exe").to_path_buf()),
+        download_source: JavaRuntimeSource::Adoptium,
+        custom_java_paths: vec![
+            Path::new("C:/Java/jdk-21/bin/java.exe").to_path_buf(),
+            Path::new("C:/Java/jdk-17/bin/java.exe").to_path_buf(),
+        ],
+    };
+
+    store.save(&cfg)?;
+    let loaded = store.load()?;
+    assert_eq!(loaded.status, ConfigLoadStatus::Loaded);
+    assert_eq!(loaded.config, cfg);
+    assert!((loaded.config.theme.clamped_opacity_f32() - 0.64).abs() < f32::EPSILON);
+    assert_eq!(ThemeConfig::opacity_f32_to_percent(0.05), 20);
+    assert_eq!(ThemeConfig::opacity_f32_to_percent(0.99), 95);
+    assert_eq!(ThemeConfig::opacity_f32_to_percent(0.72), 72);
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_new_preferences_fills_defaults() -> Result<()> {
+    let raw = r#"
+minecraft_dir = "C:/SilexData"
+max_concurrent_downloads = 16
+"#;
+    let parsed = AppConfig::from_toml_str(raw)?;
+    assert_eq!(parsed.locale, None);
+    assert!(!parsed.diagnostic_log);
+    assert_eq!(parsed.update_include_prerelease, None);
+    assert!(!parsed.theme.follow_system);
+    assert_eq!(parsed.theme.accent, "sky");
+    assert_eq!(parsed.theme.backdrop_opacity_percent, 72);
+    assert!(parsed.java.auto_select);
+    assert_eq!(parsed.java.selected_java_path, None);
+    assert!(parsed.java.custom_java_paths.is_empty());
+    Ok(())
+}

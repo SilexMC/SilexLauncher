@@ -18,7 +18,9 @@ use crate::pages::settings::general::{group_title, section_card_shell, section_h
 use crate::pages::settings::java_download::{
     render_java_download_card, trigger_remove_managed_java,
 };
-use crate::state::settings::{import_custom_java, update_and_persist_config};
+use crate::state::settings::{
+    import_custom_java, set_selected_java_path, update_and_persist_config,
+};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};
 
@@ -329,6 +331,7 @@ fn render_java_list(
                     this.java_mode_select.update(cx, |s, cx| {
                         s.set_selected_index(Some(IndexPath::new(1)), window, cx);
                     });
+                    set_selected_java_path(cx, exec_path.clone());
                     cx.notify();
                 }))
                 .child(

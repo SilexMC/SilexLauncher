@@ -1,6 +1,7 @@
 //! SilexLauncher 主题模式与 8 种预设强调色板（1:1 对齐冻结原型 `palettes.ts`）。
 
-use gpui_kit::{Hsla, Rgba, rgb};
+use gpui_kit::{Hsla, Rgba, WindowAppearance, rgb};
+use silex_core::config::{ThemeModeConfig, WindowBackdropConfig};
 
 /// 启动器界面明暗模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,6 +34,30 @@ impl SilexThemeMode {
         match self {
             Self::Dark => gpui_kit::component::ThemeMode::Dark,
             Self::Light => gpui_kit::component::ThemeMode::Light,
+        }
+    }
+
+    /// 从持久化配置模型转换。
+    pub(crate) const fn from_config(cfg: ThemeModeConfig) -> Self {
+        match cfg {
+            ThemeModeConfig::Dark => Self::Dark,
+            ThemeModeConfig::Light => Self::Light,
+        }
+    }
+
+    /// 转换为持久化配置模型。
+    pub(crate) const fn to_config(self) -> ThemeModeConfig {
+        match self {
+            Self::Dark => ThemeModeConfig::Dark,
+            Self::Light => ThemeModeConfig::Light,
+        }
+    }
+
+    /// 从操作系统窗口外观解析明暗模式。
+    pub(crate) const fn from_window_appearance(appearance: WindowAppearance) -> Self {
+        match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::Light,
         }
     }
 }
@@ -77,6 +102,26 @@ impl WindowBackdropMode {
             Self::Blurred => gpui_kit::WindowBackgroundAppearance::Blurred,
             Self::Mica => gpui_kit::WindowBackgroundAppearance::MicaBackdrop,
             Self::MicaAlt => gpui_kit::WindowBackgroundAppearance::MicaAltBackdrop,
+        }
+    }
+
+    /// 从持久化配置模型转换。
+    pub(crate) const fn from_config(cfg: WindowBackdropConfig) -> Self {
+        match cfg {
+            WindowBackdropConfig::Opaque => Self::Opaque,
+            WindowBackdropConfig::Blurred => Self::Blurred,
+            WindowBackdropConfig::Mica => Self::Mica,
+            WindowBackdropConfig::MicaAlt => Self::MicaAlt,
+        }
+    }
+
+    /// 转换为持久化配置模型。
+    pub(crate) const fn to_config(self) -> WindowBackdropConfig {
+        match self {
+            Self::Opaque => WindowBackdropConfig::Opaque,
+            Self::Blurred => WindowBackdropConfig::Blurred,
+            Self::Mica => WindowBackdropConfig::Mica,
+            Self::MicaAlt => WindowBackdropConfig::MicaAlt,
         }
     }
 

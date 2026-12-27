@@ -195,6 +195,7 @@ async fn run_launch_pipeline(
     let layout = config.storage_layout();
     let layout_for_spawn = layout.clone();
     let launch_cfg = config.launch.clone();
+    let java_cfg = config.java.clone();
     let visibility = launch_cfg.launcher_visibility;
     let target_mc_lang = config
         .auto_game_language
@@ -206,6 +207,7 @@ async fn run_launch_pipeline(
                     &layout_for_spawn,
                     &instance,
                     &launch_cfg,
+                    &java_cfg,
                     target_mc_lang,
                     auth,
                     quick_play_world,

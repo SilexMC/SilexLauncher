@@ -17,6 +17,7 @@ use silex_core::updater::ReleaseInfo;
 use crate::components::progress::{ProgressBar, ProgressTone};
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
+use crate::state::settings::set_update_include_prerelease;
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 const RELEASES_PAGE_URL: &str = "https://github.com/SilexMC/SilexLauncher/releases";
@@ -223,7 +224,9 @@ fn render_check_card(
                         .checked(page.update_include_prerelease)
                         .disabled(busy)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.update_include_prerelease = *checked;
+                            let include = *checked;
+                            this.update_include_prerelease = include;
+                            set_update_include_prerelease(cx, include);
                             cx.notify();
                         })),
                 ),

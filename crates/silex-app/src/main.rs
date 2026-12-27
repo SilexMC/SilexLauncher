@@ -20,7 +20,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext, TaskExt, WindowBounds, WindowOptions, px, size};
 use silex_core::config::LauncherPaths;
 use state::AppState;
-use theme::{AccentId, LayoutTokens, SilexTheme, SilexThemeMode};
+use theme::LayoutTokens;
 
 rust_i18n::i18n!("locales", fallback = "zh-CN");
 
@@ -46,7 +46,6 @@ fn main() {
         .with_assets(assets::SilexAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            SilexTheme::init(cx, SilexThemeMode::Dark, AccentId::Sky);
             if let Err(err) = runtime::TokioRuntime::init(cx) {
                 tracing::error!(%err, "failed to initialize Tokio runtime bridge");
                 cx.quit();

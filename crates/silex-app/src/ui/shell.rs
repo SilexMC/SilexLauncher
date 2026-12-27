@@ -36,6 +36,7 @@ pub(crate) struct LauncherShell {
 impl LauncherShell {
     /// 构造根视图并建立对各业务域状态实体的自动重绘订阅。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        AppState::sync_system_theme_if_following(cx, window.appearance());
         let initial_backdrop = SilexTheme::current(cx).backdrop;
         window.set_background_appearance(initial_backdrop.to_gpui());
         let (accounts, versions, downloads, logs) = {
@@ -59,6 +60,9 @@ impl LauncherShell {
             cx.observe(&versions, |_, _, cx| cx.notify()),
             cx.observe(&downloads, |_, _, cx| cx.notify()),
             cx.observe(&logs, |_, _, cx| cx.notify()),
+            cx.observe_window_appearance(window, |_, window, cx| {
+                AppState::sync_system_theme_if_following(cx, window.appearance());
+            }),
         ];
 
         Self {

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 use crate::platform::config::paths::StorageLayout;
+use crate::platform::config::preferences::{JavaSettingsConfig, ThemeConfig};
 
 /// 默认最大并发下载数。
 const DEFAULT_MAX_CONCURRENT_DOWNLOADS: usize = 32;
@@ -286,6 +287,21 @@ pub struct AppConfig {
     /// 启动前是否自动将实例游戏语言（`options.txt` 的 `lang`）同步为启动器语言。
     #[serde(default = "default_true")]
     pub auto_game_language: bool,
+    /// 用户显式选择的界面语言代码（如 `"zh-CN"`、`"en-US"`；`None` 表示首次按系统环境探测）。
+    #[serde(default)]
+    pub locale: Option<String>,
+    /// 外观主题、强调色与窗口毛玻璃材质配置。
+    #[serde(default)]
+    pub theme: ThemeConfig,
+    /// 全局 Java 选择模式、手动导入列表与托管下载源配置。
+    #[serde(default)]
+    pub java: JavaSettingsConfig,
+    /// 是否启用诊断日志开关。
+    #[serde(default)]
+    pub diagnostic_log: bool,
+    /// 检查更新时是否包含预发布版本（`None` 表示按当前应用版本是否为预发布版自动决定）。
+    #[serde(default)]
+    pub update_include_prerelease: Option<bool>,
     /// 全局启动选项与高级启动选项。
     #[serde(default)]
     pub launch: GlobalLaunchConfig,
@@ -306,6 +322,11 @@ impl AppConfig {
             proxy: ProxyConfig::System,
             community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,
             auto_game_language: true,
+            locale: None,
+            theme: ThemeConfig::default(),
+            java: JavaSettingsConfig::default(),
+            diagnostic_log: false,
+            update_include_prerelease: None,
             launch: GlobalLaunchConfig::default(),
         }
     }
