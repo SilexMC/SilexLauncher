@@ -3,17 +3,14 @@
 
 name: CI Gate
 
-# 仅手动触发，避免日常 push / PR 自动消耗 GitHub Actions 配额。
-# 需要开启自动门禁时，取消下方 push / pull_request 注释即可。
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  # pull_request:
-  #   branches: [main]
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,12 +18,106 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  gate-windows:
-    name: Gate (Windows)
-    runs-on: windows-latest
+  # 变更路径探测：实现按需分层运行，同时保证纯文档 PR 也能秒过汇总门禁 CI Gate
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.resolve.outputs.code }}
+      toml: ${{ steps.resolve.outputs.toml }}
+      app: ${{ steps.resolve.outputs.app }}
+    steps:
+      - name: Filter changed paths on PR
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            code:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'rustfmt.toml'
+              - 'clippy.toml'
+              - 'deny.toml'
+              - '.cargo/**'
+              - '.github/workflows/ci.yml'
+            toml:
+              - '**/*.toml'
+            app:
+              - 'crates/silex-app/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - '.github/workflows/ci.yml'
 
+      - name: Resolve effective flags
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "code=${{ steps.filter.outputs.code }}" >> "$GITHUB_OUTPUT"
+            echo "toml=${{ steps.filter.outputs.toml }}" >> "$GITHUB_OUTPUT"
+            echo "app=${{ steps.filter.outputs.app }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "toml=true" >> "$GITHUB_OUTPUT"
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 第 1 层：秒级零编译检查（格式、TOML 规范、依赖安全与许可证审计）
+  lint-fast:
+    name: Lint & Audit (Fast)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.toml == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout SilexLauncher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rustfmt
+        if: needs.changes.outputs.code == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt
+
+      - name: Install tombi & cargo-deny
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: tombi,cargo-deny
+
+      - name: Check Rust formatting
+        if: needs.changes.outputs.code == 'true'
+        run: cargo fmt --all -- --check
+
+      - name: Check TOML formatting & lint
+        run: |
+          tombi format --check
+          tombi lint
+
+      - name: Run cargo-deny audit
+        run: cargo deny check
+
+  # 第 2 层：无 GPUI 核心引擎跨平台门禁（Ubuntu，快速验证核心引擎 + Linux 兼容性）
+  core-gate:
+    name: Core Engine (Linux)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,16 +125,62 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: rustfmt, clippy
+          components: clippy
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: core-linux
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Run Clippy (core crates)
+        run: cargo clippy -q -p silex-core -p silex-content -p silex-cli -p silex-skin --all-targets -- -D warnings
 
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run tests (core crates)
+        run: cargo test -q -p silex-core -p silex-content -p silex-cli -p silex-skin
 
-      - name: Run tests
-        run: cargo test --workspace
+  # 第 3 层：完整桌面端门禁（Windows，仅在涉及 silex-app / 依赖或 push main 时触发）
+  app-windows:
+    name: Full Workspace (Windows)
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout SilexLauncher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: full-windows
+
+      - name: Run Clippy (full workspace)
+        run: cargo clippy -q --workspace --all-targets -- -D warnings
+
+      - name: Run tests (full workspace)
+        run: cargo test -q --workspace
+
+  # 统一汇总门禁（供 main 分支 Ruleset 绑定为单一必填检查，纯文档 PR 也会秒过）
+  ci-gate:
+    name: CI Gate
+    needs: [lint-fast, core-gate, app-windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Verify all required tiers passed or skipped
+        run: |
+          for res in "${{ needs.lint-fast.result }}" "${{ needs.core-gate.result }}" "${{ needs.app-windows.result }}"; do
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "CI Gate failed: one or more jobs did not succeed (result=$res)" >&2
+              exit 1
+            fi
+          done
+          echo "CI Gate passed."

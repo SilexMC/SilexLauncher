@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
 
-# 自动分诊流水线（默认仅保留手动触发以节省 GitHub Actions 配额）。
-# 需要启用自动分诊与路径打标时，取消下方 issues / pull_request_target 注释即可。
+# 自动分诊与路径打标流水线（纯轻量 Ubuntu 脚本，约 5 秒完成）。
 
 name: Triage
 
 on:
   workflow_dispatch:
-  # issues:
-  #   types: [opened]
-  # pull_request_target:
-  #   types: [opened, synchronize, reopened]
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
