@@ -9,7 +9,10 @@ use std::time::Duration;
 use image::codecs::gif::{GifDecoder, GifEncoder, Repeat};
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
-use image::{AnimationDecoder as _, Delay, DynamicImage, Frame, GenericImageView as _, ImageFormat, RgbaImage};
+use image::{
+    AnimationDecoder as _, Delay, DynamicImage, Frame, GenericImageView as _, ImageFormat,
+    RgbaImage,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{ContentError, Result};

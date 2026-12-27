@@ -196,8 +196,10 @@ impl AnimPlayer {
             let fade_out =
                 ((INTERACT_DURATION_SECS - interact_t) / INTERACT_FADE_OUT_SECS).clamp(0.0, 1.0);
             let weight = smoothstep(fade_in.min(fade_out));
-            let interact_pose =
-                eval_interact((interact_t / INTERACT_DURATION_SECS).clamp(0.0, 1.0), with_sub);
+            let interact_pose = eval_interact(
+                (interact_t / INTERACT_DURATION_SECS).clamp(0.0, 1.0),
+                with_sub,
+            );
             with_sub.blend(interact_pose, weight)
         } else {
             with_sub

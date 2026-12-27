@@ -393,7 +393,12 @@ mod tests {
         assert!(tiny_images.get_cached_image(&url_b).unwrap().is_fresh());
     }
 
-    fn make_animated_gif_bytes(width: u32, height: u32, frame_count: usize, delay_ms: u32) -> Vec<u8> {
+    fn make_animated_gif_bytes(
+        width: u32,
+        height: u32,
+        frame_count: usize,
+        delay_ms: u32,
+    ) -> Vec<u8> {
         use ::image::codecs::gif::{GifEncoder, Repeat};
         use ::image::{Delay, Frame};
 
@@ -488,14 +493,23 @@ mod tests {
                     size_bytes, etag, fetched_at, last_accessed_at
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?7)
                 "#,
-                rusqlite::params![hash, source_url, rel_path, 64i64, 64i64, webp_bytes.len() as i64, now],
+                rusqlite::params![
+                    hash,
+                    source_url,
+                    rel_path,
+                    64i64,
+                    64i64,
+                    webp_bytes.len() as i64,
+                    now
+                ],
             )
             .unwrap();
         }
 
         // 用 RemoteCache::open 打开，验证自动幂等迁移至 v2 且存量行 light_backdrop 为 None
         let remote = Arc::new(
-            RemoteCache::open(db_path.clone(), images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap(),
+            RemoteCache::open(db_path.clone(), images_dir.clone(), DEFAULT_MAX_CACHE_BYTES)
+                .unwrap(),
         );
         assert_eq!(remote.schema_version().unwrap(), 2);
         let before = remote.get_image_record(&hash).unwrap().unwrap();
@@ -562,8 +576,7 @@ mod tests {
             .unwrap();
         assert!(decoded_frames.len() >= 2);
         assert!(decoded_frames.len() <= ANIMATED_ICON_MAX_FRAMES);
-        let decoded_rgba_bytes =
-            (nw as usize) * (nh as usize) * 4 * decoded_frames.len();
+        let decoded_rgba_bytes = (nw as usize) * (nh as usize) * 4 * decoded_frames.len();
         assert!(decoded_rgba_bytes <= MAX_ANIMATED_DECODED_BYTES);
 
         let total_ms: u128 = decoded_frames
@@ -579,8 +592,7 @@ mod tests {
         // 3. 重编码结果超过落盘上限时应自动降级为 128x128 静态 WebP
         let (fallback_bytes, fw, fh, fext, flight) =
             crate::cache::image_codec::transcode_icon_preserving_animation_with_budget(
-                &large_gif,
-                64,
+                &large_gif, 64,
             )
             .unwrap();
         assert_eq!(fext, "webp");
@@ -641,7 +653,10 @@ mod tests {
         assert!(!healed_bytes.is_empty());
 
         // 扩展名由 .webp 变为 .gif 后，旧 .webp 文件应已被清理
-        assert_eq!(healed.path.extension().and_then(|s| s.to_str()), Some("gif"));
+        assert_eq!(
+            healed.path.extension().and_then(|s| s.to_str()),
+            Some("gif")
+        );
         assert!(!old_abs.exists());
 
         let db_row = remote.get_image_record(&hash).unwrap().unwrap();

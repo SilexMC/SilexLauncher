@@ -228,8 +228,10 @@ fn eval_hands_on_hips(u: f32, mut s: SkeletonState) -> SkeletonState {
     s.left_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.20 * env, arm_pitch, arm_out);
 
     // 腿部反向轻抵保持稳健站姿
-    s.right_leg.rotation = Quat::from_euler(EulerRot::YXZ, -0.06 * env, -0.05 * sway_beat, -0.05 * env);
-    s.left_leg.rotation = Quat::from_euler(EulerRot::YXZ, 0.06 * env, -0.05 * sway_beat, 0.05 * env);
+    s.right_leg.rotation =
+        Quat::from_euler(EulerRot::YXZ, -0.06 * env, -0.05 * sway_beat, -0.05 * env);
+    s.left_leg.rotation =
+        Quat::from_euler(EulerRot::YXZ, 0.06 * env, -0.05 * sway_beat, 0.05 * env);
     s.cape.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, 0.20 + 0.08 * sway_beat.abs(), 0.0);
     s
 }
@@ -291,12 +293,7 @@ fn eval_foot_tap(u: f32, mut s: SkeletonState) -> SkeletonState {
     s.body.translation.x = 0.22 * PX * env;
     s.body.translation.y = -0.10 * PX * env + 0.08 * PX * tap;
 
-    s.head.rotation = Quat::from_euler(
-        EulerRot::YXZ,
-        0.08 * env,
-        0.05 * tap,
-        0.10 * env,
-    );
+    s.head.rotation = Quat::from_euler(EulerRot::YXZ, 0.08 * env, 0.05 * tap, 0.10 * env);
 
     s.right_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, 0.08 * env, -0.18 * env);
     s.left_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.04 * env, 0.14 * env);
@@ -332,7 +329,8 @@ fn eval_curious_head_tilt(u: f32, mut s: SkeletonState) -> SkeletonState {
     // 配合歪头轻微耸肩微张双臂
     s.right_arm.translation.y = 0.22 * PX * shrug;
     s.left_arm.translation.y = 0.22 * PX * shrug;
-    s.right_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.06 * shrug, -0.16 * shrug - 0.06);
+    s.right_arm.rotation =
+        Quat::from_euler(EulerRot::YXZ, 0.0, -0.06 * shrug, -0.16 * shrug - 0.06);
     s.left_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.06 * shrug, 0.16 * shrug + 0.06);
     s.cape.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, 0.18 + 0.06 * shrug, -tilt * 0.10);
     s
@@ -343,7 +341,12 @@ fn eval_heroic_shift(u: f32, mut s: SkeletonState) -> SkeletonState {
     let env = plateau(u, 0.18, 0.82);
     let breathe = (u * TAU).sin() * 0.03 * env;
 
-    s.body.rotation = Quat::from_euler(EulerRot::YXZ, 0.22 * env, -0.04 * env + breathe, -0.06 * env);
+    s.body.rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        0.22 * env,
+        -0.04 * env + breathe,
+        -0.06 * env,
+    );
     s.body.translation.y = 0.12 * PX * env;
 
     // 头部回望镜头，带出自信三七侧身感
@@ -381,12 +384,27 @@ pub(super) fn eval_interact(u: f32, mut s: SkeletonState) -> SkeletonState {
     s.body.translation.y += lift_y;
     s.body.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.08 * hop + 0.05 * recoil, 0.0);
 
-    s.head.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.11 * hop + 0.06 * recoil, 0.04 * recoil);
+    s.head.rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        0.0,
+        -0.11 * hop + 0.06 * recoil,
+        0.04 * recoil,
+    );
 
     // 双臂轻惊外展上扬后回落
     let arm_flare = 0.20 * hop.max(0.0);
-    s.right_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.18 * hop + 0.08 * recoil, -0.08 - arm_flare);
-    s.left_arm.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, -0.18 * hop + 0.08 * recoil, 0.08 + arm_flare);
+    s.right_arm.rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        0.0,
+        -0.18 * hop + 0.08 * recoil,
+        -0.08 - arm_flare,
+    );
+    s.left_arm.rotation = Quat::from_euler(
+        EulerRot::YXZ,
+        0.0,
+        -0.18 * hop + 0.08 * recoil,
+        0.08 + arm_flare,
+    );
 
     // 双腿同步离地微抬，避免与躯干脱节
     s.right_leg.translation.y += lift_y * 0.85;

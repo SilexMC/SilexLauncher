@@ -20,14 +20,14 @@ use tokio::sync::{Semaphore, broadcast};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use crate::cache::image_codec::{
-    transcode_icon_preserving_animation_with_backdrop, write_icon_atomically,
-};
 pub use crate::cache::image_codec::{
     ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, ICON_MAX_DIMENSION,
     MAX_ANIMATED_DECODED_BYTES, MAX_REENCODED_ANIMATED_BYTES, icon_needs_light_backdrop,
     transcode_icon_preserving_animation, transcode_icon_to_webp_128,
     transcode_icon_to_webp_128_with_backdrop, url_hash,
+};
+use crate::cache::image_codec::{
+    transcode_icon_preserving_animation_with_backdrop, write_icon_atomically,
 };
 use crate::cache::metadata::{CacheLookup, ImageCacheRecord, RemoteCache, is_fresh};
 use crate::cache::schema::unix_timestamp_secs;
@@ -184,12 +184,8 @@ impl ImageCache {
 
             match transcode_icon_preserving_animation_with_backdrop(&raw) {
                 Ok((new_bytes, new_w, new_h, new_ext, light)) => {
-                    let (new_rel_path, new_final_path) = write_icon_atomically(
-                        self.cache.images_dir(),
-                        &hash,
-                        new_ext,
-                        &new_bytes,
-                    )?;
+                    let (new_rel_path, new_final_path) =
+                        write_icon_atomically(self.cache.images_dir(), &hash, new_ext, &new_bytes)?;
                     let old_rel = record.rel_path.clone();
                     let old_abs = abs_path;
 
@@ -399,7 +395,14 @@ impl ImageCache {
                         transcode_icon_preserving_animation_with_backdrop(&raw_bytes)?;
                     let (rel_path, final_path) =
                         write_icon_atomically(&images_dir, &hash_owned, ext, &icon_bytes)?;
-                    Ok((rel_path, final_path, width, height, icon_bytes, light_backdrop))
+                    Ok((
+                        rel_path,
+                        final_path,
+                        width,
+                        height,
+                        icon_bytes,
+                        light_backdrop,
+                    ))
                 },
             )
             .await

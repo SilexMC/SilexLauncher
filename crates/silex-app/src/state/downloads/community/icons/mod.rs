@@ -121,10 +121,7 @@ impl IconLruCache {
 
     /// 清空全部 L1 缓存条目并返回被移除的条目列表。
     pub(crate) fn clear(&mut self) -> Vec<CachedIcon> {
-        self.entries
-            .drain()
-            .map(|(_, entry)| entry.icon)
-            .collect()
+        self.entries.drain().map(|(_, entry)| entry.icon).collect()
     }
 
     /// 清空全部 L1 缓存条目并释放所有已登记的 GPUI 图片资产引用。

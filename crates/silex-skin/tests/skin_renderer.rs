@@ -203,7 +203,10 @@ fn shuffle_bag_cycles_all_idle_animations_without_immediate_repeat() {
         if cur != prev {
             if let Some(kind) = cur {
                 if let Some(&last_seen) = seen.last() {
-                    assert_ne!(last_seen, kind, "consecutive idle animations must not repeat");
+                    assert_ne!(
+                        last_seen, kind,
+                        "consecutive idle animations must not repeat"
+                    );
                 }
                 seen.push(kind);
             }

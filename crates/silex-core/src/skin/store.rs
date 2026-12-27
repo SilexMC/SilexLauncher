@@ -235,10 +235,7 @@ impl SkinStore {
         let removed = index.skins.remove(pos);
         self.save_index(&index)?;
 
-        let still_referenced = index
-            .skins
-            .iter()
-            .any(|skin| skin.sha256 == removed.sha256);
+        let still_referenced = index.skins.iter().any(|skin| skin.sha256 == removed.sha256);
         if !still_referenced {
             let tex_path = self.texture_path(&removed.sha256);
             if let Err(err) = fs::remove_file(&tex_path)

@@ -18,7 +18,10 @@ use crate::state::{AppState, ToastKind};
 /// 单次同步/检索最多提取的归档内嵌图标数量上限。
 const MAX_ICONS_PER_LOAD: usize = 128;
 
-fn load_icons_for_blobs(mgr: &ResourceManager, blobs: &[&IndexedBlob]) -> Vec<(String, CachedIcon)> {
+fn load_icons_for_blobs(
+    mgr: &ResourceManager,
+    blobs: &[&IndexedBlob],
+) -> Vec<(String, CachedIcon)> {
     let mut icons = Vec::new();
     let mut seen = HashSet::new();
     for blob in blobs {
