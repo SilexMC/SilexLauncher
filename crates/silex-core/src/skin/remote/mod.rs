@@ -37,6 +37,8 @@ pub struct RemoteProfileSkins {
     pub skin_variant: SkinModelVariant,
     /// 账号拥有的披风列表（包含已激活与未激活）。
     pub capes: Vec<RemoteCape>,
+    /// 远端认证服务器是否支持通过 API 直接上传皮肤（正版默认支持，Yggdrasil 依据 `uploadableTextures` 判定）。
+    pub uploadable_skin: bool,
 }
 
 impl RemoteProfileSkins {
@@ -74,6 +76,7 @@ pub async fn fetch_remote_profile_skins(
             skin_url: None,
             skin_variant: SkinModelVariant::Classic,
             capes: Vec::new(),
+            uploadable_skin: false,
         }),
     }
 }

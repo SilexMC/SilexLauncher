@@ -62,6 +62,7 @@ pub async fn fetch_microsoft_profile_skins_from(
         skin_url,
         skin_variant,
         capes,
+        uploadable_skin: true,
     })
 }
 

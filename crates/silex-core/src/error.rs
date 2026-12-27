@@ -123,6 +123,13 @@ pub enum CoreError {
     #[error("skin error: {0}")]
     Skin(#[from] silex_skin::SkinError),
 
+    /// 当前认证服务器不支持通过启动器直接上传皮肤（例如未开放 Yggdrasil `uploadableTextures` 接口）。
+    #[error("skin upload is not supported by authentication server: {server}")]
+    SkinUploadUnsupported {
+        /// 认证服务器根地址或标识。
+        server: String,
+    },
+
     /// 异步操作被主动取消。
     #[error("operation cancelled")]
     Cancelled,
