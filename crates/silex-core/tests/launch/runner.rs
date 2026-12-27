@@ -126,11 +126,11 @@ async fn decodes_raw_gbk_chinese_bytes_from_stdout() -> Result<()> {
          $s.Flush();"
     );
 
-    let unix_hex = raw_bytes
+    let unix_octal = raw_bytes
         .iter()
-        .map(|b| format!("\\x{b:02x}"))
+        .map(|b| format!("\\{b:03o}"))
         .collect::<String>();
-    let unix_script = format!("printf '{unix_hex}'");
+    let unix_script = format!("printf '{unix_octal}'");
 
     let (program, args) = shell_command(&win_script, &unix_script);
     let spawned = spawn_managed_process(
