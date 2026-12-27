@@ -5,15 +5,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension as _, Row, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 
 use crate::cache::schema::{
-    BUSY_TIMEOUT_MS, normalize_rel_path, run_migrations, unix_timestamp_secs,
+    BUSY_TIMEOUT_MS, configure_pragmas, normalize_rel_path, query_usage_bytes, row_to_image_record,
+    row_to_metadata_entry, run_migrations, unix_timestamp_secs,
 };
 pub(crate) use crate::cache::types::is_fresh;
 pub use crate::cache::types::{
-    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, ImageCacheRecord,
-    MetadataEntry,
+    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_IMAGE_CACHE_BYTES,
+    DEFAULT_MAX_METADATA_CACHE_BYTES, EvictionReport, HARD_TTL_PROJECT, HARD_TTL_SEARCH,
+    HARD_TTL_VERSIONS, ImageCacheRecord, MAX_VERSIONS_ENTRIES, MetadataEntry,
 };
 use crate::error::{ContentError, Result};
 
@@ -26,10 +28,12 @@ pub struct RemoteCache {
     conn: Arc<Mutex<Connection>>,
     images_dir: PathBuf,
     max_bytes: u64,
+    max_metadata_bytes: u64,
+    max_image_bytes: u64,
 }
 
 impl RemoteCache {
-    /// 打开或创建指定路径的 `remote_cache.db` 并自动执行 Schema 迁移。
+    /// 打开或创建指定路径的 `remote_cache.db` 并自动配置 PRAGMA 与执行 Schema 迁移。
     pub fn open(db_path: PathBuf, images_dir: PathBuf, max_bytes: u64) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             fs::create_dir_all(parent).map_err(|source| ContentError::Io {
@@ -55,6 +59,13 @@ impl RemoteCache {
         Self::initialize_connection(conn, images_dir, max_bytes, false)
     }
 
+    /// 自定义元数据与图片的分项容量配额上限（单项目配额不会超过总上限 `max_bytes`）。
+    pub fn with_category_budgets(mut self, max_metadata_bytes: u64, max_image_bytes: u64) -> Self {
+        self.max_metadata_bytes = max_metadata_bytes.min(self.max_bytes);
+        self.max_image_bytes = max_image_bytes.min(self.max_bytes);
+        self
+    }
+
     /// 返回图片落盘根目录路径。
     pub fn images_dir(&self) -> &Path {
         &self.images_dir
@@ -63,6 +74,16 @@ impl RemoteCache {
     /// 返回当前缓存总字节数配额上限。
     pub fn max_bytes(&self) -> u64 {
         self.max_bytes
+    }
+
+    /// 返回当前元数据缓存分项字节数配额上限。
+    pub fn max_metadata_bytes(&self) -> u64 {
+        self.max_metadata_bytes
+    }
+
+    /// 返回当前图片缓存分项字节数配额上限。
+    pub fn max_image_bytes(&self) -> u64 {
+        self.max_image_bytes
     }
 
     /// 查询当前数据库记录的 `PRAGMA user_version` 版本号。
@@ -112,7 +133,7 @@ impl RemoteCache {
         }
     }
 
-    /// 写入或更新元数据缓存条目，并在超出容量上限时自动执行 LRU 淘汰。
+    /// 写入或更新元数据缓存条目，按分类执行条目数裁剪并在超出容量上限时自动执行 LRU 淘汰。
     pub fn put_metadata(
         &self,
         key: &str,
@@ -152,22 +173,29 @@ impl RemoteCache {
                 ],
             )?;
 
-            if category == "modrinth:search" {
+            let category_limit = match category {
+                "modrinth:search" => Some(MAX_SEARCH_CACHE_ENTRIES),
+                "modrinth:versions" => Some(MAX_VERSIONS_ENTRIES as i64),
+                _ => None,
+            };
+            if let Some(limit) = category_limit {
                 conn.execute(
                     r#"
                     DELETE FROM metadata_cache
                     WHERE cache_key IN (
                         SELECT cache_key FROM metadata_cache
-                        WHERE category = 'modrinth:search'
+                        WHERE category = ?1
                         ORDER BY last_accessed_at DESC, cache_key ASC
-                        LIMIT -1 OFFSET ?1
+                        LIMIT -1 OFFSET ?2
                     )
                     "#,
-                    params![MAX_SEARCH_CACHE_ENTRIES],
+                    params![category, limit],
                 )?;
             }
 
-            query_total_bytes(&conn)? > self.max_bytes
+            let (metadata_bytes, image_bytes) = query_usage_bytes(&conn)?;
+            metadata_bytes > self.max_metadata_bytes
+                || metadata_bytes.saturating_add(image_bytes) > self.max_bytes
         };
 
         if should_evict {
@@ -302,7 +330,9 @@ impl RemoteCache {
                     record.light_backdrop.map(i64::from),
                 ],
             )?;
-            query_total_bytes(&conn)? > self.max_bytes
+            let (metadata_bytes, image_bytes) = query_usage_bytes(&conn)?;
+            image_bytes > self.max_image_bytes
+                || metadata_bytes.saturating_add(image_bytes) > self.max_bytes
         };
 
         if should_evict {
@@ -329,15 +359,15 @@ impl RemoteCache {
         enable_wal: bool,
     ) -> Result<Self> {
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
-        if enable_wal {
-            conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
-        }
+        configure_pragmas(&mut conn, enable_wal)?;
         run_migrations(&mut conn)?;
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             images_dir,
             max_bytes,
+            max_metadata_bytes: DEFAULT_MAX_METADATA_CACHE_BYTES.min(max_bytes),
+            max_image_bytes: DEFAULT_MAX_IMAGE_CACHE_BYTES.min(max_bytes),
         })
     }
 
@@ -345,83 +375,4 @@ impl RemoteCache {
     pub(super) fn lock_conn(&self) -> Result<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| ContentError::DatabaseLock)
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_metadata_timestamps(
-        &self,
-        key: &str,
-        fetched_at: i64,
-        last_accessed_at: i64,
-    ) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "UPDATE metadata_cache SET fetched_at = ?2, last_accessed_at = ?3 WHERE cache_key = ?1",
-            params![key, fetched_at, last_accessed_at],
-        )?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_image_timestamps(
-        &self,
-        url_hash: &str,
-        fetched_at: i64,
-        last_accessed_at: i64,
-    ) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute(
-            "UPDATE image_cache SET fetched_at = ?2, last_accessed_at = ?3 WHERE url_hash = ?1",
-            params![url_hash, fetched_at, last_accessed_at],
-        )?;
-        Ok(())
-    }
-}
-
-/// 查询两张缓存表的总字节占用。
-pub(super) fn query_total_bytes(conn: &Connection) -> Result<u64> {
-    let total: i64 = conn.query_row(
-        r#"
-        SELECT
-            (SELECT COALESCE(SUM(size_bytes), 0) FROM metadata_cache)
-            + (SELECT COALESCE(SUM(size_bytes), 0) FROM image_cache)
-        "#,
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(total.max(0) as u64)
-}
-
-/// 将 `metadata_cache` 行映射为 [`MetadataEntry`]。
-fn row_to_metadata_entry(row: &Row<'_>) -> rusqlite::Result<MetadataEntry> {
-    let size_bytes: i64 = row.get(7)?;
-    Ok(MetadataEntry {
-        cache_key: row.get(0)?,
-        category: row.get(1)?,
-        payload: row.get(2)?,
-        etag: row.get(3)?,
-        last_modified: row.get(4)?,
-        fetched_at: row.get(5)?,
-        last_accessed_at: row.get(6)?,
-        size_bytes: size_bytes.max(0) as u64,
-    })
-}
-
-/// 将 `image_cache` 行映射为 [`ImageCacheRecord`]。
-fn row_to_image_record(row: &Row<'_>) -> rusqlite::Result<ImageCacheRecord> {
-    let width: i64 = row.get(3)?;
-    let height: i64 = row.get(4)?;
-    let size_bytes: i64 = row.get(5)?;
-    let light_backdrop: Option<i64> = row.get(9)?;
-    Ok(ImageCacheRecord {
-        url_hash: row.get(0)?,
-        source_url: row.get(1)?,
-        rel_path: row.get(2)?,
-        width: width.max(0) as u32,
-        height: height.max(0) as u32,
-        size_bytes: size_bytes.max(0) as u64,
-        etag: row.get(6)?,
-        fetched_at: row.get(7)?,
-        last_accessed_at: row.get(8)?,
-        light_backdrop: light_backdrop.map(|v| v != 0),
-    })
 }

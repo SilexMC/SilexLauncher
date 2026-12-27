@@ -2,8 +2,26 @@
 
 use std::time::Duration;
 
-/// 远程缓存默认总容量上限（256 MiB）。
-pub const DEFAULT_MAX_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+/// 远程缓存默认总容量上限（128 MiB）。
+pub const DEFAULT_MAX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// 元数据缓存默认分项容量上限（32 MiB）。
+pub const DEFAULT_MAX_METADATA_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// 图片缓存默认分项容量上限（96 MiB）。
+pub const DEFAULT_MAX_IMAGE_CACHE_BYTES: u64 = 96 * 1024 * 1024;
+
+/// `modrinth:versions` 分类默认最大条目上限（LRU 裁剪）。
+pub const MAX_VERSIONS_ENTRIES: usize = 150;
+
+/// `modrinth:search` 分类硬过期时长（7 天）。
+pub const HARD_TTL_SEARCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// `modrinth:versions` 分类硬过期时长（14 天）。
+pub const HARD_TTL_VERSIONS: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// `modrinth:project` 分类硬过期时长（30 天）。
+pub const HARD_TTL_PROJECT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// SWR（Stale-While-Revalidate）缓存查询结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

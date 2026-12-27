@@ -4,8 +4,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Row};
 
+use crate::cache::types::{ImageCacheRecord, MetadataEntry};
 use crate::error::Result;
 
 /// 远程缓存数据库当前 Schema 版本号。
@@ -13,6 +14,43 @@ pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 2;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 pub(super) const BUSY_TIMEOUT_MS: u64 = 5_000;
+
+/// SQLite `auto_vacuum = INCREMENTAL` 对应的 PRAGMA 数值。
+const AUTO_VACUUM_INCREMENTAL: i64 = 2;
+
+/// 配置 SQLite 连接性能与空间回收 PRAGMA。
+///
+/// 若当前数据库未启用 `auto_vacuum = INCREMENTAL`（值不为 `2`），则切换并立即执行一次 `VACUUM`
+/// 使其对既有数据库文件生效。
+pub(super) fn configure_pragmas(conn: &mut Connection, enable_wal: bool) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        PRAGMA cache_size = -2000;
+        PRAGMA temp_store = MEMORY;
+        "#,
+    )?;
+    if enable_wal {
+        conn.execute_batch(
+            r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA journal_size_limit = 8388608;
+            "#,
+        )?;
+    }
+
+    let auto_vacuum: i64 = conn.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    if auto_vacuum != AUTO_VACUUM_INCREMENTAL {
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+    }
+    Ok(())
+}
+
+/// 增量归还最多 256 个空闲页给操作系统，控制数据库物理文件体积。
+pub(super) fn incremental_vacuum(conn: &Connection) -> Result<()> {
+    conn.execute_batch("PRAGMA incremental_vacuum(256);")?;
+    Ok(())
+}
 
 /// v1 初始建表与索引 SQL。
 const MIGRATION_V1_SQL: &str = r#"
@@ -93,4 +131,53 @@ pub(super) fn unix_timestamp_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// 查询元数据表与图片表各自的字节占用，返回 `(metadata_bytes, image_bytes)`。
+pub(super) fn query_usage_bytes(conn: &Connection) -> Result<(u64, u64)> {
+    let (meta, img): (i64, i64) = conn.query_row(
+        r#"
+        SELECT
+            (SELECT COALESCE(SUM(size_bytes), 0) FROM metadata_cache),
+            (SELECT COALESCE(SUM(size_bytes), 0) FROM image_cache)
+        "#,
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((meta.max(0) as u64, img.max(0) as u64))
+}
+
+/// 将 `metadata_cache` 行映射为 [`MetadataEntry`]。
+pub(super) fn row_to_metadata_entry(row: &Row<'_>) -> rusqlite::Result<MetadataEntry> {
+    let size_bytes: i64 = row.get(7)?;
+    Ok(MetadataEntry {
+        cache_key: row.get(0)?,
+        category: row.get(1)?,
+        payload: row.get(2)?,
+        etag: row.get(3)?,
+        last_modified: row.get(4)?,
+        fetched_at: row.get(5)?,
+        last_accessed_at: row.get(6)?,
+        size_bytes: size_bytes.max(0) as u64,
+    })
+}
+
+/// 将 `image_cache` 行映射为 [`ImageCacheRecord`]。
+pub(super) fn row_to_image_record(row: &Row<'_>) -> rusqlite::Result<ImageCacheRecord> {
+    let width: i64 = row.get(3)?;
+    let height: i64 = row.get(4)?;
+    let size_bytes: i64 = row.get(5)?;
+    let light_backdrop: Option<i64> = row.get(9)?;
+    Ok(ImageCacheRecord {
+        url_hash: row.get(0)?,
+        source_url: row.get(1)?,
+        rel_path: row.get(2)?,
+        width: width.max(0) as u32,
+        height: height.max(0) as u32,
+        size_bytes: size_bytes.max(0) as u64,
+        etag: row.get(6)?,
+        fetched_at: row.get(7)?,
+        last_accessed_at: row.get(8)?,
+        light_backdrop: light_backdrop.map(|v| v != 0),
+    })
 }

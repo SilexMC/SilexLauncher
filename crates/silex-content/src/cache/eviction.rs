@@ -1,20 +1,26 @@
-//! 远程缓存 LRU 配额淘汰、全量清理与磁盘孤儿图片回收。
+//! 远程缓存分项/全局 LRU 分批淘汰、硬 TTL 过期清理、全量清空与磁盘孤儿图片回收。
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use tracing::warn;
 
-use crate::cache::metadata::{RemoteCache, query_total_bytes};
-use crate::cache::schema::normalize_rel_path;
-use crate::cache::types::EvictionReport;
+use crate::cache::metadata::RemoteCache;
+use crate::cache::schema::{
+    incremental_vacuum, normalize_rel_path, query_usage_bytes, unix_timestamp_secs,
+};
+use crate::cache::types::{EvictionReport, HARD_TTL_PROJECT, HARD_TTL_SEARCH, HARD_TTL_VERSIONS};
 use crate::error::{ContentError, Result};
 
+/// 单批 LRU 淘汰查询条数上限，避免全表读入 Rust 堆内存。
+const EVICT_BATCH_LIMIT: i64 = 64;
+
 impl RemoteCache {
-    /// 清空所有元数据与图片缓存记录，并删除 `images_dir` 下的全部缓存文件。
+    /// 清空所有元数据与图片缓存记录，执行 `VACUUM` 与 WAL 截断以回缩物理文件体积，
+    /// 并删除 `images_dir` 下的全部缓存文件。
     pub fn clear_all(&self) -> Result<()> {
         {
             let mut conn = self.lock_conn()?;
@@ -22,6 +28,9 @@ impl RemoteCache {
             tx.execute("DELETE FROM metadata_cache", [])?;
             tx.execute("DELETE FROM image_cache", [])?;
             tx.commit()?;
+
+            conn.execute_batch("VACUUM;")?;
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
 
         if self.images_dir().exists() {
@@ -30,85 +39,81 @@ impl RemoteCache {
         Ok(())
     }
 
-    /// 按最旧 `last_accessed_at` 跨表（元数据与图片）执行 LRU 淘汰，直至总占用不超过 `max_bytes`。
-    ///
-    /// 被淘汰的图片记录对应的磁盘文件也会一并删除。
+    /// 清理超过硬过期时长（硬 TTL）的陈旧元数据条目，并在有删除时执行增量空间回收。
+    /// 硬 TTL：`modrinth:search` 7 天、`modrinth:versions` 14 天、`modrinth:project` 30 天。
+    pub fn prune_expired_metadata(&self) -> Result<usize> {
+        let now = unix_timestamp_secs();
+        let search_cutoff = now.saturating_sub(HARD_TTL_SEARCH.as_secs() as i64);
+        let versions_cutoff = now.saturating_sub(HARD_TTL_VERSIONS.as_secs() as i64);
+        let project_cutoff = now.saturating_sub(HARD_TTL_PROJECT.as_secs() as i64);
+        let conn = self.lock_conn()?;
+        let deleted = conn.execute(
+            "DELETE FROM metadata_cache
+             WHERE (category = 'modrinth:search' AND fetched_at < ?1)
+                OR (category = 'modrinth:versions' AND fetched_at < ?2)
+                OR (category = 'modrinth:project' AND fetched_at < ?3)",
+            params![search_cutoff, versions_cutoff, project_cutoff],
+        )?;
+        if deleted > 0 {
+            incremental_vacuum(&conn)?;
+        }
+        Ok(deleted)
+    }
+
+    /// 按分项配额（元数据 `<= max_metadata_bytes`、图片 `<= max_image_bytes`）与总配额
+    ///（`<= max_bytes`）分批执行 LRU 淘汰，淘汰后执行增量空间回收并同步删除被淘汰图片的磁盘文件。
     pub fn evict_to_budget(&self) -> Result<EvictionReport> {
         let max_bytes = self.max_bytes();
+        let max_metadata_bytes = self.max_metadata_bytes();
+        let max_image_bytes = self.max_image_bytes();
+
         let (report, files_to_remove) = {
             let mut conn = self.lock_conn()?;
-            let total_bytes = query_total_bytes(&conn)?;
-            if total_bytes <= max_bytes {
+            let (mut meta_bytes, mut img_bytes) = query_usage_bytes(&conn)?;
+            if meta_bytes <= max_metadata_bytes
+                && img_bytes <= max_image_bytes
+                && meta_bytes.saturating_add(img_bytes) <= max_bytes
+            {
                 return Ok(EvictionReport::default());
             }
 
-            let mut candidates: Vec<(bool, String, Option<String>, u64)> = Vec::new();
-            {
-                let mut stmt = conn.prepare(
-                    r#"
-                    SELECT 0 AS is_image, cache_key AS id, NULL AS rel_path, size_bytes, last_accessed_at
-                    FROM metadata_cache
-                    UNION ALL
-                    SELECT 1 AS is_image, url_hash AS id, rel_path, size_bytes, last_accessed_at
-                    FROM image_cache
-                    ORDER BY last_accessed_at ASC, id ASC
-                    "#,
+            let mut report = EvictionReport::default();
+            let mut files_to_remove = Vec::new();
+
+            if meta_bytes > max_metadata_bytes {
+                evict_metadata_to_limit(
+                    &mut conn,
+                    &mut meta_bytes,
+                    max_metadata_bytes,
+                    &mut report,
                 )?;
-                let rows = stmt.query_map([], |row| {
-                    let is_image: i64 = row.get(0)?;
-                    let id: String = row.get(1)?;
-                    let rel_path: Option<String> = row.get(2)?;
-                    let size_bytes: i64 = row.get(3)?;
-                    Ok((is_image != 0, id, rel_path, size_bytes.max(0) as u64))
-                })?;
-                for row in rows {
-                    candidates.push(row?);
-                }
             }
 
-            let mut remaining = total_bytes;
-            let mut metadata_keys = Vec::new();
-            let mut image_hashes = Vec::new();
-            let mut rel_paths = Vec::new();
-            let mut freed_bytes = 0u64;
-
-            for (is_image, id, rel_path, size_bytes) in candidates {
-                if remaining <= max_bytes {
-                    break;
-                }
-                if is_image {
-                    image_hashes.push(id);
-                    if let Some(rel) = rel_path {
-                        rel_paths.push(rel);
-                    }
-                } else {
-                    metadata_keys.push(id);
-                }
-                remaining = remaining.saturating_sub(size_bytes);
-                freed_bytes = freed_bytes.saturating_add(size_bytes);
+            if img_bytes > max_image_bytes {
+                evict_images_to_limit(
+                    &mut conn,
+                    &mut img_bytes,
+                    max_image_bytes,
+                    &mut report,
+                    &mut files_to_remove,
+                )?;
             }
 
-            let tx = conn.transaction()?;
-            if !metadata_keys.is_empty() {
-                let mut stmt = tx.prepare("DELETE FROM metadata_cache WHERE cache_key = ?1")?;
-                for key in &metadata_keys {
-                    stmt.execute(params![key])?;
-                }
+            if meta_bytes.saturating_add(img_bytes) > max_bytes {
+                evict_combined_to_limit(
+                    &mut conn,
+                    &mut meta_bytes,
+                    &mut img_bytes,
+                    max_bytes,
+                    &mut report,
+                    &mut files_to_remove,
+                )?;
             }
-            if !image_hashes.is_empty() {
-                let mut stmt = tx.prepare("DELETE FROM image_cache WHERE url_hash = ?1")?;
-                for hash in &image_hashes {
-                    stmt.execute(params![hash])?;
-                }
-            }
-            tx.commit()?;
 
-            let report = EvictionReport {
-                evicted_metadata: metadata_keys.len(),
-                evicted_images: image_hashes.len(),
-                freed_bytes,
-            };
-            (report, rel_paths)
+            if report.evicted_metadata > 0 || report.evicted_images > 0 {
+                incremental_vacuum(&conn)?;
+            }
+            (report, files_to_remove)
         };
 
         for rel in files_to_remove {
@@ -151,6 +156,182 @@ impl RemoteCache {
         )?;
         Ok(removed)
     }
+}
+
+/// 分批淘汰 `metadata_cache` 最旧记录直至占用不超过 `limit`。
+fn evict_metadata_to_limit(
+    conn: &mut Connection,
+    meta_bytes: &mut u64,
+    limit: u64,
+    report: &mut EvictionReport,
+) -> Result<()> {
+    while *meta_bytes > limit {
+        let batch = fetch_oldest_metadata_batch(conn)?;
+        if batch.is_empty() {
+            break;
+        }
+        let mut keys = Vec::new();
+        for (key, size_bytes, _) in batch {
+            if *meta_bytes <= limit {
+                break;
+            }
+            keys.push(key);
+            *meta_bytes = meta_bytes.saturating_sub(size_bytes);
+            report.freed_bytes = report.freed_bytes.saturating_add(size_bytes);
+        }
+        if keys.is_empty() {
+            break;
+        }
+        delete_batch(conn, &keys, &[])?;
+        report.evicted_metadata += keys.len();
+    }
+    Ok(())
+}
+
+/// 分批淘汰 `image_cache` 最旧记录直至占用不超过 `limit`。
+fn evict_images_to_limit(
+    conn: &mut Connection,
+    img_bytes: &mut u64,
+    limit: u64,
+    report: &mut EvictionReport,
+    files_to_remove: &mut Vec<String>,
+) -> Result<()> {
+    while *img_bytes > limit {
+        let batch = fetch_oldest_image_batch(conn)?;
+        if batch.is_empty() {
+            break;
+        }
+        let mut hashes = Vec::new();
+        for (hash, rel_path, size_bytes, _) in batch {
+            if *img_bytes <= limit {
+                break;
+            }
+            hashes.push(hash);
+            files_to_remove.push(rel_path);
+            *img_bytes = img_bytes.saturating_sub(size_bytes);
+            report.freed_bytes = report.freed_bytes.saturating_add(size_bytes);
+        }
+        if hashes.is_empty() {
+            break;
+        }
+        delete_batch(conn, &[], &hashes)?;
+        report.evicted_images += hashes.len();
+    }
+    Ok(())
+}
+
+/// 跨表分批二路归并淘汰最旧记录直至总占用不超过 `max_bytes`。
+fn evict_combined_to_limit(
+    conn: &mut Connection,
+    meta_bytes: &mut u64,
+    img_bytes: &mut u64,
+    max_bytes: u64,
+    report: &mut EvictionReport,
+    files_to_remove: &mut Vec<String>,
+) -> Result<()> {
+    while meta_bytes.saturating_add(*img_bytes) > max_bytes {
+        let meta_batch = fetch_oldest_metadata_batch(conn)?;
+        let img_batch = fetch_oldest_image_batch(conn)?;
+        if meta_batch.is_empty() && img_batch.is_empty() {
+            break;
+        }
+
+        let mut mi = 0usize;
+        let mut ii = 0usize;
+        let mut keys = Vec::new();
+        let mut hashes = Vec::new();
+
+        while meta_bytes.saturating_add(*img_bytes) > max_bytes
+            && (mi < meta_batch.len() || ii < img_batch.len())
+        {
+            let pick_meta = match (meta_batch.get(mi), img_batch.get(ii)) {
+                (Some(m), Some(i)) => (m.2, m.0.as_str()) <= (i.3, i.0.as_str()),
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            };
+            if pick_meta {
+                let (key, size_bytes, _) = &meta_batch[mi];
+                mi += 1;
+                keys.push(key.clone());
+                *meta_bytes = meta_bytes.saturating_sub(*size_bytes);
+                report.freed_bytes = report.freed_bytes.saturating_add(*size_bytes);
+            } else {
+                let (hash, rel_path, size_bytes, _) = &img_batch[ii];
+                ii += 1;
+                hashes.push(hash.clone());
+                files_to_remove.push(rel_path.clone());
+                *img_bytes = img_bytes.saturating_sub(*size_bytes);
+                report.freed_bytes = report.freed_bytes.saturating_add(*size_bytes);
+            }
+        }
+
+        if keys.is_empty() && hashes.is_empty() {
+            break;
+        }
+        delete_batch(conn, &keys, &hashes)?;
+        report.evicted_metadata += keys.len();
+        report.evicted_images += hashes.len();
+    }
+    Ok(())
+}
+
+/// 查询最旧的一批元数据条目 `(cache_key, size_bytes, last_accessed_at)`。
+fn fetch_oldest_metadata_batch(conn: &Connection) -> Result<Vec<(String, u64, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT cache_key, size_bytes, last_accessed_at FROM metadata_cache \
+         ORDER BY last_accessed_at ASC, cache_key ASC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![EVICT_BATCH_LIMIT], |row| {
+        Ok((
+            row.get(0)?,
+            row.get::<_, i64>(1)?.max(0) as u64,
+            row.get(2)?,
+        ))
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
+}
+
+/// 查询最旧的一批图片条目 `(url_hash, rel_path, size_bytes, last_accessed_at)`。
+fn fetch_oldest_image_batch(conn: &Connection) -> Result<Vec<(String, String, u64, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT url_hash, rel_path, size_bytes, last_accessed_at FROM image_cache \
+         ORDER BY last_accessed_at ASC, url_hash ASC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![EVICT_BATCH_LIMIT], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get::<_, i64>(2)?.max(0) as u64,
+            row.get(3)?,
+        ))
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
+}
+
+/// 在单个事务中批量删除元数据键与图片哈希。
+fn delete_batch(
+    conn: &mut Connection,
+    metadata_keys: &[String],
+    image_hashes: &[String],
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    if !metadata_keys.is_empty() {
+        let mut stmt = tx.prepare("DELETE FROM metadata_cache WHERE cache_key = ?1")?;
+        for key in metadata_keys {
+            stmt.execute(params![key])?;
+        }
+    }
+    if !image_hashes.is_empty() {
+        let mut stmt = tx.prepare("DELETE FROM image_cache WHERE url_hash = ?1")?;
+        for hash in image_hashes {
+            stmt.execute(params![hash])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// 清空目录内全部子文件与子目录（保留根目录本身）。
@@ -199,7 +380,6 @@ fn cleanup_orphans_recursive(
         })?;
         if file_type.is_dir() {
             cleanup_orphans_recursive(root, &path, referenced, removed)?;
-            // 若子目录已空则顺带清理，忽略非空目录错误
             let _ = fs::remove_dir(&path);
         } else if file_type.is_file() {
             let rel = path
