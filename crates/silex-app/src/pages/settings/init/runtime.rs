@@ -258,8 +258,10 @@ pub(super) fn init_runtime_controls(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> (RuntimeControls, Vec<Subscription>) {
-    let lang_idx = if locale == AppLocale::EnUs { 1 } else { 0 };
-    let language_select = new_select(&["简体中文", "English"], lang_idx, window, cx);
+    let locales = AppLocale::all();
+    let lang_idx = locales.iter().position(|l| *l == locale).unwrap_or(0);
+    let lang_labels: Vec<&'static str> = locales.iter().map(|l| l.label()).collect();
+    let language_select = new_select(&lang_labels, lang_idx, window, cx);
     let java_mode_select = new_select(
         &[
             t!("settings.java_mode_auto"),
@@ -316,13 +318,10 @@ pub(super) fn init_runtime_controls(
     );
 
     let lang_sub = cx.subscribe(&language_select, |_, entity, event: &SelectEvent<_>, cx| {
-        if matches!(event, SelectEvent::Confirm(_)) {
-            let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
-            let next = if row == Some(1) {
-                AppLocale::EnUs
-            } else {
-                AppLocale::ZhCn
-            };
+        if matches!(event, SelectEvent::Confirm(_))
+            && let Some(row) = entity.read(cx).selected_index(cx).map(|ix| ix.row)
+            && let Some(next) = AppLocale::all().get(row).copied()
+        {
             AppState::set_locale(cx, next);
         }
     });

@@ -1,4 +1,4 @@
-//! 双语国际化字典（`zh-CN.yml` / `en-US.yml`）键集对称性与非空单元测试。
+//! 多语言国际化字典（`crates/silex-app/locales/*.yml`）键集对称性与非空单元测试。
 
 use std::collections::BTreeSet;
 
@@ -55,26 +55,34 @@ pub(super) fn parse_locale_leaf_keys(yaml: &str) -> (BTreeSet<String>, Vec<Strin
 
 #[test]
 fn zh_cn_and_en_us_locales_have_identical_keys_and_non_empty_values() {
-    let zh_yaml = include_str!("../../locales/zh-CN.yml");
-    let en_yaml = include_str!("../../locales/en-US.yml");
+    let locales: &[(&str, &str)] = &[
+        ("zh-CN", include_str!("../../locales/zh-CN.yml")),
+        ("zh-TW", include_str!("../../locales/zh-TW.yml")),
+        ("en-US", include_str!("../../locales/en-US.yml")),
+        ("ja-JP", include_str!("../../locales/ja-JP.yml")),
+        ("ru-RU", include_str!("../../locales/ru-RU.yml")),
+        ("es-ES", include_str!("../../locales/es-ES.yml")),
+        ("pt-BR", include_str!("../../locales/pt-BR.yml")),
+    ];
 
-    let (zh_keys, zh_empty) = parse_locale_leaf_keys(zh_yaml);
-    let (en_keys, en_empty) = parse_locale_leaf_keys(en_yaml);
+    let (base_keys, base_empty) = parse_locale_leaf_keys(locales[0].1);
+    assert!(base_empty.is_empty(), "empty zh-CN values: {base_empty:?}");
+    assert!(!base_keys.is_empty());
 
-    assert!(zh_empty.is_empty(), "empty zh-CN values: {zh_empty:?}");
-    assert!(en_empty.is_empty(), "empty en-US values: {en_empty:?}");
-    assert!(!zh_keys.is_empty());
-
-    let only_in_zh: Vec<&String> = zh_keys.difference(&en_keys).collect();
-    let only_in_en: Vec<&String> = en_keys.difference(&zh_keys).collect();
-    assert!(
-        only_in_zh.is_empty() && only_in_en.is_empty(),
-        "locale key mismatch: only_in_zh={only_in_zh:?}, only_in_en={only_in_en:?}"
-    );
+    for (code, yaml) in &locales[1..] {
+        let (keys, empty) = parse_locale_leaf_keys(yaml);
+        assert!(empty.is_empty(), "empty {code} values: {empty:?}");
+        let only_in_base: Vec<&String> = base_keys.difference(&keys).collect();
+        let only_in_locale: Vec<&String> = keys.difference(&base_keys).collect();
+        assert!(
+            only_in_base.is_empty() && only_in_locale.is_empty(),
+            "locale key mismatch for {code}: missing={only_in_base:?}, extra={only_in_locale:?}"
+        );
+    }
 
     for accent in AccentId::all() {
         assert!(
-            zh_keys.contains(accent.i18n_key()),
+            base_keys.contains(accent.i18n_key()),
             "missing accent i18n key: {}",
             accent.i18n_key()
         );
