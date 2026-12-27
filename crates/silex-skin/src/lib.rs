@@ -17,7 +17,7 @@ mod snapshot;
 mod texture;
 mod voxel;
 
-pub use anim::AnimPlayer;
+pub use anim::{AnimPlayer, IdleAnimation};
 pub use error::SkinError;
 pub use model::{BoneId, PartMesh, PlayerModel, Pose, SkinVariant, Triangle, Vertex};
 pub use raster::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
