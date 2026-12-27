@@ -10,12 +10,14 @@ mod init;
 mod performance;
 mod runtime_sections;
 mod storage;
+mod update;
 
 use std::path::PathBuf;
 use std::time::Instant;
 
 use silex_content::cache::CacheStats;
 use silex_core::platform::memory::SystemMemoryInfo;
+use tokio_util::sync::CancellationToken;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
@@ -52,6 +54,8 @@ pub(crate) enum SettingsSection {
     Theme,
     /// 关于（版本信息、MIT 协议与技术栈致谢）。
     About,
+    /// 更新（手动检查 GitHub Releases 并下载更新）。
+    Update,
 }
 
 /// 持有设置页交互控件状态的视图实体。
@@ -102,6 +106,10 @@ pub(crate) struct SettingsPage {
     pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) backdrop_opacity_slider: Entity<SliderState>,
+    // Update
+    pub(crate) update_state: update::UpdaterUiState,
+    pub(crate) update_include_prerelease: bool,
+    pub(crate) update_cancel_token: Option<CancellationToken>,
     pub(super) last_locale: AppLocale,
     pub(super) _subscriptions: Vec<Subscription>,
 }
@@ -151,6 +159,12 @@ impl SettingsPage {
                 t!("settings.cat_about").to_string(),
                 IconName::Info,
                 SettingsSection::About,
+            ),
+            (
+                "set-nav-update",
+                t!("settings.cat_update").to_string(),
+                IconName::RefreshCw,
+                SettingsSection::Update,
             ),
         ];
 
@@ -218,6 +232,7 @@ impl Render for SettingsPage {
                 appearance_about::render_theme_section(self, cx).into_any_element()
             }
             SettingsSection::About => appearance_about::render_about_section(cx).into_any_element(),
+            SettingsSection::Update => update::render_update_section(self, cx).into_any_element(),
         };
 
         div()

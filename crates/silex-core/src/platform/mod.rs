@@ -5,3 +5,4 @@ pub mod fs;
 pub mod java;
 pub mod memory;
 pub mod net;
+pub mod updater;

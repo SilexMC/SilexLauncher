@@ -1,0 +1,16 @@
+//! 启动器手动检查更新与 GitHub Release 下载自更新模块。
+//!
+//! 本模块不提供任何后台定时或启动自动检查逻辑，所有网络请求均由用户在界面手动触发。
+
+mod apply;
+mod github;
+mod version;
+
+pub use apply::{
+    UpdateDownloadProgress, apply_downloaded_update, cleanup_old_binary, download_update_asset,
+};
+pub use github::{
+    DEFAULT_GITHUB_OWNER, DEFAULT_GITHUB_REPO, ReleaseAsset, ReleaseInfo, UpdateCheckOptions,
+    UpdateCheckResult, check_github_release, select_platform_asset,
+};
+pub use version::SemVer;

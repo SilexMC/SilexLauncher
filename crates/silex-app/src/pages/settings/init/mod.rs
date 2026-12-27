@@ -127,6 +127,12 @@ impl SettingsPage {
             accent_select,
             backdrop_select,
             backdrop_opacity_slider,
+            update_state: crate::pages::settings::update::UpdaterUiState::Idle,
+            update_include_prerelease: silex_core::updater::SemVer::parse(env!(
+                "CARGO_PKG_VERSION"
+            ))
+            .is_some_and(|v| v.is_prerelease()),
+            update_cancel_token: None,
             last_locale: locale,
             _subscriptions: subscriptions,
         }

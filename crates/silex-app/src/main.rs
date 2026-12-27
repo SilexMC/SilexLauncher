@@ -25,6 +25,9 @@ fn main() {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init();
 
+    // 静默清理上次自更新后遗留的旧版本可执行文件
+    silex_core::updater::cleanup_old_binary();
+
     if let Ok(paths) = LauncherPaths::resolve() {
         tracing::info!(
             config_dir = %paths.config_dir.display(),
