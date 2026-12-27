@@ -1,26 +1,43 @@
 # SilexLauncher 文档总索引
 
-本目录存放 `SilexLauncher` 的工程化动态文档。项目简介见 [README.md](../README.md)，仓库最高工程契约与本地门禁命令见 [AGENTS.md](../AGENTS.md)。
+本目录存放 `SilexLauncher` 的工程化动态文档，按文档职责分层组织。项目简介见 [README.md](../README.md)，仓库最高工程契约与本地门禁命令见 [AGENTS.md](../AGENTS.md)。
 
-## 文档地图与更新触发器
+## 目录导航与更新触发器
+
+### 根目录（总览与进度）
 
 | 文档 | 覆盖范围 | 必须更新的触发时机 |
 | --- | --- | --- |
-| [architecture.md](architecture.md) | 3-Crate 分层、模块职责、GPUI <-> Tokio 2A 桥接、核心不变量 | 增删模块、调整 crate 依赖、变更运行时桥接或状态流向 |
-| [status.md](status.md) | v0.1 能力实现与测试覆盖活态看板 | 任何子系统进入骨架、实现或验证状态时 |
-| [decisions.md](decisions.md) | 已拍板架构决策记录（ADR） | 新增架构决策、调整既有约束或推翻历史选型时 |
-| [specs/auth-and-keyring.md](specs/auth-and-keyring.md) | `mc-authkit` 集成、OS Keyring 凭据存储、`client_id` 注入规则 | 修改账号编排、凭据抽象或认证配置时 |
-| [specs/download-and-mirrors.md](specs/download-and-mirrors.md) | 版本清单、`MirrorProvider`（BMCLAPI + 官方回退）、SHA1 校验与并发下载 | 修改下载管线、镜像路由规则或代理配置时 |
-| [specs/launch-and-isolation.md](specs/launch-and-isolation.md) | 版本隔离、Java 探测、`authlib-injector` 注入、进程托管与 `LogSanitizer` | 修改实例目录规则、Java 匹配、启动参数或日志脱敏时 |
-| [specs/ui-design.md](specs/ui-design.md) | v0.1 视觉体系、双轨布局骨架、独立日志窗口契约与 `gpui-kit` 探针结论 | 调整主题 Token、导航壳层、多窗口策略或 UI 分层边界时 |
-| [pitfalls.md](pitfalls.md) | GPUI / Windows / 协议 / 安全已知坑点与避坑基线 | 踩坑定位或修复非显而易见的运行时、平台或生态问题时 |
+| [status.md](status.md) | v0.1 / v0.2 各子系统能力实现与测试覆盖活态看板 | 任何子系统进入骨架、实现或验证状态时 |
+
+### 决策记录（`decisions/`）
+
+| 文档 | 覆盖范围 | 必须更新的触发时机 |
+| --- | --- | --- |
+| [decisions/adr.md](decisions/adr.md) | 已拍板架构决策记录合集（ADR-001 ~ ADR-008） | 新增架构决策、调整既有约束或推翻历史选型时 |
+
+### 实践指南（`guides/`）
+
+| 文档 | 覆盖范围 | 必须更新的触发时机 |
+| --- | --- | --- |
+| [guides/pitfalls.md](guides/pitfalls.md) | GPUI / Windows / 协议 / 安全实战坑点与避坑基线 | 踩坑定位或修复非显而易见的运行时、平台或生态问题时 |
+
+### 技术参考（`reference/`）
+
+| 文档 | 覆盖范围 | 必须更新的触发时机 |
+| --- | --- | --- |
+| [reference/architecture.md](reference/architecture.md) | 4-Crate 分层、模块职责、GPUI <-> Tokio 2A 桥接与核心不变量 | 增删模块、调整 crate 依赖、变更运行时桥接或状态流向时 |
+| [reference/specs/auth-and-keyring.md](reference/specs/auth-and-keyring.md) | `mc-authkit` 集成、OS Keyring 凭据存储与 `client_id` 注入规则 | 修改账号编排、凭据抽象或认证配置时 |
+| [reference/specs/download-and-mirrors.md](reference/specs/download-and-mirrors.md) | 版本清单、`MirrorProvider`（BMCLAPI + 官方回退）、并发校验下载与 Mod Loader 安全规范 | 修改下载管线、镜像路由、Loader 安装器或代理配置时 |
+| [reference/specs/launch-and-isolation.md](reference/specs/launch-and-isolation.md) | 方案 A 隔离布局、Java 探测、`inheritsFrom` 继承链、`authlib-injector` 注入、`LogSanitizer` 与 QuickPlay | 修改实例目录规则、Java 匹配、启动参数、NBT/QuickPlay 或日志脱敏时 |
+| [reference/specs/ui-design.md](reference/specs/ui-design.md) | 视觉体系、双轨布局骨架、独立日志窗口契约与 `gpui-kit` 探针结论 | 调整主题 Token、导航壳层、多窗口策略或 UI 分层边界时 |
 
 ## 按角色推荐阅读路径
 
-- **新协作者 / 新 AI 会话**：[AGENTS.md](../AGENTS.md) -> [architecture.md](architecture.md) -> [status.md](status.md) -> 目标规范文档。
-- **推进核心下载与启动引擎**：[architecture.md](architecture.md) -> [specs/download-and-mirrors.md](specs/download-and-mirrors.md) -> [specs/launch-and-isolation.md](specs/launch-and-isolation.md) -> [pitfalls.md](pitfalls.md)。
-- **推进账号与安全存储**：[specs/auth-and-keyring.md](specs/auth-and-keyring.md) -> [pitfalls.md](pitfalls.md)。
-- **推进 GPUI 桌面端界面**：[architecture.md](architecture.md) -> [specs/ui-design.md](specs/ui-design.md) -> [decisions.md](decisions.md) -> [pitfalls.md](pitfalls.md)。
+- **新协作者 / 新 AI 会话**：[AGENTS.md](../AGENTS.md) -> [reference/architecture.md](reference/architecture.md) -> [status.md](status.md) -> 目标子系统规范。
+- **推进核心下载、Loader 与启动引擎**：[reference/architecture.md](reference/architecture.md) -> [reference/specs/download-and-mirrors.md](reference/specs/download-and-mirrors.md) -> [reference/specs/launch-and-isolation.md](reference/specs/launch-and-isolation.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
+- **推进账号与安全存储**：[reference/specs/auth-and-keyring.md](reference/specs/auth-and-keyring.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
+- **推进 GPUI 桌面端界面**：[reference/architecture.md](reference/architecture.md) -> [reference/specs/ui-design.md](reference/specs/ui-design.md) -> [decisions/adr.md](decisions/adr.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
 
 ## 动态文档治理六条铁律
 

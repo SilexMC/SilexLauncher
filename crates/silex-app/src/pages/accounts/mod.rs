@@ -1,6 +1,6 @@
 //! 顶栏账号浮层小菜单与添加账号模态弹窗（无独立账号全屏页）。
 //!
-//! 1:1 对照冻结原型 `DesignPrototype/src/pages/accounts.ts` 与 `docs/specs/ui-design.md`。
+//! 1:1 对照冻结原型 `DesignPrototype/src/pages/accounts.ts` 与 `docs/reference/specs/ui-design.md`。
 
 pub(crate) mod modal;
 pub(crate) mod popover;

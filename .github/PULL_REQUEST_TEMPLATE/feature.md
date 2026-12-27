@@ -4,7 +4,7 @@
 
 ## 1. 做什么 / 为什么
 
-<!-- 目标场景与动机：解决谁的什么问题。涉及架构决策时引用 docs/decisions.md 或 docs/architecture.md。 -->
+<!-- 目标场景与动机：解决谁的什么问题。涉及架构决策时引用 docs/decisions/adr.md 或 docs/reference/architecture.md。 -->
 
 ## 2. 对外接口 / 交互变化
 

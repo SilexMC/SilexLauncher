@@ -30,7 +30,7 @@
 ## 工程与安全红线
 
 - **Rust 内存与健壮性**：
-  - 工具链基线：Rust `edition = "2024"`，因 `gpui-kit 1.0` 使用 `str::trim_prefix`，稳定版工具链要求 `>= 1.100`（见 `rust-toolchain.toml` 与 `docs/pitfalls.md`）。
+  - 工具链基线：Rust `edition = "2024"`，因 `gpui-kit 1.0` 使用 `str::trim_prefix`，稳定版工具链要求 `>= 1.100`（见 `rust-toolchain.toml` 与 `docs/guides/pitfalls.md`）。
   - `silex-core` 与 `silex-content` 全 crate 强制 `#![forbid(unsafe_code)]`。
   - Workspace 全局禁止 `unwrap()`、`expect()`、`panic!()`（`clippy::unwrap_used` / `expect_used` / `panic` 均为 `deny`；测试代码仅在明确测试目标内允许必要断言）。
   - 所有公开 API 必须补齐简体中文文档注释（`missing_docs = "warn"`）。
@@ -54,13 +54,14 @@
 
 | 代码或工程变更范围 | 必须同步更新的文档 |
 | --- | --- |
-| 新增/删除/拆分 crate、修改依赖边界、调整 `TokioRuntime` 桥接 | `docs/architecture.md`（若涉及边界或命令变化，同步更新 `AGENTS.md`） |
+| 新增/删除/拆分 crate、修改依赖边界、调整 `TokioRuntime` 桥接 | `docs/reference/architecture.md`（若涉及边界或命令变化，同步更新 `AGENTS.md`） |
 | 任意功能完成骨架、实现或通过测试 | `docs/status.md` |
-| 新增或推翻重要技术选型与架构约束 | `docs/decisions.md` |
-| 修改账号编排、`CredentialVault`、`client_id` 策略 | `docs/specs/auth-and-keyring.md` |
-| 修改清单解析、`MirrorProvider`、下载校验或代理策略 | `docs/specs/download-and-mirrors.md` |
-| 修改版本隔离、Java 探测、`authlib-injector`、进程启动或 `LogSanitizer` | `docs/specs/launch-and-isolation.md` |
-| 踩到或解决非显而易见的平台、协议或 GPUI 坑点 | `docs/pitfalls.md` |
+| 新增或推翻重要技术选型与架构约束 | `docs/decisions/adr.md` |
+| 修改账号编排、`CredentialVault`、`client_id` 策略 | `docs/reference/specs/auth-and-keyring.md` |
+| 修改清单解析、`MirrorProvider`、下载校验或代理策略 | `docs/reference/specs/download-and-mirrors.md` |
+| 修改版本隔离、Java 探测、`authlib-injector`、进程启动或 `LogSanitizer` | `docs/reference/specs/launch-and-isolation.md` |
+| 修改视觉体系、布局壳层、多窗口契约或 UI 分层边界 | `docs/reference/specs/ui-design.md` |
+| 踩到或解决非显而易见的平台、协议或 GPUI 坑点 | `docs/guides/pitfalls.md` |
 | 变更验证门禁命令、语言策略、范围边界或工具链/工程配置基线 | `AGENTS.md` |
 | 新增、升级依赖或调整 `deny.toml` | 运行 `cargo deny check` 确认许可证、来源与漏洞状态 |
 | 准备发版 / 标记版本 Tag | 使用 `git cliff --tag vX.Y.Z -o CHANGELOG.md` 更新 `CHANGELOG.md` |

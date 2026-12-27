@@ -37,7 +37,7 @@
 
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
-| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/specs/ui-design.md` |
+| UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/reference/specs/ui-design.md` |
 | 主题 Design Token、状态层与 60ms 节流桥接 | `silex-app` | 已验证 | 已实现 `theme/`（亮暗双模 + 8 强调色）、`state/`（子域实体 + 5,000 行日志环缓冲 + 60 ms 节流合流）并通过单测 |
 | 通用 UI 积木库、主壳层路由与双语字典体系 | `silex-app` | 已验证 | 已实现 `components/`（零业务耦合积木）、`ui/`（56px 一体化胶囊顶栏、Toast 栈、全局下载活动指示器与 4 路由主壳层）及 `zh-CN`/`en-US` 双语键集一致性校验 |
 | 首页双岛启动台与灵动状态岛 | `silex-app` | 已验证 | 已实现 `pages/home/` 左 62% 纯净启动岛台、右 38% 快捷切卡与右下角滚轮轮替灵动状态岛，完整对接 `state/launch.rs` |

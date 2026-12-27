@@ -40,7 +40,7 @@
           - "crates/**/auth/**"
           - "crates/**/*auth*.rs"
           - "crates/**/*keyring*.rs"
-          - "docs/specs/auth-and-keyring.md"
+          - "docs/reference/specs/auth-and-keyring.md"
 
 "area: download":
   - changed-files:
@@ -48,7 +48,7 @@
           - "crates/**/download/**"
           - "crates/**/*download*.rs"
           - "crates/**/*mirror*.rs"
-          - "docs/specs/download-and-mirrors.md"
+          - "docs/reference/specs/download-and-mirrors.md"
 
 "area: launch":
   - changed-files:
@@ -57,14 +57,14 @@
           - "crates/**/*launch*.rs"
           - "crates/**/*jvm*.rs"
           - "crates/**/*java*.rs"
-          - "docs/specs/launch-and-isolation.md"
+          - "docs/reference/specs/launch-and-isolation.md"
 
 "area: ui":
   - changed-files:
       - any-glob-to-any-file:
           - "crates/silex-app/assets/**"
           - "crates/silex-app/src/**"
-          - "docs/specs/ui-design.md"
+          - "docs/reference/specs/ui-design.md"
 
 "area: modloader":
   - changed-files:

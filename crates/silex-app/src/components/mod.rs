@@ -1,6 +1,6 @@
 //! 零业务耦合的可复用 UI 积木库。
 //!
-//! 严格对照冻结原型 `DesignPrototype/src/components/` 与 `docs/specs/ui-design.md` 实现，
+//! 严格对照冻结原型 `DesignPrototype/src/components/` 与 `docs/reference/specs/ui-design.md` 实现，
 //! 仅消费 `theme::SilexTheme` 与 `gpui_kit`，严禁在此层直接调用 `silex-core` 或状态实体。
 
 pub(crate) mod card;

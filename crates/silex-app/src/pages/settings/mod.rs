@@ -1,6 +1,6 @@
 //! 全局设置页（左侧 `192px` 极简窄栏 + 7 项分组设置卡片流）。
 //!
-//! 严格对照冻结原型 `DesignPrototype/src/pages/settings.ts` 与 `docs/specs/ui-design.md` 实现，
+//! 严格对照冻结原型 `DesignPrototype/src/pages/settings.ts` 与 `docs/reference/specs/ui-design.md` 实现，
 //! 所有配置项修改即时生效并经 `state::settings` 自动原子持久化至 `config.toml`。
 
 mod appearance_about;

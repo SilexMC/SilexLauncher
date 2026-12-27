@@ -1,6 +1,6 @@
 //! 版本与实例管理页（正方形磁贴网格 + 四标签实例详情视图 + 外部导入面板）。
 //!
-//! 严格对照冻结原型 `DesignPrototype/src/pages/versions.ts` 与 `docs/specs/ui-design.md` 实现，
+//! 严格对照冻结原型 `DesignPrototype/src/pages/versions.ts` 与 `docs/reference/specs/ui-design.md` 实现，
 //! 所有文本输入使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME。
 
 mod content;

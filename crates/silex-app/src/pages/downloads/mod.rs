@@ -1,6 +1,6 @@
 //! 原版下载中心、Modrinth 社区资源检索详情与并发任务队列视图。
 //!
-//! 左侧固定 `192px` 极简窄栏严格对照 `docs/specs/ui-design.md` 与冻结原型实现。
+//! 左侧固定 `192px` 极简窄栏严格对照 `docs/reference/specs/ui-design.md` 与冻结原型实现。
 
 mod community;
 mod init;
