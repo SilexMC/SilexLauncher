@@ -5,26 +5,159 @@ use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
-use silex_content::modpack::{MrpackImportOptions, import_mrpack};
+use silex_content::modpack::{
+    MrpackImportOptions, MrpackImportProgress, import_mrpack_with_progress,
+};
 use silex_content::modrinth::{
-    InstallTarget, ListVersionsQuery, ModrinthClient, ModrinthInstallOptions, ModrinthInstaller,
-    ProjectType, ProjectVersion, VersionType,
+    InstallTarget, ListVersionsQuery, ModrinthClient, ModrinthInstallOptions,
+    ModrinthInstallProgress, ModrinthInstaller, ProjectType, ProjectVersion, VersionType,
 };
 use silex_content::store::ResourceManager;
 use silex_core::net::{
-    DefaultMirrorProvider, DownloadTask, Downloader, DownloaderConfig, ExpectedHash,
-    HttpClientOptions, MirrorProvider, ResourceKind as NetResourceKind, build_http_client,
+    DefaultMirrorProvider, DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig,
+    ExpectedHash, HttpClientOptions, MirrorProvider, ResourceKind as NetResourceKind,
+    build_http_client,
 };
 use uuid::Uuid;
 
 use crate::runtime::TokioRuntime;
-use crate::state::downloads::DownloadTaskStage;
+use crate::runtime::throttle::{
+    DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledSender, throttled_channel,
+};
 use crate::state::downloads::community::actions::cache::{
     VERSIONS_CACHE_CATEGORY, VERSIONS_SOFT_TTL, cache_get_json, cache_put_json, versions_cache_key,
 };
 use crate::state::downloads::community::installed::refresh_installed_snapshot;
 use crate::state::downloads::community::target::{instance_loader_slug, resolve_install_target};
+use crate::state::downloads::{
+    ContentTaskSpec, DownloadStoreState, DownloadTaskStage, InstallTaskEvent,
+};
 use crate::state::{AppState, ToastKind};
+
+/// 后台泵送节流事件至下载队列状态实体（驱动列表按钮、任务面板与主页灵动岛实时刷新）。
+fn spawn_task_event_pump(
+    cx: &mut App,
+    downloads: gpui_kit::Entity<DownloadStoreState>,
+    task_id: String,
+    mut rx: crate::runtime::throttle::ThrottledReceiver<InstallTaskEvent>,
+) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let executor = cx.background_executor().clone();
+        while let Some(batch) = rx
+            .recv_batch(&executor, DEFAULT_THROTTLE_INTERVAL, DEFAULT_MAX_BATCH_SIZE)
+            .await
+        {
+            cx.update(|cx| {
+                downloads.update(cx, |s, cx| {
+                    s.apply_task_events(&task_id, &batch, cx);
+                });
+            });
+        }
+    })
+    .detach();
+}
+
+fn emit_modrinth_progress(
+    tx: &ThrottledSender<InstallTaskEvent>,
+    ev: ModrinthInstallProgress,
+    resolving_deps_label: &str,
+) {
+    match ev {
+        ModrinthInstallProgress::ResolvingDependencies => {
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingContent,
+                Some(resolving_deps_label.to_owned()),
+            ));
+        }
+        ModrinthInstallProgress::Planned {
+            total_files,
+            total_bytes,
+        } => {
+            let _ = tx.try_send(InstallTaskEvent::FilesTotal(total_files));
+            let _ = tx.try_send(InstallTaskEvent::BytesTotal(total_bytes));
+        }
+        ModrinthInstallProgress::FileStarted { file_name, .. } => {
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingContent,
+                Some(file_name),
+            ));
+        }
+        ModrinthInstallProgress::FileProgress {
+            downloaded_bytes, ..
+        } => {
+            let _ = tx.try_send(InstallTaskEvent::InFlightBytes(downloaded_bytes));
+        }
+        ModrinthInstallProgress::FileCompleted {
+            file_name,
+            bytes,
+            deduplicated,
+        } => {
+            let progress = if deduplicated {
+                DownloadProgressEvent::Skipped {
+                    destination: PathBuf::from(file_name),
+                    bytes,
+                }
+            } else {
+                DownloadProgressEvent::Completed {
+                    destination: PathBuf::from(file_name),
+                    source_url: String::new(),
+                    bytes,
+                }
+            };
+            let _ = tx.try_send(InstallTaskEvent::DownloadProgress(progress));
+        }
+    }
+}
+
+fn emit_mrpack_progress(
+    tx: &ThrottledSender<InstallTaskEvent>,
+    ev: MrpackImportProgress,
+    extracting_label: &str,
+) {
+    match ev {
+        MrpackImportProgress::InstallingGameAndLoader { mc_version } => {
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingLoader,
+                Some(format!("Minecraft {mc_version}")),
+            ));
+        }
+        MrpackImportProgress::DownloadingFiles {
+            total_files,
+            total_bytes,
+        } => {
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingContent,
+                None,
+            ));
+            let _ = tx.try_send(InstallTaskEvent::FilesTotal(total_files));
+            let _ = tx.try_send(InstallTaskEvent::BytesTotal(total_bytes));
+        }
+        MrpackImportProgress::FileCompleted {
+            bytes,
+            deduplicated,
+        } => {
+            let progress = if deduplicated {
+                DownloadProgressEvent::Skipped {
+                    destination: PathBuf::new(),
+                    bytes,
+                }
+            } else {
+                DownloadProgressEvent::Completed {
+                    destination: PathBuf::new(),
+                    source_url: String::new(),
+                    bytes,
+                }
+            };
+            let _ = tx.try_send(InstallTaskEvent::DownloadProgress(progress));
+        }
+        MrpackImportProgress::ExtractingOverrides => {
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingContent,
+                Some(extracting_label.to_owned()),
+            ));
+        }
+    }
+}
 
 /// 根据目标实例的游戏版本与加载器，从项目版本列表中挑选最优兼容版本。
 ///
@@ -80,7 +213,7 @@ pub(crate) fn pick_best_compatible_version<'a>(
     candidates.into_iter().next()
 }
 
-/// 列表页一键安装：按当前选定目标实例自动解析最新兼容版本并连同前置依赖一并安装。
+/// 列表页一键安装：立即登记下载任务与提示，按当前选定目标实例解析兼容版本并连同前置依赖一并安装。
 pub(crate) fn quick_install_project(
     cx: &mut App,
     project_id: String,
@@ -91,7 +224,16 @@ pub(crate) fn quick_install_project(
         return;
     };
     let instance_id = target.instance_id().to_owned();
-    let (target_mc, target_loader, already_installing, http_client, mirror, remote_cache, modrinth) = {
+    let (
+        target_mc,
+        target_loader,
+        already_installing,
+        http_client,
+        mirror,
+        remote_cache,
+        modrinth,
+        downloads,
+    ) = {
         let app = cx.global::<AppState>();
         let ver = app.instances.read(cx);
         let inst = ver
@@ -119,6 +261,7 @@ pub(crate) fn quick_install_project(
             app.mirror_provider(),
             app.remote_cache(),
             app.community.clone(),
+            app.downloads.clone(),
         )
     };
 
@@ -126,11 +269,32 @@ pub(crate) fn quick_install_project(
         return;
     }
 
+    let task_id = format!("mr-{}", Uuid::new_v4().simple());
+    let cancel = downloads.update(cx, |s, cx| {
+        s.register_content_task(
+            ContentTaskSpec {
+                id: task_id.clone(),
+                label: title.clone(),
+                stage: DownloadTaskStage::InstallingContent,
+                project_id: Some(project_id.clone()),
+                version_id: None,
+                stage_detail: Some(t!("downloads.stage_resolving_version").to_string()),
+            },
+            cx,
+        )
+    });
     modrinth.update(cx, |s, cx| {
+        s.installing = true;
         s.installing_project_ids.insert(project_id.clone());
         s.last_error = None;
         cx.notify();
     });
+    AppState::set_home_activity_index(cx, 0);
+    AppState::push_toast(
+        cx,
+        ToastKind::Info,
+        format!("{}: {title}", t!("downloads.install_started")),
+    );
 
     let vers_key = versions_cache_key(&project_id);
     let cached_fresh =
@@ -140,24 +304,25 @@ pub(crate) fn quick_install_project(
         };
 
     let pid_bg = project_id.clone();
+    let cancel_for_list = cancel.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         if let Some(versions) = cached_fresh {
             return Ok::<_, silex_content::ContentError>(versions);
         }
         let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
         let fetched = api
-            .list_project_versions(
-                &pid_bg,
-                &ListVersionsQuery::default(),
-                tokio_util::sync::CancellationToken::new(),
-            )
+            .list_project_versions(&pid_bg, &ListVersionsQuery::default(), cancel_for_list)
             .await?;
         cache_put_json(&remote_cache, &vers_key, VERSIONS_CACHE_CATEGORY, &fetched);
         Ok(fetched)
     }) else {
         modrinth.update(cx, |s, cx| {
             s.installing_project_ids.remove(&project_id);
+            s.installing = !s.installing_project_ids.is_empty();
             cx.notify();
+        });
+        downloads.update(cx, |s, cx| {
+            s.fail_task(&task_id, t!("errors.runtime_unavailable").as_ref(), cx);
         });
         return;
     };
@@ -167,19 +332,32 @@ pub(crate) fn quick_install_project(
         cx.update(|cx| {
             let versions = match outcome {
                 Ok(Ok(v)) => v,
+                Ok(Err(err)) if err.is_cancelled() => {
+                    modrinth.update(cx, |s, cx| {
+                        s.installing_project_ids.remove(&project_id);
+                        s.installing = !s.installing_project_ids.is_empty();
+                        cx.notify();
+                    });
+                    downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
+                    return;
+                }
                 Ok(Err(err)) => {
                     modrinth.update(cx, |s, cx| {
                         s.installing_project_ids.remove(&project_id);
+                        s.installing = !s.installing_project_ids.is_empty();
                         cx.notify();
                     });
+                    downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
                     AppState::push_toast(cx, ToastKind::Error, err.to_string());
                     return;
                 }
                 Err(err) => {
                     modrinth.update(cx, |s, cx| {
                         s.installing_project_ids.remove(&project_id);
+                        s.installing = !s.installing_project_ids.is_empty();
                         cx.notify();
                     });
+                    downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
                     AppState::push_toast(cx, ToastKind::Error, err.to_string());
                     return;
                 }
@@ -194,24 +372,31 @@ pub(crate) fn quick_install_project(
             .cloned();
 
             let Some(chosen) = best else {
+                let msg = t!(
+                    "downloads.quick_install_no_compatible",
+                    name = title,
+                    mc = target_mc
+                )
+                .to_string();
                 modrinth.update(cx, |s, cx| {
                     s.installing_project_ids.remove(&project_id);
+                    s.installing = !s.installing_project_ids.is_empty();
                     cx.notify();
                 });
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Warning,
-                    t!(
-                        "downloads.quick_install_no_compatible",
-                        name = title,
-                        mc = target_mc
-                    )
-                    .to_string(),
-                );
+                downloads.update(cx, |s, cx| s.fail_task(&task_id, msg.clone(), cx));
+                AppState::push_toast(cx, ToastKind::Warning, msg);
                 return;
             };
 
-            install_project_version(cx, title, chosen, target);
+            downloads.update(cx, |s, cx| {
+                s.set_task_community_version(
+                    &task_id,
+                    Some(chosen.id.clone()),
+                    Some(t!("downloads.stage_resolving_deps").to_string()),
+                    cx,
+                );
+            });
+            run_install_project_version_with_task(cx, title, chosen, target, task_id, cancel);
         });
     })
     .detach();
@@ -224,6 +409,40 @@ pub(crate) fn install_project_version(
     version: ProjectVersion,
     target: InstallTarget,
 ) {
+    let downloads = cx.global::<AppState>().downloads.clone();
+    let project_id = (!version.project_id.is_empty()).then(|| version.project_id.clone());
+    let version_id = Some(version.id.clone());
+    let task_id = format!("mr-{}", Uuid::new_v4().simple());
+    let cancel = downloads.update(cx, |s, cx| {
+        s.register_content_task(
+            ContentTaskSpec {
+                id: task_id.clone(),
+                label: title.clone(),
+                stage: DownloadTaskStage::InstallingContent,
+                project_id,
+                version_id,
+                stage_detail: Some(t!("downloads.stage_resolving_deps").to_string()),
+            },
+            cx,
+        )
+    });
+    AppState::set_home_activity_index(cx, 0);
+    AppState::push_toast(
+        cx,
+        ToastKind::Info,
+        format!("{}: {title}", t!("downloads.install_started")),
+    );
+    run_install_project_version_with_task(cx, title, version, target, task_id, cancel);
+}
+
+fn run_install_project_version_with_task(
+    cx: &mut App,
+    title: String,
+    version: ProjectVersion,
+    target: InstallTarget,
+    task_id: String,
+    cancel: tokio_util::sync::CancellationToken,
+) {
     let (config, modrinth, downloads) = {
         let app = cx.global::<AppState>();
         (
@@ -234,15 +453,6 @@ pub(crate) fn install_project_version(
     };
     let layout = config.storage_layout();
     let instance_id = target.instance_id().to_owned();
-    let task_id = format!("mr-{}", Uuid::new_v4().simple());
-    let cancel = downloads.update(cx, |s, cx| {
-        s.register_content_task(
-            task_id.clone(),
-            title.clone(),
-            DownloadTaskStage::InstallingContent,
-            cx,
-        )
-    });
     let project_id = version.project_id.clone();
     let (game_version, loader) = modrinth.update(cx, |s, cx| {
         s.installing = true;
@@ -268,6 +478,10 @@ pub(crate) fn install_project_version(
             .format_file_name(&f.filename, Some(&title))
     });
 
+    let (tx, rx) = throttled_channel::<InstallTaskEvent>(256);
+    spawn_task_event_pump(cx, downloads.clone(), task_id.clone(), rx);
+    let resolving_deps_label = t!("downloads.stage_resolving_deps").to_string();
+
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mirror: Arc<dyn MirrorProvider> =
@@ -285,9 +499,19 @@ pub(crate) fn install_project_version(
             root_file_name,
         };
         installer
-            .install_version(&version, &target, &opts, cancel)
+            .install_version_with_progress(&version, &target, &opts, cancel, |ev| {
+                emit_modrinth_progress(&tx, ev, &resolving_deps_label);
+            })
             .await
     }) else {
+        modrinth.update(cx, |s, cx| {
+            s.installing_project_ids.remove(&project_id);
+            s.installing = !s.installing_project_ids.is_empty();
+            cx.notify();
+        });
+        downloads.update(cx, |s, cx| {
+            s.fail_task(&task_id, t!("errors.runtime_unavailable").as_ref(), cx);
+        });
         return;
     };
 
@@ -347,6 +571,8 @@ async fn download_and_import_mrpack(
     file: silex_content::modrinth::VersionFile,
     instance_name: Option<String>,
     cancel: tokio_util::sync::CancellationToken,
+    tx: ThrottledSender<InstallTaskEvent>,
+    extracting_label: String,
 ) -> silex_content::Result<silex_content::modpack::MrpackImportReport> {
     let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
     let temp_path = layout
@@ -358,7 +584,13 @@ async fn download_and_import_mrpack(
         DownloadTask::new(NetResourceKind::CommunityCdn, file.url.clone(), &temp_path);
     if file.size > 0 {
         dl_task.expected_size = Some(file.size);
+        let _ = tx.try_send(InstallTaskEvent::FilesTotal(1));
+        let _ = tx.try_send(InstallTaskEvent::BytesTotal(file.size));
     }
+    let _ = tx.try_send(InstallTaskEvent::Stage(
+        DownloadTaskStage::InstallingContent,
+        Some(file.filename.clone()),
+    ));
     let sha1 = file.hashes.sha1.trim();
     if !sha1.is_empty() {
         dl_task.expected_hash = Some(ExpectedHash::sha1(sha1));
@@ -371,8 +603,12 @@ async fn download_and_import_mrpack(
         DownloaderConfig::default(),
     )
     .map_err(silex_content::ContentError::Core)?;
+    let tx_dl = tx.clone();
+    let dl_cb = Arc::new(move |ev: DownloadProgressEvent| {
+        let _ = tx_dl.try_send(InstallTaskEvent::DownloadProgress(ev));
+    });
     downloader
-        .download_file(&dl_task, cancel.clone(), None)
+        .download_file(&dl_task, cancel.clone(), Some(dl_cb))
         .await
         .map_err(silex_content::ContentError::Core)?;
 
@@ -387,7 +623,10 @@ async fn download_and_import_mrpack(
         downloader_config: dl_cfg,
         ..MrpackImportOptions::default()
     };
-    let res = import_mrpack(&temp_path, &mgr, &client, &opts, cancel).await;
+    let res = import_mrpack_with_progress(&temp_path, &mgr, &client, &opts, cancel, |ev| {
+        emit_mrpack_progress(&tx, ev, &extracting_label);
+    })
+    .await;
     let _ = tokio::fs::remove_file(&temp_path).await;
     res
 }
@@ -422,11 +661,18 @@ pub(crate) fn install_modpack_version(
         .filter(|s| !s.is_empty());
     let label = normalized_name.clone().unwrap_or(title);
     let task_id = format!("mrpack-{}", Uuid::new_v4().simple());
+    let project_id = (!version.project_id.is_empty()).then(|| version.project_id.clone());
+    let version_id = Some(version.id.clone());
     let cancel = downloads.update(cx, |s, cx| {
         s.register_content_task(
-            task_id.clone(),
-            label.clone(),
-            DownloadTaskStage::InstallingContent,
+            ContentTaskSpec {
+                id: task_id.clone(),
+                label: label.clone(),
+                stage: DownloadTaskStage::InstallingContent,
+                project_id,
+                version_id,
+                stage_detail: Some(file.filename.clone()),
+            },
             cx,
         )
     });
@@ -435,12 +681,38 @@ pub(crate) fn install_modpack_version(
         s.last_error = None;
         cx.notify();
     });
+    AppState::set_home_activity_index(cx, 0);
+    AppState::push_toast(
+        cx,
+        ToastKind::Info,
+        format!("{}: {label}", t!("downloads.install_started")),
+    );
+
+    let (tx, rx) = throttled_channel::<InstallTaskEvent>(256);
+    spawn_task_event_pump(cx, downloads.clone(), task_id.clone(), rx);
+    let extracting_label = t!("downloads.stage_extracting_pack").to_string();
 
     let layout = config.storage_layout();
     let layout_for_bg = layout.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        download_and_import_mrpack(config, layout_for_bg, file, normalized_name, cancel).await
+        download_and_import_mrpack(
+            config,
+            layout_for_bg,
+            file,
+            normalized_name,
+            cancel,
+            tx,
+            extracting_label,
+        )
+        .await
     }) else {
+        modrinth.update(cx, |s, cx| {
+            s.installing = !s.installing_project_ids.is_empty();
+            cx.notify();
+        });
+        downloads.update(cx, |s, cx| {
+            s.fail_task(&task_id, t!("errors.runtime_unavailable").as_ref(), cx);
+        });
         return;
     };
 
@@ -448,7 +720,7 @@ pub(crate) fn install_modpack_version(
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
-                s.installing = false;
+                s.installing = !s.installing_project_ids.is_empty();
                 if let Ok(Err(err)) = &outcome {
                     s.last_error = Some(err.to_string());
                 }
@@ -515,12 +787,27 @@ pub(crate) fn import_mrpack_file(
     let task_id = format!("mrpack-{}", Uuid::new_v4().simple());
     let cancel = downloads.update(cx, |s, cx| {
         s.register_content_task(
-            task_id.clone(),
-            label.clone(),
-            DownloadTaskStage::InstallingContent,
+            ContentTaskSpec {
+                id: task_id.clone(),
+                label: label.clone(),
+                stage: DownloadTaskStage::InstallingContent,
+                project_id: None,
+                version_id: None,
+                stage_detail: None,
+            },
             cx,
         )
     });
+    AppState::set_home_activity_index(cx, 0);
+    AppState::push_toast(
+        cx,
+        ToastKind::Info,
+        format!("{}: {label}", t!("downloads.install_started")),
+    );
+
+    let (tx, rx) = throttled_channel::<InstallTaskEvent>(256);
+    spawn_task_event_pump(cx, downloads.clone(), task_id.clone(), rx);
+    let extracting_label = t!("downloads.stage_extracting_pack").to_string();
     let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -538,8 +825,14 @@ pub(crate) fn import_mrpack_file(
             downloader_config: dl_cfg,
             ..MrpackImportOptions::default()
         };
-        import_mrpack(&mrpack_path, &mgr, &client, &opts, cancel).await
+        import_mrpack_with_progress(&mrpack_path, &mgr, &client, &opts, cancel, |ev| {
+            emit_mrpack_progress(&tx, ev, &extracting_label);
+        })
+        .await
     }) else {
+        downloads.update(cx, |s, cx| {
+            s.fail_task(&task_id, t!("errors.runtime_unavailable").as_ref(), cx);
+        });
         return;
     };
 

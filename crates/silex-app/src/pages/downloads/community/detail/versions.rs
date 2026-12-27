@@ -206,6 +206,12 @@ pub(super) fn render_version_groups(
                 );
                 let is_installed = project_type != ProjectType::Modpack
                     && installed_snapshot.is_version_installed(&ver);
+                let install_ratio = cx
+                    .global::<AppState>()
+                    .downloads
+                    .read(cx)
+                    .running_task_for_version(&ver.id)
+                    .map(|task| task.progress_ratio());
                 body = body.child(div().opacity(opacity).mt(offset).child(render_version_row(
                     VersionRowProps {
                         key: (g_idx, v_idx),
@@ -214,6 +220,7 @@ pub(super) fn render_version_groups(
                         project_title: project_title.clone(),
                         modpack_input: modpack_input.clone(),
                         installing,
+                        install_ratio,
                         is_installed,
                         tokens,
                     },

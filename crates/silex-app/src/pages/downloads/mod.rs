@@ -147,7 +147,16 @@ impl DownloadsPage {
     }
 
     fn build_sidebar(&self, cx: &mut Context<Self>) -> SidebarNav {
-        let active = cx.global::<AppState>().downloads.read(cx).category;
+        let (active, running_count) = {
+            let dl = cx.global::<AppState>().downloads.read(cx);
+            (dl.category, dl.running_count())
+        };
+        let show_tasks = running_count > 0 || active == DownloadCategory::Tasks;
+        let tasks_label = if running_count > 0 {
+            format!("{} ({running_count})", t!("downloads.cat_tasks"))
+        } else {
+            t!("downloads.cat_tasks").to_string()
+        };
 
         let make_item = |id: &'static str, label: String, icon: IconName, cat: DownloadCategory| {
             SidebarNavItem::new(id, label)
@@ -171,7 +180,7 @@ impl DownloadsPage {
                 })
         };
 
-        SidebarNav::new(vec![
+        let mut groups = vec![
             SidebarNavGroup::unlabelled(vec![make_item(
                 "dl-nav-mc",
                 t!("downloads.cat_minecraft").to_string(),
@@ -213,7 +222,18 @@ impl DownloadsPage {
                     ),
                 ],
             ),
-        ])
+        ];
+
+        if show_tasks {
+            groups.push(SidebarNavGroup::unlabelled(vec![make_item(
+                "dl-nav-tasks",
+                tasks_label,
+                IconName::Download,
+                DownloadCategory::Tasks,
+            )]));
+        }
+
+        SidebarNav::new(groups)
     }
 }
 

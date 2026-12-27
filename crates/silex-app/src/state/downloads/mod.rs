@@ -48,6 +48,16 @@ pub(crate) enum ManifestFilterTab {
     Old,
 }
 
+/// 社区资源/整合包下载任务登记参数。
+pub(crate) struct ContentTaskSpec {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) stage: DownloadTaskStage,
+    pub(crate) project_id: Option<String>,
+    pub(crate) version_id: Option<String>,
+    pub(crate) stage_detail: Option<String>,
+}
+
 /// 下载中心状态实体。
 pub(crate) struct DownloadStoreState {
     pub(crate) category: DownloadCategory,
@@ -145,12 +155,27 @@ impl DownloadStoreState {
             .collect()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn running_count(&self) -> usize {
         self.tasks
             .iter()
             .filter(|task| task.status == DownloadTaskStatus::Running)
             .count()
+    }
+
+    /// 查找指定 Modrinth 项目正在运行中的下载任务。
+    pub(crate) fn running_task_for_project(&self, project_id: &str) -> Option<&DownloadTaskItem> {
+        self.tasks.iter().find(|task| {
+            task.status == DownloadTaskStatus::Running
+                && task.community_project_id.as_deref() == Some(project_id)
+        })
+    }
+
+    /// 查找指定 Modrinth 版本正在运行中的下载任务。
+    pub(crate) fn running_task_for_version(&self, version_id: &str) -> Option<&DownloadTaskItem> {
+        self.tasks.iter().find(|task| {
+            task.status == DownloadTaskStatus::Running
+                && task.community_version_id.as_deref() == Some(version_id)
+        })
     }
 
     pub(crate) fn register_combined_task(
@@ -176,20 +201,35 @@ impl DownloadStoreState {
         token
     }
 
-    #[allow(dead_code)]
     pub(crate) fn register_content_task(
         &mut self,
-        id: impl Into<String>,
-        label: impl Into<String>,
-        stage: DownloadTaskStage,
+        spec: ContentTaskSpec,
         cx: &mut Context<Self>,
     ) -> CancellationToken {
         let token = CancellationToken::new();
-        let mut item = DownloadTaskItem::new_running(id, label, token.clone());
-        item.stage = stage;
+        let mut item = DownloadTaskItem::new_running(spec.id, spec.label, token.clone());
+        item.stage = spec.stage;
+        item.stage_detail = spec.stage_detail;
+        item.is_community = true;
+        item.community_project_id = spec.project_id;
+        item.community_version_id = spec.version_id;
         self.tasks.insert(0, item);
         cx.notify();
         token
+    }
+
+    pub(crate) fn set_task_community_version(
+        &mut self,
+        task_id: &str,
+        version_id: Option<String>,
+        stage_detail: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(task) = self.tasks.iter_mut().find(|item| item.id == task_id) {
+            task.community_version_id = version_id;
+            task.stage_detail = stage_detail;
+            cx.notify();
+        }
     }
 
     pub(crate) fn complete_task(&mut self, task_id: &str, cx: &mut Context<Self>) {

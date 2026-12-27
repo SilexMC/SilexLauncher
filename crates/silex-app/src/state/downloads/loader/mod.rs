@@ -178,6 +178,10 @@ pub(crate) enum InstallTaskEvent {
     Stage(DownloadTaskStage, Option<String>),
     /// 当前阶段计划文件总数。
     FilesTotal(usize),
+    /// 当前阶段计划总字节数（用于按字节平滑计算百分比）。
+    BytesTotal(u64),
+    /// 当前在途文件的已下载字节数。
+    InFlightBytes(u64),
     /// 单文件下载进度透传。
     DownloadProgress(DownloadProgressEvent),
     /// 全部阶段安装完成。

@@ -250,6 +250,7 @@ pub(crate) fn start_combined_install(
         )
     });
 
+    AppState::set_home_activity_index(cx, 0);
     AppState::push_toast(
         cx,
         ToastKind::Info,

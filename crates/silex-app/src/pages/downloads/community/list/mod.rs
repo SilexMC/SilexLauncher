@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -27,6 +27,7 @@ use crate::pages::downloads::community::list::pagination::render_pagination_bar;
 use crate::pages::downloads::community::widgets::{card_shell, render_project_icon};
 use crate::pages::downloads::community::{project_type_icon, project_type_title};
 use crate::state::AppState;
+use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     actions as modrinth_actions, compute_pagination, format_compact_count,
@@ -50,17 +51,26 @@ pub(super) fn render_result_list(
         last_error,
         installed_project_ids,
         installing_project_ids,
+        installing_progress,
         has_target_instance,
     ) = {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
         let ver = app.instances.read(cx);
+        let dl = app.downloads.read(cx);
         let hits_with_icons: Vec<(SearchHit, Option<CachedIcon>)> = mr
             .hits
             .iter()
             .map(|hit| {
                 let icon = hit.icon_url.as_deref().and_then(|u| mr.cached_icon(u));
                 (hit.clone(), icon)
+            })
+            .collect();
+        let progress_map: std::collections::HashMap<String, f32> = hits_with_icons
+            .iter()
+            .filter_map(|(hit, _)| {
+                dl.running_task_for_project(&hit.project_id)
+                    .map(|task| (hit.project_id.clone(), task.progress_ratio()))
             })
             .collect();
         let has_target = !ver.instances.is_empty();
@@ -73,6 +83,7 @@ pub(super) fn render_result_list(
             mr.last_error.clone(),
             mr.installed_snapshot.project_ids.clone(),
             mr.installing_project_ids.clone(),
+            progress_map,
             has_target,
         )
     };
@@ -154,7 +165,9 @@ pub(super) fn render_result_list(
 
     for (idx, (hit, icon)) in hits.into_iter().enumerate() {
         let is_installed = show_quick_install && installed_project_ids.contains(&hit.project_id);
-        let is_installing = show_quick_install && installing_project_ids.contains(&hit.project_id);
+        let install_ratio = installing_progress.get(&hit.project_id).copied();
+        let is_installing = show_quick_install
+            && (installing_project_ids.contains(&hit.project_id) || install_ratio.is_some());
         let (opacity, offset_y) =
             cascade_row_entrance("mr-hit-row", reveal_key.clone(), idx, 22, 10.0, window, cx);
         inner_list = inner_list.child(div().opacity(opacity).mt(offset_y).child(render_hit_row(
@@ -166,6 +179,7 @@ pub(super) fn render_result_list(
                 show_quick_install,
                 is_installed,
                 is_installing,
+                install_ratio,
                 hovered_state: hovered_state.clone(),
                 layout_rc: layout_rc.clone(),
                 tokens,
@@ -222,6 +236,7 @@ struct HitRowProps {
     show_quick_install: bool,
     is_installed: bool,
     is_installing: bool,
+    install_ratio: Option<f32>,
     hovered_state: Entity<Option<usize>>,
     layout_rc: Rc<RefCell<HitListLayout>>,
     tokens: ThemeTokens,
@@ -236,6 +251,7 @@ fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
         show_quick_install,
         is_installed,
         is_installing,
+        install_ratio,
         hovered_state,
         layout_rc,
         tokens,
@@ -320,6 +336,7 @@ fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
                 project_type,
                 is_installed,
                 is_installing,
+                install_ratio,
                 tokens,
             ))
         })
@@ -331,6 +348,7 @@ fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_hit_install_action(
     idx: usize,
     project_id: String,
@@ -338,6 +356,7 @@ fn render_hit_install_action(
     project_type: ProjectType,
     is_installed: bool,
     is_installing: bool,
+    install_ratio: Option<f32>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let mut wrap = div()
@@ -366,12 +385,41 @@ fn render_hit_install_action(
                 .child(t!("downloads.installed").to_string()),
         );
     } else if is_installing {
+        let ratio = install_ratio.unwrap_or(0.0);
+        let pct = (ratio * 100.0).round() as u32;
+        let label = if pct > 0 {
+            format!("{} {pct}%", t!("downloads.community_installing"))
+        } else {
+            t!("downloads.community_installing").to_string()
+        };
         wrap = wrap.child(
-            Button::new(("mr-hit-install-btn", idx))
-                .small()
-                .icon(IconName::Download)
-                .disabled(true)
-                .label(t!("downloads.community_installing").to_string()),
+            div()
+                .id(("mr-hit-installing-pill", idx))
+                .h(px(28.0))
+                .px(px(10.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_card_elevated)
+                .border_1()
+                .border_color(tokens.border_strong)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_secondary)
+                .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(tokens.surface_item_hover)
+                        .text_color(tokens.text_strong)
+                })
+                .on_click(|_, _, cx| {
+                    cx.stop_propagation();
+                    let dl = cx.global::<AppState>().downloads.clone();
+                    dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
+                })
+                .child(Icon::new(IconName::Download).size(px(13.0)))
+                .child(label),
         );
     } else {
         wrap = wrap.child(

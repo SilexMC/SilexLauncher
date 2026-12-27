@@ -5,11 +5,14 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::{
-    Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div, px,
+    Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
 
+use crate::state::AppState;
+use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::{
     format_compact_count, format_file_size, install as modrinth_install, required_dependency_count,
     resolve_install_target,
@@ -24,6 +27,7 @@ pub(super) struct VersionRowProps {
     pub(super) project_title: String,
     pub(super) modpack_input: Entity<InputState>,
     pub(super) installing: bool,
+    pub(super) install_ratio: Option<f32>,
     pub(super) is_installed: bool,
     pub(super) tokens: ThemeTokens,
 }
@@ -37,6 +41,7 @@ pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + u
         project_title,
         modpack_input,
         installing,
+        install_ratio,
         is_installed,
         tokens,
     } = props;
@@ -49,6 +54,7 @@ pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + u
         project_title,
         modpack_input,
         installing,
+        install_ratio,
         is_installed,
         tokens,
     );
@@ -170,6 +176,7 @@ fn render_version_row_actions(
     project_title: String,
     modpack_input: Entity<InputState>,
     installing: bool,
+    install_ratio: Option<f32>,
     is_installed: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -198,6 +205,41 @@ fn render_version_row_actions(
                 .text_color(tokens.text_muted)
                 .child(Icon::new(IconName::Check).size(px(14.0)))
                 .child(t!("downloads.installed").to_string()),
+        );
+    } else if let Some(ratio) = install_ratio {
+        let pct = (ratio * 100.0).round() as u32;
+        let label = if pct > 0 {
+            format!("{} {pct}%", t!("downloads.community_installing"))
+        } else {
+            t!("downloads.community_installing").to_string()
+        };
+        row = row.child(
+            div()
+                .id(("mr-ver-installing-pill", row_id))
+                .h(px(30.0))
+                .px(px(12.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_card_elevated)
+                .border_1()
+                .border_color(tokens.border_strong)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_secondary)
+                .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(tokens.surface_item_hover)
+                        .text_color(tokens.text_strong)
+                })
+                .on_click(|_, _, cx| {
+                    let dl = cx.global::<AppState>().downloads.clone();
+                    dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
+                })
+                .child(Icon::new(IconName::Download).size(px(14.0)))
+                .child(label),
         );
     } else {
         row = row.child(

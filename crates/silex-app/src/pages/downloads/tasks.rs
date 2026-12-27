@@ -159,7 +159,7 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
                 dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
             })
             .into_any_element(),
-        DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled => {
+        DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled if !task.is_community => {
             Button::new(("dl-task-retry", idx))
                 .primary()
                 .label(t!("common.retry").to_string())
@@ -173,7 +173,9 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
                 })
                 .into_any_element()
         }
-        DownloadTaskStatus::Completed => div().into_any_element(),
+        DownloadTaskStatus::Completed
+        | DownloadTaskStatus::Failed
+        | DownloadTaskStatus::Cancelled => div().into_any_element(),
     }
 }
 
@@ -199,7 +201,7 @@ fn render_task_card(
         Some(detail) if !detail.is_empty() => format!("{stage_base} · {detail}"),
         _ => stage_base,
     };
-    let show_mc_sub = task.instance_name != task.version;
+    let show_mc_sub = !task.is_community && task.instance_name != task.version;
     let loader_summary = task.loader_selection.summary_label();
     let (status_label, badge_tone, bar_tone) = task_status_visuals(&task, pct);
     let action_btn = render_task_action(idx, &task);
