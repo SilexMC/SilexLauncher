@@ -10,8 +10,7 @@ use silex_core::config::{
 };
 use silex_core::instance::{InstanceManager, InstanceRecord, ResolvedInstanceSettings};
 use silex_core::java::{
-    JavaDetector, JavaInstallation, SystemJavaDetector, inspect_java_executable,
-    select_java_for_version,
+    JavaInstallation, detect_all_javas, inspect_java_executable, select_java_for_version,
 };
 use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions,
@@ -102,7 +101,7 @@ pub(super) fn prepare_and_spawn(
         .manifest
         .overrides
         .resolve_for_instance(record.instance_dir.clone())?;
-    let mut java = resolve_java(&resolved_preview, required_java)?;
+    let mut java = resolve_java(layout, &resolved_preview, required_java)?;
     apply_prefer_java_exe(&mut java, launch_cfg.prefer_java_exe);
     apply_windows_gpu_preference(&java.executable, launch_cfg.high_perf_gpu);
 
@@ -322,6 +321,7 @@ fn run_pre_launch_command(cmd_raw: &str, working_dir: &std::path::Path) {
 }
 
 fn resolve_java(
+    layout: &StorageLayout,
     instance: &ResolvedInstanceSettings,
     required_major: u32,
 ) -> silex_core::Result<JavaInstallation> {
@@ -332,7 +332,7 @@ fn resolve_java(
         java.ensure_compatible_with(required_major)?;
         return Ok(java);
     }
-    let installations = SystemJavaDetector.detect()?;
+    let installations = detect_all_javas(&layout.shared_runtimes_dir())?;
     select_java_for_version(&installations, required_major).cloned()
 }
 

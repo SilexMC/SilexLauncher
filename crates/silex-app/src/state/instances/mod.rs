@@ -11,7 +11,7 @@ use rust_i18n::t;
 use silex_content::modpack::MrpackExportReport;
 use silex_core::config::StorageLayout;
 use silex_core::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
-use silex_core::java::{JavaDetector, JavaInstallation, SystemJavaDetector};
+use silex_core::java::{JavaInstallation, detect_all_javas};
 use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
@@ -363,10 +363,15 @@ impl InstanceStoreState {
         );
     }
 
-    /// 异步探测本机已安装的 Java 运行时列表。
+    /// 异步探测托管目录与本机已安装的 Java 运行时列表。
     pub(crate) fn refresh_javas(&mut self, cx: &mut Context<Self>) {
+        let runtimes_dir = cx
+            .global::<crate::state::AppState>()
+            .config
+            .storage_layout()
+            .shared_runtimes_dir();
         let Some(task) = TokioRuntime::spawn(cx, async move {
-            tokio::task::spawn_blocking(|| SystemJavaDetector.detect()).await
+            tokio::task::spawn_blocking(move || detect_all_javas(&runtimes_dir)).await
         }) else {
             return;
         };

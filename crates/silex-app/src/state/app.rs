@@ -75,6 +75,8 @@ pub(crate) struct AppState {
     pub(crate) route: NavRoute,
     /// 待消费的设置页目标分区（跨页直达设置子分区时使用）。
     pub(crate) pending_settings_section: Option<SettingsSection>,
+    /// 待消费的缺失 Java 主版本引导提示（启动缺 Java 时自动展开下载面板并高亮对应版本）。
+    pub(crate) pending_java_download_major: Option<u32>,
     /// 缓存的本机物理内存探测快照（节流 2 秒，避免动画帧反复系统调用）。
     sys_memory_cache: Option<(Instant, Option<SystemMemoryInfo>)>,
     /// 当前界面语言。
@@ -182,6 +184,7 @@ impl AppState {
         cx.set_global(Self {
             route: NavRoute::Home,
             pending_settings_section: None,
+            pending_java_download_major: None,
             sys_memory_cache: None,
             locale: initial_locale,
             config,
@@ -310,6 +313,12 @@ impl AppState {
     /// 切换至设置页并直达指定子分区。
     pub(crate) fn open_settings_section(cx: &mut App, section: SettingsSection) {
         Self::transition_route(cx, NavRoute::Settings, Some(section));
+    }
+
+    /// 切换至设置 → Java 分区，自动展开下载面板并高亮指定缺失的 Java 主版本。
+    pub(crate) fn open_java_download_guide(cx: &mut App, required_major: u32) {
+        cx.global_mut::<Self>().pending_java_download_major = Some(required_major);
+        Self::transition_route(cx, NavRoute::Settings, Some(SettingsSection::Java));
     }
 
     /// 获取带 2 秒节流缓存的本机物理内存探测快照。

@@ -7,6 +7,7 @@ mod appearance_about;
 mod download;
 mod general;
 mod init;
+mod java_download;
 mod performance;
 mod runtime_sections;
 mod storage;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use silex_content::cache::CacheStats;
+use silex_core::java::JavaRuntimeSource;
 use silex_core::platform::memory::SystemMemoryInfo;
 use tokio_util::sync::CancellationToken;
 
@@ -101,6 +103,10 @@ pub(crate) struct SettingsPage {
     pub(crate) java_auto: bool,
     pub(crate) java_mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) selected_java_path: Option<PathBuf>,
+    pub(crate) java_download_open: bool,
+    pub(crate) java_download_source: JavaRuntimeSource,
+    pub(crate) java_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    pub(crate) java_highlighted_major: Option<u32>,
     // Theme
     pub(crate) follow_system_theme: bool,
     pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -202,6 +208,15 @@ impl Render for SettingsPage {
         self.sync_locale_controls(window, cx);
         if let Some(target_section) = cx.global_mut::<AppState>().pending_settings_section.take() {
             self.section = target_section;
+        }
+        if let Some(required_major) = cx
+            .global_mut::<AppState>()
+            .pending_java_download_major
+            .take()
+        {
+            self.section = SettingsSection::Java;
+            self.java_download_open = true;
+            self.java_highlighted_major = Some(required_major);
         }
         let (sec_opacity, sec_offset_y) = keyed_entrance(
             "settings-section-transition",

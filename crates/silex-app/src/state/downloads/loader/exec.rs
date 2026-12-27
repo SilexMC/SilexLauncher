@@ -11,7 +11,7 @@ use silex_content::store::{ResourceKind, ResourceManager};
 use silex_core::CoreError;
 use silex_core::config::{AppConfig, LauncherPaths, StorageLayout};
 use silex_core::instance::LoaderKind;
-use silex_core::java::{JavaDetector, SystemJavaDetector, select_java_for_version};
+use silex_core::java::{detect_all_javas, select_java_for_version};
 use silex_core::loader::{
     FabricInstallEvent, FabricInstallOptions, ForgeInstallEvent, ForgeInstallOptions,
     InstanceBinding, LoaderService, NeoForgeInstallEvent, NeoForgeInstallOptions,
@@ -368,11 +368,12 @@ async fn detect_java_for_version(
     mc_version: &str,
 ) -> silex_core::Result<PathBuf> {
     let versions_dir = layout.shared_versions_dir();
+    let runtimes_dir = layout.shared_runtimes_dir();
     let ver = mc_version.to_owned();
     tokio::task::spawn_blocking(move || {
         let meta = resolve_version_metadata(&versions_dir, &ver)?;
         let required = meta.required_java_major_version();
-        let javas = SystemJavaDetector.detect()?;
+        let javas = detect_all_javas(&runtimes_dir)?;
         let found = select_java_for_version(&javas, required)?;
         Ok(found.executable.clone())
     })

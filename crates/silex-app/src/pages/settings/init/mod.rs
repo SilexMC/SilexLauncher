@@ -60,13 +60,14 @@ pub(super) fn slider_value(event: &SliderEvent) -> f32 {
 impl SettingsPage {
     /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (config, locale, versions, resources) = {
+        let (config, locale, versions, resources, downloads) = {
             let app = cx.global::<AppState>();
             (
                 app.config.clone(),
                 app.locale,
                 app.instances.clone(),
                 app.resources.clone(),
+                app.downloads.clone(),
             )
         };
         let launch = &config.launch;
@@ -80,10 +81,11 @@ impl SettingsPage {
 
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
+        let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
         res_maintenance::refresh_library_stats(cx);
         let remote_cache_loading = storage::spawn_remote_cache_stats_task(cx.entity(), cx);
 
-        let mut subscriptions = vec![ver_sub, res_sub];
+        let mut subscriptions = vec![ver_sub, res_sub, dl_sub];
         subscriptions.extend(download_subs);
         subscriptions.extend(appearance_subs);
         subscriptions.extend(runtime_subs);
@@ -125,6 +127,10 @@ impl SettingsPage {
             java_auto: true,
             java_mode_select: rt.java_mode_select,
             selected_java_path: None,
+            java_download_open: false,
+            java_download_source: silex_core::java::JavaRuntimeSource::Auto,
+            java_source_select: rt.java_source_select,
+            java_highlighted_major: None,
             follow_system_theme: false,
             accent_select,
             backdrop_select,
@@ -221,6 +227,17 @@ impl SettingsPage {
             &[
                 t!("settings.java_mode_auto"),
                 t!("settings.java_mode_manual"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.java_source_select,
+            &[
+                t!("settings.java_source_auto"),
+                t!("settings.java_source_mojang"),
+                t!("settings.java_source_adoptium"),
+                t!("settings.java_source_zulu"),
             ],
             window,
             cx,

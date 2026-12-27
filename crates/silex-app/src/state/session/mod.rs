@@ -293,6 +293,19 @@ async fn await_core_task<T: 'static>(
             reset_idle(weak_versions, cx);
             None
         }
+        Ok(Err(CoreError::JavaVersionMismatch { required, found })) => {
+            let detail = localize_core_error(&CoreError::JavaVersionMismatch { required, found });
+            let guide = t!("settings.java_launch_guide_toast", required = required).to_string();
+            let _ = weak_versions.update(cx, |state, cx| {
+                state.last_error = Some(detail);
+                state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
+            });
+            cx.update(|cx| {
+                AppState::push_toast(cx, ToastKind::Error, guide);
+                AppState::open_java_download_guide(cx, required);
+            });
+            None
+        }
         Ok(Err(err)) => {
             reset_on_error(weak_versions, localize_core_error(&err), cx);
             None

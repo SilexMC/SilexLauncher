@@ -6,6 +6,7 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use rust_i18n::t;
 use silex_core::config::{GlobalLaunchConfig, LauncherVisibility, WindowSizePreset};
+use silex_core::java::JavaRuntimeSource;
 
 use crate::i18n::AppLocale;
 use crate::pages::settings::SettingsPage;
@@ -16,6 +17,7 @@ use crate::state::settings::update_and_persist_config;
 pub(super) struct RuntimeControls {
     pub(super) language_select: StringSelect,
     pub(super) java_mode_select: StringSelect,
+    pub(super) java_source_select: StringSelect,
     pub(super) xmx_slider: Entity<SliderState>,
     pub(super) xms_slider: Entity<SliderState>,
     pub(super) window_size_select: StringSelect,
@@ -267,6 +269,17 @@ pub(super) fn init_runtime_controls(
         window,
         cx,
     );
+    let java_source_select = new_select(
+        &[
+            t!("settings.java_source_auto"),
+            t!("settings.java_source_mojang"),
+            t!("settings.java_source_adoptium"),
+            t!("settings.java_source_zulu"),
+        ],
+        0,
+        window,
+        cx,
+    );
     let (xmx_slider, xms_slider, mem_subs) = init_memory_sliders(launch, cx);
     let (window_size_select, win_custom, window_width_input, window_height_input, win_subs) =
         init_window_controls(launch, window, cx);
@@ -322,6 +335,21 @@ pub(super) fn init_runtime_controls(
             }
         },
     );
+    let java_source_sub = cx.subscribe(
+        &java_source_select,
+        |this, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                this.java_download_source =
+                    match entity.read(cx).selected_index(cx).map(|ix| ix.row) {
+                        Some(1) => JavaRuntimeSource::Mojang,
+                        Some(2) => JavaRuntimeSource::Adoptium,
+                        Some(3) => JavaRuntimeSource::AzulZulu,
+                        _ => JavaRuntimeSource::Auto,
+                    };
+                cx.notify();
+            }
+        },
+    );
     let vis_sub = cx.subscribe(
         &launcher_visibility_select,
         |_, entity, event: &SelectEvent<_>, cx| {
@@ -352,7 +380,7 @@ pub(super) fn init_runtime_controls(
         cx,
     );
 
-    let mut subs = vec![lang_sub, java_mode_sub, vis_sub];
+    let mut subs = vec![lang_sub, java_mode_sub, java_source_sub, vis_sub];
     subs.extend(mem_subs);
     subs.extend(win_subs);
     subs.extend([custom_info_sub, jvm_sub, game_args_sub, pre_cmd_sub]);
@@ -361,6 +389,7 @@ pub(super) fn init_runtime_controls(
         RuntimeControls {
             language_select,
             java_mode_select,
+            java_source_select,
             xmx_slider,
             xms_slider,
             window_size_select,
