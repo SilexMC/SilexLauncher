@@ -47,6 +47,9 @@ reqwest = {
     version = "0.12",
     default-features = false,
     features = [
+        "brotli",
+        "gzip",
+        "http2",
         "json",
         "multipart",
         "rustls-tls",
