@@ -18,7 +18,12 @@ pub(super) fn active_account_summary(cx: &Context<WardrobePage>) -> Option<Accou
         .cloned()
 }
 
-/// 当前活跃账号是否支持远端同步与上传皮肤（正版或外置账号）。
+/// 当前活跃账号是否支持远端同步（正版或外置账号）。
 pub(super) fn can_remote_sync(cx: &Context<WardrobePage>) -> bool {
     active_account_summary(cx).is_some_and(|acc| !matches!(acc.kind, AccountKind::Offline))
+}
+
+/// 当前是否存在活跃账号（正版、外置与离线账号均可在衣柜中应用皮肤）。
+pub(super) fn can_apply_skin(cx: &Context<WardrobePage>) -> bool {
+    active_account_summary(cx).is_some()
 }

@@ -235,6 +235,7 @@ impl WardrobePage {
                         self.apply_skin_to_viewport(next_id, cx);
                     }
                 }
+                self.clear_offline_skin_if_bound(skin_id, cx);
                 self.cleanup_orphaned_previews_in_background(cx);
                 AppState::push_toast(
                     cx,

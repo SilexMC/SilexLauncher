@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::WardrobePage;
 use super::account_bar::active_account_summary;
 use crate::runtime::TokioRuntime;
-use crate::state::accounts::skin_cache;
+use crate::state::accounts::{actions as account_actions, skin_cache};
 use crate::state::{AppState, ToastKind};
 
 struct OnlineAccountContext {
@@ -56,7 +56,7 @@ fn resolve_online_account(
 }
 
 impl WardrobePage {
-    /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风。
+    /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风，或恢复离线账号已绑定的本地皮肤。
     pub(super) fn sync_if_account_changed(&mut self, cx: &mut Context<Self>) {
         let current_id = active_account_summary(cx).map(|a| a.record_id);
         if self.synced_account_id == current_id {
@@ -69,10 +69,24 @@ impl WardrobePage {
         self.remote_capes.clear();
         self.active_cape_id = None;
 
-        if let Some(acc) = active_account_summary(cx)
-            && !matches!(acc.kind, AccountKind::Offline)
-        {
-            self.sync_active_account(false, cx);
+        if let Some(acc) = active_account_summary(cx) {
+            if !matches!(acc.kind, AccountKind::Offline) {
+                self.sync_active_account(false, cx);
+            } else {
+                self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
+                if let Some(bound_id) = acc.offline_skin_id
+                    && let Some(skin) = self.skins.iter().find(|s| s.id == bound_id).cloned()
+                {
+                    let variant = acc.offline_skin_variant.unwrap_or(skin.variant);
+                    self.account_applied_skin_id = Some(bound_id);
+                    self.account_applied_variant = Some(variant);
+                    self.selected_id = Some(bound_id);
+                    self.apply_skin_to_viewport(bound_id, cx);
+                    self.viewport.update(cx, |vp, cx| {
+                        vp.set_variant(silex_skin::SkinVariant::from(variant), cx);
+                    });
+                }
+            }
         } else {
             self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
         }
@@ -210,15 +224,25 @@ impl WardrobePage {
         .detach();
     }
 
-    /// 将当前衣柜左侧正在预览的皮肤（含 Classic/Slim 变体）一键上传应用到当前活跃账号。
+    /// 将当前衣柜正在预览的皮肤（含 Classic/Slim 变体）一键应用到当前活跃账号
+    /// （正版/外置账号上传至远端；离线账号绑定到本地账号配置并用于头像展示与游戏内注入）。
     pub(super) fn apply_selected_skin_to_account(&mut self, cx: &mut Context<Self>) {
         if self.uploading_skin {
             return;
         }
-        let Some(ctx) = resolve_online_account(true, cx) else {
+        let Some(selected_id) = self.selected_id else {
             return;
         };
-        let Some(selected_id) = self.selected_id else {
+        let variant = SkinModelVariant::from(self.viewport.read(cx).variant());
+
+        if let Some(account) = active_account_summary(cx)
+            && matches!(account.kind, AccountKind::Offline)
+        {
+            self.apply_selected_skin_to_offline_account(account, selected_id, variant, cx);
+            return;
+        }
+
+        let Some(ctx) = resolve_online_account(true, cx) else {
             return;
         };
         let Some(skin) = self.skins.iter().find(|s| s.id == selected_id).cloned() else {
@@ -228,7 +252,6 @@ impl WardrobePage {
             return;
         };
 
-        let variant = SkinModelVariant::from(self.viewport.read(cx).variant());
         self.uploading_skin = true;
         cx.notify();
 
@@ -302,6 +325,102 @@ impl WardrobePage {
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    /// 将当前选中的本地皮肤绑定到离线账号，并持久化至账号索引与刷新头像缓存。
+    fn apply_selected_skin_to_offline_account(
+        &mut self,
+        account: AccountSummary,
+        skin_id: Uuid,
+        variant: SkinModelVariant,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((accounts_entity, service)) = account_actions::account_handles(cx) else {
+            return;
+        };
+        let record_id = account.record_id;
+        self.uploading_skin = true;
+        cx.notify();
+
+        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
+            let mut svc = service.lock().await;
+            svc.set_offline_skin(record_id, Some(skin_id), Some(variant))?;
+            account_actions::snapshot_from_service(&svc)
+        }) else {
+            self.uploading_skin = false;
+            cx.notify();
+            return;
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = bg_task.await;
+            let _ = this.update(cx, |page, cx| {
+                page.uploading_skin = false;
+                match result {
+                    Ok(Ok((list, active, mode))) => {
+                        accounts_entity.update(cx, |state, cx| {
+                            state.apply_snapshot(list, active, mode, cx);
+                        });
+                        page.account_applied_skin_id = Some(skin_id);
+                        page.account_applied_variant = Some(variant);
+                        skin_cache::invalidate_account_skin(cx, record_id);
+                        skin_cache::prefetch_account_skins(cx);
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Success,
+                            t!("wardrobe.toast_apply_success").to_string(),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Error,
+                            format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
+                        );
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 当被删除的本地皮肤正好是当前离线账号已绑定的皮肤时，清除离线账号绑定并刷新头像缓存。
+    pub(super) fn clear_offline_skin_if_bound(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
+        let Some(account) = active_account_summary(cx) else {
+            return;
+        };
+        if !matches!(account.kind, AccountKind::Offline) || account.offline_skin_id != Some(skin_id)
+        {
+            return;
+        }
+        self.account_applied_skin_id = None;
+        self.account_applied_variant = None;
+
+        let Some((accounts_entity, service)) = account_actions::account_handles(cx) else {
+            return;
+        };
+        let record_id = account.record_id;
+        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
+            let mut svc = service.lock().await;
+            svc.set_offline_skin(record_id, None, None)?;
+            account_actions::snapshot_from_service(&svc)
+        }) else {
+            return;
+        };
+
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok((list, active, mode))) = bg_task.await {
+                cx.update(|cx| {
+                    accounts_entity.update(cx, |state, cx| {
+                        state.apply_snapshot(list, active, mode, cx);
+                    });
+                    skin_cache::invalidate_account_skin(cx, record_id);
+                });
+            }
         })
         .detach();
     }

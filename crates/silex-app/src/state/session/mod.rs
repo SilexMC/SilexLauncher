@@ -180,9 +180,11 @@ async fn run_launch_pipeline(
             prepare_auth(&paths, &auth_cfg, account_service, account, auth_cancel).await
         })
     });
-    let Some(auth) = await_core_task(auth_task, &weak_versions, cx).await else {
+    let Some(prepared_auth) = await_core_task(auth_task, &weak_versions, cx).await else {
         return;
     };
+    let auth = prepared_auth.context;
+    let offline_skin_server = prepared_auth.offline_skin_server;
     if cancel.is_cancelled() {
         reset_idle(&weak_versions, cx);
         return;
@@ -246,6 +248,8 @@ async fn run_launch_pipeline(
             spawned.handle,
             spawned.logs,
             move |exit_status, cx| {
+                // 游戏进程结束后再释放本地离线皮肤服务，确保运行期间皮肤与材质请求持续可用。
+                drop(offline_skin_server);
                 let _ = weak_on_exit.update(cx, |state, cx| {
                     state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
                     state.refresh_instances(layout.clone(), cx);

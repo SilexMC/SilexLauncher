@@ -14,7 +14,8 @@ use silex_core::java::{
 };
 use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions,
-    SpawnedGameProcess, build_launch_command, ensure_authlib_injector_jar, spawn_instance_process,
+    OfflineSkinProfile, OfflineSkinServer, SpawnedGameProcess, build_launch_command,
+    ensure_authlib_injector_jar, spawn_instance_process,
 };
 use silex_core::minecraft::{
     NativesExtractOptions, RuleContext, prepare_natives_to_dir, resolve_libraries,
@@ -23,8 +24,16 @@ use silex_core::minecraft::{
 use silex_core::net::{
     DefaultMirrorProvider, DownloaderConfig, HttpClientOptions, MirrorProvider, build_http_client,
 };
+use silex_core::skin::SkinStore;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+
+/// 准备完成的启动认证上下文与可选离线皮肤本地服务句柄。
+pub(super) struct PreparedLaunchAuth {
+    pub(super) context: LaunchAuthContext,
+    /// 若离线账号绑定了本地皮肤，则持有正在运行的本机回环 Yggdrasil 服务；释放时自动关闭。
+    pub(super) offline_skin_server: Option<OfflineSkinServer>,
+}
 
 /// 准备账号会话令牌及可选的 `authlib-injector` 注入参数。
 pub(super) async fn prepare_auth(
@@ -33,15 +42,20 @@ pub(super) async fn prepare_auth(
     account_service: Arc<Mutex<AccountService>>,
     account: AccountSummary,
     cancel: CancellationToken,
-) -> silex_core::Result<LaunchAuthContext> {
+) -> silex_core::Result<PreparedLaunchAuth> {
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }
     if matches!(account.kind, AccountKind::Offline) {
-        return Ok(LaunchAuthContext {
-            account,
-            access_token: None,
-            authlib_injector: None,
+        let (authlib_injector, offline_skin_server) =
+            prepare_offline_skin_injection(paths, config, &account, cancel).await?;
+        return Ok(PreparedLaunchAuth {
+            context: LaunchAuthContext {
+                account,
+                access_token: None,
+                authlib_injector,
+            },
+            offline_skin_server,
         });
     }
 
@@ -73,11 +87,107 @@ pub(super) async fn prepare_auth(
         None
     };
 
-    Ok(LaunchAuthContext {
-        account,
-        access_token,
-        authlib_injector,
+    Ok(PreparedLaunchAuth {
+        context: LaunchAuthContext {
+            account,
+            access_token,
+            authlib_injector,
+        },
+        offline_skin_server: None,
     })
+}
+
+/// 为已绑定本地皮肤的离线账号启动本机回环 Yggdrasil 皮肤服务并准备 `authlib-injector`。
+///
+/// 若皮肤未绑定、文件缺失或无网且无本地 `authlib-injector` 缓存，则优雅降级为普通离线启动。
+async fn prepare_offline_skin_injection(
+    paths: &LauncherPaths,
+    config: &AppConfig,
+    account: &AccountSummary,
+    cancel: CancellationToken,
+) -> silex_core::Result<(Option<AuthlibInjectorSpec>, Option<OfflineSkinServer>)> {
+    let Some(skin_id) = account.offline_skin_id else {
+        return Ok((None, None));
+    };
+
+    let store = SkinStore::from_paths(paths);
+    let skin_data = tokio::task::spawn_blocking(move || {
+        let skins = store.load_skins().ok()?;
+        let skin = skins.into_iter().find(|s| s.id == skin_id)?;
+        let png_bytes = store.read_skin_png_bytes(&skin).ok()?;
+        Some((skin, png_bytes))
+    })
+    .await
+    .ok()
+    .flatten();
+
+    let Some((skin, png_bytes)) = skin_data else {
+        tracing::warn!(
+            %skin_id,
+            account = %account.username,
+            "离线账号绑定的本地皮肤文件不存在，已回退为默认离线启动"
+        );
+        return Ok((None, None));
+    };
+
+    let client = match build_http_client(&HttpClientOptions::from_app_config(config)) {
+        Ok(c) => c,
+        Err(err) => {
+            tracing::warn!(%err, "构造 HTTP 客户端失败，跳过离线皮肤注入");
+            return Ok((None, None));
+        }
+    };
+    let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::from_app_config(config));
+    let downloader_cfg = DownloaderConfig {
+        max_concurrency: config.max_concurrent_downloads.max(1),
+        ..DownloaderConfig::default()
+    };
+
+    let prepared = match ensure_authlib_injector_jar(
+        &paths.cache_dir,
+        client,
+        mirror,
+        downloader_cfg,
+        cancel,
+        None,
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
+        Err(err) => {
+            tracing::warn!(
+                %err,
+                "准备 authlib-injector 失败（可能处于无网环境且无本地缓存），已回退为默认离线启动"
+            );
+            return Ok((None, None));
+        }
+    };
+
+    let variant = account.offline_skin_variant.unwrap_or(skin.variant);
+    let server = match OfflineSkinServer::start(OfflineSkinProfile {
+        username: account.username.clone(),
+        profile_uuid: account.profile_uuid,
+        skin_sha256: skin.sha256,
+        skin_png_bytes: Arc::new(png_bytes),
+        variant,
+    })
+    .await
+    {
+        Ok(srv) => srv,
+        Err(err) => {
+            tracing::warn!(%err, "启动本地离线皮肤服务失败，已回退为默认离线启动");
+            return Ok((None, None));
+        }
+    };
+
+    let spec = server.authlib_injector_spec(prepared.jar_path);
+    tracing::info!(
+        account = %account.username,
+        api_root = %server.api_root(),
+        "离线账号本地皮肤服务已就绪，将通过 authlib-injector 注入游戏"
+    );
+    Ok((Some(spec), Some(server)))
 }
 
 /// 方案 A：拍平继承链、匹配 Java、解压 natives 至实例目录并拉起受托管游戏进程。

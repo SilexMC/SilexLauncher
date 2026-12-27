@@ -19,12 +19,13 @@ use crate::components::motion;
 use crate::theme::{LayoutTokens, SilexTheme};
 
 impl WardrobePage {
-    /// 判断当前选中的皮肤或模型变体是否与活跃账号远端已应用的皮肤存在差异。
+    /// 判断当前选中的皮肤或模型变体是否与活跃账号已应用的皮肤存在差异。
     pub(super) fn has_unapplied_account_changes(&self, cx: &Context<Self>) -> bool {
-        if !account_bar::can_remote_sync(cx)
-            || self.syncing_account
-            || self.remote_upload_supported == Some(false)
-        {
+        if !account_bar::can_apply_skin(cx) {
+            return false;
+        }
+        let is_online = account_bar::can_remote_sync(cx);
+        if is_online && (self.syncing_account || self.remote_upload_supported == Some(false)) {
             return false;
         }
         let Some(selected_id) = self.selected_id else {
@@ -336,12 +337,16 @@ impl WardrobePage {
                             .flex_row()
                             .items_center()
                             .gap(px(6.0))
-                            .when(can_sync && show_apply, |bar| {
+                            .when(show_apply, |bar| {
                                 bar.child(
                                     Button::new("wardrobe-apply-account")
                                         .primary()
                                         .xsmall()
-                                        .icon(IconName::Upload)
+                                        .icon(if can_sync {
+                                            IconName::Upload
+                                        } else {
+                                            IconName::Check
+                                        })
                                         .disabled(uploading || syncing)
                                         .label(if uploading {
                                             t!("wardrobe.applying_skin").to_string()
@@ -351,6 +356,15 @@ impl WardrobePage {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.apply_selected_skin_to_account(cx);
                                         })),
+                                )
+                            })
+                            .when(show_apply && !can_sync, |bar| {
+                                bar.child(
+                                    div()
+                                        .w(px(1.0))
+                                        .h(px(14.0))
+                                        .mx(px(2.0))
+                                        .bg(tokens.border_subtle),
                                 )
                             })
                             .when(can_sync, |bar| {

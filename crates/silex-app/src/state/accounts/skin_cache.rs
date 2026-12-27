@@ -6,6 +6,7 @@ use gpui_kit::{App, AsyncApp, RenderImage, WeakEntity};
 use image::{Frame, RgbaImage};
 use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::net::{HttpClientOptions, build_http_client};
+use silex_core::skin::SkinStore;
 use silex_skin::SkinTexture;
 use uuid::Uuid;
 
@@ -16,15 +17,17 @@ use crate::state::accounts::AccountStoreState;
 /// 裁剪并放大后的头像边长（px），使用最近邻缩放保持像素边缘锐利。
 const AVATAR_SIZE_PX: u32 = 64;
 
-/// 异步拉取尚未缓存皮肤的账号（跳过离线账号与本轮已失败账号）。
+/// 异步拉取尚未缓存皮肤的账号（含已绑定本地皮肤的离线账号，跳过未绑定皮肤的离线账号与本轮已失败账号）。
 pub(crate) fn prefetch_account_skins(cx: &mut App) {
-    let (accounts_entity, pending): (_, Vec<AccountSummary>) = {
+    let (accounts_entity, paths, pending): (_, _, Vec<AccountSummary>) = {
         let app = cx.global::<AppState>();
         let state = app.accounts.read(cx);
         let list = state
             .accounts
             .iter()
-            .filter(|acc| !matches!(acc.kind, AccountKind::Offline))
+            .filter(|acc| {
+                !matches!(acc.kind, AccountKind::Offline) || acc.offline_skin_id.is_some()
+            })
             .filter(|acc| {
                 !state.skin_avatars.contains_key(&acc.record_id)
                     && !state.skin_in_flight.contains(&acc.record_id)
@@ -32,7 +35,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
             })
             .cloned()
             .collect();
-        (app.accounts.clone(), list)
+        (app.accounts.clone(), app.paths.clone(), list)
     };
 
     if pending.is_empty() {
@@ -49,7 +52,23 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
     for acc in pending {
         let record_id = acc.record_id;
         let opts = http_opts.clone();
+        let paths_clone = paths.clone();
         let Some(task) = TokioRuntime::spawn(cx, async move {
+            if matches!(acc.kind, AccountKind::Offline) {
+                let skin_id = acc.offline_skin_id?;
+                let store = SkinStore::from_paths(paths_clone.as_ref()?);
+                return tokio::task::spawn_blocking(move || {
+                    let skins = store.load_skins().ok()?;
+                    let skin = skins.into_iter().find(|s| s.id == skin_id)?;
+                    let texture = store.load_texture(&skin).ok()?;
+                    let avatar = build_avatar_render_image(&texture)?;
+                    Some((None, texture, avatar))
+                })
+                .await
+                .ok()
+                .flatten();
+            }
+
             let client = build_http_client(&opts).ok()?;
             let skin_url = match acc.skin_url {
                 Some(url) if !url.trim().is_empty() => url,
@@ -73,7 +92,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
             let bytes = resp.bytes().await.ok()?;
             let texture = SkinTexture::from_image_bytes(&bytes).ok()?;
             let avatar = build_avatar_render_image(&texture)?;
-            Some((skin_url, texture, avatar))
+            Some((Some(skin_url), texture, avatar))
         }) else {
             accounts_entity.update(cx, |state, _| {
                 state.skin_in_flight.remove(&record_id);
@@ -92,11 +111,12 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
                                 state.skin_failed.remove(&record_id);
                                 state.skin_textures.insert(record_id, texture);
                                 state.skin_avatars.insert(record_id, avatar);
-                                if let Some(summary) =
-                                    state.accounts.iter_mut().find(|a| a.record_id == record_id)
+                                if let Some(url) = resolved_url
+                                    && let Some(summary) =
+                                        state.accounts.iter_mut().find(|a| a.record_id == record_id)
                                     && summary.skin_url.is_none()
                                 {
-                                    summary.skin_url = Some(resolved_url);
+                                    summary.skin_url = Some(url);
                                 }
                             }
                             None => {
