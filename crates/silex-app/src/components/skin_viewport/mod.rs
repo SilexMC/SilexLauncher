@@ -52,6 +52,9 @@ pub(crate) struct SkinViewport {
     current_pose: Pose,
     /// 可复用 CPU 帧缓冲（提交后台任务时移入工作线程，完成后归还，零锁竞争、零每帧重分配）。
     fb: Option<FrameBuffer>,
+    /// 独立缓存的舞台聚光灯与脚底阴影层（仅在尺寸或明暗主题变更时重建，彻底杜绝黑边白线并省去每帧重绘）。
+    backdrop_frame: Option<Arc<RenderImage>>,
+    backdrop_key: Option<(u32, u32, SilexThemeMode)>,
     current_frame: Option<Arc<RenderImage>>,
     /// 已替换但尚未向 GPUI `Window` 归还显存的旧帧，在下次 `render` / `release` 时立即释放。
     stale_frames: Vec<Arc<RenderImage>>,
@@ -64,6 +67,7 @@ pub(crate) struct SkinViewport {
     /// 是否开启 4× RGSS MSAA 抗锯齿（默认开启）。
     msaa_enabled: bool,
     is_dragging: bool,
+    drag_moved_px: f32,
     last_drag_x: f32,
     last_drag_at: Option<Instant>,
     last_tick_at: Instant,
@@ -96,6 +100,8 @@ impl SkinViewport {
             anim: AnimPlayer::default(),
             current_pose: Pose::identity(),
             fb: Some(FrameBuffer::new()),
+            backdrop_frame: None,
+            backdrop_key: None,
             current_frame: None,
             stale_frames: Vec::new(),
             render_in_flight: false,
@@ -104,6 +110,7 @@ impl SkinViewport {
             yaw_velocity: 0.0,
             msaa_enabled: true,
             is_dragging: false,
+            drag_moved_px: 0.0,
             last_drag_x: 0.0,
             last_drag_at: None,
             last_tick_at: Instant::now(),
@@ -231,6 +238,12 @@ impl SkinViewport {
         self.last_submit_at = None;
         self.dirty = true;
         self.flush_stale_frames(window);
+        if let Some(old_bg) = self.backdrop_frame.take()
+            && let Err(err) = window.drop_image(old_bg)
+        {
+            tracing::warn!(%err, "failed to drop SkinViewport backdrop RenderImage on page leave");
+        }
+        self.backdrop_key = None;
         if let Some(old_img) = self.current_frame.take()
             && let Err(err) = window.drop_image(old_img)
         {
@@ -272,6 +285,7 @@ impl SkinViewport {
         cx: &mut Context<Self>,
     ) {
         self.is_dragging = true;
+        self.drag_moved_px = 0.0;
         self.yaw_velocity = 0.0;
         self.last_drag_x = f32::from(event.position.x);
         self.last_drag_at = Some(Instant::now());
@@ -294,6 +308,7 @@ impl SkinViewport {
         if dx.abs() < 0.01 {
             return;
         }
+        self.drag_moved_px += dx.abs();
 
         let delta_yaw = dx * DRAG_RAD_PER_PX;
         self.yaw_rad += delta_yaw;
@@ -318,7 +333,11 @@ impl SkinViewport {
     ) {
         if self.is_dragging {
             self.is_dragging = false;
-            if self
+            if self.drag_moved_px < 4.0 {
+                // 轻点角色（未拖动旋转）时触发互动轻跳反馈
+                self.anim.trigger_interact();
+                self.yaw_velocity = 0.0;
+            } else if self
                 .last_drag_at
                 .is_some_and(|t| t.elapsed() > Duration::from_millis(80))
             {
@@ -386,14 +405,39 @@ impl SkinViewport {
         let out_w = ((VIEWPORT_LOGICAL_W as f32) * dpr).round().max(1.0) as u32;
         let out_h = ((VIEWPORT_LOGICAL_H as f32) * dpr).round().max(1.0) as u32;
 
+        // 1. 按需重建独立缓存的聚光灯 + 脚底阴影层（与前景角色完全解耦，杜绝 GPU 双线性采样白边）
+        let desired_backdrop_key = (out_w, out_h, theme_mode);
+        if self.backdrop_key != Some(desired_backdrop_key) {
+            let mut bg_cfg = RenderConfig::new(out_w, out_h);
+            bg_cfg.ssaa = false;
+            bg_cfg.camera_distance = HERO_CAMERA_DISTANCE;
+            bg_cfg.camera_target_y = -0.08;
+            bg_cfg.ground_shadow = true;
+            bg_cfg.spotlight = Some(match theme_mode {
+                SilexThemeMode::Dark => SpotlightConfig::studio_dark(),
+                SilexThemeMode::Light => SpotlightConfig::studio_light(),
+            });
+            let mut bg_fb = FrameBuffer::new();
+            if self.renderer.render_backdrop(&bg_cfg, &mut bg_fb).is_ok()
+                && let Some(bgra) =
+                    RgbaImage::from_raw(bg_fb.width(), bg_fb.height(), bg_fb.bgra_bytes().to_vec())
+            {
+                let next_bg = Arc::new(RenderImage::new(vec![Frame::new(bgra)]));
+                if let Some(prev_bg) = self.backdrop_frame.replace(next_bg) {
+                    self.stale_frames.push(prev_bg);
+                }
+                self.backdrop_key = Some(desired_backdrop_key);
+            }
+        }
+
+        // 2. 纯前景角色配置（背景层独立叠加，且启用透明边缘颜色扩张消除任意缩放下的边缘伪影）
         let mut cfg = RenderConfig::new(out_w, out_h);
         cfg.ssaa = self.msaa_enabled && !self.is_dragging;
         cfg.yaw_rad = self.yaw_rad;
         cfg.camera_distance = HERO_CAMERA_DISTANCE;
-        cfg.spotlight = Some(match theme_mode {
-            SilexThemeMode::Dark => SpotlightConfig::studio_dark(),
-            SilexThemeMode::Light => SpotlightConfig::studio_light(),
-        });
+        cfg.camera_target_y = -0.08;
+        cfg.ground_shadow = false;
+        cfg.spotlight = None;
 
         let active_cape = if self.cape_enabled {
             self.cape.clone()
@@ -468,6 +512,7 @@ impl Render for SkinViewport {
 
         cursor_grab
             .id("skin-3d-viewport")
+            .relative()
             .size_full()
             .flex()
             .items_center()
@@ -477,13 +522,38 @@ impl Render for SkinViewport {
             .on_mouse_move(cx.listener(Self::handle_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
+            .when_some(self.backdrop_frame.clone(), |container, bg_frame| {
+                container.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            img(bg_frame)
+                                .size_full()
+                                .max_w(px(VIEWPORT_LOGICAL_W as f32))
+                                .max_h(px(VIEWPORT_LOGICAL_H as f32))
+                                .object_fit(ObjectFit::Contain),
+                        ),
+                )
+            })
             .when_some(self.current_frame.clone(), |container, frame| {
                 container.child(
-                    img(frame)
+                    div()
+                        .relative()
                         .size_full()
-                        .max_w(px(VIEWPORT_LOGICAL_W as f32))
-                        .max_h(px(VIEWPORT_LOGICAL_H as f32))
-                        .object_fit(ObjectFit::Contain),
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            img(frame)
+                                .size_full()
+                                .max_w(px(VIEWPORT_LOGICAL_W as f32))
+                                .max_h(px(VIEWPORT_LOGICAL_H as f32))
+                                .object_fit(ObjectFit::Contain),
+                        ),
                 )
             })
     }
