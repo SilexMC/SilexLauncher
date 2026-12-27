@@ -1,9 +1,10 @@
 //! 3D 皮肤实时预览视口组件（`SkinViewport`）。
 //!
-//! 清晰度、帧率与防泄漏约束：
-//! - 跟随 `window.scale_factor()` 按物理像素 1:1 渲染，彻底消除 HiDPI 下的缩放模糊；
-//! - 窗口激活且位于衣柜页时统一由 `window.request_animation_frame()` 紧贴显示器 VSync 驱动（上限 60fps，彻底消除 Windows 15.6ms 后台定时器抖动）；
-//! - 窗口失焦或切页离开衣柜时立即停止请求动画帧（0% CPU），切页时同步调用 `window.drop_image` 并缩容 CPU 帧缓冲。
+//! 清晰度、流畅度与防泄漏约束：
+//! - 始终跟随 `window.scale_factor()` 按真实 HiDPI 物理像素 1:1 渲染，彻底消除高分屏缩放模糊；
+//! - 支持 4× RGSS MSAA（旋转网格覆盖率抗锯齿）与 1× 快速模式两档切换，边缘丝滑且像素贴图 100% 锐利；
+//! - CPU 软光栅化完全在后台工作线程异步执行，主 UI 线程 `render()` 零阻塞（拖动窗口与角色动作全程流畅）；
+//! - 窗口失焦或切页离开衣柜时立即停帧（0% CPU），并回收全部 GPUI GPU 纹理与 CPU 帧缓冲。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,8 +18,10 @@ use gpui_kit::{
 use image::{Frame, RgbaImage};
 use silex_skin::{
     AnimPlayer, CapeTexture, FrameBuffer, PlayerModel, Pose, RenderConfig, Renderer, SkinTexture,
-    SkinVariant,
+    SkinVariant, SpotlightConfig,
 };
+
+use crate::theme::{SilexTheme, SilexThemeMode};
 
 /// 拖动旋转灵敏度（弧度 / 逻辑像素）。
 const DRAG_RAD_PER_PX: f32 = 0.012;
@@ -31,30 +34,40 @@ const INERTIA_STOP_EPS: f32 = 0.04;
 /// 默认角色初始展示旋转角（轻微侧身展示立体外层与厚度）。
 pub(crate) const DEFAULT_YAW_RAD: f32 = -0.38;
 /// 视口逻辑显示尺寸（宽度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
-const VIEWPORT_LOGICAL_W: u32 = 300;
+const VIEWPORT_LOGICAL_W: u32 = 420;
 /// 视口逻辑显示尺寸（高度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
-const VIEWPORT_LOGICAL_H: u32 = 420;
+const VIEWPORT_LOGICAL_H: u32 = 540;
+/// 舞台 C 位实时 3D 相机距离（相较缩略图更近，使中心主角更具视觉主导感并留出脚底聚光缓冲）。
+const HERO_CAMERA_DISTANCE: f32 = 3.84;
 
-/// 单一实时 3D 皮肤预览视口实体。
+/// 单一实时 3D 皮肤预览视口实体（后台异步光栅化，主线程零阻塞）。
 pub(crate) struct SkinViewport {
     renderer: Renderer,
-    model: Option<PlayerModel>,
-    texture: Option<SkinTexture>,
+    model: Option<Arc<PlayerModel>>,
+    texture: Option<Arc<SkinTexture>>,
     preferred_variant: SkinVariant,
-    cape: Option<CapeTexture>,
+    cape: Option<Arc<CapeTexture>>,
     cape_enabled: bool,
     anim: AnimPlayer,
     current_pose: Pose,
-    fb: FrameBuffer,
+    /// 可复用 CPU 帧缓冲（提交后台任务时移入工作线程，完成后归还，零锁竞争、零每帧重分配）。
+    fb: Option<FrameBuffer>,
     current_frame: Option<Arc<RenderImage>>,
+    /// 已替换但尚未向 GPUI `Window` 归还显存的旧帧，在下次 `render` / `release` 时立即释放。
+    stale_frames: Vec<Arc<RenderImage>>,
+    /// 当前是否已有后台光栅化任务在执行（天然背压，避免积压过期帧）。
+    render_in_flight: bool,
+    /// 视口代际编号（`clear_skin` / `release` 时递增，自动丢弃过期后台帧）。
+    generation: u64,
     yaw_rad: f32,
     yaw_velocity: f32,
-    ssaa: bool,
+    /// 是否开启 4× RGSS MSAA 抗锯齿（默认开启）。
+    msaa_enabled: bool,
     is_dragging: bool,
     last_drag_x: f32,
     last_drag_at: Option<Instant>,
     last_tick_at: Instant,
-    last_render_at: Option<Instant>,
+    last_submit_at: Option<Instant>,
     dirty: bool,
     _activation_sub: Subscription,
 }
@@ -82,16 +95,19 @@ impl SkinViewport {
             cape_enabled: true,
             anim: AnimPlayer::default(),
             current_pose: Pose::identity(),
-            fb: FrameBuffer::new(),
+            fb: Some(FrameBuffer::new()),
             current_frame: None,
+            stale_frames: Vec::new(),
+            render_in_flight: false,
+            generation: 0,
             yaw_rad: DEFAULT_YAW_RAD,
             yaw_velocity: 0.0,
-            ssaa: true,
+            msaa_enabled: true,
             is_dragging: false,
             last_drag_x: 0.0,
             last_drag_at: None,
             last_tick_at: Instant::now(),
-            last_render_at: None,
+            last_submit_at: None,
             dirty: true,
             _activation_sub: activation_sub,
         }
@@ -100,13 +116,20 @@ impl SkinViewport {
     /// 当前模型变体（Classic / Slim）。
     pub(crate) fn variant(&self) -> SkinVariant {
         self.model
-            .as_ref()
+            .as_deref()
             .map_or(self.preferred_variant, PlayerModel::variant)
     }
 
-    /// 是否开启 2× SSAA 抗锯齿。
-    pub(crate) fn ssaa_enabled(&self) -> bool {
-        self.ssaa
+    /// 是否开启 4× RGSS MSAA 抗锯齿。
+    pub(crate) fn msaa_enabled(&self) -> bool {
+        self.msaa_enabled
+    }
+
+    /// 切换 4× RGSS MSAA 抗锯齿开关并标记重绘。
+    pub(crate) fn toggle_msaa(&mut self, cx: &mut Context<Self>) {
+        self.msaa_enabled = !self.msaa_enabled;
+        self.dirty = true;
+        cx.notify();
     }
 
     /// 是否启用披风显示。
@@ -117,10 +140,10 @@ impl SkinViewport {
     /// 切换 Classic / Slim 模型变体并在已加载皮肤时重建局部静态网格。
     pub(crate) fn set_variant(&mut self, variant: SkinVariant, cx: &mut Context<Self>) {
         self.preferred_variant = variant;
-        if let Some(tex) = self.texture.as_ref()
-            && self.model.as_ref().is_none_or(|m| m.variant() != variant)
+        if let Some(tex) = self.texture.as_deref()
+            && self.model.as_deref().is_none_or(|m| m.variant() != variant)
         {
-            self.model = Some(PlayerModel::build_for_texture(variant, tex));
+            self.model = Some(Arc::new(PlayerModel::build_for_texture(variant, tex)));
             self.dirty = true;
             cx.notify();
         }
@@ -135,14 +158,18 @@ impl SkinViewport {
     ) {
         let next_variant = variant.unwrap_or_else(|| self.variant());
         self.preferred_variant = next_variant;
-        self.model = Some(PlayerModel::build_for_texture(next_variant, &texture));
-        self.texture = Some(texture);
+        self.model = Some(Arc::new(PlayerModel::build_for_texture(
+            next_variant,
+            &texture,
+        )));
+        self.texture = Some(Arc::new(texture));
         self.dirty = true;
         cx.notify();
     }
 
     /// 清空当前展示的皮肤与模型。
     pub(crate) fn clear_skin(&mut self, cx: &mut Context<Self>) {
+        self.generation = self.generation.wrapping_add(1);
         self.model = None;
         self.texture = None;
         self.dirty = true;
@@ -151,7 +178,7 @@ impl SkinViewport {
 
     /// 替换当前披风纹理（传入 `None` 可清除披风）。
     pub(crate) fn set_cape(&mut self, cape: Option<CapeTexture>, cx: &mut Context<Self>) {
-        self.cape = cape;
+        self.cape = cape.map(Arc::new);
         self.dirty = true;
         cx.notify();
     }
@@ -165,15 +192,6 @@ impl SkinViewport {
         }
     }
 
-    /// 开关抗锯齿并标记重绘。
-    pub(crate) fn set_ssaa(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.ssaa != enabled {
-            self.ssaa = enabled;
-            self.dirty = true;
-            cx.notify();
-        }
-    }
-
     /// 复位旋转视角至默认角度并清空惯性。
     pub(crate) fn reset_view(&mut self, cx: &mut Context<Self>) {
         self.yaw_rad = DEFAULT_YAW_RAD;
@@ -182,18 +200,45 @@ impl SkinViewport {
         cx.notify();
     }
 
+    /// 切换皮肤时注入一次方向性 3D 入场摆动冲量，经阻尼平滑回落至默认展示角。
+    pub(crate) fn kick_transition(&mut self, dir: i8, cx: &mut Context<Self>) {
+        if dir == 0 {
+            return;
+        }
+        let sign = if dir > 0 { 1.0_f32 } else { -1.0_f32 };
+        let offset = 0.28_f32 * sign;
+        self.yaw_rad = DEFAULT_YAW_RAD + offset;
+        self.yaw_velocity = -offset * INERTIA_DAMPING;
+        self.last_tick_at = Instant::now();
+        self.dirty = true;
+        cx.notify();
+    }
+
+    /// 回收所有已替换的旧 GPU 帧纹理。
+    fn flush_stale_frames(&mut self, window: &mut Window) {
+        for old_img in self.stale_frames.drain(..) {
+            if let Err(err) = window.drop_image(old_img) {
+                tracing::warn!(%err, "failed to drop stale SkinViewport RenderImage");
+            }
+        }
+    }
+
     /// 切页离开衣柜时主动调用：立即回收 GPUI GPU 纹理并释放 CPU 帧缓冲。
     pub(crate) fn release(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        self.generation = self.generation.wrapping_add(1);
         self.is_dragging = false;
         self.yaw_velocity = 0.0;
-        self.last_render_at = None;
+        self.last_submit_at = None;
         self.dirty = true;
+        self.flush_stale_frames(window);
         if let Some(old_img) = self.current_frame.take()
             && let Err(err) = window.drop_image(old_img)
         {
             tracing::warn!(%err, "failed to drop SkinViewport RenderImage on page leave");
         }
-        self.fb.shrink_and_clear();
+        if let Some(fb) = self.fb.as_mut() {
+            fb.shrink_and_clear();
+        }
     }
 
     /// 推进一次动画与惯性时间步。
@@ -285,8 +330,15 @@ impl SkinViewport {
         }
     }
 
-    /// 执行一次 CPU 软光栅化并替换 `current_frame`，同时立刻回收上一帧 GPU 纹理。
-    fn rasterize_if_needed(&mut self, window: &mut Window) {
+    /// 按需向后台线程提交一次异步 CPU 软光栅任务（主 UI 线程零阻塞）。
+    fn schedule_rasterize_if_needed(
+        &mut self,
+        window: &mut Window,
+        theme_mode: SilexThemeMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_stale_frames(window);
+
         if self.model.is_none() || self.texture.is_none() {
             if let Some(old_img) = self.current_frame.take()
                 && let Err(err) = window.drop_image(old_img)
@@ -302,15 +354,20 @@ impl SkinViewport {
                 return;
             }
         } else {
-            // 窗口激活时持续紧贴 VSync 请求下一帧，彻底消除后台定时器的 15.6ms 抖动
+            // 窗口激活时紧贴 VSync 驱动待机动画节拍
             window.request_animation_frame();
+        }
+
+        // 上一帧后台任务尚未完成时直接跳过（天然背压，绝不堆积渲染队列）
+        if self.render_in_flight {
+            return;
         }
 
         let is_fast_motion = self.is_dragging || self.yaw_velocity.abs() > INERTIA_STOP_EPS;
         let ready_for_next_frame = is_fast_motion
             || self.dirty
             || self
-                .last_render_at
+                .last_submit_at
                 .is_none_or(|t| t.elapsed() >= IDLE_MIN_FRAME_INTERVAL);
 
         if !ready_for_next_frame && self.current_frame.is_some() {
@@ -319,64 +376,89 @@ impl SkinViewport {
 
         self.step_clock();
 
-        let (Some(model), Some(texture)) = (self.model.as_ref(), self.texture.as_ref()) else {
+        let (Some(model), Some(texture)) = (self.model.clone(), self.texture.clone()) else {
             return;
         };
 
-        // 按窗口 HiDPI 物理像素 1:1 渲染（例如 150% -> 450×630，200% -> 600×840），彻底消除模糊
+        // 始终按屏幕真实 HiDPI 物理像素 1:1 渲染（彻底杜绝高分屏缩放模糊）；
+        // 拖拽旋转期间临时使用 1× 保证极致跟手，其余时间开启 4× RGSS MSAA。
         let dpr = window.scale_factor().clamp(1.0, 2.0);
-        let phys_w = ((VIEWPORT_LOGICAL_W as f32) * dpr).round().max(1.0) as u32;
-        let phys_h = ((VIEWPORT_LOGICAL_H as f32) * dpr).round().max(1.0) as u32;
+        let out_w = ((VIEWPORT_LOGICAL_W as f32) * dpr).round().max(1.0) as u32;
+        let out_h = ((VIEWPORT_LOGICAL_H as f32) * dpr).round().max(1.0) as u32;
 
-        let mut cfg = RenderConfig::new(phys_w, phys_h);
-        // HiDPI >= 1.5x 时物理像素本身已具备超采样精度，不再叠加 2× SSAA（防止 1200×1680 软光栅拖慢待机帧率）；
-        // 仅在 100% 标准屏且非高速拖动时启用 2× SSAA（600×840，全程丝滑 60fps）
-        cfg.ssaa = self.ssaa && !is_fast_motion && dpr < 1.5;
+        let mut cfg = RenderConfig::new(out_w, out_h);
+        cfg.ssaa = self.msaa_enabled && !self.is_dragging;
         cfg.yaw_rad = self.yaw_rad;
+        cfg.camera_distance = HERO_CAMERA_DISTANCE;
+        cfg.spotlight = Some(match theme_mode {
+            SilexThemeMode::Dark => SpotlightConfig::studio_dark(),
+            SilexThemeMode::Light => SpotlightConfig::studio_light(),
+        });
 
         let active_cape = if self.cape_enabled {
-            self.cape.as_ref()
+            self.cape.clone()
         } else {
             None
         };
+        let pose = self.current_pose;
+        let renderer = self.renderer;
+        let job_gen = self.generation;
+        let mut fb = self.fb.take().unwrap_or_default();
 
-        if let Err(err) = self.renderer.render_with_cape(
-            model,
-            texture,
-            active_cape,
-            &self.current_pose,
-            &cfg,
-            &mut self.fb,
-        ) {
-            tracing::warn!(%err, "failed to rasterize 3D skin preview frame");
-            return;
-        }
-
-        let Some(bgra_image) = RgbaImage::from_raw(
-            self.fb.width(),
-            self.fb.height(),
-            self.fb.bgra_bytes().to_vec(),
-        ) else {
-            tracing::warn!("SkinViewport BGRA buffer dimensions mismatch");
-            return;
-        };
-
-        let next_image = Arc::new(RenderImage::new(vec![Frame::new(bgra_image)]));
-        let prev_image = self.current_frame.replace(next_image);
-        if let Some(old_img) = prev_image
-            && let Err(err) = window.drop_image(old_img)
-        {
-            tracing::warn!(%err, "failed to drop previous SkinViewport RenderImage");
-        }
-
-        self.last_render_at = Some(Instant::now());
+        self.render_in_flight = true;
+        self.last_submit_at = Some(Instant::now());
         self.dirty = false;
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let render_res = renderer.render_with_cape(
+                        &model,
+                        &texture,
+                        active_cape.as_deref(),
+                        &pose,
+                        &cfg,
+                        &mut fb,
+                    );
+                    let next_image = match render_res {
+                        Ok(()) => RgbaImage::from_raw(
+                            fb.width(),
+                            fb.height(),
+                            fb.bgra_bytes().to_vec(),
+                        )
+                        .map(|bgra| Arc::new(RenderImage::new(vec![Frame::new(bgra)]))),
+                        Err(err) => {
+                            tracing::warn!(%err, "failed to rasterize 3D skin preview frame");
+                            None
+                        }
+                    };
+                    (fb, next_image)
+                })
+                .await;
+
+            let _ = this.update(cx, |vp, cx| {
+                vp.render_in_flight = false;
+                let (returned_fb, next_image) = result;
+                if vp.generation == job_gen {
+                    vp.fb = Some(returned_fb);
+                    if let Some(img) = next_image {
+                        if let Some(prev_img) = vp.current_frame.replace(img) {
+                            vp.stale_frames.push(prev_img);
+                        }
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 }
 
 impl Render for SkinViewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.rasterize_if_needed(window);
+        let theme_mode = SilexTheme::tokens(cx).mode;
+        self.schedule_rasterize_if_needed(window, theme_mode, cx);
 
         let cursor_grab = if self.is_dragging {
             div().cursor_grabbing()
@@ -386,9 +468,7 @@ impl Render for SkinViewport {
 
         cursor_grab
             .id("skin-3d-viewport")
-            .w_full()
-            .flex_1()
-            .min_h(px(320.0))
+            .size_full()
             .flex()
             .items_center()
             .justify_center()
@@ -400,8 +480,9 @@ impl Render for SkinViewport {
             .when_some(self.current_frame.clone(), |container, frame| {
                 container.child(
                     img(frame)
-                        .w(px(VIEWPORT_LOGICAL_W as f32))
-                        .h(px(VIEWPORT_LOGICAL_H as f32))
+                        .size_full()
+                        .max_w(px(VIEWPORT_LOGICAL_W as f32))
+                        .max_h(px(VIEWPORT_LOGICAL_H as f32))
                         .object_fit(ObjectFit::Contain),
                 )
             })
