@@ -83,9 +83,9 @@ tracing = { version = "0.1", features = ["release_max_level_debug"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-winreg = "0.55"
+winreg = "0.56"
 zeroize = "1"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
@@ -114,16 +114,20 @@ debug = false
 opt-level = 3
 debug = false
 
-# Release 正式发布构建：以最高运行时性能与最小产物体积为目标（日常开发请使用 dev）
-# - opt-level = 3 / lto = "fat" / codegen-units = 1：全依赖图 LTO 深度优化（GPUI、silex-skin、哈希/解压热路径）
+# Release 正式发布构建：以体积与运行时性能平衡为目标（日常开发请使用 dev）
+# - opt-level = "s" / lto = "fat" / codegen-units = 1：全依赖图 LTO + 体积优先优化，显著收缩 GPUI/组件库代码段
 # - panic = "abort"：移除栈展开表，显著减小体积并提升指令缓存命中率（工作区无 catch_unwind，且测试默认走 dev/test profile）
 # - strip = "symbols" / debug = false：剥离符号表与调试信息
 # - incremental = false：关闭增量编译，确保发布产物优化彻底且可复现
 [profile.release]
-opt-level = 3
+opt-level = "s"
 debug = false
 strip = "symbols"
 lto = "fat"
 panic = "abort"
 incremental = false
 codegen-units = 1
+
+# 软光栅皮肤渲染热路径在 Release 下单独保留最高速度优化
+[profile.release.package.silex-skin]
+opt-level = 3
