@@ -1,6 +1,7 @@
 //! 无边框窗口右上角极简三键控制区（最小化 / 最大化还原 / 关闭）。
 
 use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     WindowControlArea, div, px,
@@ -28,7 +29,11 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             false,
             WindowControlArea::Min,
             tokens,
-            |window, _| window.minimize_window(),
+            (!cfg!(target_os = "windows")).then_some(Box::new(
+                |window: &mut gpui_kit::Window, _: &mut App| {
+                    window.minimize_window();
+                },
+            ) as WinBtnHandler),
         ))
         .child(render_win_btn(
             "win-maximize",
@@ -37,12 +42,19 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             false,
             WindowControlArea::Max,
             tokens,
-            |window, _| {
-                if window.is_fullscreen() {
-                    window.toggle_fullscreen();
-                } else {
-                    window.zoom_window();
-                }
+            // Windows 下若在 on_click 中 stop_propagation()，会截断 WM_NCLBUTTONUP
+            // 导致 gpui-fast-windows 无法走原生 HTMAXBUTTON（SW_MAXIMIZE <-> SW_NORMAL）切换；
+            // 因此仅在非 Windows 平台绑定点击回调，Windows 全屏场景通过不阻断冒泡的方式兜底。
+            if cfg!(target_os = "windows") {
+                None
+            } else {
+                Some(Box::new(|window: &mut gpui_kit::Window, _: &mut App| {
+                    if window.is_fullscreen() {
+                        window.toggle_fullscreen();
+                    } else {
+                        window.zoom_window();
+                    }
+                }) as WinBtnHandler)
             },
         ))
         .child(render_win_btn(
@@ -52,9 +64,13 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             true,
             WindowControlArea::Close,
             tokens,
-            |_, cx| cx.quit(),
+            Some(Box::new(|_: &mut gpui_kit::Window, cx: &mut App| {
+                cx.quit();
+            }) as WinBtnHandler),
         ))
 }
+
+type WinBtnHandler = Box<dyn Fn(&mut gpui_kit::Window, &mut App) + 'static>;
 
 fn render_win_btn(
     id: &'static str,
@@ -63,7 +79,7 @@ fn render_win_btn(
     is_close: bool,
     control_area: WindowControlArea,
     tokens: ThemeTokens,
-    on_click: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
+    on_click: Option<WinBtnHandler>,
 ) -> impl IntoElement {
     let (hover_bg, hover_fg): (gpui_kit::Hsla, gpui_kit::Hsla) = if is_close {
         (tokens.status_danger_solid, gpui_kit::rgb(0xFFFFFF).into())
@@ -83,9 +99,11 @@ fn render_win_btn(
         .cursor_pointer()
         .window_control_area(control_area)
         .hover(move |s| s.bg(hover_bg))
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
+        .when_some(on_click, |el, handler| {
+            el.on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                handler(window, cx);
+            })
         })
         .child(
             gpui_kit::svg()
