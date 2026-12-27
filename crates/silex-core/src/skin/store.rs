@@ -202,6 +202,27 @@ impl SkinStore {
         Ok(updated)
     }
 
+    /// 重命名指定皮肤并写回索引（自动清理非法空白与超长字符）。
+    pub fn rename_skin(&self, id: Uuid, name: impl Into<String>) -> Result<Option<SavedSkin>> {
+        let mut index = self.load_index()?;
+        strip_legacy_builtins(&mut index.skins);
+
+        let sanitized = sanitize_skin_name(&name.into());
+        let mut updated = None;
+        for skin in &mut index.skins {
+            if skin.id == id {
+                skin.name = sanitized.clone();
+                updated = Some(skin.clone());
+                break;
+            }
+        }
+
+        if updated.is_some() {
+            self.save_index(&index)?;
+        }
+        Ok(updated)
+    }
+
     /// 删除皮肤记录。若无其他条目引用同一纹理哈希，同步清理磁盘 `.png`。
     pub fn delete_skin(&self, id: Uuid) -> Result<bool> {
         let mut index = self.load_index()?;
