@@ -94,12 +94,12 @@ jobs:
         with:
           tool: tombi,cargo-deny
 
-      - name: Check formatting, TOML & dependencies
+      - name: Check formatting, TOML & dependency policies
         run: |
           cargo fmt --all -- --check
           tombi format --check
           tombi lint
-          cargo deny check
+          cargo deny check licenses bans sources
 
   # 阶段 2A：Windows x64 单文件绿色版 (.exe)
   build-windows:

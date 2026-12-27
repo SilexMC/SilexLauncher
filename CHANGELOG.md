@@ -5,6 +5,40 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.2.0] - 2026-12-27
+
+### 新增功能
+
+- **app**: 实例内容与资源库优先使用已缓存的 Modrinth 项目图标 ([c7faece](https://github.com/SilexMC/SilexLauncher/commit/c7faece99792eed0fe1ada9bf9fb5550a37f0a55))
+- **core**: 新增离线模式本地回环 Yggdrasil 皮肤服务 ([cdc91e4](https://github.com/SilexMC/SilexLauncher/commit/cdc91e454ecb2f4a52e7347b760c607676cb48f3))
+- **core**: 支持离线账号持久化绑定本地皮肤与模型变体 ([6a2cbb8](https://github.com/SilexMC/SilexLauncher/commit/6a2cbb8985ca9486a190140f91e96dec9ff32667))
+- **legal**: 新增 SignPath 代码签名政策并补充 Mojang 非官方免责声明 ([7d6db1c](https://github.com/SilexMC/SilexLauncher/commit/7d6db1cfb6285912ab518ed9af8568b745c6a5c8))
+
+### 问题修复
+
+- **settings**: 补齐主题、语言、Java 与偏好设置持久化 ([fa5926f](https://github.com/SilexMC/SilexLauncher/commit/fa5926f8c0c6ae6816f712ae46cda0db2c8e61c6))
+- **app**: 主页启动舞台与最近实例列表改用统一实例头像渲染以同步自定义图标 ([3a27566](https://github.com/SilexMC/SilexLauncher/commit/3a275666ab66404942b001e67cf6c6c0779e567a))
+- **app**: 修复开启毛玻璃或云母材质时误用透明窗口底色导致前景文字与图标消失 ([cbcd091](https://github.com/SilexMC/SilexLauncher/commit/cbcd0916c77f462346c6ee027aeb563d5a35144d))
+- **content**: 修复宽松 JSON 模组元数据解析失败与脏索引自动纠偏 ([fca1d31](https://github.com/SilexMC/SilexLauncher/commit/fca1d3134fa6b2a446e2bb90834e2aab44a58462))
+- **ci**: 将 cargo-deny 安全公告审计拆分至独立定时工作流 ([34f26ac](https://github.com/SilexMC/SilexLauncher/commit/34f26ac6f00e485060e4bd899da687cf2f642d74))
+- **app**: 修复离线账号在皮肤衣柜无法应用皮肤并接入头像与游戏注入 ([77267db](https://github.com/SilexMC/SilexLauncher/commit/77267db311eadabd4c6124ac2ae2b36787cc46de))
+
+### 性能优化
+
+- **app**: 社区资源详情页接入乐观首屏、并发加载、按需依赖、ETag 续期与悬停预取 ([1d4b762](https://github.com/SilexMC/SilexLauncher/commit/1d4b762eccad4a139b6a80d1a9b207c116ddee61))
+- **content**: 为 Modrinth 客户端支持对冲竞速、429 即时切源与 ETag 304 条件请求 ([7babbb4](https://github.com/SilexMC/SilexLauncher/commit/7babbb432508b79f466ea5548df452cecb7db644))
+- **core**: 升级镜像源路由为熔断冷却与延迟感知排序 ([916d23d](https://github.com/SilexMC/SilexLauncher/commit/916d23d58ad28343d2fcf76fa5d349ea7f33f466))
+- **deps**: 为 reqwest 开启 gzip、brotli 压缩与 http2 多路复用 ([e2d71c6](https://github.com/SilexMC/SilexLauncher/commit/e2d71c679c1c5382b84e3e2725051c94cc897be9))
+
+### 界面与代码风格
+
+- **app**: 合并社区资源详情页版本筛选与安装目标实例卡片 ([7d32d8a](https://github.com/SilexMC/SilexLauncher/commit/7d32d8a17b20115d7ca63b336bc0dfb49924f89d))
+
+### 文档更新
+
+- **readme**: 精简开发文档入口并新增特别鸣谢 ([fa049d5](https://github.com/SilexMC/SilexLauncher/commit/fa049d5209ccbbd35ef75985c0993e0de8fa2e1b))
+- 同步 1.0.0 源码架构与规范文档并补充开发指南 ([aad74d2](https://github.com/SilexMC/SilexLauncher/commit/aad74d253ce43c0cfcd237cbbc2aba00631355e0))
+- **changelog**: 使用 git-cliff 更新 v1.0.0 变更日志 ([5418494](https://github.com/SilexMC/SilexLauncher/commit/541849461bdf0ba42303f7cb15c81bf60e99d74d))
 ## [1.0.0] - 2026-12-27
 
 ### 新增功能

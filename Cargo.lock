@@ -6622,7 +6622,7 @@ dependencies = [
 
 [[package]]
 name = "silex-app"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "gpui-kit",
  "image",
@@ -6644,7 +6644,7 @@ dependencies = [
 
 [[package]]
 name = "silex-cli"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "clap",
  "reqwest",
@@ -6659,7 +6659,7 @@ dependencies = [
 
 [[package]]
 name = "silex-content"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "flate2",
  "image",
@@ -6683,7 +6683,7 @@ dependencies = [
 
 [[package]]
 name = "silex-core"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "directories",
  "encoding_rs",
@@ -6713,7 +6713,7 @@ dependencies = [
 
 [[package]]
 name = "silex-skin"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "glam",
  "image",
