@@ -556,7 +556,6 @@ settings:
   java_empty: "No Java runtimes detected yet. Click Rescan or import an executable manually."
   java_imported: "Verified and added Java runtime"
   java_rescan_started: "Rescanning local Java runtimes..."
-  java_download_btn: "Download Java"
   java_download_card_title: "Download Managed Java Runtime"
   java_download_source_label: "Download Source"
   java_source_auto: "Auto (Recommended)"

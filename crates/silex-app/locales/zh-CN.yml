@@ -556,7 +556,6 @@ settings:
   java_empty: "尚未探测到本机 Java 运行时，请点击「重新扫描」或手动导入。"
   java_imported: "已验证并添加 Java 运行时"
   java_rescan_started: "正在重新扫描本机 Java 运行时..."
-  java_download_btn: "下载 Java"
   java_download_card_title: "下载托管 Java 运行时"
   java_download_source_label: "下载源"
   java_source_auto: "自动选择（推荐）"
