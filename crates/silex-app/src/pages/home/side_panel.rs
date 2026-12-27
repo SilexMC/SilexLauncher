@@ -5,34 +5,19 @@ use gpui_kit::{
     Styled, div, px,
 };
 use rust_i18n::t;
+use silex_core::instance::InstanceRecord;
 
-use crate::components::{PixelBlock, PixelBlockKind};
+use crate::pages::instances::render_instance_avatar;
 use crate::state::instances::loader_badge_label;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};
-
-struct SideInstanceRow {
-    id: String,
-    name: String,
-    mc_version: String,
-    loader_badge: Option<String>,
-}
 
 /// 渲染右侧上部最近实例快捷切卡面板。
 pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let versions = cx.global::<AppState>().instances.read(cx);
     let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
-    let instances: Vec<SideInstanceRow> = versions
-        .instances
-        .iter()
-        .map(|i| SideInstanceRow {
-            id: i.manifest.id.clone(),
-            name: i.manifest.name.clone(),
-            mc_version: i.manifest.mc_version.clone(),
-            loader_badge: loader_badge_label(&i.manifest.loader),
-        })
-        .collect();
+    let instances: Vec<InstanceRecord> = versions.instances.clone();
 
     div()
         .flex_1()
@@ -86,7 +71,7 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
 
 fn render_instance_list(
     cx: &App,
-    instances: &[SideInstanceRow],
+    instances: &[InstanceRecord],
     active_id: Option<&str>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -109,21 +94,30 @@ fn render_instance_list(
         );
     }
 
-    list.children(instances.iter().enumerate().map(|(idx, row)| {
-        render_instance_row(idx, row, active_id == Some(row.id.as_str()), tokens)
+    list.children(instances.iter().enumerate().map(|(idx, inst)| {
+        render_instance_row(
+            idx,
+            inst,
+            active_id == Some(inst.manifest.id.as_str()),
+            tokens,
+        )
     }))
 }
 
 fn render_instance_row(
     idx: usize,
-    row: &SideInstanceRow,
+    inst: &InstanceRecord,
     is_active: bool,
     tokens: crate::theme::ThemeTokens,
 ) -> impl IntoElement {
-    let select_id = row.id.clone();
-    let meta = match &row.loader_badge {
-        Some(badge) => format!("{} · {badge}", row.mc_version),
-        None => format!("{} · {}", row.mc_version, t!("versions.loader_vanilla")),
+    let select_id = inst.manifest.id.clone();
+    let meta = match loader_badge_label(&inst.manifest.loader) {
+        Some(badge) => format!("{} · {badge}", inst.manifest.mc_version),
+        None => format!(
+            "{} · {}",
+            inst.manifest.mc_version,
+            t!("versions.loader_vanilla")
+        ),
     };
 
     div()
@@ -170,7 +164,7 @@ fn render_instance_row(
                 state.set_target_instance(Some(select_id.clone()), cx);
             });
         })
-        .child(PixelBlock::new(PixelBlockKind::from_seed(&row.id), 36.0).rounded(px(6.0)))
+        .child(render_instance_avatar(inst, 36.0, 6.0))
         .child(
             div()
                 .flex_1()
@@ -183,7 +177,7 @@ fn render_instance_row(
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_strong)
-                        .child(row.name.clone()),
+                        .child(inst.manifest.name.clone()),
                 )
                 .child(
                     div()

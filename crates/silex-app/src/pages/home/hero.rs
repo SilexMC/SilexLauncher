@@ -10,7 +10,8 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::components::motion::keyed_entrance;
-use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
+use crate::components::{StatusBadge, Tone};
+use crate::pages::instances::render_instance_avatar;
 use crate::state::instances::{LaunchPhase, format_play_time_localized, loader_badge_label};
 use crate::state::session::{focus_log_window_or_toast, start_launch};
 use crate::state::{AppState, NavRoute};
@@ -236,9 +237,11 @@ fn render_hero_center(cx: &App, inst: &InstanceRecord, mem_mb: u32) -> impl Into
         .justify_center()
         .gap(px(12.0))
         .py(px(12.0))
-        .child(div().mb(px(4.0)).child(
-            PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), 76.0).rounded(px(10.0)),
-        ))
+        .child(
+            div()
+                .mb(px(4.0))
+                .child(render_instance_avatar(inst, 76.0, 10.0)),
+        )
         .child(
             div()
                 .text_size(px(28.0))
