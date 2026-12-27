@@ -55,6 +55,8 @@ impl WardrobePage {
         let viewport_for_reset = self.viewport.clone();
         let selected_id = self.selected_id;
         let has_skin = selected_id.is_some();
+        let is_classic = variant == SkinVariant::Classic && has_skin;
+        let is_slim = variant == SkinVariant::Slim && has_skin;
         let active_skin = self.active_index().and_then(|i| self.skins.get(i));
 
         // 名称随切换轻微方向滑入
@@ -165,12 +167,8 @@ impl WardrobePage {
                                 Button::new("wardrobe-variant-classic")
                                     .xsmall()
                                     .disabled(!has_skin)
-                                    .when(variant == SkinVariant::Classic && has_skin, |b| {
-                                        b.primary()
-                                    })
-                                    .when(variant != SkinVariant::Classic || !has_skin, |b| {
-                                        b.ghost()
-                                    })
+                                    .when(is_classic, |b| b.primary())
+                                    .when(!is_classic, |b| b.ghost())
                                     .label(t!("wardrobe.variant_classic_short").to_string())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_active_variant(SkinVariant::Classic, cx);
@@ -180,10 +178,8 @@ impl WardrobePage {
                                 Button::new("wardrobe-variant-slim")
                                     .xsmall()
                                     .disabled(!has_skin)
-                                    .when(variant == SkinVariant::Slim && has_skin, |b| {
-                                        b.primary()
-                                    })
-                                    .when(variant != SkinVariant::Slim || !has_skin, |b| b.ghost())
+                                    .when(is_slim, |b| b.primary())
+                                    .when(!is_slim, |b| b.ghost())
                                     .label(t!("wardrobe.variant_slim_short").to_string())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_active_variant(SkinVariant::Slim, cx);
