@@ -14,7 +14,7 @@ use crate::error::{ContentError, Result};
 use crate::modrinth::client::ModrinthClient;
 use crate::modrinth::installer::deps::resolve_required_dependencies;
 pub(crate) use crate::modrinth::installer::download::{
-    ExpectedDownload, download_url_to_temp_verified,
+    ExpectedDownload, download_url_to_temp_verified, download_url_to_temp_verified_with_progress,
 };
 use crate::modrinth::model::{HashAlgorithmKind, ProjectVersion, VersionFile};
 use crate::store::link::remove_file_forcing_writable;
@@ -23,7 +23,8 @@ use crate::store::model::{IndexedBlob, ResourceKind};
 
 pub use types::{
     BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
-    ModrinthInstallOptions, ModrinthInstallReport, ResourceUpdateCandidate, UpdatedResourceItem,
+    ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport,
+    ResourceUpdateCandidate, UpdatedResourceItem,
 };
 
 /// 单个内容下载临时目录名（位于 `resources/blobs/.tmp` 下）。
@@ -74,6 +75,22 @@ impl ModrinthInstaller {
         options: &ModrinthInstallOptions,
         cancel: CancellationToken,
     ) -> Result<ModrinthInstallReport> {
+        self.install_version_with_progress(version, target, options, cancel, |_| {})
+            .await
+    }
+
+    /// 下载并安装指定 Modrinth 版本及其 `required` 前置依赖，并通过回调实时上报安装进度。
+    pub async fn install_version_with_progress<F>(
+        &self,
+        version: &ProjectVersion,
+        target: &InstallTarget,
+        options: &ModrinthInstallOptions,
+        cancel: CancellationToken,
+        on_progress: F,
+    ) -> Result<ModrinthInstallReport>
+    where
+        F: Fn(ModrinthInstallProgress) + Send + Sync,
+    {
         let root_file = version
             .primary_file()
             .ok_or_else(|| ContentError::InvalidMetadata {
@@ -90,20 +107,42 @@ impl ModrinthInstaller {
             .unwrap_or(&root_file.filename);
         target.relative_path_for_file(root_target_name)?;
 
+        on_progress(ModrinthInstallProgress::ResolvingDependencies);
         let plan = self
             .plan_dependencies(version, target, options, cancel.clone())
             .await?;
 
+        let total_files = plan.dependencies.len().saturating_add(1);
+        let total_bytes = plan
+            .dependencies
+            .iter()
+            .filter_map(|v| v.primary_file().map(|f| f.size))
+            .fold(
+                plan.root.primary_file().map_or(0u64, |f| f.size),
+                u64::saturating_add,
+            );
+        on_progress(ModrinthInstallProgress::Planned {
+            total_files,
+            total_bytes,
+        });
+
         let mut installed_deps = Vec::with_capacity(plan.dependencies.len());
         for dep_ver in &plan.dependencies {
             let item = self
-                .install_single_version(dep_ver, target, None, true, cancel.clone())
+                .install_single_version(dep_ver, target, None, true, cancel.clone(), &on_progress)
                 .await?;
             installed_deps.push(item);
         }
 
         let root_item = self
-            .install_single_version(&plan.root, target, Some(root_target_name), false, cancel)
+            .install_single_version(
+                &plan.root,
+                target,
+                Some(root_target_name),
+                false,
+                cancel,
+                &on_progress,
+            )
             .await?;
 
         Ok(ModrinthInstallReport {
@@ -120,6 +159,18 @@ impl ModrinthInstaller {
         hint_kind: ResourceKind,
         modrinth: Option<(&str, &str)>,
         cancel: CancellationToken,
+    ) -> Result<(IndexedBlob, bool)> {
+        self.download_file_to_blob_with_progress(file, hint_kind, modrinth, cancel, None)
+            .await
+    }
+
+    async fn download_file_to_blob_with_progress(
+        &self,
+        file: &VersionFile,
+        hint_kind: ResourceKind,
+        modrinth: Option<(&str, &str)>,
+        cancel: CancellationToken,
+        on_progress: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
     ) -> Result<(IndexedBlob, bool)> {
         validate_file_name(&file.filename)?;
         let expected_sha512 = file.hashes.sha512.trim().to_ascii_lowercase();
@@ -166,12 +217,13 @@ impl ModrinthInstaller {
         let mut temp_path = None;
         let mut last_err = None;
         for url in &candidates {
-            match download_url_to_temp_verified(
+            match download_url_to_temp_verified_with_progress(
                 self.client.http_client(),
                 url,
                 &temp_dir,
                 expected,
                 &cancel,
+                on_progress,
             )
             .await
             {
@@ -210,14 +262,18 @@ impl ModrinthInstaller {
         Ok((indexed, stored.deduplicated))
     }
 
-    async fn install_single_version(
+    async fn install_single_version<F>(
         &self,
         version: &ProjectVersion,
         target: &InstallTarget,
         override_file_name: Option<&str>,
         is_dependency: bool,
         cancel: CancellationToken,
-    ) -> Result<InstalledModrinthItem> {
+        on_progress: &F,
+    ) -> Result<InstalledModrinthItem>
+    where
+        F: Fn(ModrinthInstallProgress) + Send + Sync,
+    {
         let file = version
             .primary_file()
             .ok_or_else(|| ContentError::InvalidMetadata {
@@ -231,12 +287,25 @@ impl ModrinthInstaller {
             .filter(|s| !s.is_empty())
             .unwrap_or(&file.filename);
         let rel_path = target.relative_path_for_file(target_file_name)?;
+        let file_name_owned = target_file_name.to_owned();
+        on_progress(ModrinthInstallProgress::FileStarted {
+            file_name: file_name_owned.clone(),
+            total_bytes: (file.size > 0).then_some(file.size),
+        });
+        let progress_cb = |downloaded_bytes: u64, total_bytes: Option<u64>| {
+            on_progress(ModrinthInstallProgress::FileProgress {
+                file_name: file_name_owned.clone(),
+                downloaded_bytes,
+                total_bytes,
+            });
+        };
         let (indexed, deduplicated) = self
-            .download_file_to_blob(
+            .download_file_to_blob_with_progress(
                 file,
                 target.resource_kind(),
                 Some((&version.project_id, &version.id)),
                 cancel,
+                Some(&progress_cb),
             )
             .await?;
 
@@ -246,6 +315,17 @@ impl ModrinthInstaller {
             &rel_path,
             target.resource_kind(),
         )?;
+
+        let bytes = if file.size > 0 {
+            file.size
+        } else {
+            indexed.hashes.size
+        };
+        on_progress(ModrinthInstallProgress::FileCompleted {
+            file_name: target_file_name.to_owned(),
+            bytes,
+            deduplicated,
+        });
 
         Ok(InstalledModrinthItem {
             project_id: version.project_id.clone(),

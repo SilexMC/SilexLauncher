@@ -34,6 +34,20 @@ pub(crate) async fn download_url_to_temp_verified(
     expected: ExpectedDownload<'_>,
     cancel: &CancellationToken,
 ) -> Result<PathBuf> {
+    download_url_to_temp_verified_with_progress(client, url, temp_dir, expected, cancel, None).await
+}
+
+/// 将远程 URL 流式下载至临时目录并实时回调 `(已下载字节数, 预期总字节数)`，同时校验哈希与字节大小。
+///
+/// 失败或取消时会自动清理 `.part` 临时文件。
+pub(crate) async fn download_url_to_temp_verified_with_progress(
+    client: &reqwest::Client,
+    url: &str,
+    temp_dir: &Path,
+    expected: ExpectedDownload<'_>,
+    cancel: &CancellationToken,
+    on_progress: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
+) -> Result<PathBuf> {
     if cancel.is_cancelled() {
         return Err(ContentError::Core(CoreError::Cancelled));
     }
@@ -56,7 +70,15 @@ pub(crate) async fn download_url_to_temp_verified(
     })?;
     let temp_path = temp_dir.join(format!("{}.part", Uuid::new_v4()));
 
-    let outcome = stream_and_verify(client, parsed_url, &temp_path, expected, cancel).await;
+    let outcome = stream_and_verify(
+        client,
+        parsed_url,
+        &temp_path,
+        expected,
+        cancel,
+        on_progress,
+    )
+    .await;
     if outcome.is_err() {
         let _ = remove_file_forcing_writable(&temp_path);
     }
@@ -69,6 +91,7 @@ async fn stream_and_verify(
     temp_path: &Path,
     expected: ExpectedDownload<'_>,
     cancel: &CancellationToken,
+    on_progress: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
 ) -> Result<()> {
     let mut response = tokio::select! {
         biased;
@@ -88,6 +111,7 @@ async fn stream_and_verify(
         });
     }
 
+    let total_size = expected.size.or_else(|| response.content_length());
     let mut out = std::fs::File::create(temp_path).map_err(|source| ContentError::Io {
         path: temp_path.to_path_buf(),
         source,
@@ -116,6 +140,9 @@ async fn stream_and_verify(
         sha1.update(&bytes);
         sha512.update(&bytes);
         written = written.saturating_add(bytes.len() as u64);
+        if let Some(cb) = on_progress {
+            cb(written, total_size);
+        }
     }
     out.flush().map_err(|source| ContentError::Io {
         path: temp_path.to_path_buf(),

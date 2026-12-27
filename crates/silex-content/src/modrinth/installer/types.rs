@@ -116,6 +116,45 @@ pub struct InstalledModrinthItem {
     pub is_dependency: bool,
 }
 
+/// Modrinth 资源安装全流程实时进度事件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModrinthInstallProgress {
+    /// 正在解析该版本所需的 `required` 前置依赖。
+    ResolvingDependencies,
+    /// 已完成依赖规划，明确本次待安装文件总数与总预期字节数。
+    Planned {
+        /// 待安装文件总数（含主文件及前置依赖）。
+        total_files: usize,
+        /// 所有待安装文件的预期总字节数。
+        total_bytes: u64,
+    },
+    /// 开始下载或入库单个文件。
+    FileStarted {
+        /// 当前处理的文件名。
+        file_name: String,
+        /// 预期文件总字节数（若服务端提供）。
+        total_bytes: Option<u64>,
+    },
+    /// 当前文件流式下载字节进度更新。
+    FileProgress {
+        /// 当前正在下载的文件名。
+        file_name: String,
+        /// 当前文件已下载字节数。
+        downloaded_bytes: u64,
+        /// 当前文件预期总字节数。
+        total_bytes: Option<u64>,
+    },
+    /// 单个文件已完成下载并硬链接挂载（或命中全局 CAS 去重跳过下载）。
+    FileCompleted {
+        /// 已完成的文件名。
+        file_name: String,
+        /// 文件字节数。
+        bytes: u64,
+        /// 是否命中全局资源库去重（跳过网络下载）。
+        deduplicated: bool,
+    },
+}
+
 /// Modrinth 资源安装完整报告。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModrinthInstallReport {

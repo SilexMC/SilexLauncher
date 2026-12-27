@@ -25,6 +25,32 @@ use crate::store::model::ResourceKind;
 /// 临时下载目录名（位于 `resources/blobs/.tmp` 下）。
 const TEMP_SUBDIR: &str = ".tmp";
 
+/// `.mrpack` 整合包导入实时进度事件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MrpackImportProgress {
+    /// 正在安装整合包指定的 Minecraft 原版与模组加载器。
+    InstallingGameAndLoader {
+        /// Minecraft 游戏版本号。
+        mc_version: String,
+    },
+    /// 已规划整合包远程文件列表，准备并发下载。
+    DownloadingFiles {
+        /// 客户端需要处理的远程文件总数。
+        total_files: usize,
+        /// 客户端需要处理的远程文件总字节数。
+        total_bytes: u64,
+    },
+    /// 单个整合包远程文件已完成下载或去重挂载。
+    FileCompleted {
+        /// 文件字节数。
+        bytes: u64,
+        /// 是否命中本地全局库去重。
+        deduplicated: bool,
+    },
+    /// 正在解压整合包 `overrides` 覆盖目录并同步资源索引。
+    ExtractingOverrides,
+}
+
 /// 导入标准 `.mrpack` 整合包为方案 A 独立实例。
 pub async fn import_mrpack(
     mrpack_path: &Path,
@@ -33,6 +59,21 @@ pub async fn import_mrpack(
     options: &MrpackImportOptions,
     cancel: CancellationToken,
 ) -> Result<MrpackImportReport> {
+    import_mrpack_with_progress(mrpack_path, resources, http_client, options, cancel, |_| {}).await
+}
+
+/// 导入标准 `.mrpack` 整合包为方案 A 独立实例，并通过回调实时上报导入进度。
+pub async fn import_mrpack_with_progress<F>(
+    mrpack_path: &Path,
+    resources: &ResourceManager,
+    http_client: &reqwest::Client,
+    options: &MrpackImportOptions,
+    cancel: CancellationToken,
+    on_progress: F,
+) -> Result<MrpackImportReport>
+where
+    F: Fn(MrpackImportProgress) + Send + Sync,
+{
     if cancel.is_cancelled() {
         return Err(ContentError::Core(CoreError::Cancelled));
     }
@@ -49,6 +90,9 @@ pub async fn import_mrpack(
     let mut instance = resources.instances().create(create_req)?;
 
     let (installed_game, installed_loader) = if options.install_game_and_loader {
+        on_progress(MrpackImportProgress::InstallingGameAndLoader {
+            mc_version: deps.mc_version.clone(),
+        });
         install_game_and_loader(
             resources,
             http_client,
@@ -73,9 +117,11 @@ pub async fn import_mrpack(
         http_client,
         options.max_concurrency.max(1),
         &cancel,
+        &on_progress,
     )
     .await?;
 
+    on_progress(MrpackImportProgress::ExtractingOverrides);
     let extracted_override_files = extract_overrides(
         mrpack_path,
         &instance.instance_dir,
@@ -102,7 +148,8 @@ pub async fn import_mrpack(
 }
 
 /// 并发处理 `modrinth.index.json` 中的全部远程文件。
-async fn download_pack_files(
+#[allow(clippy::too_many_arguments)]
+async fn download_pack_files<F>(
     files: &[MrpackFile],
     instance_id: &str,
     instance_dir: &Path,
@@ -110,7 +157,11 @@ async fn download_pack_files(
     http_client: &reqwest::Client,
     max_concurrency: usize,
     cancel: &CancellationToken,
-) -> Result<(usize, usize, usize)> {
+    on_progress: &F,
+) -> Result<(usize, usize, usize)>
+where
+    F: Fn(MrpackImportProgress) + Send + Sync,
+{
     let mut skipped_server_only = 0usize;
     let mut work_items = Vec::new();
     for file in files {
@@ -125,6 +176,14 @@ async fn download_pack_files(
         work_items.push(file.clone());
     }
 
+    let total_bytes = work_items
+        .iter()
+        .fold(0u64, |acc, item| acc.saturating_add(item.file_size));
+    on_progress(MrpackImportProgress::DownloadingFiles {
+        total_files: work_items.len(),
+        total_bytes,
+    });
+
     let semaphore = Arc::new(Semaphore::new(max_concurrency));
     let batch_cancel = cancel.child_token();
     let mut join_set = JoinSet::new();
@@ -136,6 +195,7 @@ async fn download_pack_files(
         let client = http_client.clone();
         let inst_id = instance_id.to_owned();
         let inst_dir = instance_dir.to_path_buf();
+        let file_size = item.file_size;
 
         join_set.spawn(async move {
             let _permit = tokio::select! {
@@ -143,8 +203,16 @@ async fn download_pack_files(
                 () = task_cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
                 acq = permit_pool.acquire_owned() => acq.map_err(|_| ContentError::Core(CoreError::Cancelled))?,
             };
-            process_single_pack_file(&item, &inst_id, &inst_dir, &res_mgr, &client, &task_cancel)
-                .await
+            let is_dedup = process_single_pack_file(
+                &item,
+                &inst_id,
+                &inst_dir,
+                &res_mgr,
+                &client,
+                &task_cancel,
+            )
+            .await?;
+            Ok((is_dedup, file_size))
         });
     }
 
@@ -154,12 +222,16 @@ async fn download_pack_files(
 
     while let Some(joined) = join_set.join_next().await {
         match joined {
-            Ok(Ok(is_dedup)) => {
+            Ok(Ok((is_dedup, bytes))) => {
                 if is_dedup {
                     deduplicated += 1;
                 } else {
                     downloaded += 1;
                 }
+                on_progress(MrpackImportProgress::FileCompleted {
+                    bytes,
+                    deduplicated: is_dedup,
+                });
             }
             Ok(Err(err)) => {
                 if first_err.is_none() {

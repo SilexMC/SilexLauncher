@@ -14,4 +14,4 @@ pub use model::{
     MrpackFileEnv, MrpackHashes, MrpackImportOptions, MrpackImportReport, MrpackIndex,
     ParsedPackDependencies, parse_pack_dependencies,
 };
-pub use mrpack::import_mrpack;
+pub use mrpack::{MrpackImportProgress, import_mrpack, import_mrpack_with_progress};

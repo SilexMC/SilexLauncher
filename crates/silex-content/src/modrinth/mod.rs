@@ -7,8 +7,8 @@ pub mod model;
 pub use client::{DEFAULT_MODRINTH_API_BASE, ModrinthClient, ModrinthClientConfig};
 pub use installer::{
     BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
-    ModrinthInstallOptions, ModrinthInstallReport, ModrinthInstaller, ResourceUpdateCandidate,
-    UpdatedResourceItem,
+    ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport, ModrinthInstaller,
+    ResourceUpdateCandidate, UpdatedResourceItem,
 };
 pub use model::{
     DependencyType, FileHashes, HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery,
