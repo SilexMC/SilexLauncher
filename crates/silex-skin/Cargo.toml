@@ -1,11 +1,10 @@
 [package]
 name = "silex-skin"
-description = "SilexLauncher 纯 Rust CPU 软光栅化 Minecraft 3D 皮肤渲染引擎"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+description = "SilexLauncher 纯 Rust CPU 软光栅化 Minecraft 3D 皮肤渲染引擎"
 repository.workspace = true
-authors.workspace = true
+license.workspace = true
 
 [dependencies]
 glam.workspace = true

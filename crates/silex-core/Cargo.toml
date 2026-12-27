@@ -1,11 +1,10 @@
 [package]
 name = "silex-core"
-description = "SilexLauncher 纯 Rust 核心引擎（零 UI 依赖）"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+description = "SilexLauncher 纯 Rust 核心引擎（零 UI 依赖）"
 repository.workspace = true
-authors.workspace = true
+license.workspace = true
 
 [dependencies]
 directories.workspace = true
@@ -30,11 +29,11 @@ uuid.workspace = true
 zeroize.workspace = true
 zip.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-winreg.workspace = true
-
 [dev-dependencies]
 wiremock = "0.6"
+
+[target."cfg(windows)".dependencies]
+winreg.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,8 @@
+# SilexLauncher Clippy 行为参数配置
+# lint 开关与级别统一在根 Cargo.toml 的 [workspace.lints.clippy] 中维护
+
+# 生产代码严禁 panic / unwrap / expect / dbg!，单元测试内允许直接断言、解包与调试输出
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

@@ -1,11 +1,10 @@
 [package]
 name = "silex-cli"
-description = "SilexLauncher 内部命令行调试壳（绕过 GPUI 快速联调核心引擎）"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+description = "SilexLauncher 内部命令行调试壳（绕过 GPUI 快速联调核心引擎）"
 repository.workspace = true
-authors.workspace = true
+license.workspace = true
 
 [dependencies]
 clap.workspace = true

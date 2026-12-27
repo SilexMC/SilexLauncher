@@ -1,0 +1,29 @@
+# SilexLauncher TOML 格式化、静态检查与 Schema 校验配置（tombi）
+# 常用命令：
+#   检查格式：tombi format --check
+#   自动格式：tombi format
+#   静态检查：tombi lint
+# 与 .editorconfig 和 rustfmt.toml 保持一致（4 空格缩进、LF 换行、100 列宽）
+
+toml-version = "v1.0.0"
+
+[files]
+include = ["**/*.toml"]
+exclude = ["target/**"]
+respect-ignore-files = true
+
+[format.rules]
+indent-style = "space"
+indent-width = 4
+line-ending = "lf"
+line-width = 100
+string-quote-style = "double"
+
+[lint.rules]
+dotted-keys-out-of-order = "warn"
+key-empty = "warn"
+tables-out-of-order = "warn"
+
+[schema]
+enabled = true
+strict = true
