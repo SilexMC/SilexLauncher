@@ -6,6 +6,8 @@
 //! - CPU 软光栅化完全在后台工作线程异步执行，主 UI 线程 `render()` 零阻塞（拖动窗口与角色动作全程流畅）；
 //! - 窗口失焦或切页离开衣柜时立即停帧（0% CPU），并回收全部 GPUI GPU 纹理与 CPU 帧缓冲。
 
+mod raster_task;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,64 +17,58 @@ use gpui_kit::{
     MouseUpEvent, ObjectFit, ParentElement, Render, RenderImage, Styled, StyledImage as _,
     Subscription, Window, div, img, px,
 };
-use image::{Frame, RgbaImage};
 use silex_skin::{
-    AnimPlayer, CapeTexture, FrameBuffer, PlayerModel, Pose, RenderConfig, Renderer, SkinTexture,
-    SkinVariant, SpotlightConfig,
+    AnimPlayer, CapeTexture, FrameBuffer, PlayerModel, Pose, Renderer, SkinTexture, SkinVariant,
 };
 
 use crate::theme::{SilexTheme, SilexThemeMode};
 
 /// 拖动旋转灵敏度（弧度 / 逻辑像素）。
 const DRAG_RAD_PER_PX: f32 = 0.012;
-/// 待机动画节流间隔（在高刷 120Hz/144Hz 屏上稳定锁定在 ~60fps，在 60Hz 屏上每 VSync 帧稳定出帧）。
-const IDLE_MIN_FRAME_INTERVAL: Duration = Duration::from_millis(14);
 /// 惯性角速度指数衰减速率（每秒）。
 const INERTIA_DAMPING: f32 = 8.0;
 /// 低于该角速度（弧度/秒）时停止惯性滑行。
-const INERTIA_STOP_EPS: f32 = 0.04;
+pub(super) const INERTIA_STOP_EPS: f32 = 0.04;
 /// 默认角色初始展示旋转角（轻微侧身展示立体外层与厚度）。
 pub(crate) const DEFAULT_YAW_RAD: f32 = -0.38;
 /// 视口逻辑显示尺寸（宽度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
-const VIEWPORT_LOGICAL_W: u32 = 420;
+pub(super) const VIEWPORT_LOGICAL_W: u32 = 420;
 /// 视口逻辑显示尺寸（高度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
-const VIEWPORT_LOGICAL_H: u32 = 540;
-/// 舞台 C 位实时 3D 相机距离（相较缩略图更近，使中心主角更具视觉主导感并留出脚底聚光缓冲）。
-const HERO_CAMERA_DISTANCE: f32 = 3.84;
+pub(super) const VIEWPORT_LOGICAL_H: u32 = 540;
 
 /// 单一实时 3D 皮肤预览视口实体（后台异步光栅化，主线程零阻塞）。
 pub(crate) struct SkinViewport {
-    renderer: Renderer,
-    model: Option<Arc<PlayerModel>>,
-    texture: Option<Arc<SkinTexture>>,
+    pub(super) renderer: Renderer,
+    pub(super) model: Option<Arc<PlayerModel>>,
+    pub(super) texture: Option<Arc<SkinTexture>>,
     preferred_variant: SkinVariant,
-    cape: Option<Arc<CapeTexture>>,
-    cape_enabled: bool,
+    pub(super) cape: Option<Arc<CapeTexture>>,
+    pub(super) cape_enabled: bool,
     anim: AnimPlayer,
-    current_pose: Pose,
+    pub(super) current_pose: Pose,
     /// 可复用 CPU 帧缓冲（提交后台任务时移入工作线程，完成后归还，零锁竞争、零每帧重分配）。
-    fb: Option<FrameBuffer>,
+    pub(super) fb: Option<FrameBuffer>,
     /// 独立缓存的舞台聚光灯与脚底阴影层（仅在尺寸或明暗主题变更时重建，彻底杜绝黑边白线并省去每帧重绘）。
-    backdrop_frame: Option<Arc<RenderImage>>,
-    backdrop_key: Option<(u32, u32, SilexThemeMode)>,
-    current_frame: Option<Arc<RenderImage>>,
+    pub(super) backdrop_frame: Option<Arc<RenderImage>>,
+    pub(super) backdrop_key: Option<(u32, u32, SilexThemeMode)>,
+    pub(super) current_frame: Option<Arc<RenderImage>>,
     /// 已替换但尚未向 GPUI `Window` 归还显存的旧帧，在下次 `render` / `release` 时立即释放。
-    stale_frames: Vec<Arc<RenderImage>>,
+    pub(super) stale_frames: Vec<Arc<RenderImage>>,
     /// 当前是否已有后台光栅化任务在执行（天然背压，避免积压过期帧）。
-    render_in_flight: bool,
+    pub(super) render_in_flight: bool,
     /// 视口代际编号（`clear_skin` / `release` 时递增，自动丢弃过期后台帧）。
-    generation: u64,
-    yaw_rad: f32,
-    yaw_velocity: f32,
+    pub(super) generation: u64,
+    pub(super) yaw_rad: f32,
+    pub(super) yaw_velocity: f32,
     /// 是否开启 4× RGSS MSAA 抗锯齿（默认开启）。
-    msaa_enabled: bool,
-    is_dragging: bool,
+    pub(super) msaa_enabled: bool,
+    pub(super) is_dragging: bool,
     drag_moved_px: f32,
     last_drag_x: f32,
     last_drag_at: Option<Instant>,
     last_tick_at: Instant,
-    last_submit_at: Option<Instant>,
-    dirty: bool,
+    pub(super) last_submit_at: Option<Instant>,
+    pub(super) dirty: bool,
     _activation_sub: Subscription,
 }
 
@@ -222,7 +218,7 @@ impl SkinViewport {
     }
 
     /// 回收所有已替换的旧 GPU 帧纹理。
-    fn flush_stale_frames(&mut self, window: &mut Window) {
+    pub(super) fn flush_stale_frames(&mut self, window: &mut Window) {
         for old_img in self.stale_frames.drain(..) {
             if let Err(err) = window.drop_image(old_img) {
                 tracing::warn!(%err, "failed to drop stale SkinViewport RenderImage");
@@ -255,7 +251,7 @@ impl SkinViewport {
     }
 
     /// 推进一次动画与惯性时间步。
-    fn step_clock(&mut self) {
+    pub(super) fn step_clock(&mut self) {
         let now = Instant::now();
         let dt = now
             .saturating_duration_since(self.last_tick_at)
@@ -347,153 +343,6 @@ impl SkinViewport {
             self.dirty = true;
             cx.notify();
         }
-    }
-
-    /// 按需向后台线程提交一次异步 CPU 软光栅任务（主 UI 线程零阻塞）。
-    fn schedule_rasterize_if_needed(
-        &mut self,
-        window: &mut Window,
-        theme_mode: SilexThemeMode,
-        cx: &mut Context<Self>,
-    ) {
-        self.flush_stale_frames(window);
-
-        if self.model.is_none() || self.texture.is_none() {
-            if let Some(old_img) = self.current_frame.take()
-                && let Err(err) = window.drop_image(old_img)
-            {
-                tracing::warn!(%err, "failed to drop empty SkinViewport RenderImage");
-            }
-            return;
-        }
-
-        // 窗口失焦时严格停帧（0% CPU）
-        if !window.is_window_active() {
-            if self.current_frame.is_some() {
-                return;
-            }
-        } else {
-            // 窗口激活时紧贴 VSync 驱动待机动画节拍
-            window.request_animation_frame();
-        }
-
-        // 上一帧后台任务尚未完成时直接跳过（天然背压，绝不堆积渲染队列）
-        if self.render_in_flight {
-            return;
-        }
-
-        let is_fast_motion = self.is_dragging || self.yaw_velocity.abs() > INERTIA_STOP_EPS;
-        let ready_for_next_frame = is_fast_motion
-            || self.dirty
-            || self
-                .last_submit_at
-                .is_none_or(|t| t.elapsed() >= IDLE_MIN_FRAME_INTERVAL);
-
-        if !ready_for_next_frame && self.current_frame.is_some() {
-            return;
-        }
-
-        self.step_clock();
-
-        let (Some(model), Some(texture)) = (self.model.clone(), self.texture.clone()) else {
-            return;
-        };
-
-        // 始终按屏幕真实 HiDPI 物理像素 1:1 渲染（彻底杜绝高分屏缩放模糊）；
-        // 拖拽旋转期间临时使用 1× 保证极致跟手，其余时间开启 4× RGSS MSAA。
-        let dpr = window.scale_factor().clamp(1.0, 2.0);
-        let out_w = ((VIEWPORT_LOGICAL_W as f32) * dpr).round().max(1.0) as u32;
-        let out_h = ((VIEWPORT_LOGICAL_H as f32) * dpr).round().max(1.0) as u32;
-
-        // 1. 按需重建独立缓存的聚光灯 + 脚底阴影层（与前景角色完全解耦，杜绝 GPU 双线性采样白边）
-        let desired_backdrop_key = (out_w, out_h, theme_mode);
-        if self.backdrop_key != Some(desired_backdrop_key) {
-            let mut bg_cfg = RenderConfig::new(out_w, out_h);
-            bg_cfg.ssaa = false;
-            bg_cfg.camera_distance = HERO_CAMERA_DISTANCE;
-            bg_cfg.camera_target_y = -0.08;
-            bg_cfg.ground_shadow = true;
-            bg_cfg.spotlight = Some(match theme_mode {
-                SilexThemeMode::Dark => SpotlightConfig::studio_dark(),
-                SilexThemeMode::Light => SpotlightConfig::studio_light(),
-            });
-            let mut bg_fb = FrameBuffer::new();
-            if self.renderer.render_backdrop(&bg_cfg, &mut bg_fb).is_ok()
-                && let Some(bgra) =
-                    RgbaImage::from_raw(bg_fb.width(), bg_fb.height(), bg_fb.bgra_bytes().to_vec())
-            {
-                let next_bg = Arc::new(RenderImage::new(vec![Frame::new(bgra)]));
-                if let Some(prev_bg) = self.backdrop_frame.replace(next_bg) {
-                    self.stale_frames.push(prev_bg);
-                }
-                self.backdrop_key = Some(desired_backdrop_key);
-            }
-        }
-
-        // 2. 纯前景角色配置（背景层独立叠加，且启用透明边缘颜色扩张消除任意缩放下的边缘伪影）
-        let mut cfg = RenderConfig::new(out_w, out_h);
-        cfg.ssaa = self.msaa_enabled && !self.is_dragging;
-        cfg.yaw_rad = self.yaw_rad;
-        cfg.camera_distance = HERO_CAMERA_DISTANCE;
-        cfg.camera_target_y = -0.08;
-        cfg.ground_shadow = false;
-        cfg.spotlight = None;
-
-        let active_cape = if self.cape_enabled {
-            self.cape.clone()
-        } else {
-            None
-        };
-        let pose = self.current_pose;
-        let renderer = self.renderer;
-        let job_gen = self.generation;
-        let mut fb = self.fb.take().unwrap_or_default();
-
-        self.render_in_flight = true;
-        self.last_submit_at = Some(Instant::now());
-        self.dirty = false;
-
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let render_res = renderer.render_with_cape(
-                        &model,
-                        &texture,
-                        active_cape.as_deref(),
-                        &pose,
-                        &cfg,
-                        &mut fb,
-                    );
-                    let next_image = match render_res {
-                        Ok(()) => {
-                            RgbaImage::from_raw(fb.width(), fb.height(), fb.bgra_bytes().to_vec())
-                                .map(|bgra| Arc::new(RenderImage::new(vec![Frame::new(bgra)])))
-                        }
-                        Err(err) => {
-                            tracing::warn!(%err, "failed to rasterize 3D skin preview frame");
-                            None
-                        }
-                    };
-                    (fb, next_image)
-                })
-                .await;
-
-            let _ = this.update(cx, |vp, cx| {
-                vp.render_in_flight = false;
-                let (returned_fb, next_image) = result;
-                if vp.generation == job_gen {
-                    vp.fb = Some(returned_fb);
-                    if let Some(img) = next_image {
-                        if let Some(prev_img) = vp.current_frame.replace(img) {
-                            vp.stale_frames.push(prev_img);
-                        }
-                        cx.notify();
-                    }
-                }
-            });
-        })
-        .detach();
     }
 }
 

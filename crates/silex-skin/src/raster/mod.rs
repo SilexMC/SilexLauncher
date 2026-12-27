@@ -2,6 +2,7 @@
 
 mod backdrop;
 mod framebuffer;
+mod resolve;
 mod triangle;
 
 use glam::{Mat4, Vec3};
@@ -9,7 +10,9 @@ use glam::{Mat4, Vec3};
 pub use self::backdrop::SpotlightConfig;
 use self::backdrop::{draw_ground_shadow, draw_stage_spotlight};
 pub use self::framebuffer::FrameBuffer;
-use self::framebuffer::{resolve_backdrop_only_to_bgra, resolve_to_bgra};
+use self::framebuffer::{
+    resolve_backdrop_only_into_bgra, resolve_backdrop_only_to_bgra, resolve_to_bgra,
+};
 use self::triangle::{LightRig, rasterize_triangle};
 use crate::error::SkinError;
 use crate::model::{BoneId, PlayerModel, Pose, Triangle};
@@ -86,7 +89,7 @@ impl Renderer {
         config: &RenderConfig,
         fb: &mut FrameBuffer,
     ) -> Result<(), SkinError> {
-        fb.prepare(config.width, config.height, false)?;
+        fb.prepare(config.width, config.height, false, true, true)?;
         let (_, view_proj) = compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
         if let Some(spotlight) = config.spotlight {
             draw_stage_spotlight(view_proj, spotlight, fb);
@@ -95,6 +98,27 @@ impl Renderer {
             draw_ground_shadow(view_proj, fb);
         }
         resolve_backdrop_only_to_bgra(fb);
+        Ok(())
+    }
+
+    /// 仅将舞台聚光灯与脚底阴影光栅化并直接解析写入调用方提供的 `out_bgra` 缓冲。
+    ///
+    /// 跳过 `fb` 内部 `output_bgra` 分配，避免额外整帧拷贝。
+    pub fn render_backdrop_into_bgra(
+        &self,
+        config: &RenderConfig,
+        fb: &mut FrameBuffer,
+        out_bgra: &mut Vec<u8>,
+    ) -> Result<(), SkinError> {
+        fb.prepare(config.width, config.height, false, true, false)?;
+        let (_, view_proj) = compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
+        if let Some(spotlight) = config.spotlight {
+            draw_stage_spotlight(view_proj, spotlight, fb);
+        }
+        if config.ground_shadow {
+            draw_ground_shadow(view_proj, fb);
+        }
+        resolve_backdrop_only_into_bgra(fb, out_bgra);
         Ok(())
     }
 
@@ -108,8 +132,59 @@ impl Renderer {
         config: &RenderConfig,
         fb: &mut FrameBuffer,
     ) -> Result<(), SkinError> {
-        fb.prepare(config.width, config.height, config.ssaa)?;
+        let need_backdrop = config.spotlight.is_some() || config.ground_shadow;
+        fb.prepare(
+            config.width,
+            config.height,
+            config.ssaa,
+            need_backdrop,
+            true,
+        )?;
+        self.rasterize_scene(model, texture, cape, pose, config, fb);
+        resolve_to_bgra(fb, !need_backdrop);
+        Ok(())
+    }
 
+    /// 将玩家模型及可选披风光栅化并直接解析写入 `out_bgra` 缓冲。
+    ///
+    /// 与 [`Self::render_with_cape`] 相比：
+    /// - 不在 `fb` 内部分配或保留 `output_bgra` 副本；
+    /// - 当 `config.spotlight.is_none() && !config.ground_shadow` 时同步跳过背景层缓冲分配与清零；
+    /// - 解析结果直接写入调用方传入的 `out_bgra`，可直接移交给 `RgbaImage::from_raw` 消除每帧整帧拷贝。
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_cape_into_bgra(
+        &self,
+        model: &PlayerModel,
+        texture: &SkinTexture,
+        cape: Option<&CapeTexture>,
+        pose: &Pose,
+        config: &RenderConfig,
+        fb: &mut FrameBuffer,
+        out_bgra: &mut Vec<u8>,
+    ) -> Result<(), SkinError> {
+        let need_backdrop = config.spotlight.is_some() || config.ground_shadow;
+        fb.prepare(
+            config.width,
+            config.height,
+            config.ssaa,
+            need_backdrop,
+            false,
+        )?;
+        self.rasterize_scene(model, texture, cape, pose, config, fb);
+        fb.resolve_into_bgra(!need_backdrop, out_bgra);
+        Ok(())
+    }
+
+    /// 执行场景背景层与双 Pass 三角形光栅化（不含最终解析）。
+    fn rasterize_scene(
+        &self,
+        model: &PlayerModel,
+        texture: &SkinTexture,
+        cape: Option<&CapeTexture>,
+        pose: &Pose,
+        config: &RenderConfig,
+        fb: &mut FrameBuffer,
+    ) {
         let (view, view_proj) =
             compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
 
@@ -197,11 +272,6 @@ impl Renderer {
                 );
             }
         }
-
-        // 4. 解析 4× RGSS MSAA 样本并与 1× 背景层合成到最终 BGRA 输出缓冲
-        let pure_foreground = config.spotlight.is_none() && !config.ground_shadow;
-        resolve_to_bgra(fb, pure_foreground);
-        Ok(())
     }
 }
 
