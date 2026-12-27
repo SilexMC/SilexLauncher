@@ -12,21 +12,11 @@
 </p>
 </div>
 
-## 快速开始
 
-环境要求：Rust `stable`（`>= 1.100`，`edition = 2024`），推荐安装 [`just`](https://github.com/casey/just)。Linux 下编译还需系统图形/窗口开发包（详见 [docs/guides/development.md](docs/guides/development.md)）。
+## 开发
 
-```sh
-just run-app          # 启动桌面端
-just run-cli --help   # 运行核心调试 CLI
-just gate             # 运行完整校验门禁（fmt / tombi / clippy / test / deny）
-```
-
-## 文档导航
-
-- [docs/README.md](docs/README.md)：工程文档总索引（架构、规范、开发指南与已知坑点）
+- [docs/README.md](docs/README.md)：工程文档总索引，架构、规范、开发指南与已知坑点
 - [docs/guides/development.md](docs/guides/development.md)：本地开发环境搭建、调试与发布说明
-- [CONTRIBUTING](.github/CONTRIBUTING.md) · [CHANGELOG](CHANGELOG.md) · [AGENTS.md](AGENTS.md)
 
 ## 免责声明 / Disclaimer
 
@@ -39,4 +29,9 @@ just gate             # 运行完整校验门禁（fmt / tombi / clippy / test /
 免费代码签名由 [SignPath.io](https://signpath.io/) 提供，证书由 [SignPath Foundation](https://signpath.org/) 签发，详情请参阅[代码签名政策](.github/CODE_SIGNING_POLICY.md#chinese-version)。
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See our [Code signing policy](.github/CODE_SIGNING_POLICY.md) for details.
+
+## 特别鸣谢
+
+- 本项目的 UI 设计参考了 [PCL CE](https://github.com/PCL-Community/PCL-CE) 与 [Modrinth App](https://github.com/modrinth/code)
+- 本项目的全局链接库设计参考了 [XMCL](https://github.com/Voxelum/x-minecraft-launcher)
 
