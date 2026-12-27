@@ -45,6 +45,11 @@ pub fn parse_metadata_from_path(path: &Path) -> ResourceMetadata {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("unknown");
+    parse_metadata_from_path_with_name(path, file_name)
+}
+
+/// 从本地文件路径解析资源元数据，并显式指定用于回退展示的文件名（适用于 CAS blob 路径）。
+pub fn parse_metadata_from_path_with_name(path: &Path, file_name: &str) -> ResourceMetadata {
     let Ok(file) = File::open(path) else {
         return ResourceMetadata::fallback(ResourceKind::Unknown, fallback_display_name(file_name));
     };
@@ -102,7 +107,7 @@ pub fn parse_metadata_from_reader<R: Read + Seek>(reader: R, file_name: &str) ->
 
 /// 解析 `fabric.mod.json`。
 fn parse_fabric_mod_json(raw: &str, fallback_name: &str) -> Option<ResourceMetadata> {
-    let value: JsonValue = serde_json::from_str(strip_bom(raw)).ok()?;
+    let value = parse_lenient_json(raw)?;
     let obj = value.as_object()?;
 
     let id = json_non_empty_str(obj.get("id"));
@@ -166,7 +171,7 @@ fn parse_mods_toml<R: Read + Seek>(
 
 /// 解析经典旧版 Forge 的 `mcmod.info`（兼容数组顶层与 `modList` 对象顶层两种结构）。
 fn parse_mcmod_info(raw: &str, fallback_name: &str) -> Option<ResourceMetadata> {
-    let value: JsonValue = serde_json::from_str(strip_bom(raw)).ok()?;
+    let value = parse_lenient_json(raw)?;
     let entry = match &value {
         JsonValue::Array(items) => items.first()?.as_object()?,
         JsonValue::Object(map) => map.get("modList")?.as_array()?.first()?.as_object()?,
@@ -203,7 +208,7 @@ fn parse_pack_mcmeta<R: Read + Seek>(
     fallback_name: &str,
     archive: &ZipArchive<R>,
 ) -> Option<ResourceMetadata> {
-    let value: JsonValue = serde_json::from_str(strip_bom(raw)).ok()?;
+    let value = parse_lenient_json(raw)?;
     let pack = value.get("pack")?.as_object()?;
 
     let pack_format = pack.get("pack_format").and_then(JsonValue::as_i64);
@@ -390,4 +395,110 @@ fn toml_non_empty_str(value: Option<&toml::Value>) -> Option<String> {
 /// 剥离文本开头可能存在的 UTF-8 BOM。
 fn strip_bom(raw: &str) -> &str {
     raw.strip_prefix('\u{feff}').unwrap_or(raw)
+}
+
+/// 宽松 JSON 解析器：优先走标准 `serde_json` 快路径，失败时自动修复
+/// Minecraft 模组/资源包元数据中常见的未转义字符串控制字符（如裸换行符）、
+/// 单行/块注释与尾随逗号后再解析。
+fn parse_lenient_json(raw: &str) -> Option<JsonValue> {
+    let trimmed = strip_bom(raw);
+    if let Ok(value) = serde_json::from_str::<JsonValue>(trimmed) {
+        return Some(value);
+    }
+    let sanitized = strip_trailing_commas(&sanitize_json_strings_and_comments(trimmed));
+    serde_json::from_str::<JsonValue>(&sanitized).ok()
+}
+
+/// 转义 JSON 字符串字面量内部的裸控制字符，并移除字符串外的 `//` 与 `/* */` 注释。
+fn sanitize_json_strings_and_comments(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    let mut in_string = false;
+    let mut escape = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            if escape {
+                out.push(ch);
+                escape = false;
+            } else if ch == '\\' {
+                out.push(ch);
+                escape = true;
+            } else if ch == '"' {
+                out.push(ch);
+                in_string = false;
+            } else if ch == '\n' {
+                out.push_str("\\n");
+            } else if ch == '\r' {
+                out.push_str("\\r");
+            } else if ch == '\t' {
+                out.push_str("\\t");
+            } else if (ch as u32) < 0x20 {
+                let code = ch as u32;
+                out.push_str(&format!("\\u{code:04x}"));
+            } else {
+                out.push(ch);
+            }
+        } else if ch == '"' {
+            out.push(ch);
+            in_string = true;
+        } else if ch == '/' && chars.peek() == Some(&'/') {
+            chars.next();
+            for next_ch in chars.by_ref() {
+                if next_ch == '\n' {
+                    out.push('\n');
+                    break;
+                }
+            }
+        } else if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(next_ch) = chars.next() {
+                if next_ch == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+
+    out
+}
+
+/// 移除 JSON 对象与数组末尾的多余尾随逗号（仅处理字符串字面量之外的逗号）。
+fn strip_trailing_commas(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut escape = false;
+
+    let mut i = 0;
+    while i < bytes.len() {
+        let ch = raw[i..].chars().next().unwrap_or('\0');
+        let ch_len = ch.len_utf8();
+        if in_string {
+            out.push(ch);
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            out.push(ch);
+            in_string = true;
+        } else if ch == ',' {
+            let next_non_ws = raw[i + ch_len..].chars().find(|c| !c.is_whitespace());
+            if !matches!(next_non_ws, Some('}' | ']')) {
+                out.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+        i += ch_len;
+    }
+
+    out
 }

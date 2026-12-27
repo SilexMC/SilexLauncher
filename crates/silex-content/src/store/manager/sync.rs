@@ -11,7 +11,7 @@ use crate::store::link::{is_disabled_path, link_blob_to_target};
 use crate::store::manager::{
     MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err, normalize_rel_path,
 };
-use crate::store::metadata::parse_metadata_from_path;
+use crate::store::metadata::parse_metadata_from_path_with_name;
 use crate::store::model::{
     BlobHashes, IndexedBlob, InstanceResourceRef, LinkMode, ResourceKind, StoredBlob,
 };
@@ -202,7 +202,7 @@ impl ResourceManager {
         Ok(entry)
     }
 
-    /// 确保指定 blob 已在 `index.db` 中建立元数据索引（若已存在则直接复用）。
+    /// 确保指定 blob 已在 `index.db` 中建立元数据索引（若已有旧记录存在异常则自动重解析纠偏）。
     pub(super) fn ensure_blob_indexed(
         &self,
         hashes: &BlobHashes,
@@ -210,20 +210,57 @@ impl ResourceManager {
         display_source_path: &Path,
         hint_kind: Option<ResourceKind>,
     ) -> Result<IndexedBlob> {
-        if let Some(existing) = self.index.get_blob_by_sha256(&hashes.sha256)? {
-            return Ok(existing);
+        let existing = self.index.get_blob_by_sha256(&hashes.sha256)?;
+        if let Some(ref record) = existing
+            && !needs_metadata_reparse(record, hint_kind)
+        {
+            return Ok(record.clone());
         }
 
+        let display_file_name = display_source_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
+                blob_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("unknown")
+            });
         let parse_target = if display_source_path.is_file() {
             display_source_path
         } else {
             blob_path
         };
-        let mut metadata = parse_metadata_from_path(parse_target);
-        if metadata.kind == ResourceKind::Unknown
+        let mut metadata = parse_metadata_from_path_with_name(parse_target, display_file_name);
+        if (metadata.kind == ResourceKind::Unknown
+            || (hint_kind == Some(ResourceKind::Mod)
+                && matches!(
+                    metadata.kind,
+                    ResourceKind::ResourcePack | ResourceKind::DataPack
+                )))
             && let Some(hint) = hint_kind
         {
             metadata.kind = hint;
+        }
+
+        if let Some(prev) = existing {
+            if prev.metadata == metadata {
+                return Ok(prev);
+            }
+            let updated = IndexedBlob {
+                hashes: hashes.clone(),
+                metadata,
+                modrinth_project_id: prev.modrinth_project_id,
+                modrinth_version_id: prev.modrinth_version_id,
+                created_at: prev.created_at,
+                updated_at: 0,
+            };
+            self.index.upsert_blob(&updated)?;
+            return Ok(self
+                .index
+                .get_blob_by_sha256(&hashes.sha256)?
+                .unwrap_or(updated));
         }
 
         let record = IndexedBlob {
@@ -255,11 +292,23 @@ pub(super) fn is_scannable_resource_file(path: &Path) -> bool {
 
 /// 合并解析类别与目录默认类别。
 pub(super) fn effective_kind(parsed: ResourceKind, default_kind: ResourceKind) -> ResourceKind {
-    if parsed == ResourceKind::Unknown {
+    if parsed == ResourceKind::Unknown || default_kind == ResourceKind::Mod {
         default_kind
     } else {
         parsed
     }
+}
+
+/// 判断已入库 blob 的历史元数据是否需要重新解析纠偏（如标题退化为 SHA-256 或 `mods/` 误判为资源包）。
+fn needs_metadata_reparse(existing: &IndexedBlob, hint_kind: Option<ResourceKind>) -> bool {
+    let name_is_sha256 = existing
+        .metadata
+        .name
+        .eq_ignore_ascii_case(&existing.hashes.sha256);
+    let kind_mismatch_mod =
+        hint_kind == Some(ResourceKind::Mod) && existing.metadata.kind != ResourceKind::Mod;
+    let unknown_kind = existing.metadata.kind == ResourceKind::Unknown;
+    name_is_sha256 || kind_mismatch_mod || unknown_kind
 }
 
 /// 判断资源类别是否属于实例根下自动扫描的三大目录。

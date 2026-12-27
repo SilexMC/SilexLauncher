@@ -307,6 +307,116 @@ fn storage_stats_tracks_referenced_and_orphan_blobs_across_gc() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn parses_fabric_mod_json_with_unescaped_newlines_and_pack_mcmeta() -> TestResult {
+    // 复现 EMF / ETF 的真实场景：fabric.mod.json 字符串含未转义换行符，且同归档附带 pack.mcmeta
+    let json = "{\n  \"schemaVersion\": 1,\n  \"id\": \"entity_model_features\",\n  \"version\": \"3.3.17\",\n  \"name\": \"Entity Model Features\",\n  \"description\": \"Line one.\nLine two with\ttab\",\n  // 注释与尾随逗号容错\n  \"authors\": [{\"name\": \"Traben\",},],\n  \"icon\": \"icon.png\",\n}";
+    let pack_mcmeta = r#"{"pack": {"description": "Example Mod", "pack_format": 9}}"#;
+    let bytes = build_zip(&[
+        ("fabric.mod.json", json.as_bytes()),
+        ("pack.mcmeta", pack_mcmeta.as_bytes()),
+        ("assets/entity_model_features/textures/gui/icon.png", b"png"),
+        ("icon.png", b"png"),
+    ])?;
+
+    let meta = parse_metadata_from_bytes(&bytes, "entity_model_features-3.3.17-26.3-fabric.jar");
+    assert_eq!(meta.kind, ResourceKind::Mod);
+    assert_eq!(meta.id.as_deref(), Some("entity_model_features"));
+    assert_eq!(meta.name, "Entity Model Features");
+    assert_eq!(meta.version.as_deref(), Some("3.3.17"));
+    assert_eq!(meta.authors, vec!["Traben"]);
+    assert_eq!(meta.loader.as_deref(), Some("fabric"));
+    assert_eq!(meta.icon_path.as_deref(), Some("icon.png"));
+    Ok(())
+}
+
+#[test]
+fn register_stored_blob_uses_display_hint_instead_of_sha256_and_sync_repairs_stale_index()
+-> TestResult {
+    use silex_content::store::{IndexedBlob, ResourceMetadata};
+    use silex_core::instance::CreateInstanceRequest;
+
+    let tmp = std::env::temp_dir().join(format!("silex-repair-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp)?;
+    let _cleanup = TempDirGuard(tmp.clone());
+
+    let mgr = ResourceManager::open(StorageLayout::new(tmp.join("store")))?;
+
+    // 1. 通过纯文件名 hint 注册仅含 pack.mcmeta 的资源包，名称不得退化为 SHA-256
+    let pack_bytes = build_zip(&[
+        (
+            "pack.mcmeta",
+            br#"{"pack":{"pack_format":34,"description":"Pretty Pack"}}"#,
+        ),
+        ("assets/minecraft/textures/block/stone.png", b"stone"),
+    ])?;
+    let stored_pack = mgr.blobs().put_bytes(&pack_bytes)?;
+    let indexed_pack = mgr.register_stored_blob(
+        &stored_pack,
+        std::path::Path::new("MyCoolPack.zip"),
+        Some(ResourceKind::ResourcePack),
+        None,
+    )?;
+    assert_eq!(indexed_pack.metadata.kind, ResourceKind::ResourcePack);
+    assert_eq!(indexed_pack.metadata.name, "MyCoolPack");
+    assert_ne!(indexed_pack.metadata.name, stored_pack.hashes.sha256);
+
+    // 2. 模拟旧版 index.db 遗留的脏记录（EMF 被误判为 ResourcePack 且标题为 SHA-256）
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("RepairDemo", "26.3"))?;
+    let emf_json = "{\n  \"schemaVersion\": 1,\n  \"id\": \"entity_model_features\",\n  \"version\": \"3.3.17\",\n  \"name\": \"Entity Model Features\",\n  \"description\": \"Line 1\nLine 2\",\n  \"authors\": [{\"name\": \"Traben\"}],\n  \"icon\": \"icon.png\"\n}";
+    let emf_bytes = build_zip(&[
+        ("fabric.mod.json", emf_json.as_bytes()),
+        (
+            "pack.mcmeta",
+            br#"{"pack":{"description":"Example Mod","pack_format":9}}"#,
+        ),
+        ("assets/emf/test.txt", b"x"),
+        ("icon.png", b"png"),
+    ])?;
+    let mod_path = inst
+        .instance_dir
+        .join("mods")
+        .join("entity_model_features-3.3.17-26.3-fabric.jar");
+    std::fs::write(&mod_path, &emf_bytes)?;
+    let stored_emf = mgr.blobs().put_file(&mod_path)?;
+
+    let stale_record = IndexedBlob {
+        hashes: stored_emf.hashes.clone(),
+        metadata: ResourceMetadata {
+            kind: ResourceKind::ResourcePack,
+            id: None,
+            name: stored_emf.hashes.sha256.clone(),
+            version: None,
+            description: Some("Example Mod".to_owned()),
+            authors: Vec::new(),
+            loader: None,
+            icon_path: None,
+            pack_format: Some(9),
+        },
+        modrinth_project_id: Some("4I1XuqiY".to_owned()),
+        modrinth_version_id: Some("ver123".to_owned()),
+        created_at: 1000,
+        updated_at: 1000,
+    };
+    mgr.index().upsert_blob(&stale_record)?;
+
+    // 执行 sync_instance 后，旧脏数据应自动修复为正确的 Mod 元数据且保留 Modrinth 缓存
+    mgr.sync_instance(&inst.manifest.id)?;
+    let views = mgr.list_instance_resources(&inst.manifest.id, None)?;
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].reference.kind, ResourceKind::Mod);
+    let repaired = views[0].blob.as_ref().expect("repaired blob");
+    assert_eq!(repaired.metadata.kind, ResourceKind::Mod);
+    assert_eq!(repaired.metadata.name, "Entity Model Features");
+    assert_eq!(repaired.metadata.version.as_deref(), Some("3.3.17"));
+    assert_eq!(repaired.metadata.authors, vec!["Traben"]);
+    assert_eq!(repaired.modrinth_project_id.as_deref(), Some("4I1XuqiY"));
+    assert_eq!(repaired.modrinth_version_id.as_deref(), Some("ver123"));
+    Ok(())
+}
+
 struct TempDirGuard(std::path::PathBuf);
 
 impl Drop for TempDirGuard {

@@ -22,7 +22,7 @@ pub use manager::{
 };
 pub use metadata::{
     fallback_display_name, parse_metadata_from_bytes, parse_metadata_from_path,
-    parse_metadata_from_reader,
+    parse_metadata_from_path_with_name, parse_metadata_from_reader,
 };
 pub use model::{
     BlobHashes, BlobSearchQuery, GcReport, IndexedBlob, InstanceResourceRef, LinkMode,
