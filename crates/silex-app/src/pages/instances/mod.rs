@@ -21,6 +21,7 @@ use gpui_kit::{
 use silex_core::instance::InstanceRecord;
 
 use crate::components::{PixelBlock, PixelBlockKind};
+use crate::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::instances::helpers::resolve_instance_icon_path;
 
@@ -48,6 +49,7 @@ pub(crate) struct InstancesPage {
     pub(crate) draft: SettingsFormDraft,
     pub(crate) import_draft: ImportFormDraft,
     pub(crate) export_draft: ExportFormDraft,
+    last_locale: AppLocale,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -76,6 +78,7 @@ pub(crate) fn render_instance_avatar(inst: &InstanceRecord, size: f32, radius: f
 
 impl Render for InstancesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_locale_placeholders(window, cx);
         self.sync_draft_if_needed(window, cx);
 
         let editing = cx

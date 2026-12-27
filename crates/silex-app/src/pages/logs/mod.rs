@@ -70,6 +70,7 @@ pub(crate) struct LogWindow {
     pub(crate) search_input: Entity<InputState>,
     scroll_handle: UniformListScrollHandle,
     last_line_count: usize,
+    last_locale: crate::i18n::AppLocale,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,6 +102,7 @@ impl LogWindow {
             search_input,
             scroll_handle: UniformListScrollHandle::new(),
             last_line_count: 0,
+            last_locale: cx.global::<AppState>().locale,
             _subscriptions: vec![log_sub, ver_sub, search_sub, release_sub],
         }
     }
@@ -300,6 +302,13 @@ impl LogWindow {
 
 impl Render for LogWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale != locale {
+            self.last_locale = locale;
+            let placeholder = t!("logs.search").to_string();
+            self.search_input
+                .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+        }
         let tokens = SilexTheme::tokens(cx);
         let abnormal_exit = cx
             .global::<AppState>()

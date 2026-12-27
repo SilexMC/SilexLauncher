@@ -16,6 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::components::{InlineHint, ModalDialog, SubTabBar, SubTabItem, Tone};
+use crate::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::accounts::{AddAccountTab, actions as account_actions, login_flows};
 use crate::theme::{LayoutTokens, ThemeTokens};
@@ -27,6 +28,7 @@ pub(crate) struct AddAccountModal {
     pub(super) ygg_user: Entity<InputState>,
     pub(super) ygg_pass: Entity<InputState>,
     pub(super) ygg_pass_masked: bool,
+    last_locale: AppLocale,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -63,6 +65,7 @@ impl AddAccountModal {
             ygg_user,
             ygg_pass,
             ygg_pass_masked: true,
+            last_locale: cx.global::<AppState>().locale,
             _subscriptions: subscriptions,
         }
     }
@@ -103,6 +106,26 @@ impl AddAccountModal {
 
 impl Render for AddAccountModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale != locale {
+            self.last_locale = locale;
+            for (input, text) in [
+                (
+                    &self.offline_name,
+                    t!("accounts.offline_placeholder").to_string(),
+                ),
+                (
+                    &self.ygg_server,
+                    t!("accounts.yggdrasil_server").to_string(),
+                ),
+                (
+                    &self.ygg_user,
+                    t!("accounts.yggdrasil_user_placeholder").to_string(),
+                ),
+            ] {
+                input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
+            }
+        }
         let acct_state = cx.global::<AppState>().accounts.read(cx);
         if !acct_state.add_modal_open {
             return div().into_any_element();

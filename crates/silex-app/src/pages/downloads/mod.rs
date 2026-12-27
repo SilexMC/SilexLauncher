@@ -21,6 +21,7 @@ use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
 use crate::state::downloads::{DownloadCategory, actions as download_actions};
@@ -69,6 +70,7 @@ pub(crate) struct DownloadsPage {
     last_filter_sync_seq: u64,
     last_selected_version: Option<String>,
     last_modpack_project_id: Option<String>,
+    last_locale: AppLocale,
     manifest_requested: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -217,6 +219,7 @@ impl DownloadsPage {
 
 impl Render for DownloadsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_locale_placeholders(window, cx);
         if !self.manifest_requested {
             let needs_fetch = {
                 let dl = cx.global::<AppState>().downloads.read(cx);

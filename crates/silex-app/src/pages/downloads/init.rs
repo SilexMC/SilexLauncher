@@ -112,6 +112,7 @@ impl DownloadsPage {
             last_filter_sync_seq: 0,
             last_selected_version: None,
             last_modpack_project_id: None,
+            last_locale: cx.global::<AppState>().locale,
             manifest_requested: false,
             _subscriptions: vec![
                 dl_sub,
@@ -122,6 +123,36 @@ impl DownloadsPage {
                 community_search_sub,
                 community_mc_sub,
             ],
+        }
+    }
+
+    /// 当界面语言热切换时，同步刷新所有原生输入框的 placeholder 文本。
+    pub(super) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale == locale {
+            return;
+        }
+        self.last_locale = locale;
+        for (input, text) in [
+            (&self.search_input, t!("downloads.search").to_string()),
+            (
+                &self.instance_name_input,
+                t!("downloads.instance_name").to_string(),
+            ),
+            (
+                &self.community_search_input,
+                t!("downloads.community_search").to_string(),
+            ),
+            (
+                &self.community_mc_input,
+                t!("downloads.community_mc_placeholder").to_string(),
+            ),
+            (
+                &self.modpack_name_input,
+                t!("downloads.modpack_instance_name").to_string(),
+            ),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
         }
     }
 

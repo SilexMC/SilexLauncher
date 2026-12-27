@@ -7,10 +7,12 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SearchableVec, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, SharedString, Window};
+use rust_i18n::t;
 
 use crate::pages::settings::{SettingsPage, SettingsSection, storage};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
+use crate::theme::{AccentId, WindowBackdropMode};
 
 pub(super) type StringSelect = Entity<SelectState<SearchableVec<SharedString>>>;
 
@@ -125,7 +127,143 @@ impl SettingsPage {
             accent_select,
             backdrop_select,
             backdrop_opacity_slider,
+            last_locale: locale,
             _subscriptions: subscriptions,
         }
     }
+
+    /// 当界面语言热切换时，同步刷新设置页全部国际化输入框 placeholder 与下拉选项文案。
+    pub(super) fn sync_locale_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale == locale {
+            return;
+        }
+        self.last_locale = locale;
+
+        for (input, text) in [
+            (
+                &self.mirror_url_input,
+                t!("settings.mirror_custom_placeholder").to_string(),
+            ),
+            (
+                &self.game_args_input,
+                t!("settings.game_args_placeholder").to_string(),
+            ),
+            (
+                &self.pre_launch_cmd_input,
+                t!("settings.pre_launch_cmd_placeholder").to_string(),
+            ),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
+        }
+
+        refresh_select(
+            &self.file_source_select,
+            &[
+                t!("settings.dl_src_official_fallback"),
+                t!("settings.dl_src_bmclapi_first"),
+                t!("settings.dl_src_official_only"),
+                t!("settings.dl_src_custom"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.version_list_source_select,
+            &[
+                t!("settings.dl_src_official_fallback"),
+                t!("settings.dl_src_bmclapi_first"),
+                t!("settings.dl_src_official_only"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.community_source_select,
+            &[
+                t!("settings.dl_community_src_fallback"),
+                t!("settings.dl_community_src_mirror"),
+                t!("settings.dl_community_src_official"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.community_format_select,
+            &[
+                t!("settings.dl_fmt_bracket_zh"),
+                t!("settings.dl_fmt_original"),
+                t!("settings.dl_fmt_dash_zh"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.mod_list_style_select,
+            &[
+                t!("settings.dl_mod_style_zh_title"),
+                t!("settings.dl_mod_style_en_title"),
+                t!("settings.dl_mod_style_file_only"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.java_mode_select,
+            &[
+                t!("settings.java_mode_auto"),
+                t!("settings.java_mode_manual"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.window_size_select,
+            &[
+                t!("settings.win_size_default").to_string(),
+                t!("settings.win_size_fullscreen").to_string(),
+                "1280×720".to_owned(),
+                "1920×1080".to_owned(),
+                t!("settings.win_size_custom").to_string(),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.launcher_visibility_select,
+            &[
+                t!("settings.vis_keep_open"),
+                t!("settings.vis_minimize_tray"),
+                t!("settings.vis_close_on_launch"),
+            ],
+            window,
+            cx,
+        );
+        let accent_items: Vec<_> = AccentId::all().iter().map(|a| t!(a.i18n_key())).collect();
+        refresh_select(&self.accent_select, &accent_items, window, cx);
+        let backdrop_items: Vec<_> = WindowBackdropMode::all()
+            .iter()
+            .map(|b| t!(b.i18n_key()))
+            .collect();
+        refresh_select(&self.backdrop_select, &backdrop_items, window, cx);
+    }
+}
+
+fn refresh_select(
+    select: &StringSelect,
+    items: &[impl AsRef<str>],
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) {
+    let list: Vec<SharedString> = items
+        .iter()
+        .map(|s| SharedString::from(s.as_ref().to_owned()))
+        .collect();
+    select.update(cx, |s, cx| {
+        let selected = s.selected_index(cx);
+        s.set_items(SearchableVec::new(list), window, cx);
+        if let Some(idx) = selected {
+            s.set_selected_index(Some(idx), window, cx);
+        }
+    });
 }

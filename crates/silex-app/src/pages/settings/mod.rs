@@ -29,6 +29,7 @@ use rust_i18n::t;
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
+use crate::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::LayoutTokens;
@@ -101,6 +102,7 @@ pub(crate) struct SettingsPage {
     pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
     pub(crate) backdrop_opacity_slider: Entity<SliderState>,
+    pub(super) last_locale: AppLocale,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
@@ -183,6 +185,7 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_locale_controls(window, cx);
         if let Some(target_section) = cx.global_mut::<AppState>().pending_settings_section.take() {
             self.section = target_section;
         }

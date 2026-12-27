@@ -137,7 +137,66 @@ impl InstancesPage {
             draft: SettingsFormDraft::default(),
             import_draft: ImportFormDraft::default(),
             export_draft: ExportFormDraft::default(),
+            last_locale: cx.global::<AppState>().locale,
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// 当界面语言热切换时，同步刷新实例页全部国际化输入框的 placeholder 文本。
+    pub(super) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale == locale {
+            return;
+        }
+        self.last_locale = locale;
+        for (input, text) in [
+            (&self.search_input, t!("versions.search").to_string()),
+            (
+                &self.content_search_input,
+                t!("versions.content_search").to_string(),
+            ),
+            (
+                &self.worlds_search_input,
+                t!("versions.worlds_search").to_string(),
+            ),
+            (
+                &self.library_search_input,
+                t!("versions.library_search").to_string(),
+            ),
+            (
+                &self.rename_input,
+                t!("versions.rename_placeholder").to_string(),
+            ),
+            (
+                &self.duplicate_name_input,
+                t!("versions.duplicate_placeholder").to_string(),
+            ),
+            (
+                &self.jvm_args_input,
+                t!("versions.custom_jvm_placeholder").to_string(),
+            ),
+            (
+                &self.import_name_input,
+                t!("versions.import_name_placeholder").to_string(),
+            ),
+            (
+                &self.import_mc_input,
+                t!("versions.import_mc_placeholder").to_string(),
+            ),
+            (
+                &self.import_loader_ver_input,
+                t!("versions.import_loader_ver_placeholder").to_string(),
+            ),
+            (
+                &self.export_name_input,
+                t!("versions.export_name").to_string(),
+            ),
+            (
+                &self.export_summary_input,
+                t!("versions.export_summary_placeholder").to_string(),
+            ),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
         }
     }
 }
