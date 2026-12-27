@@ -172,6 +172,7 @@ impl DownloadsPage {
                         let mr = cx.global::<AppState>().community.clone();
                         mr.update(cx, |s, cx| {
                             s.close_detail(cx);
+                            s.cancel_prefetches();
                             if category_to_project_type(prev_cat).is_some() {
                                 s.clear_icon_cache(cx);
                             }

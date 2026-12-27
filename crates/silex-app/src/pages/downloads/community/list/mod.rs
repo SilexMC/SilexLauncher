@@ -144,6 +144,7 @@ pub(super) fn render_result_list(
         .flex_col()
         .on_hover(move |&is_hovered, window, cx| {
             if !is_hovered {
+                modrinth_actions::cancel_hover_prefetch_debounce(cx);
                 let mut changed = false;
                 hovered_for_container.update(cx, |cur, _cx| {
                     if cur.is_some() {
@@ -257,6 +258,7 @@ fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
         tokens,
     } = props;
     let project_id = hit.project_id.clone();
+    let project_id_for_hover = hit.project_id.clone();
     let project_id_for_install = hit.project_id.clone();
     let title_for_install = hit.title.clone();
     let downloads_label = format_compact_count(hit.downloads);
@@ -287,6 +289,7 @@ fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
                 });
                 if changed {
                     window.refresh();
+                    modrinth_actions::schedule_hover_prefetch(cx, project_id_for_hover.clone());
                 }
             }
         })

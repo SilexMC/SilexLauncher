@@ -4,6 +4,7 @@ mod detail;
 mod icons;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::Context;
@@ -13,6 +14,7 @@ use silex_content::modrinth::{
 use tokio_util::sync::CancellationToken;
 
 use crate::state::downloads::DownloadCategory;
+use crate::state::downloads::community::actions::prefetch::PrefetchRegistry;
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 use crate::state::downloads::community::installed::InstalledResourcesSnapshot;
 
@@ -57,6 +59,7 @@ pub(crate) struct CommunityStoreState {
     pub(crate) selected_project: Option<ProjectDetail>,
     pub(crate) selected_versions: Vec<ProjectVersion>,
     pub(crate) dependency_projects: HashMap<String, ProjectDetail>,
+    pub(crate) dep_in_flight: HashSet<String>,
     pub(crate) expanded_version_groups: HashSet<String>,
     pub(crate) dep_section_overrides: HashMap<String, bool>,
     pub(crate) detail_version_filter: DetailVersionFilter,
@@ -83,6 +86,9 @@ pub(crate) struct CommunityStoreState {
     pub(crate) icon_batch_cancel: Option<CancellationToken>,
     pub(crate) detail_icon_cancel: Option<CancellationToken>,
     pub(crate) icon_cache_epoch: u64,
+    pub(crate) batch_prefetch_cancel: Option<CancellationToken>,
+    pub(crate) hover_debounce_cancel: Option<CancellationToken>,
+    pub(crate) prefetch_registry: Arc<PrefetchRegistry>,
 }
 
 impl CommunityStoreState {
@@ -110,6 +116,7 @@ impl CommunityStoreState {
             selected_project: None,
             selected_versions: Vec::new(),
             dependency_projects: HashMap::new(),
+            dep_in_flight: HashSet::new(),
             expanded_version_groups: HashSet::new(),
             dep_section_overrides: HashMap::new(),
             detail_version_filter: DetailVersionFilter::All,
@@ -136,10 +143,49 @@ impl CommunityStoreState {
             icon_batch_cancel: None,
             detail_icon_cancel: None,
             icon_cache_epoch: 0,
+            batch_prefetch_cancel: None,
+            hover_debounce_cancel: None,
+            prefetch_registry: Arc::new(PrefetchRegistry::new()),
         }
     }
 
-    /// 取消进行中的搜索请求与搜索图标预取批次，并递增搜索代次。
+    /// 取消进行中的搜索列表批量预热任务。
+    pub(crate) fn cancel_batch_prefetch(&mut self) {
+        if let Some(prev) = self.batch_prefetch_cancel.take() {
+            prev.cancel();
+        }
+    }
+
+    /// 取消上一次搜索列表批量预热并创建新的取消令牌。
+    pub(crate) fn reset_batch_prefetch(&mut self) -> CancellationToken {
+        self.cancel_batch_prefetch();
+        let next = CancellationToken::new();
+        self.batch_prefetch_cancel = Some(next.clone());
+        next
+    }
+
+    /// 取消尚未触发的悬停防抖定时器（不取消已在途的悬停预取请求）。
+    pub(crate) fn cancel_hover_prefetch_debounce(&mut self) {
+        if let Some(prev) = self.hover_debounce_cancel.take() {
+            prev.cancel();
+        }
+    }
+
+    /// 重置悬停预取防抖定时器并创建新的取消令牌。
+    pub(crate) fn reset_hover_prefetch_debounce(&mut self) -> CancellationToken {
+        self.cancel_hover_prefetch_debounce();
+        let next = CancellationToken::new();
+        self.hover_debounce_cancel = Some(next.clone());
+        next
+    }
+
+    /// 离开社区资源页时取消未完成的批量预热与悬停防抖定时器。
+    pub(crate) fn cancel_prefetches(&mut self) {
+        self.cancel_batch_prefetch();
+        self.cancel_hover_prefetch_debounce();
+    }
+
+    /// 取消进行中的搜索请求、搜索图标预取批次与列表批量预热，并递增搜索代次。
     pub(crate) fn cancel_search(&mut self) -> u64 {
         if let Some(prev) = self.search_cancel.take() {
             prev.cancel();
@@ -147,6 +193,7 @@ impl CommunityStoreState {
         if let Some(prev) = self.icon_batch_cancel.take() {
             prev.cancel();
         }
+        self.cancel_prefetches();
         self.search_seq = self.search_seq.wrapping_add(1);
         self.search_seq
     }

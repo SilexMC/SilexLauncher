@@ -4,7 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use silex_content::cache::{CacheLookup, RemoteCache, url_hash};
-use silex_content::modrinth::SearchQuery;
+use silex_content::modrinth::{CacheValidators, SearchQuery};
+
+/// 携带 HTTP 验证器元信息的反序列化缓存条目。
+#[derive(Debug, Clone)]
+pub(crate) struct CachedJson<T> {
+    /// 反序列化后的缓存数据。
+    pub value: T,
+    /// 关联的 HTTP `ETag` / `Last-Modified` 验证器。
+    pub validators: CacheValidators,
+}
 
 pub(super) const SEARCH_CACHE_CATEGORY: &str = "modrinth:search";
 pub(super) const PROJECT_CACHE_CATEGORY: &str = "modrinth:project";
@@ -93,11 +102,42 @@ pub(crate) fn cache_put_json<T: serde::Serialize>(
     category: &str,
     value: &T,
 ) {
+    cache_put_json_with_validators(cache, key, category, value, &CacheValidators::default());
+}
+
+/// 将可序列化值与 HTTP 条件验证器（`ETag` / `Last-Modified`）一并写入本地元数据缓存。
+pub(crate) fn cache_put_json_with_validators<T: serde::Serialize>(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    category: &str,
+    value: &T,
+    validators: &CacheValidators,
+) {
     if let Some(cache) = cache
         && let Ok(payload) = serde_json::to_string(value)
-        && let Err(err) = cache.put_metadata(key, category, &payload, None, None)
+        && let Err(err) = cache.put_metadata(
+            key,
+            category,
+            &payload,
+            validators.etag.as_deref(),
+            validators.last_modified.as_deref(),
+        )
     {
         tracing::warn!(%err, key, "failed to write modrinth metadata to remote_cache");
+    }
+}
+
+/// 在收到 HTTP `304 Not Modified` 后刷新元数据缓存时间戳与可选验证器。
+pub(crate) fn cache_touch_revalidated(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) {
+    if let Some(cache) = cache
+        && let Err(err) = cache.touch_metadata_revalidated(key, etag, last_modified)
+    {
+        tracing::warn!(%err, key, "failed to touch revalidated modrinth metadata in remote_cache");
     }
 }
 
@@ -107,6 +147,19 @@ pub(crate) fn cache_get_json<T: serde::de::DeserializeOwned>(
     key: &str,
     soft_ttl: Duration,
 ) -> CacheLookup<T> {
+    match cache_get_json_with_meta(cache, key, soft_ttl) {
+        CacheLookup::Fresh(cached) => CacheLookup::Fresh(cached.value),
+        CacheLookup::Stale(cached) => CacheLookup::Stale(cached.value),
+        CacheLookup::Miss => CacheLookup::Miss,
+    }
+}
+
+/// 从本地元数据缓存读取并反序列化 JSON 值，同时返回其 `ETag` / `Last-Modified` 验证器。
+pub(crate) fn cache_get_json_with_meta<T: serde::de::DeserializeOwned>(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    soft_ttl: Duration,
+) -> CacheLookup<CachedJson<T>> {
     let Some(cache) = cache else {
         return CacheLookup::Miss;
     };
@@ -115,10 +168,26 @@ pub(crate) fn cache_get_json<T: serde::de::DeserializeOwned>(
     };
     match lookup {
         CacheLookup::Fresh(entry) => serde_json::from_str::<T>(&entry.payload)
-            .map(CacheLookup::Fresh)
+            .map(|value| {
+                CacheLookup::Fresh(CachedJson {
+                    value,
+                    validators: CacheValidators {
+                        etag: entry.etag,
+                        last_modified: entry.last_modified,
+                    },
+                })
+            })
             .unwrap_or(CacheLookup::Miss),
         CacheLookup::Stale(entry) => serde_json::from_str::<T>(&entry.payload)
-            .map(CacheLookup::Stale)
+            .map(|value| {
+                CacheLookup::Stale(CachedJson {
+                    value,
+                    validators: CacheValidators {
+                        etag: entry.etag,
+                        last_modified: entry.last_modified,
+                    },
+                })
+            })
             .unwrap_or(CacheLookup::Miss),
         CacheLookup::Miss => CacheLookup::Miss,
     }

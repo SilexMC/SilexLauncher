@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use silex_content::cache::{ImageCache, RemoteCache, UrlCandidateResolver};
 use silex_core::config::AppConfig;
-use silex_core::net::{
-    DefaultMirrorProvider, HttpClientOptions, MirrorProvider, ResourceKind, build_http_client,
-};
+use silex_core::net::{HttpClientOptions, MirrorProvider, ResourceKind, build_http_client};
 
 /// 基于当前应用配置构建共享 HTTP 客户端（代理配置非法时安全回退至默认客户端）。
 pub(super) fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
@@ -23,12 +21,11 @@ pub(super) fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
     }
 }
 
-/// 构造社区 CDN 图片候选地址解析器（基于 `DefaultMirrorProvider` 与 `ResourceKind::CommunityCdn`）。
+/// 构造社区 CDN 图片候选地址解析器（复用全局共享 [`MirrorProvider`] 与 `ResourceKind::CommunityCdn`）。
 ///
 /// 对于 Modrinth 返回的 `*_96.webp` 静态缩略图，优先尝试同路径无后缀的原图 `.webp`
 /// （以保留 Prominence II 等整合包的原始动图 WebP），失败时自动回退至 `_96.webp`。
-fn build_image_url_resolver(config: &AppConfig) -> UrlCandidateResolver {
-    let provider = DefaultMirrorProvider::from_app_config(config);
+fn build_image_url_resolver(provider: Arc<dyn MirrorProvider>) -> UrlCandidateResolver {
     Arc::new(move |url: &str| {
         let mut candidates = Vec::new();
         if let Some(stem) = url
@@ -61,13 +58,13 @@ fn build_image_url_resolver(config: &AppConfig) -> UrlCandidateResolver {
 pub(super) fn build_image_cache(
     remote_cache: Option<&Arc<RemoteCache>>,
     http_client: &reqwest::Client,
-    config: &AppConfig,
+    mirror_provider: &Arc<dyn MirrorProvider>,
 ) -> Option<Arc<ImageCache>> {
     remote_cache.map(|cache| {
         Arc::new(ImageCache::new(
             Arc::clone(cache),
             http_client.clone(),
-            build_image_url_resolver(config),
+            build_image_url_resolver(Arc::clone(mirror_provider)),
         ))
     })
 }

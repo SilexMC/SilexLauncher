@@ -2,19 +2,31 @@
 
 use gpui_kit::{App, AsyncApp};
 use silex_content::cache::CacheLookup;
-use silex_content::modrinth::{ModrinthClient, ProjectType, SearchHit, SearchResult};
+use silex_content::modrinth::{
+    CacheValidators, ConditionalResponse, ModrinthClient, ProjectType, SearchHit, SearchResult,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::actions::cache::{
-    SEARCH_CACHE_CATEGORY, SEARCH_SOFT_TTL, cache_get_json, cache_put_json,
-    canonical_search_cache_key,
+    SEARCH_CACHE_CATEGORY, SEARCH_SOFT_TTL, cache_get_json_with_meta,
+    cache_put_json_with_validators, cache_touch_revalidated, canonical_search_cache_key,
+};
+use crate::state::downloads::community::actions::prefetch::{
+    BATCH_PREFETCH_LIMIT, prefetch_search_projects_batch,
 };
 use crate::state::downloads::community::icons;
 
 fn collect_hit_icon_urls(hits: &[SearchHit]) -> Vec<String> {
     hits.iter().filter_map(|h| h.icon_url.clone()).collect()
+}
+
+fn collect_hit_project_ids(hits: &[SearchHit]) -> Vec<String> {
+    hits.iter()
+        .take(BATCH_PREFETCH_LIMIT)
+        .map(|h| h.project_id.clone())
+        .collect()
 }
 
 /// 切换 Modrinth 项目类型并立即发起首屏检索。
@@ -60,10 +72,13 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
 
     let cache_key = canonical_search_cache_key(&query);
     let mut silent_revalidate = false;
+    let mut stale_validators: Option<CacheValidators> = None;
 
-    match cache_get_json::<SearchResult>(&remote_cache, &cache_key, SEARCH_SOFT_TTL) {
-        CacheLookup::Fresh(res) => {
+    match cache_get_json_with_meta::<SearchResult>(&remote_cache, &cache_key, SEARCH_SOFT_TTL) {
+        CacheLookup::Fresh(cached) => {
+            let res = cached.value;
             let icon_urls = collect_hit_icon_urls(&res.hits);
+            let project_ids = collect_hit_project_ids(&res.hits);
             modrinth.update(cx, |s, cx| {
                 if s.search_seq != seq {
                     return;
@@ -76,10 +91,14 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
                 cx.notify();
             });
             icons::prefetch_icons(icon_urls, icon_cancel, cx);
+            prefetch_search_projects_batch(cx, project_ids);
             return;
         }
-        CacheLookup::Stale(res) => {
+        CacheLookup::Stale(cached) => {
+            let res = cached.value;
+            stale_validators = Some(cached.validators);
             let icon_urls = collect_hit_icon_urls(&res.hits);
+            let project_ids = collect_hit_project_ids(&res.hits);
             modrinth.update(cx, |s, cx| {
                 if s.search_seq != seq {
                     return;
@@ -92,6 +111,7 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
                 cx.notify();
             });
             icons::prefetch_icons(icon_urls, icon_cancel.clone(), cx);
+            prefetch_search_projects_batch(cx, project_ids);
             silent_revalidate = true;
         }
         CacheLookup::Miss => {
@@ -108,9 +128,41 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
-        let res = api.search(&query, cancel).await?;
-        cache_put_json(&remote_cache, &cache_key, SEARCH_CACHE_CATEGORY, &res);
-        Ok::<_, silex_content::ContentError>(res)
+        match api
+            .search_conditional(&query, stale_validators.as_ref(), cancel)
+            .await?
+        {
+            ConditionalResponse::NotModified {
+                etag,
+                last_modified,
+            } => {
+                cache_touch_revalidated(
+                    &remote_cache,
+                    &cache_key,
+                    etag.as_deref(),
+                    last_modified.as_deref(),
+                );
+                Ok::<_, silex_content::ContentError>(None)
+            }
+            ConditionalResponse::Modified {
+                value,
+                etag,
+                last_modified,
+            } => {
+                let validators = CacheValidators {
+                    etag,
+                    last_modified,
+                };
+                cache_put_json_with_validators(
+                    &remote_cache,
+                    &cache_key,
+                    SEARCH_CACHE_CATEGORY,
+                    &value,
+                    &validators,
+                );
+                Ok(Some(value))
+            }
+        }
     }) else {
         return;
     };
@@ -118,22 +170,29 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| {
-            let prefetch_urls = modrinth.update(cx, |s, cx| {
+            let (prefetch_urls, prefetch_ids) = modrinth.update(cx, |s, cx| {
                 if s.search_seq != seq {
-                    return None;
+                    return (None, None);
                 }
                 if !silent_revalidate {
                     s.searching = false;
                 }
                 s.search_cancel = None;
                 let mut urls = None;
+                let mut project_ids = None;
+                let mut should_notify = !silent_revalidate;
                 match outcome {
-                    Ok(Ok(res)) => {
+                    Ok(Ok(Some(res))) => {
                         urls = Some(collect_hit_icon_urls(&res.hits));
+                        project_ids = Some(collect_hit_project_ids(&res.hits));
                         s.total_hits = res.total_hits;
                         s.offset = res.offset;
                         s.hits = res.hits;
                         s.last_error = None;
+                        should_notify = true;
+                    }
+                    Ok(Ok(None)) => {
+                        // HTTP 304 Not Modified：缓存时间戳已刷新，无需重复重绘列表。
                     }
                     Ok(Err(err)) if err.is_cancelled() => {}
                     Ok(Err(err)) => {
@@ -151,11 +210,16 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
                         }
                     }
                 }
-                cx.notify();
-                urls
+                if should_notify {
+                    cx.notify();
+                }
+                (urls, project_ids)
             });
             if let Some(urls) = prefetch_urls {
                 icons::prefetch_icons(urls, icon_cancel, cx);
+            }
+            if let Some(project_ids) = prefetch_ids {
+                prefetch_search_projects_batch(cx, project_ids);
             }
         });
     })

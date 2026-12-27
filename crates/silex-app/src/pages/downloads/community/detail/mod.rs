@@ -228,23 +228,30 @@ pub(super) fn render_detail_view(
         ));
     }
 
-    scroll_col = scroll_col.child(versions::render_version_groups(
-        VersionGroupsProps {
-            groups,
-            expanded: &expanded,
-            dep_projects: &dep_projects,
-            dep_icons: &dep_icons,
-            dep_overrides: &dep_overrides,
-            project_type,
-            project_title: title_for_install,
-            modpack_input,
-            installing,
-            installed_snapshot: &installed_snapshot,
-            tokens,
-        },
-        window,
-        cx,
-    ));
+    if versions.is_empty() && loading {
+        scroll_col = scroll_col.child(card_shell(tokens).py(px(32.0)).child(EmptyState::new(
+            project_type_icon(project_type),
+            t!("common.loading").to_string(),
+        )));
+    } else {
+        scroll_col = scroll_col.child(versions::render_version_groups(
+            VersionGroupsProps {
+                groups,
+                expanded: &expanded,
+                dep_projects: &dep_projects,
+                dep_icons: &dep_icons,
+                dep_overrides: &dep_overrides,
+                project_type,
+                project_title: title_for_install,
+                modpack_input,
+                installing,
+                installed_snapshot: &installed_snapshot,
+                tokens,
+            },
+            window,
+            cx,
+        ));
+    }
 
     scroll_col
         .overflow_y_scrollbar()

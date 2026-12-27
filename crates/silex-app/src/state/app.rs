@@ -111,6 +111,8 @@ pub(crate) struct AppState {
     pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
     /// 全局共享 HTTP 客户端（复用连接池、User-Agent、超时与代理策略）。
     pub(crate) http_client: reqwest::Client,
+    /// 全局共享镜像源路由器（跨请求保留熔断冷却与 EMA 延迟感知健康状态）。
+    pub(crate) mirror_provider: Arc<dyn MirrorProvider>,
     /// 全局远端元数据与图片索引缓存（`remote_cache.db`）。
     pub(crate) remote_cache: Option<Arc<RemoteCache>>,
     /// 全局远端图标缓存与 128x128 WebP 转码管理器。
@@ -170,6 +172,8 @@ impl AppState {
         });
 
         let http_client = build_shared_http_client(&config);
+        let mirror_provider: Arc<dyn MirrorProvider> =
+            Arc::new(DefaultMirrorProvider::from_app_config(&config));
         let remote_cache = paths.as_ref().and_then(|p| {
             match RemoteCache::open(
                 p.remote_cache_db(),
@@ -186,7 +190,7 @@ impl AppState {
                 }
             }
         });
-        let image_cache = build_image_cache(remote_cache.as_ref(), &http_client, &config);
+        let image_cache = build_image_cache(remote_cache.as_ref(), &http_client, &mirror_provider);
         let remote_cache_for_cleanup = remote_cache.clone();
 
         cx.set_global(Self {
@@ -210,6 +214,7 @@ impl AppState {
             logs,
             account_service,
             http_client,
+            mirror_provider,
             remote_cache,
             image_cache,
         });
@@ -255,16 +260,20 @@ impl AppState {
         self.image_cache.clone()
     }
 
-    /// 基于当前配置构造镜像源路由器（文件下载源、版本列表源与社区资源源独立生效）。
+    /// 获取全局共享镜像源路由器句柄（跨请求共享健康状态、熔断冷却与延迟记忆）。
     pub(crate) fn mirror_provider(&self) -> Arc<dyn MirrorProvider> {
-        Arc::new(DefaultMirrorProvider::from_app_config(&self.config))
+        Arc::clone(&self.mirror_provider)
     }
 
-    /// 根据最新的代理与镜像策略重建共享 HTTP 客户端及图片缓存解析器。
+    /// 根据最新的代理与镜像策略重建共享 HTTP 客户端、镜像路由器及图片缓存解析器。
     pub(crate) fn rebuild_network_services(&mut self) {
         self.http_client = build_shared_http_client(&self.config);
-        self.image_cache =
-            build_image_cache(self.remote_cache.as_ref(), &self.http_client, &self.config);
+        self.mirror_provider = Arc::new(DefaultMirrorProvider::from_app_config(&self.config));
+        self.image_cache = build_image_cache(
+            self.remote_cache.as_ref(),
+            &self.http_client,
+            &self.mirror_provider,
+        );
     }
 
     /// 统一处理主路由切换：离页时主动释放对应页面的 GPUI 图片资产，切回下载页时无缝恢复当前列表图标。
@@ -291,7 +300,10 @@ impl AppState {
         if prev_route != next_route {
             match prev_route {
                 NavRoute::Downloads => {
-                    community.update(cx, |s, cx| s.clear_icon_cache(cx));
+                    community.update(cx, |s, cx| {
+                        s.cancel_prefetches();
+                        s.clear_icon_cache(cx);
+                    });
                 }
                 NavRoute::Instances => {
                     resources.update(cx, |s, cx| s.clear_icon_cache(cx));

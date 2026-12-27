@@ -14,6 +14,7 @@ impl CommunityStoreState {
         self.selected_project = None;
         self.selected_versions.clear();
         self.dependency_projects.clear();
+        self.dep_in_flight.clear();
         self.expanded_version_groups.clear();
         self.dep_section_overrides.clear();
         self.detail_version_filter = DetailVersionFilter::All;
@@ -135,12 +136,20 @@ impl CommunityStoreState {
         cx.notify();
     }
 
-    /// 展开或折叠详情页中的某个 MC 版本分组。
-    pub(crate) fn toggle_version_group(&mut self, mc_version: &str, cx: &mut Context<Self>) {
-        if !self.expanded_version_groups.remove(mc_version) {
+    /// 展开或折叠详情页中的某个 MC 版本分组，返回切换后是否处于展开状态。
+    pub(crate) fn toggle_version_group(
+        &mut self,
+        mc_version: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let expanded = if !self.expanded_version_groups.remove(mc_version) {
             self.expanded_version_groups.insert(mc_version.to_owned());
-        }
+            true
+        } else {
+            false
+        };
         cx.notify();
+        expanded
     }
 
     /// 清除当前展示的前置依赖预检结果。

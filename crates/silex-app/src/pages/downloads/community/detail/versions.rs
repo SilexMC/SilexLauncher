@@ -24,6 +24,7 @@ use crate::pages::downloads::community::detail::version_row::{
 };
 use crate::pages::downloads::community::widgets::card_shell;
 use crate::state::AppState;
+use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{InstalledResourcesSnapshot, VersionMcGroup};
 use crate::theme::{LayoutTokens, ThemeTokens};
@@ -294,7 +295,10 @@ fn render_group_header(props: GroupHeaderProps) -> impl IntoElement + use<> {
         .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
         .on_click(move |_, _, cx| {
             let mr = cx.global::<AppState>().community.clone();
-            mr.update(cx, |s, cx| s.toggle_version_group(&group_key, cx));
+            let is_expanded = mr.update(cx, |s, cx| s.toggle_version_group(&group_key, cx));
+            if is_expanded {
+                modrinth_actions::ensure_expanded_dependencies_loaded(cx);
+            }
         })
         .child(
             div()

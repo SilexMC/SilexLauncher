@@ -2,7 +2,9 @@
 
 pub(crate) mod cache;
 mod detail;
+pub(crate) mod prefetch;
 mod search;
 
-pub(crate) use detail::open_project_detail;
+pub(crate) use detail::{ensure_expanded_dependencies_loaded, open_project_detail};
+pub(crate) use prefetch::{cancel_hover_prefetch_debounce, schedule_hover_prefetch};
 pub(crate) use search::{search_page, search_projects, switch_project_type_and_search};

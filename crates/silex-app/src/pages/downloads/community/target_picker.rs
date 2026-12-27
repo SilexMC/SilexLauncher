@@ -345,6 +345,7 @@ fn render_picker_drawer_body(
                                             cx,
                                         );
                                     });
+                                    modrinth_actions::ensure_expanded_dependencies_loaded(cx);
                                 }
                             }
                             refresh_installed_snapshot(cx, id.clone());
