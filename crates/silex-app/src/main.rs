@@ -2,6 +2,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// 使用 mimalloc 作为桌面端全局 Rust 堆分配器，降低高频小对象分配碎片并加快空闲页归还操作系统。
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod assets;
 mod components;
 mod config;
