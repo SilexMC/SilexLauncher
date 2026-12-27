@@ -155,6 +155,7 @@ pub(super) fn render_project_header(
     project: &ProjectDetail,
     project_icon: Option<CachedIcon>,
     project_type: ProjectType,
+    is_installed: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let loaders: Vec<String> = project.loaders.iter().take(6).cloned().collect();
@@ -194,10 +195,23 @@ pub(super) fn render_project_header(
                 .gap(px(6.0))
                 .child(
                     div()
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens.text_strong)
-                        .child(project.title.clone()),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tokens.text_strong)
+                                .child(project.title.clone()),
+                        )
+                        .when(is_installed, |row| {
+                            row.child(
+                                StatusBadge::new(t!("downloads.installed").to_string())
+                                    .tone(Tone::Neutral),
+                            )
+                        }),
                 )
                 .child(
                     div()

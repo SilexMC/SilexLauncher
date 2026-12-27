@@ -1,6 +1,6 @@
 //! Modrinth 搜索、分页、项目详情与前置依赖预检异步动作入口。
 
-mod cache;
+pub(crate) mod cache;
 mod detail;
 mod search;
 

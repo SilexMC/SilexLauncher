@@ -8,7 +8,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, Window, div, px};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
@@ -17,6 +17,7 @@ use crate::pages::downloads::community::filters::popovers::{
     render_category_multiselect_column, render_loader_popover_column, render_mc_combobox_column,
     render_sort_popover_column,
 };
+use crate::pages::downloads::community::target_picker;
 use crate::state::AppState;
 use crate::state::downloads::community::{
     FilterOption, actions as modrinth_actions, available_mc_versions, category_options_for,
@@ -26,11 +27,12 @@ use crate::theme::{LayoutTokens, ThemeTokens};
 
 pub(super) const FILTER_CONTROL_HEIGHT: f32 = 32.0;
 
-/// 渲染紧凑双层筛选卡（顶部搜索行 + 单行四列下拉筛选行）。
+/// 渲染紧凑筛选卡（顶部搜索行 + 单行四列下拉筛选行 + 底部内嵌安装目标实例选择器）。
 pub(super) fn render_filters(
     page: &DownloadsPage,
     project_type: ProjectType,
     tokens: ThemeTokens,
+    window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let (sort, active_mc, active_loader, active_categories, has_filters, mc_versions) = {
@@ -138,6 +140,15 @@ pub(super) fn render_filters(
         .child(search_bar)
         .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
         .child(filter_row)
+        .when(project_type != ProjectType::Modpack, |card| {
+            card.child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+                .child(target_picker::render_target_picker_embedded(
+                    project_type,
+                    tokens,
+                    window,
+                    cx,
+                ))
+        })
 }
 
 pub(super) fn format_category_summary(options: &[FilterOption], selected: &[String]) -> String {

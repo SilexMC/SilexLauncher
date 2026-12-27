@@ -50,6 +50,7 @@ pub(super) fn render_detail_view(
         plan,
         planning_deps,
         installing,
+        installed_snapshot,
         last_error,
     ) = {
         let mr = cx.global::<AppState>().community.read(cx);
@@ -79,6 +80,7 @@ pub(super) fn render_detail_view(
             mr.dependency_plan.clone(),
             mr.planning_deps,
             mr.installing,
+            mr.installed_snapshot.clone(),
             mr.last_error.clone(),
         )
     };
@@ -171,11 +173,15 @@ pub(super) fn render_detail_view(
             .collect(),
     };
 
+    let is_project_installed = project_type != ProjectType::Modpack
+        && installed_snapshot.is_project_installed(&project.id);
+
     scroll_col = scroll_col
         .child(header::render_project_header(
             &project,
             project_icon,
             project_type,
+            is_project_installed,
             tokens,
         ))
         .when(show_quick_filter, |col| {
@@ -189,6 +195,7 @@ pub(super) fn render_detail_view(
         .child(target_picker::render_target_picker(
             page,
             project_type,
+            target_picker::TargetPickerMode::Detail,
             tokens,
             window,
             cx,
@@ -223,6 +230,7 @@ pub(super) fn render_detail_view(
             project_title: title_for_install,
             modpack_input,
             installing,
+            installed_snapshot: &installed_snapshot,
             tokens,
         },
         window,

@@ -24,8 +24,8 @@ use crate::pages::downloads::community::detail::version_row::{
 };
 use crate::pages::downloads::community::widgets::card_shell;
 use crate::state::AppState;
-use crate::state::downloads::community::VersionMcGroup;
 use crate::state::downloads::community::icons::CachedIcon;
+use crate::state::downloads::community::{InstalledResourcesSnapshot, VersionMcGroup};
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 const ESTIMATED_ROW_HEIGHT_PX: f32 = 64.0;
@@ -42,6 +42,7 @@ pub(super) struct VersionGroupsProps<'a> {
     pub(super) project_title: String,
     pub(super) modpack_input: Entity<InputState>,
     pub(super) installing: bool,
+    pub(super) installed_snapshot: &'a InstalledResourcesSnapshot,
     pub(super) tokens: ThemeTokens,
 }
 
@@ -61,6 +62,7 @@ pub(super) fn render_version_groups(
         project_title,
         modpack_input,
         installing,
+        installed_snapshot,
         tokens,
     } = props;
 
@@ -202,6 +204,8 @@ pub(super) fn render_version_groups(
                     window,
                     cx,
                 );
+                let is_installed = project_type != ProjectType::Modpack
+                    && installed_snapshot.is_version_installed(&ver);
                 body = body.child(div().opacity(opacity).mt(offset).child(render_version_row(
                     VersionRowProps {
                         key: (g_idx, v_idx),
@@ -210,6 +214,7 @@ pub(super) fn render_version_groups(
                         project_title: project_title.clone(),
                         modpack_input: modpack_input.clone(),
                         installing,
+                        is_installed,
                         tokens,
                     },
                 )));

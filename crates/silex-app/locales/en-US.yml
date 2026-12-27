@@ -329,6 +329,7 @@ downloads:
   community_other_version: "Other"
   community_installing: "Installing..."
   community_install_with_deps_toast: "Installed %{name} (with %{count} required dependencies)"
+  quick_install_no_compatible: "No compatible version of %{name} found for this instance (%{mc}). Open details to pick manually."
   sort_relevance: "Relevance"
   sort_downloads: "Downloads"
   sort_follows: "Follows"

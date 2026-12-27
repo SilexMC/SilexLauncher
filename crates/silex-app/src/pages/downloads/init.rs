@@ -8,6 +8,7 @@ use silex_content::modrinth::ProjectType;
 use crate::pages::downloads::{DownloadsPage, ManifestAccordions};
 use crate::state::AppState;
 use crate::state::downloads::community::actions as modrinth_actions;
+use crate::state::downloads::community::installed::refresh_installed_snapshot;
 use crate::state::instances::worlds as worlds_actions;
 
 impl DownloadsPage {
@@ -30,19 +31,37 @@ impl DownloadsPage {
                 .placeholder(t!("downloads.modpack_instance_name").to_string())
         });
 
-        let (downloads, versions, modrinth, worlds) = {
+        let (downloads, versions, modrinth, worlds, resources) = {
             let app = cx.global::<AppState>();
             (
                 app.downloads.clone(),
                 app.instances.clone(),
                 app.community.clone(),
                 app.worlds.clone(),
+                app.resources.clone(),
             )
         };
         let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let mr_sub = cx.observe(&modrinth, |_, _, cx| cx.notify());
         let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
+        let res_sub = cx.observe(&resources, |_, res, cx| {
+            let (syncing, active_id) = {
+                let state = res.read(cx);
+                (state.syncing, state.active_instance_id.clone())
+            };
+            if !syncing && let Some(inst_id) = active_id {
+                let mr = cx.global::<AppState>().community.clone();
+                let should_invalidate =
+                    mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
+                if should_invalidate {
+                    mr.update(cx, |s, cx| {
+                        s.installed_snapshot.instance_id = None;
+                        cx.notify();
+                    });
+                }
+            }
+        });
 
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -119,6 +138,7 @@ impl DownloadsPage {
                 ver_sub,
                 mr_sub,
                 worlds_sub,
+                res_sub,
                 search_sub,
                 community_search_sub,
                 community_mc_sub,
@@ -167,6 +187,7 @@ impl DownloadsPage {
             needs_search,
             selected_modpack,
             datapack_world_inst,
+            installed_refresh_inst,
             filter_sync_seq,
             synced_mc,
             scroll_key,
@@ -184,13 +205,21 @@ impl DownloadsPage {
             } else {
                 None
             };
-            let dp_inst = if project_type == ProjectType::DataPack && mr.selected_project.is_some()
-            {
-                let target_id = mr
-                    .target_instance_id
+            let effective_target_id = mr
+                .target_instance_id
+                .clone()
+                .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
+                .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
+            let dp_inst = if project_type == ProjectType::DataPack {
+                effective_target_id
                     .clone()
-                    .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
-                target_id.filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
+                    .filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
+            } else {
+                None
+            };
+            let installed_inst = if project_type != ProjectType::Modpack && !mr.installed_loading {
+                effective_target_id
+                    .filter(|id| mr.installed_snapshot.instance_id.as_deref() != Some(id.as_str()))
             } else {
                 None
             };
@@ -198,6 +227,7 @@ impl DownloadsPage {
                 needs_search,
                 modpack_info,
                 dp_inst,
+                installed_inst,
                 mr.filter_sync_seq,
                 mr.game_version.clone(),
                 (project_type, mr.offset, mr.limit),
@@ -241,6 +271,9 @@ impl DownloadsPage {
         }
         if let Some(inst_id) = datapack_world_inst {
             worlds_actions::refresh_instance_worlds(cx, inst_id);
+        }
+        if let Some(inst_id) = installed_refresh_inst {
+            refresh_installed_snapshot(cx, inst_id);
         }
     }
 }

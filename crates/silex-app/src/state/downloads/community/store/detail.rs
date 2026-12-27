@@ -37,6 +37,27 @@ impl CommunityStoreState {
         }
     }
 
+    /// 在列表页选择目标安装实例，并同步联动列表的游戏版本与加载器筛选。
+    pub(crate) fn select_target_instance_for_list(
+        &mut self,
+        instance_id: String,
+        project_type: ProjectType,
+        mc_version: &str,
+        loader_slug: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_target_instance(Some(instance_id), cx);
+        self.game_version = Some(mc_version.trim().to_owned()).filter(|s| !s.is_empty());
+        self.loader = if matches!(project_type, ProjectType::Mod | ProjectType::Modpack) {
+            loader_slug.map(str::to_owned)
+        } else {
+            None
+        };
+        self.offset = 0;
+        self.filter_sync_seq = self.filter_sync_seq.wrapping_add(1);
+        cx.notify();
+    }
+
     /// 选择目标安装实例并按其游戏版本/加载器自动重排并展开首个推荐版本分组。
     pub(crate) fn select_target_instance_and_regroup(
         &mut self,

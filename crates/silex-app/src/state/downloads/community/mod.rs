@@ -5,6 +5,7 @@ pub(crate) mod facets;
 pub(crate) mod format;
 pub(crate) mod icons;
 pub(crate) mod install;
+pub(crate) mod installed;
 pub(crate) mod store;
 pub(crate) mod target;
 pub(crate) mod version_grouping;
@@ -14,6 +15,7 @@ pub(crate) use facets::{FilterOption, category_options_for, loader_options_for};
 pub(crate) use format::{
     PaginationInfo, compute_pagination, format_compact_count, format_file_size,
 };
+pub(crate) use installed::InstalledResourcesSnapshot;
 pub(crate) use store::{CommunityStoreState, DetailVersionFilter, category_to_project_type};
 #[cfg(test)]
 pub(crate) use target::build_install_target;

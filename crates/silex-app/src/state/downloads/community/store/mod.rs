@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
+use crate::state::downloads::community::installed::InstalledResourcesSnapshot;
 
 /// 社区资源详情页的快速游戏版本筛选状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -66,6 +67,10 @@ pub(crate) struct CommunityStoreState {
     pub(crate) planned_version_id: Option<String>,
     pub(crate) planning_deps: bool,
     pub(crate) installing: bool,
+    pub(crate) installing_project_ids: HashSet<String>,
+    pub(crate) installed_snapshot: InstalledResourcesSnapshot,
+    pub(crate) installed_refresh_seq: u64,
+    pub(crate) installed_loading: bool,
     pub(crate) last_error: Option<String>,
     pub(crate) search_cancel: Option<CancellationToken>,
     pub(crate) search_seq: u64,
@@ -115,6 +120,10 @@ impl CommunityStoreState {
             planned_version_id: None,
             planning_deps: false,
             installing: false,
+            installing_project_ids: HashSet::new(),
+            installed_snapshot: InstalledResourcesSnapshot::default(),
+            installed_refresh_seq: 0,
+            installed_loading: false,
             last_error: None,
             search_cancel: None,
             search_seq: 0,

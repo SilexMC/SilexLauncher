@@ -329,6 +329,7 @@ downloads:
   community_other_version: "其他版本"
   community_installing: "安装中..."
   community_install_with_deps_toast: "已安装 %{name}（含 %{count} 个前置依赖）"
+  quick_install_no_compatible: "%{name} 暂无兼容当前实例（%{mc}）的版本，可点进详情手动选择。"
   sort_relevance: "综合相关"
   sort_downloads: "下载量"
   sort_follows: "关注数"

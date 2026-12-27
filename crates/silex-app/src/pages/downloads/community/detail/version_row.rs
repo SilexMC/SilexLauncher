@@ -1,9 +1,9 @@
 //! Modrinth 详情页单条版本行渲染（版本通道徽章、元数据摘要与安装按钮）。
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::{
     Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div, px,
 };
@@ -24,6 +24,7 @@ pub(super) struct VersionRowProps {
     pub(super) project_title: String,
     pub(super) modpack_input: Entity<InputState>,
     pub(super) installing: bool,
+    pub(super) is_installed: bool,
     pub(super) tokens: ThemeTokens,
 }
 
@@ -36,6 +37,7 @@ pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + u
         project_title,
         modpack_input,
         installing,
+        is_installed,
         tokens,
     } = props;
     let row_id = key.0 * 1000 + key.1;
@@ -47,6 +49,8 @@ pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + u
         project_title,
         modpack_input,
         installing,
+        is_installed,
+        tokens,
     );
 
     div()
@@ -158,6 +162,7 @@ fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl In
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_version_row_actions(
     row_id: usize,
     ver: ProjectVersion,
@@ -165,14 +170,37 @@ fn render_version_row_actions(
     project_title: String,
     modpack_input: Entity<InputState>,
     installing: bool,
+    is_installed: bool,
+    tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    div()
+    let mut row = div()
         .flex_shrink_0()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
-        .child(
+        .gap(px(8.0));
+
+    if is_installed {
+        row = row.child(
+            div()
+                .h(px(30.0))
+                .px(px(12.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_muted)
+                .child(Icon::new(IconName::Check).size(px(14.0)))
+                .child(t!("downloads.installed").to_string()),
+        );
+    } else {
+        row = row.child(
             Button::new(("mr-install-ver", row_id))
                 .primary()
                 .icon(IconName::Download)
@@ -200,5 +228,8 @@ fn render_version_row_actions(
                         );
                     }
                 }),
-        )
+        );
+    }
+
+    row
 }

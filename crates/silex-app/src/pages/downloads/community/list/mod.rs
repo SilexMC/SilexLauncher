@@ -7,12 +7,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, canvas, div, px,
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchHit};
@@ -30,6 +30,7 @@ use crate::state::AppState;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     actions as modrinth_actions, compute_pagination, format_compact_count,
+    install as modrinth_install,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
 
@@ -40,8 +41,20 @@ pub(super) fn render_result_list(
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
-    let (hits, total_hits, offset, limit, searching, last_error) = {
-        let mr = cx.global::<AppState>().community.read(cx);
+    let (
+        hits,
+        total_hits,
+        offset,
+        limit,
+        searching,
+        last_error,
+        installed_project_ids,
+        installing_project_ids,
+        has_target_instance,
+    ) = {
+        let app = cx.global::<AppState>();
+        let mr = app.community.read(cx);
+        let ver = app.instances.read(cx);
         let hits_with_icons: Vec<(SearchHit, Option<CachedIcon>)> = mr
             .hits
             .iter()
@@ -50,6 +63,7 @@ pub(super) fn render_result_list(
                 (hit.clone(), icon)
             })
             .collect();
+        let has_target = !ver.instances.is_empty();
         (
             hits_with_icons,
             mr.total_hits,
@@ -57,6 +71,9 @@ pub(super) fn render_result_list(
             mr.limit,
             mr.searching,
             mr.last_error.clone(),
+            mr.installed_snapshot.project_ids.clone(),
+            mr.installing_project_ids.clone(),
+            has_target,
         )
     };
 
@@ -133,17 +150,26 @@ pub(super) fn render_result_list(
             el.child(render_hover_backdrop(top, height, opacity, tokens))
         });
 
+    let show_quick_install = project_type != ProjectType::Modpack && has_target_instance;
+
     for (idx, (hit, icon)) in hits.into_iter().enumerate() {
+        let is_installed = show_quick_install && installed_project_ids.contains(&hit.project_id);
+        let is_installing = show_quick_install && installing_project_ids.contains(&hit.project_id);
         let (opacity, offset_y) =
             cascade_row_entrance("mr-hit-row", reveal_key.clone(), idx, 22, 10.0, window, cx);
         inner_list = inner_list.child(div().opacity(opacity).mt(offset_y).child(render_hit_row(
-            idx,
-            hit,
-            icon,
-            project_type,
-            hovered_state.clone(),
-            layout_rc.clone(),
-            tokens,
+            HitRowProps {
+                idx,
+                hit,
+                icon,
+                project_type,
+                show_quick_install,
+                is_installed,
+                is_installing,
+                hovered_state: hovered_state.clone(),
+                layout_rc: layout_rc.clone(),
+                tokens,
+            },
         )));
     }
 
@@ -188,16 +214,35 @@ pub(super) fn render_result_list(
     col
 }
 
-fn render_hit_row(
+struct HitRowProps {
     idx: usize,
     hit: SearchHit,
     icon: Option<CachedIcon>,
     project_type: ProjectType,
+    show_quick_install: bool,
+    is_installed: bool,
+    is_installing: bool,
     hovered_state: Entity<Option<usize>>,
     layout_rc: Rc<RefCell<HitListLayout>>,
     tokens: ThemeTokens,
-) -> impl IntoElement + use<> {
+}
+
+fn render_hit_row(props: HitRowProps) -> impl IntoElement + use<> {
+    let HitRowProps {
+        idx,
+        hit,
+        icon,
+        project_type,
+        show_quick_install,
+        is_installed,
+        is_installing,
+        hovered_state,
+        layout_rc,
+        tokens,
+    } = props;
     let project_id = hit.project_id.clone();
+    let project_id_for_install = hit.project_id.clone();
+    let title_for_install = hit.title.clone();
     let downloads_label = format_compact_count(hit.downloads);
     let follows_label = format_compact_count(hit.follows);
     let row_group: SharedString = format!("mr-hit-group-{idx}").into();
@@ -267,12 +312,87 @@ fn render_hit_row(
         ))
         .child(render_hit_body(hit, row_group.clone(), tokens))
         .child(render_hit_stats(downloads_label, follows_label, tokens))
+        .when(show_quick_install, |row| {
+            row.child(render_hit_install_action(
+                idx,
+                project_id_for_install,
+                title_for_install,
+                project_type,
+                is_installed,
+                is_installing,
+                tokens,
+            ))
+        })
         .child(
             div()
                 .text_color(tokens.text_muted)
                 .group_hover(row_group, move |s| s.text_color(tokens.accent))
                 .child(Icon::new(IconName::ChevronRight).size(px(15.0))),
         )
+}
+
+fn render_hit_install_action(
+    idx: usize,
+    project_id: String,
+    title: String,
+    project_type: ProjectType,
+    is_installed: bool,
+    is_installing: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    let mut wrap = div()
+        .id(("mr-hit-action-wrap", idx))
+        .flex_shrink_0()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation());
+
+    if is_installed {
+        wrap = wrap.child(
+            div()
+                .h(px(28.0))
+                .px(px(10.0))
+                .rounded(LayoutTokens::radius_sm())
+                .bg(tokens.surface_item)
+                .border_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_muted)
+                .child(Icon::new(IconName::Check).size(px(13.0)))
+                .child(t!("downloads.installed").to_string()),
+        );
+    } else if is_installing {
+        wrap = wrap.child(
+            Button::new(("mr-hit-install-btn", idx))
+                .small()
+                .icon(IconName::Download)
+                .disabled(true)
+                .label(t!("downloads.community_installing").to_string()),
+        );
+    } else {
+        wrap = wrap.child(
+            Button::new(("mr-hit-install-btn", idx))
+                .small()
+                .primary()
+                .icon(IconName::Download)
+                .label(t!("downloads.install").to_string())
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    modrinth_install::quick_install_project(
+                        cx,
+                        project_id.clone(),
+                        title.clone(),
+                        project_type,
+                    );
+                }),
+        );
+    }
+
+    wrap
 }
 
 fn render_hit_body(

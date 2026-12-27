@@ -8,11 +8,11 @@ use silex_content::modrinth::SearchQuery;
 
 pub(super) const SEARCH_CACHE_CATEGORY: &str = "modrinth:search";
 pub(super) const PROJECT_CACHE_CATEGORY: &str = "modrinth:project";
-pub(super) const VERSIONS_CACHE_CATEGORY: &str = "modrinth:versions";
+pub(crate) const VERSIONS_CACHE_CATEGORY: &str = "modrinth:versions";
 
 pub(super) const SEARCH_SOFT_TTL: Duration = Duration::from_secs(10 * 60);
 pub(super) const PROJECT_SOFT_TTL: Duration = Duration::from_secs(60 * 60);
-pub(super) const VERSIONS_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
+pub(crate) const VERSIONS_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
 
 /// 构建确定性规范化 Modrinth 搜索缓存键：`modrinth:search:<sha256>`。
 pub(super) fn canonical_search_cache_key(query: &SearchQuery) -> String {
@@ -82,12 +82,12 @@ pub(super) fn project_cache_key(project_id: &str) -> String {
 }
 
 /// 构造 Modrinth 项目版本列表缓存键。
-pub(super) fn versions_cache_key(project_id: &str) -> String {
+pub(crate) fn versions_cache_key(project_id: &str) -> String {
     format!("modrinth:versions:{project_id}")
 }
 
 /// 将可序列化值写入本地元数据缓存。
-pub(super) fn cache_put_json<T: serde::Serialize>(
+pub(crate) fn cache_put_json<T: serde::Serialize>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     category: &str,
@@ -102,7 +102,7 @@ pub(super) fn cache_put_json<T: serde::Serialize>(
 }
 
 /// 从本地元数据缓存读取并反序列化 JSON 值。
-pub(super) fn cache_get_json<T: serde::de::DeserializeOwned>(
+pub(crate) fn cache_get_json<T: serde::de::DeserializeOwned>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     soft_ttl: Duration,
