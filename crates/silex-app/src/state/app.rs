@@ -122,6 +122,11 @@ impl AppState {
     /// 初始化全局状态、加载 `config.toml` 并创建各业务域实体。
     pub(crate) fn init(cx: &mut App, initial_locale: AppLocale) {
         let paths = LauncherPaths::resolve().ok();
+        if let Some(p) = paths.as_ref()
+            && let Err(err) = p.ensure_base_dirs()
+        {
+            tracing::warn!(%err, "failed to pre-create launcher portable directories");
+        }
         let config = paths
             .as_ref()
             .and_then(|p| {

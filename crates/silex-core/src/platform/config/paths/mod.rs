@@ -13,6 +13,12 @@ use directories::ProjectDirs;
 use crate::error::{CoreError, Result};
 use crate::platform::config::validate_safe_id;
 
+/// 便携模式下在可执行文件同级目录生成的默认数据文件夹名称。
+pub const PORTABLE_DATA_DIR_NAME: &str = "Silex";
+
+/// 可选的便携数据根目录覆写环境变量名。
+pub const DATA_DIR_ENV_VAR: &str = "SILEX_DATA_DIR";
+
 /// 方案 A 统一存储根布局（`<silex_root>/{shared,resources,instances}`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorageLayout {
@@ -101,8 +107,39 @@ pub struct LauncherPaths {
 }
 
 impl LauncherPaths {
-    /// 按当前操作系统规范解析 `SilexLauncher` 标准目录。
+    /// 解析 `SilexLauncher` 数据目录布局（默认便携模式：生成在可执行文件同级的 `Silex/` 目录下）。
+    ///
+    /// 解析优先级：
+    /// 1. 环境变量 `SILEX_DATA_DIR`（若显式设置且非空）；
+    /// 2. 可执行文件所在目录同级的 `Silex/` 便携数据文件夹（仿 PCL / HMCL 便携管理习惯）；
+    /// 3. 仅当可执行文件所在目录不可写（如只读系统目录）或无法解析时，安全回退至操作系统用户目录。
     pub fn resolve() -> Result<Self> {
+        if let Some(custom_root) = std::env::var_os(DATA_DIR_ENV_VAR)
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            return Ok(Self::from_root(custom_root));
+        }
+
+        if let Some(exe_dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        {
+            let portable_root = exe_dir.join(PORTABLE_DATA_DIR_NAME);
+            if is_dir_writable(&portable_root) {
+                return Ok(Self::from_root(portable_root));
+            }
+            tracing::warn!(
+                path = %portable_root.display(),
+                "portable data directory beside executable is not writable, falling back to system user directory"
+            );
+        }
+
+        Self::resolve_system_user_dirs()
+    }
+
+    /// 按操作系统标准用户目录解析回退路径（`%AppData%` / `%LocalAppData%` 等）。
+    fn resolve_system_user_dirs() -> Result<Self> {
         let proj = ProjectDirs::from("org", "SilexMC", "SilexLauncher")
             .ok_or(CoreError::DirectoriesUnavailable)?;
         let config_dir = proj.config_dir().to_path_buf();
@@ -116,6 +153,27 @@ impl LauncherPaths {
             cache_dir,
             logs_dir,
         })
+    }
+
+    /// 基于指定可执行文件所在目录构造便携式目录布局（`<exe_dir>/Silex/{config,data,cache,logs}`）。
+    pub fn portable_from_exe_dir(exe_dir: impl AsRef<Path>) -> Self {
+        Self::from_root(exe_dir.as_ref().join(PORTABLE_DATA_DIR_NAME))
+    }
+
+    /// 确保启动器核心目录（`config`、`data`、`cache`、`logs`）均已在磁盘上创建。
+    pub fn ensure_base_dirs(&self) -> Result<()> {
+        for dir in [
+            &self.config_dir,
+            &self.data_dir,
+            &self.cache_dir,
+            &self.logs_dir,
+        ] {
+            std::fs::create_dir_all(dir).map_err(|source| CoreError::Io {
+                path: dir.clone(),
+                source,
+            })?;
+        }
+        Ok(())
     }
 
     /// 返回默认方案 A 统一存储根目录（`<data_dir>`）。
@@ -233,6 +291,31 @@ impl LauncherPaths {
             logs_dir: root.join("logs"),
         }
     }
+}
+
+/// 探测目标便携数据目录是否可创建并写入临时探测文件，探测完成后立即清理。
+fn is_dir_writable(dir: &Path) -> bool {
+    let created = if dir.exists() {
+        false
+    } else if std::fs::create_dir_all(dir).is_ok() {
+        true
+    } else {
+        return false;
+    };
+
+    let probe = dir.join(format!(".silex_write_probe_{}", std::process::id()));
+    let writable = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+        .is_ok();
+    let _ = std::fs::remove_file(&probe);
+
+    if !writable && created {
+        let _ = std::fs::remove_dir(dir);
+    }
+    writable
 }
 
 #[cfg(test)]
