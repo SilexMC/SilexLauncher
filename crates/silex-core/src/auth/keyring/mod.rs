@@ -324,4 +324,5 @@ impl CredentialVault for OsKeyringVault {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/auth/keyring.rs"]
 mod tests;

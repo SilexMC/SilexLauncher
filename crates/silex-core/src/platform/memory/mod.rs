@@ -299,4 +299,5 @@ pub fn probe_system_memory() -> Option<SystemMemoryInfo> {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/platform/memory.rs"]
 mod tests;

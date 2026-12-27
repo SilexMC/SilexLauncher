@@ -6,6 +6,7 @@ mod remote;
 mod store;
 
 #[cfg(test)]
+#[path = "../../tests/skin/unit.rs"]
 mod tests;
 
 pub use model::{SKIN_LIBRARY_SCHEMA_VERSION, SavedSkin, SkinLibraryIndex, SkinModelVariant};

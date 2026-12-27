@@ -443,4 +443,5 @@ impl ModrinthClient {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/modrinth/client_unit.rs"]
 mod tests;

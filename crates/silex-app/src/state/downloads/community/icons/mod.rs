@@ -16,6 +16,7 @@ use crate::state::AppState;
 use crate::state::downloads::community::CommunityStoreState;
 
 #[cfg(test)]
+#[path = "../../../../../tests/unit/community/icons.rs"]
 mod tests;
 
 /// 已解码的社区/资源图标句柄及是否需要纯白底色衬托。

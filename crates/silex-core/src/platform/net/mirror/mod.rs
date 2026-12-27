@@ -470,4 +470,5 @@ fn rewrite_for_mcim(kind: ResourceKind, official: &Url, mcim_base: &str) -> Resu
 }
 
 #[cfg(test)]
+#[path = "../../../../tests/net/mirror.rs"]
 mod tests;

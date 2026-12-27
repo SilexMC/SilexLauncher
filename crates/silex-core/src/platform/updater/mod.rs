@@ -8,6 +8,7 @@ mod version;
 mod web_fallback;
 
 #[cfg(test)]
+#[path = "../../../tests/updater/unit.rs"]
 mod tests;
 
 pub use apply::{
