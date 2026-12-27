@@ -58,7 +58,7 @@ pub(super) fn mono_span(
 }
 
 /// 可折叠设置分组卡片公共外壳（标题栏 + 展开指示箭头 + 展开态内容区）。
-pub(super) fn collapsible_card(
+pub(crate) fn collapsible_card(
     toggle_id: &'static str,
     title: impl Into<String>,
     open: bool,

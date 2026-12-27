@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::components::ProgressBar;
 use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::section_card_shell;
+use crate::pages::settings::performance::collapsible_card;
 use crate::runtime::TokioRuntime;
 use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::state::{AppState, ToastKind};
@@ -104,7 +104,7 @@ fn format_speed(bytes_per_sec: u64) -> String {
     }
 }
 
-/// 渲染「下载托管 Java 运行时」卡片（下载源选择 + Java 25/21/17/8 一键下载列表）。
+/// 渲染常驻可折叠的「下载托管 Java 运行时」卡片（默认折叠，展开显示下载源与版本列表）。
 pub(crate) fn render_java_download_card(
     page: &SettingsPage,
     javas: &[JavaInstallation],
@@ -116,70 +116,82 @@ pub(crate) fn render_java_download_card(
     let highlighted = page.java_highlighted_major;
     let downloads_entity = cx.global::<AppState>().downloads.clone();
 
-    section_card_shell(tokens)
-        .child(
-            h_row(16.0)
-                .w_full()
-                .justify_between()
-                .child(text_span(
-                    t!("settings.java_download_card_title").to_string(),
-                    13.5,
-                    FontWeight::SEMIBOLD,
-                    tokens.text_primary,
-                ))
-                .child(
-                    h_row(10.0)
-                        .child(text_span(
-                            t!("settings.java_download_source_label").to_string(),
-                            12.5,
-                            FontWeight::MEDIUM,
-                            tokens.text_secondary,
-                        ))
-                        .child(
-                            div()
-                                .w(px(230.0))
-                                .flex_shrink_0()
-                                .child(Select::new(&page.java_source_select).w_full()),
-                        ),
-                ),
-        )
-        .child(
-            v_col(8.0).children(recommended_downloadable_javas().iter().map(|spec| {
-                let major = spec.major_version;
-                let is_managed = javas.iter().any(|j| {
-                    j.major_version == major && is_managed_runtime_path(runtimes_dir, &j.executable)
+    let rows: Vec<_> = recommended_downloadable_javas()
+        .iter()
+        .map(|spec| {
+            let major = spec.major_version;
+            let is_managed = javas.iter().any(|j| {
+                j.major_version == major && is_managed_runtime_path(runtimes_dir, &j.executable)
+            });
+            let is_installed = javas.iter().any(|j| j.major_version == major);
+            let is_required = highlighted == Some(major);
+            let prefix = java_task_prefix(major);
+            let active_task = downloads_entity
+                .read(cx)
+                .tasks
+                .iter()
+                .find(|task| {
+                    task.status == DownloadTaskStatus::Running && task.id.starts_with(&prefix)
+                })
+                .map(|task| {
+                    (
+                        task.id.clone(),
+                        task.progress_ratio(),
+                        task.stage_detail.clone(),
+                        task.speed_bytes_per_sec,
+                    )
                 });
-                let is_installed = javas.iter().any(|j| j.major_version == major);
-                let is_required = highlighted == Some(major);
-                let prefix = java_task_prefix(major);
-                let active_task = downloads_entity
-                    .read(cx)
-                    .tasks
-                    .iter()
-                    .find(|task| {
-                        task.status == DownloadTaskStatus::Running && task.id.starts_with(&prefix)
-                    })
-                    .map(|task| {
-                        (
-                            task.id.clone(),
-                            task.progress_ratio(),
-                            task.stage_detail.clone(),
-                            task.speed_bytes_per_sec,
-                        )
-                    });
 
-                render_download_row(
-                    major,
-                    is_managed,
-                    is_installed,
-                    is_required,
-                    active_task,
-                    any_downloading,
-                    tokens,
-                    cx,
-                )
-            })),
-        )
+            render_download_row(
+                major,
+                is_managed,
+                is_installed,
+                is_required,
+                active_task,
+                any_downloading,
+                tokens,
+                cx,
+            )
+        })
+        .collect();
+
+    collapsible_card(
+        "set-java-download-toggle",
+        t!("settings.java_download_card_title").to_string(),
+        page.java_download_open,
+        tokens,
+        cx.listener(|this, _, _, cx| {
+            this.java_download_open = !this.java_download_open;
+            if !this.java_download_open {
+                this.java_highlighted_major = None;
+            }
+            cx.notify();
+        }),
+        v_col(12.0)
+            .px(px(18.0))
+            .pb(px(18.0))
+            .pt(px(14.0))
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                h_row(12.0)
+                    .w_full()
+                    .justify_between()
+                    .child(text_span(
+                        t!("settings.java_download_source_label").to_string(),
+                        13.0,
+                        FontWeight::MEDIUM,
+                        tokens.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .w(px(230.0))
+                            .flex_shrink_0()
+                            .child(Select::new(&page.java_source_select).w_full()),
+                    ),
+            )
+            .child(v_col(8.0).children(rows)),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -116,7 +116,7 @@ pub(crate) fn render_language_section(
         )
 }
 
-/// 渲染「Java」设置区：Java 选择下拉 + 可展开托管 Java 下载面板 + Java 列表。
+/// 渲染「Java」设置区：常驻可折叠托管 Java 下载面板 + Java 选择下拉与列表。
 pub(crate) fn render_java_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
@@ -130,80 +130,53 @@ pub(crate) fn render_java_section(
             app.config.storage_layout().shared_runtimes_dir(),
         )
     };
-    let show_download = page.java_download_open
-        || crate::pages::settings::java_download::has_active_java_download(cx);
 
-    let mut root = v_col(14.0)
-        .child(section_heading(t!("settings.cat_java").to_string(), tokens))
-        .child(group_title(t!("settings.cat_java").to_string(), tokens));
-
-    if show_download {
-        root = root.child(render_java_download_card(page, &javas, &runtimes_dir, cx));
-    }
-
-    root.child(
-        section_card_shell(tokens)
-            .child(
-                h_row(16.0)
-                    .w_full()
-                    .justify_between()
-                    .child(text_span(
-                        t!("settings.java_select_label").to_string(),
-                        13.5,
-                        FontWeight::SEMIBOLD,
-                        tokens.text_primary,
-                    ))
-                    .child(
-                        div()
-                            .w(px(262.0))
-                            .flex_shrink_0()
-                            .child(Select::new(&page.java_mode_select).w_full()),
-                    ),
-            )
-            .child(
-                h_row(16.0)
-                    .w_full()
-                    .justify_between()
-                    .child(text_span(
-                        t!("settings.java_list_label").to_string(),
-                        13.5,
-                        FontWeight::SEMIBOLD,
-                        tokens.text_primary,
-                    ))
-                    .child(render_java_header_actions(page, cx)),
-            )
-            .child(render_java_list(
-                page,
-                javas,
-                &runtimes_dir,
-                tokens,
-                mono,
-                cx,
-            )),
-    )
+    v_col(14.0)
+        .child(render_java_download_card(page, &javas, &runtimes_dir, cx))
+        .child(
+            section_card_shell(tokens)
+                .child(
+                    h_row(16.0)
+                        .w_full()
+                        .justify_between()
+                        .child(text_span(
+                            t!("settings.java_select_label").to_string(),
+                            13.5,
+                            FontWeight::SEMIBOLD,
+                            tokens.text_primary,
+                        ))
+                        .child(
+                            div()
+                                .w(px(262.0))
+                                .flex_shrink_0()
+                                .child(Select::new(&page.java_mode_select).w_full()),
+                        ),
+                )
+                .child(
+                    h_row(16.0)
+                        .w_full()
+                        .justify_between()
+                        .child(text_span(
+                            t!("settings.java_list_label").to_string(),
+                            13.5,
+                            FontWeight::SEMIBOLD,
+                            tokens.text_primary,
+                        ))
+                        .child(render_java_header_actions()),
+                )
+                .child(render_java_list(
+                    page,
+                    javas,
+                    &runtimes_dir,
+                    tokens,
+                    mono,
+                    cx,
+                )),
+        )
 }
 
-fn render_java_header_actions(
-    page: &SettingsPage,
-    cx: &mut Context<SettingsPage>,
-) -> impl IntoElement {
-    let dl_open = page.java_download_open
-        || crate::pages::settings::java_download::has_active_java_download(cx);
-    let mut dl_btn = Button::new("set-java-download-toggle")
-        .label(t!("settings.java_download_btn").to_string())
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.java_download_open = !this.java_download_open;
-            if !this.java_download_open {
-                this.java_highlighted_major = None;
-            }
-            cx.notify();
-        }));
-    if !dl_open {
-        dl_btn = dl_btn.primary();
-    }
-
+fn render_java_header_actions() -> impl IntoElement {
     h_row(10.0)
-        .child(dl_btn)
         .child(
             Button::new("set-java-rescan")
                 .label(t!("settings.java_rescan").to_string())
@@ -219,6 +192,7 @@ fn render_java_header_actions(
         )
         .child(
             Button::new("set-java-import")
+                .primary()
                 .label(t!("settings.java_import").to_string())
                 .on_click(|_, _, cx| {
                     let receiver = cx.prompt_for_paths(PathPromptOptions {
