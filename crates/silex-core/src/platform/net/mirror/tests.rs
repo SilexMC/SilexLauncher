@@ -109,3 +109,61 @@ fn community_non_modrinth_hosts_are_not_rewritten() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn from_app_config_routes_file_version_list_and_community_independently() -> Result<()> {
+    let mut cfg = crate::platform::config::AppConfig::with_default_minecraft_dir(
+        std::path::PathBuf::from("mc"),
+    );
+    cfg.mirror = MirrorPolicy::BmclapiOnly;
+    cfg.version_list_mirror = crate::platform::config::SourceMirrorMode::OfficialOnly;
+    cfg.community_mirror = crate::platform::config::SourceMirrorMode::Auto;
+
+    let provider = DefaultMirrorProvider::from_app_config(&cfg);
+    let version_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    let asset_url = "https://resources.download.minecraft.net/ab/abcdef";
+    let modrinth_api = "https://api.modrinth.com/v2/search?query=sodium";
+
+    assert_eq!(
+        provider.resolve_candidates(ResourceKind::VersionMetadata, version_url)?,
+        vec![version_url.to_owned()]
+    );
+    assert_eq!(
+        provider.resolve_candidates(ResourceKind::AssetObject, asset_url)?,
+        vec!["https://bmclapi2.bangbang93.com/assets/ab/abcdef".to_owned()]
+    );
+    assert_eq!(
+        provider.resolve_candidates(ResourceKind::CommunityApi, modrinth_api)?,
+        vec![
+            "https://mod.mcimirror.top/modrinth/v2/search?query=sodium".to_owned(),
+            modrinth_api.to_owned(),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn community_file_name_format_sanitizes_and_deduplicates_prefix() {
+    use crate::platform::config::CommunityFileNameFormat;
+
+    assert_eq!(
+        CommunityFileNameFormat::Original
+            .format_file_name("create-1.21.1-6.0.4.jar", Some("Create")),
+        "create-1.21.1-6.0.4.jar"
+    );
+    assert_eq!(
+        CommunityFileNameFormat::BracketTitle
+            .format_file_name("create-1.21.1-6.0.4.jar", Some("Create: Steam/Rails")),
+        "[Create Steam Rails] create-1.21.1-6.0.4.jar"
+    );
+    assert_eq!(
+        CommunityFileNameFormat::DashTitle
+            .format_file_name("create-1.21.1-6.0.4.jar", Some("Create")),
+        "Create - create-1.21.1-6.0.4.jar"
+    );
+    assert_eq!(
+        CommunityFileNameFormat::BracketTitle
+            .format_file_name("[Create] create-1.21.1-6.0.4.jar", Some("Create")),
+        "[Create] create-1.21.1-6.0.4.jar"
+    );
+}

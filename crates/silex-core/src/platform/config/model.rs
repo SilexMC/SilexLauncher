@@ -32,6 +32,96 @@ pub enum MirrorPolicy {
     },
 }
 
+/// 独立子源（版本列表源 / 社区资源下载源）的镜像策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMirrorMode {
+    /// 优先使用国内镜像源（BMCLAPI / MCIM），失败时自动回退官方源（默认）。
+    #[default]
+    Auto,
+    /// 仅使用国内镜像源。
+    MirrorOnly,
+    /// 仅使用官方源。
+    OfficialOnly,
+}
+
+/// 社区资源下载落盘文件名格式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommunityFileNameFormat {
+    /// `[项目名] 原始文件名`（例如 `[Create] create-1.21.1-6.0.4.jar`）。
+    BracketTitle,
+    /// 保持原始文件名（默认，例如 `create-1.21.1-6.0.4.jar`）。
+    #[default]
+    Original,
+    /// `项目名 - 原始文件名`（例如 `Create - create-1.21.1-6.0.4.jar`）。
+    DashTitle,
+}
+
+impl CommunityFileNameFormat {
+    /// 按当前格式为下载的社区资源生成安全的单段落盘文件名。
+    pub fn format_file_name(self, original_file_name: &str, project_title: Option<&str>) -> String {
+        if matches!(self, Self::Original) {
+            return original_file_name.to_owned();
+        }
+        let Some(raw_title) = project_title else {
+            return original_file_name.to_owned();
+        };
+        let cleaned = sanitize_title_for_filename(raw_title);
+        if cleaned.is_empty() {
+            return original_file_name.to_owned();
+        }
+        let orig_lower = original_file_name.to_ascii_lowercase();
+        let cleaned_lower = cleaned.to_ascii_lowercase();
+        if orig_lower.starts_with(&format!("[{cleaned_lower}]"))
+            || orig_lower.starts_with(&format!("{cleaned_lower} - "))
+        {
+            return original_file_name.to_owned();
+        }
+        match self {
+            Self::BracketTitle => format!("[{cleaned}] {original_file_name}"),
+            Self::DashTitle => format!("{cleaned} - {original_file_name}"),
+            Self::Original => original_file_name.to_owned(),
+        }
+    }
+}
+
+/// 清洗项目标题中的非法文件名字符并限制前缀长度，确保生成的单段文件名跨平台安全。
+fn sanitize_title_for_filename(raw: &str) -> String {
+    let mut out = String::new();
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        let forbidden =
+            matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || ch.is_control();
+        if forbidden || ch.is_whitespace() {
+            if !out.is_empty() && !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+        if out.chars().count() >= 48 {
+            break;
+        }
+    }
+    out.trim().trim_end_matches('.').to_owned()
+}
+
+/// 实例内容页模组列表展示样式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModListStyle {
+    /// 标题显示模组名称，详情显示作者与文件名（默认）。
+    #[default]
+    TitleAndFile,
+    /// 标题显示原始文件名，详情显示模组名称。
+    FileAndTitle,
+    /// 仅显示原始文件名。
+    FileOnly,
+}
+
 /// 全局版本隔离策略。
 ///
 /// v0.2 方案 A 已全面切换为独立实例仓完全隔离，移除全局不隔离策略；
@@ -169,6 +259,21 @@ pub struct AppConfig {
     /// 下载镜像策略（默认 BMCLAPI 优先并自动回退官方源）。
     #[serde(default)]
     pub mirror: MirrorPolicy,
+    /// 游戏版本与加载器列表源策略（默认 BMCLAPI 优先并自动回退官方源）。
+    #[serde(default)]
+    pub version_list_mirror: SourceMirrorMode,
+    /// 安装新实例完成后是否自动选中为当前活跃实例。
+    #[serde(default = "default_true")]
+    pub auto_select_new_instance: bool,
+    /// 社区资源（Modrinth）下载源策略（默认 MCIM 优先并自动回退官方源）。
+    #[serde(default)]
+    pub community_mirror: SourceMirrorMode,
+    /// 社区资源下载落盘文件名格式。
+    #[serde(default)]
+    pub community_file_name_format: CommunityFileNameFormat,
+    /// 实例模组列表展示样式。
+    #[serde(default)]
+    pub mod_list_style: ModListStyle,
     /// 最大并发下载数。
     #[serde(default = "default_max_concurrent_downloads")]
     pub max_concurrent_downloads: usize,
@@ -192,6 +297,11 @@ impl AppConfig {
         Self {
             minecraft_dir,
             mirror: MirrorPolicy::Auto,
+            version_list_mirror: SourceMirrorMode::Auto,
+            auto_select_new_instance: true,
+            community_mirror: SourceMirrorMode::Auto,
+            community_file_name_format: CommunityFileNameFormat::Original,
+            mod_list_style: ModListStyle::TitleAndFile,
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
             community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,

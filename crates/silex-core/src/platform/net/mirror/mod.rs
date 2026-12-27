@@ -4,7 +4,7 @@ use url::Url;
 
 use crate::error::{CoreError, Result};
 pub use crate::platform::config::MirrorPolicy;
-use crate::platform::config::validate_safe_id;
+use crate::platform::config::{AppConfig, SourceMirrorMode, validate_safe_id};
 
 /// 默认 BMCLAPI 镜像基址。
 pub const DEFAULT_BMCLAPI_BASE: &str = "https://bmclapi2.bangbang93.com";
@@ -39,21 +39,77 @@ pub trait MirrorProvider: Send + Sync {
     fn resolve_candidates(&self, kind: ResourceKind, official_url: &str) -> Result<Vec<String>>;
 }
 
-/// 默认镜像源路由器，支持官方源、BMCLAPI 与自定义镜像源自动回退。
+/// 默认镜像源路由器，支持官方源、BMCLAPI、MCIM 与自定义镜像源自动回退。
 #[derive(Debug, Clone)]
 pub struct DefaultMirrorProvider {
     policy: MirrorPolicy,
+    version_list_mode: Option<SourceMirrorMode>,
+    community_mode: Option<SourceMirrorMode>,
 }
 
 impl DefaultMirrorProvider {
-    /// 使用指定策略构造默认镜像路由器。
+    /// 使用指定策略构造默认镜像路由器（所有资源类别共享该策略）。
     pub fn new(policy: MirrorPolicy) -> Self {
-        Self { policy }
+        Self {
+            policy,
+            version_list_mode: None,
+            community_mode: None,
+        }
     }
 
-    /// 返回当前生效的镜像策略。
+    /// 基于全局 [`AppConfig`] 构造分源镜像路由器（文件下载源、版本列表源与社区资源源独立生效）。
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self {
+            policy: config.mirror.clone(),
+            version_list_mode: Some(config.version_list_mirror),
+            community_mode: Some(config.community_mirror),
+        }
+    }
+
+    /// 返回当前生效的文件下载镜像策略。
     pub fn policy(&self) -> &MirrorPolicy {
         &self.policy
+    }
+}
+
+/// 按独立 [`SourceMirrorMode`] 生成对应资源类别的候选 URL 列表。
+fn resolve_with_source_mode(
+    mode: SourceMirrorMode,
+    kind: ResourceKind,
+    parsed: &Url,
+    official_url: &str,
+) -> Result<Vec<String>> {
+    match mode {
+        SourceMirrorMode::OfficialOnly => Ok(vec![official_url.to_owned()]),
+        SourceMirrorMode::MirrorOnly => {
+            let mirrored = if matches!(
+                kind,
+                ResourceKind::CommunityApi | ResourceKind::CommunityCdn
+            ) {
+                rewrite_for_mcim(kind, parsed, DEFAULT_MCIM_BASE)?
+            } else {
+                rewrite_for_bmclapi_compatible(kind, parsed, DEFAULT_BMCLAPI_BASE)?
+            };
+            Ok(vec![mirrored.unwrap_or_else(|| official_url.to_owned())])
+        }
+        SourceMirrorMode::Auto => {
+            let mut candidates = Vec::with_capacity(2);
+            let mirrored = if matches!(
+                kind,
+                ResourceKind::CommunityApi | ResourceKind::CommunityCdn
+            ) {
+                rewrite_for_mcim(kind, parsed, DEFAULT_MCIM_BASE)?
+            } else {
+                rewrite_for_bmclapi_compatible(kind, parsed, DEFAULT_BMCLAPI_BASE)?
+            };
+            if let Some(mirrored) = mirrored
+                && mirrored != official_url
+            {
+                candidates.push(mirrored);
+            }
+            candidates.push(official_url.to_owned());
+            Ok(candidates)
+        }
     }
 }
 
@@ -62,6 +118,22 @@ impl MirrorProvider for DefaultMirrorProvider {
         let parsed = Url::parse(official_url).map_err(|err| CoreError::InvalidConfig {
             detail: format!("invalid official url '{official_url}': {err}"),
         })?;
+
+        if matches!(
+            kind,
+            ResourceKind::VersionMetadata | ResourceKind::LoaderMetadata
+        ) && let Some(mode) = self.version_list_mode
+        {
+            return resolve_with_source_mode(mode, kind, &parsed, official_url);
+        }
+
+        if matches!(
+            kind,
+            ResourceKind::CommunityApi | ResourceKind::CommunityCdn
+        ) && let Some(mode) = self.community_mode
+        {
+            return resolve_with_source_mode(mode, kind, &parsed, official_url);
+        }
 
         match &self.policy {
             MirrorPolicy::OfficialOnly => Ok(vec![official_url.to_owned()]),

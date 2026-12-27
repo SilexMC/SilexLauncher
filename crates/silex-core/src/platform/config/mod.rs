@@ -9,8 +9,8 @@ pub mod store;
 pub use id::validate_safe_id;
 pub use isolation::{InstanceIsolationOverride, resolve_game_dir, resolve_game_dir_checked};
 pub use model::{
-    AppConfig, GlobalLaunchConfig, IsolationPolicy, LauncherVisibility, MirrorPolicy, ProxyConfig,
-    WindowSizePreset,
+    AppConfig, CommunityFileNameFormat, GlobalLaunchConfig, IsolationPolicy, LauncherVisibility,
+    MirrorPolicy, ModListStyle, ProxyConfig, SourceMirrorMode, WindowSizePreset,
 };
 pub use paths::{LauncherPaths, StorageLayout};
 pub use store::{ConfigLoadOutcome, ConfigLoadStatus, ConfigStore};
