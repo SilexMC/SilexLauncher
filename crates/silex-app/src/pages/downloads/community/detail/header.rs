@@ -19,8 +19,8 @@ use crate::state::downloads::community::{DetailVersionFilter, format_compact_cou
 use crate::state::{AppState, ToastKind};
 use crate::theme::{LayoutTokens, ThemeTokens};
 
-/// 渲染详情页顶部快速游戏版本系列筛选栏。
-pub(super) fn render_detail_version_filter_bar(
+/// 渲染详情页顶部快速游戏版本系列筛选行（内嵌于合并控制卡片顶部）。
+pub(super) fn render_detail_version_filter_row(
     major_series: Vec<String>,
     has_snapshots: bool,
     active: &DetailVersionFilter,
@@ -85,9 +85,9 @@ pub(super) fn render_detail_version_filter_bar(
             ))
         });
 
-    card_shell(tokens)
-        .px(px(14.0))
-        .py(px(9.0))
+    div()
+        .w_full()
+        .px(px(2.0))
         .flex()
         .flex_row()
         .flex_nowrap()

@@ -176,6 +176,30 @@ pub(super) fn render_detail_view(
     let is_project_installed = project_type != ProjectType::Modpack
         && installed_snapshot.is_project_installed(&project.id);
 
+    let controls_card = card_shell(tokens)
+        .px(px(14.0))
+        .py(px(11.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .when(show_quick_filter, |card| {
+            card.child(header::render_detail_version_filter_row(
+                major_series,
+                has_snapshots,
+                &version_filter,
+                tokens,
+            ))
+            .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
+        })
+        .child(target_picker::render_target_picker_embedded(
+            page,
+            project_type,
+            target_picker::TargetPickerMode::Detail,
+            tokens,
+            window,
+            cx,
+        ));
+
     scroll_col = scroll_col
         .child(header::render_project_header(
             &project,
@@ -184,22 +208,7 @@ pub(super) fn render_detail_view(
             is_project_installed,
             tokens,
         ))
-        .when(show_quick_filter, |col| {
-            col.child(header::render_detail_version_filter_bar(
-                major_series,
-                has_snapshots,
-                &version_filter,
-                tokens,
-            ))
-        })
-        .child(target_picker::render_target_picker(
-            page,
-            project_type,
-            target_picker::TargetPickerMode::Detail,
-            tokens,
-            window,
-            cx,
-        ))
+        .child(controls_card)
         .when_some(last_error, |col, err| {
             col.child(InlineHint::new(Tone::Danger, err))
         });

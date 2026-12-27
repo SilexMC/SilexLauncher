@@ -143,7 +143,9 @@ pub(super) fn render_filters(
         .when(project_type != ProjectType::Modpack, |card| {
             card.child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
                 .child(target_picker::render_target_picker_embedded(
+                    page,
                     project_type,
+                    target_picker::TargetPickerMode::List,
                     tokens,
                     window,
                     cx,
