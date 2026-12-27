@@ -63,6 +63,8 @@ impl WardrobePage {
             return;
         }
         self.synced_account_id = current_id;
+        self.account_applied_skin_id = None;
+        self.account_applied_variant = None;
         self.remote_capes.clear();
         self.active_cape_id = None;
 
@@ -133,6 +135,7 @@ impl WardrobePage {
             let reloaded_skins = store.load_skins().ok();
             Ok::<_, silex_core::CoreError>((
                 synced_skin_id,
+                profile.skin_variant,
                 reloaded_skins,
                 profile.capes,
                 active_cape.and_then(|c| c.id),
@@ -149,12 +152,21 @@ impl WardrobePage {
             let _ = this.update(cx, |page, cx| {
                 page.syncing_account = false;
                 match result {
-                    Ok(Ok((synced_id, reloaded, capes, active_cape_id, cape_tex))) => {
+                    Ok(Ok((
+                        synced_id,
+                        synced_variant,
+                        reloaded,
+                        capes,
+                        active_cape_id,
+                        cape_tex,
+                    ))) => {
                         if let Some(list) = reloaded {
                             page.skins = list;
                         }
                         page.remote_capes = capes;
                         page.active_cape_id = active_cape_id;
+                        page.account_applied_skin_id = synced_id;
+                        page.account_applied_variant = synced_id.map(|_| synced_variant);
 
                         if let Some(tex) = cape_tex {
                             page.viewport.update(cx, |vp, cx| {
@@ -257,6 +269,8 @@ impl WardrobePage {
                 page.uploading_skin = false;
                 match result {
                     Ok(Ok(())) => {
+                        page.account_applied_skin_id = Some(selected_id);
+                        page.account_applied_variant = Some(variant);
                         AppState::push_toast(
                             cx,
                             ToastKind::Success,

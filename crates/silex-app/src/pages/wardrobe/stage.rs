@@ -1,259 +1,252 @@
-//! 3D 皮肤衣柜左右两栏布局视图（左侧 3D 舞台控制栏 + 右侧皮肤库网格与拖放导入区）。
+//! 3D 皮肤衣柜中央影棚舞台视图（弹性景深轮播队列 + C 位实时 3D 视口 + 触感翻页按钮）。
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Icon, Sizable as _};
+use std::time::Instant;
+
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Styled, Window, div, px,
 };
-use rust_i18n::t;
-use silex_skin::SkinVariant;
 
-use super::{WardrobePage, account_bar, cards};
-use crate::state::{AppState, NavRoute};
+use super::WardrobePage;
+use super::cards::{self, SlotDepth};
+use crate::components::motion;
 use crate::theme::{LayoutTokens, SilexTheme};
 
 impl WardrobePage {
-    pub(super) fn render_left_stage(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = SilexTheme::tokens(cx);
-        let variant = self.viewport.read(cx).variant();
-        let ssaa = self.viewport.read(cx).ssaa_enabled();
-        let cape_enabled = self.viewport.read(cx).cape_enabled();
-        let viewport_for_cape = self.viewport.clone();
-        let viewport_for_ssaa = self.viewport.clone();
-        let viewport_for_reset = self.viewport.clone();
+    /// 渲染中央影棚舞台与带弹簧位移反馈的无限线性轮播队列。
+    pub(super) fn render_stage_carousel(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active_idx = self.active_index();
+        let total = self.skins.len();
+        let can_prev = active_idx.is_some_and(|idx| idx > 0);
+        let can_next = active_idx.is_some_and(|idx| idx + 1 < total);
+
+        // 切换皮肤时的方向性弹簧位移（向右翻从右侧滑入，向左翻从左侧滑入）
+        let (slide_progress, slide_offset) = if self.slide_epoch > 0 && self.slide_dir != 0 {
+            motion::keyed_entrance(
+                "wardrobe-carousel-slide",
+                self.slide_epoch,
+                0,
+                56.0 * (self.slide_dir as f32),
+                240,
+                window,
+                cx,
+            )
+        } else {
+            (1.0_f32, px(0.0))
+        };
+        let hero_lift = px(10.0 * (1.0 - slide_progress));
+
+        // 仅在宽屏（>= 1220px）下完整展示远侧 ±2 槽位，避免常规窗口下远侧角色被边缘裁切、半露不露
+        let show_far_slots = f32::from(window.viewport_size().width) >= 1220.0;
+        let left_far = show_far_slots.then(|| {
+            self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx)
+        });
+        let left_near =
+            self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx);
+        let right_near =
+            self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx);
+        let right_far = show_far_slots.then(|| {
+            self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx)
+        });
+
+        let active_skin = active_idx.and_then(|i| self.skins.get(i));
 
         div()
-            .w(px(372.0))
-            .flex_shrink_0()
-            .h_full()
-            .p(px(16.0))
-            .rounded(LayoutTokens::radius_hero())
-            .bg(tokens.surface_card)
-            .border_1()
-            .border_color(tokens.border_subtle)
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            // 横向景深轮播主行（常规窗口展示 3 个完整槽位，宽屏自动展开 5 槽位，杜绝边缘半露裁切）
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded(LayoutTokens::radius_pill())
-                            .bg(tokens.surface_input)
-                            .text_size(px(11.5))
-                            .text_color(tokens.text_secondary)
-                            .child(Icon::new(IconName::ArrowLeftRight).size(px(13.0)))
-                            .child(t!("wardrobe.drag_hint").to_string()),
-                    )
-                    .child(
-                        Button::new("wardrobe-reset-view")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::RefreshCw)
-                            .label(t!("wardrobe.reset_view").to_string())
-                            .on_click(move |_, _, cx| {
-                                viewport_for_reset.update(cx, |vp, cx| vp.reset_view(cx));
-                            }),
-                    ),
-            )
-            .child(
-                div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .rounded(LayoutTokens::radius_card())
-                    .bg(tokens.surface_input)
-                    .border_1()
-                    .border_color(tokens.border_subtle)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.viewport.clone()),
-            )
-            .child(
-                div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
+                    .justify_center()
+                    .gap(px(14.0))
+                    .when_some(left_far, |row, slot| {
+                        row.child(div().ml(slide_offset).child(slot))
+                    })
+                    .child(div().ml(slide_offset).child(left_near))
+                    .child(self.render_nav_arrow(-1, can_prev, cx))
                     .child(
                         div()
+                            .ml(slide_offset)
+                            .mt(hero_lift)
+                            .h_full()
                             .flex()
-                            .flex_row()
                             .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                Button::new("wardrobe-variant-classic")
-                                    .xsmall()
-                                    .when(variant == SkinVariant::Classic, |b| b.primary())
-                                    .when(variant != SkinVariant::Classic, |b| b.ghost())
-                                    .label(t!("wardrobe.variant_classic").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_active_variant(SkinVariant::Classic, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("wardrobe-variant-slim")
-                                    .xsmall()
-                                    .when(variant == SkinVariant::Slim, |b| b.primary())
-                                    .when(variant != SkinVariant::Slim, |b| b.ghost())
-                                    .label(t!("wardrobe.variant_slim").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_active_variant(SkinVariant::Slim, cx);
-                                    })),
-                            ),
+                            .justify_center()
+                            .child(self.render_hero_center_slot(active_skin, cx)),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                Button::new("wardrobe-toggle-cape")
-                                    .xsmall()
-                                    .when(cape_enabled, |b| b.primary())
-                                    .when(!cape_enabled, |b| b.ghost())
-                                    .label(t!("wardrobe.cape_label").to_string())
-                                    .on_click(move |_, _, cx| {
-                                        viewport_for_cape.update(cx, |vp, cx| {
-                                            vp.set_cape_enabled(!cape_enabled, cx);
-                                        });
-                                    }),
-                            )
-                            .child(
-                                Button::new("wardrobe-toggle-ssaa")
-                                    .xsmall()
-                                    .when(ssaa, |b| b.primary())
-                                    .when(!ssaa, |b| b.ghost())
-                                    .label(t!("wardrobe.ssaa_label").to_string())
-                                    .on_click(move |_, _, cx| {
-                                        viewport_for_ssaa
-                                            .update(cx, |vp, cx| vp.set_ssaa(!ssaa, cx));
-                                    }),
-                            ),
-                    ),
+                    .child(self.render_nav_arrow(1, can_next, cx))
+                    .child(div().ml(slide_offset).child(right_near))
+                    .when_some(right_far, |row, slot| {
+                        row.child(div().ml(slide_offset).child(slot))
+                    }),
             )
     }
 
-    pub(super) fn render_right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 渲染中央绝对主角槽位（大尺寸实时 3D 视口，长按快翻过程中同样保持高清实时渲染）。
+    fn render_hero_center_slot(
+        &self,
+        active_skin: Option<&silex_core::skin::SavedSkin>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if active_skin.is_some() {
+            div()
+                .w(px(410.0))
+                .h_full()
+                .max_h(px(540.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(self.viewport.clone())
+                .into_any_element()
+        } else {
+            cards::render_add_silhouette_slot(SlotDepth::HeroEmpty, "wardrobe-add-hero", cx)
+        }
+    }
+
+    /// 根据相对偏移量 `offset`（-2, -1, +1, +2）渲染配角快照、右侧末尾 `[+]` 剪影或对称空白占位。
+    fn render_offset_slot(
+        &self,
+        active_idx: Option<usize>,
+        offset: isize,
+        depth: SlotDepth,
+        add_slot_id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(curr) = active_idx else {
+            return cards::render_empty_spacer(depth);
+        };
+
+        let target = curr as isize + offset;
+        let len = self.skins.len() as isize;
+
+        if target >= 0 && target < len {
+            cards::render_side_skin_slot(&self.skins[target as usize], depth, &self.preview_paths, cx)
+        } else if target == len {
+            // 仅在队列最右侧尽头自然露出 `[+]` 人形剪影
+            cards::render_add_silhouette_slot(depth, add_slot_id, cx)
+        } else {
+            cards::render_empty_spacer(depth)
+        }
+    }
+
+    /// 渲染 C 位两侧的 `<` / `>` 切换按钮（支持点按物理回弹、长按两段加速快翻）。
+    fn render_nav_arrow(
+        &self,
+        dir: i8,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let tokens = SilexTheme::tokens(cx);
-        let selected_id = self.selected_id;
-        let skins = self.skins.clone();
-        let preview_paths = self.preview_paths.clone();
-        let mut skin_cards = Vec::with_capacity(skins.len());
-        for skin in &skins {
-            skin_cards.push(cards::render_skin_card(
-                skin,
-                selected_id == Some(skin.id),
-                &preview_paths,
-                cx,
-            ));
+        let is_held = self.nav_hold_dir == Some(dir);
+        let is_flashing = self
+            .nav_press_flash
+            .is_some_and(|(d, until)| d == dir && Instant::now() < until);
+        let is_pressed = is_held || is_flashing;
+
+        let id = if dir < 0 {
+            "wardrobe-nav-prev"
+        } else {
+            "wardrobe-nav-next"
+        };
+        let glyph = if dir < 0 { "‹" } else { "›" };
+
+        let btn_size = if is_pressed { px(36.0) } else { px(42.0) };
+        let nudge_x = if is_pressed {
+            px(3.0 * (dir as f32))
+        } else {
+            px(0.0)
+        };
+
+        let mut btn = div()
+            .id(id)
+            .w(btn_size)
+            .h(btn_size)
+            .ml(nudge_x)
+            .rounded(LayoutTokens::radius_card())
+            .bg(if is_pressed {
+                tokens.accent_soft
+            } else {
+                tokens.surface_card
+            })
+            .border_1()
+            .border_color(if is_pressed {
+                tokens.accent
+            } else {
+                tokens.border_card
+            })
+            .when(is_pressed, |el| el.shadow(tokens.shadow_button_glow()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(if is_pressed { px(20.0) } else { px(22.0) })
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if is_pressed {
+                tokens.accent
+            } else if enabled {
+                tokens.text_primary
+            } else {
+                tokens.text_subtle
+            });
+
+        if enabled {
+            btn = btn
+                .cursor_pointer()
+                .hover(move |s| {
+                    s.bg(tokens.surface_card_hover)
+                        .border_color(tokens.accent.opacity(0.65))
+                        .text_color(tokens.text_strong)
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.start_nav_hold(dir, cx);
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.stop_nav_hold(cx);
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.stop_nav_hold(cx);
+                    }),
+                );
+        } else {
+            btn = btn.opacity(0.28);
         }
 
+        // 外层固定 44×44 容器，防止按压缩放或方向轻推时挤动旁边元素
         div()
-            .id("wardrobe-right-dropzone")
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .w(px(44.0))
+            .h(px(44.0))
+            .flex_shrink_0()
             .flex()
-            .flex_col()
-            .gap(px(14.0))
-            .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
-                this.import_external_paths(external.paths(), cx);
-            }))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| {
-                style
-                    .rounded(LayoutTokens::radius_hero())
-                    .border_2()
-                    .border_color(tokens.accent)
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(20.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(tokens.text_strong)
-                                    .child(t!("wardrobe.title").to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(tokens.text_secondary)
-                                    .child(t!("wardrobe.subtitle").to_string()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                Button::new("wardrobe-import-png")
-                                    .primary()
-                                    .small()
-                                    .icon(IconName::Plus)
-                                    .label(t!("wardrobe.import_skin").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_import_picker(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("wardrobe-back-home")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::ArrowLeft)
-                                    .label(t!("wardrobe.back").to_string())
-                                    .on_click(|_, _, cx| {
-                                        AppState::set_route(cx, NavRoute::Home);
-                                    }),
-                            ),
-                    ),
-            )
-            .child(account_bar::render_account_sync_bar(self, cx))
-            .child(
-                div()
-                    .id("wardrobe-skin-grid-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pr(px(4.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(px(12.0))
-                            .children(skin_cards),
-                    ),
-            )
-            .child(cards::render_drop_hint_banner(cx))
+            .items_center()
+            .justify_center()
+            .child(btn.child(glyph))
+            .into_any_element()
     }
 }
