@@ -2,8 +2,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div,
-    px,
+    App, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    WindowControlArea, div, px,
 };
 
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -26,6 +26,7 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             IconName::Minus,
             13.0,
             false,
+            WindowControlArea::Min,
             tokens,
             |window, _| window.minimize_window(),
         ))
@@ -34,14 +35,22 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             max_icon,
             max_px,
             false,
+            WindowControlArea::Max,
             tokens,
-            |window, _| window.zoom_window(),
+            |window, _| {
+                if window.is_fullscreen() {
+                    window.toggle_fullscreen();
+                } else {
+                    window.zoom_window();
+                }
+            },
         ))
         .child(render_win_btn(
             "win-close",
             IconName::X,
             13.0,
             true,
+            WindowControlArea::Close,
             tokens,
             |_, cx| cx.quit(),
         ))
@@ -52,6 +61,7 @@ fn render_win_btn(
     icon: IconName,
     icon_px: f32,
     is_close: bool,
+    control_area: WindowControlArea,
     tokens: ThemeTokens,
     on_click: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -71,6 +81,7 @@ fn render_win_btn(
         .justify_center()
         .rounded(LayoutTokens::radius_xs())
         .cursor_pointer()
+        .window_control_area(control_area)
         .hover(move |s| s.bg(hover_bg))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
