@@ -9,10 +9,11 @@ if [ -z "$staged_files" ]; then
     exit 0
 fi
 
-# 1. 若有暂存的 Rust 文件，执行 rustfmt 格式检查
-if printf '%s\n' "$staged_files" | grep -qE '\.rs$'; then
-    echo "[pre-commit] 检查 Rust 代码格式（cargo fmt --all -- --check）..."
-    if ! cargo fmt --all -- --check; then
+# 1. 若有暂存的 Rust 文件，对暂存文件执行毫秒级 rustfmt 检查
+staged_rs="$(printf '%s\n' "$staged_files" | grep -E '\.rs$' || true)"
+if [ -n "$staged_rs" ]; then
+    echo "[pre-commit] 检查暂存 Rust 文件格式（rustfmt --check）..."
+    if ! printf '%s\n' "$staged_rs" | xargs rustfmt --check; then
         echo "[pre-commit] Rust 格式未通过，请运行 'cargo fmt --all' 后重新暂存。" >&2
         exit 1
     fi

@@ -43,7 +43,7 @@
   - 启动器日志、游戏子进程输出、命令预览与诊断导出必须经过统一 `LogSanitizer` 脱敏管线。
 - **工程配置与治理纪律**：
   - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy、`rustfmt` 或 `cargo-deny` 规则（严禁盲目 `ignore` 真实安全漏洞）。
-  - 根目录工程配置分工明确：`rustfmt.toml` 仅允许 stable 选项；`.cargo/config.toml` 仅放跨平台安全别名与网络配置（禁止硬编码单机链接器）；`deny.toml` 负责许可证、来源与安全漏洞审计；`cliff.toml` 与 `CHANGELOG.md` 负责基于提交历史自动生成发版变更日志。
+  - 根目录工程配置分工明确：`rustfmt.toml` 仅允许 stable 选项；`tombi.toml` 负责 TOML 格式化与 Schema 校验；`.cargo/config.toml` 仅放跨平台安全别名与网络配置（禁止硬编码单机链接器）；`deny.toml` 负责许可证、来源与安全漏洞审计；`cliff.toml` 与 `CHANGELOG.md` 负责基于提交历史自动生成发版变更日志；`justfile` 统一收束全工作区常用任务入口；`.githooks/` 提供 `pre-commit` 与 `commit-msg` 本地钩子。
   - 严禁从上游参考仓（`../Cache/`）直接复制源码；所有借鉴须按本仓边界以地道 Rust 重新实现并遵守 MIT 协议。
 
 ## 动态文档与 AGENTS.md 同步协议
@@ -74,20 +74,24 @@
 
 ## 本地验证门禁命令
 
-`.cargo/config.toml` 已封装常用工作区别名。日常迭代核心引擎时可优先跑单核命令提速，提交前必须执行全量门禁：
+仓库通过根目录 `justfile`（统一任务入口，执行 `just --list` 查看全部命令）与 `.cargo/config.toml`（底层 Cargo 别名）双轨封装验证命令。安装 `just` 后优先使用 `just <recipe>`，未安装时可直接执行对应底层命令：
 
-- **格式检查**：
-  - `cargo fmt-check`（等价于 `cargo fmt --all -- --check`）
+- **首次克隆启用 Git Hooks**：
+  - `just setup-hooks`（等价于 `git config core.hooksPath .githooks`）
+- **格式与 TOML 规范检查**：
+  - `just fmt`（自动格式化 Rust + TOML） / `just fmt-check`（等价于 `cargo fmt-check` + `tombi format --check`）
+  - `just lint-toml`（等价于 `tombi lint`）
 - **快速核心验证（跳过 GPUI 重编）**：
-  - `cargo clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`）
-  - `cargo test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`）
+  - `just check-core`（等价于 `cargo check-core`）
+  - `just clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`）
+  - `just test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`）
 - **全量 Workspace 门禁（提交前必跑）**：
-  - `cargo clippy-all`（等价于 `cargo clippy -q --workspace --all-targets -- -D warnings`）
-  - `cargo test-all`（等价于 `cargo test -q --workspace`）
-- **依赖安全与合规审计（修改 `Cargo.toml` / `Cargo.lock` 或发版前必跑）**：
-  - `cargo deny check`（离线快速核验：`cargo deny --offline check bans licenses sources`）
+  - `just gate`（一键串行执行 `fmt-check` + `lint-toml` + `clippy` + `test` + `deny`）
+  - 分步执行：`just clippy`（`cargo clippy-all`）、`just test`（`cargo test-all`）、`just deny`（`cargo deny check`；离线快速核验：`cargo deny --offline check bans licenses sources`）
+- **常用运行与发版构建**：
+  - `just run-app`（`cargo run-app`） / `just run-cli --help`（`cargo run-cli -- --help`） / `just build-release`
 - **变更日志生成（发版前必跑，需安装 `git-cliff`）**：
-  - `git cliff --unreleased`（预览未发布变更） / `git cliff --tag vX.Y.Z -o CHANGELOG.md`（按提交历史更新 `CHANGELOG.md`）
+  - `just changelog-unreleased`（`git cliff --unreleased`） / `just changelog`（`git cliff -o CHANGELOG.md`）；发版打标时运行 `git cliff --tag vX.Y.Z -o CHANGELOG.md`
 - **防腐静态门禁（提交前必跑：零内联测试块 + 生产文件总行数 <= 400 + 任意 src/tests 目录平铺 <= 8 个 .rs 文件）**：
   - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | Where-Object { $_.Name -ne 'tests.rs' -and $_.Name -notlike '*_tests.rs' } | ForEach-Object { $c = Get-Content $_.FullName; $r = Get-Content $_.FullName -Raw; if ($c.Count -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
 
