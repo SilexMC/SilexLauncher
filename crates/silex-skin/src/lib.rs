@@ -20,7 +20,7 @@ mod voxel;
 pub use anim::AnimPlayer;
 pub use error::SkinError;
 pub use model::{BoneId, PartMesh, PlayerModel, Pose, SkinVariant, Triangle, Vertex};
-pub use raster::{FrameBuffer, RenderConfig, Renderer};
+pub use raster::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
 pub use snapshot::{
     SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_rgba, render_skin_snapshot_webp,
 };

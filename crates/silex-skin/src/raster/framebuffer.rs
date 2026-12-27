@@ -1,19 +1,21 @@
-//! 可复用 CPU 帧缓冲与 2× SSAA BGRA 解析输出。
+//! 可复用 CPU 帧缓冲与 4× RGSS MSAA / 1× BGRA 解析输出。
 
 use crate::error::SkinError;
 
 /// 可复用的 CPU 帧缓冲（零每帧堆分配）。
 ///
-/// 内部保留超采样预乘 RGBA 缓冲、Z-Buffer 以及最终直通 BGRA 输出缓冲（直接对接 GPUI `RenderImage`）。
+/// 内部保留 1× 背景层（聚光灯与脚底阴影）、角色预乘 RGBA 样本缓冲（1× 或 4× RGSS MSAA）、
+/// Z-Buffer 以及最终直通 BGRA 输出缓冲（直接对接 GPUI `RenderImage`）。
 #[derive(Debug, Default)]
 pub struct FrameBuffer {
     pub(super) out_w: u32,
     pub(super) out_h: u32,
-    pub(super) render_w: u32,
-    pub(super) render_h: u32,
-    /// 预乘 Alpha RGBA 渲染缓冲（尺寸 `render_w * render_h * 4`）。
+    pub(super) msaa_4x: bool,
+    /// 1× 物理分辨率背景层（聚光灯 + 脚底阴影，预乘 Alpha RGBA，尺寸 `out_w * out_h * 4`）。
+    pub(super) bg_premul: Vec<u8>,
+    /// 角色预乘 Alpha RGBA 缓冲（1× 为 `out_w * out_h * 4`，4× MSAA 为 `out_w * out_h * 16`）。
     pub(super) color_premul: Vec<u8>,
-    /// 深度缓冲（尺寸 `render_w * render_h`）。
+    /// 深度缓冲（1× 为 `out_w * out_h`，4× MSAA 为 `out_w * out_h * 4`）。
     pub(super) depth: Vec<f32>,
     /// 最终直通 BGRA 输出缓冲（尺寸 `out_w * out_h * 4`，直接供 GPUI `RenderImage` 使用）。
     pub(super) output_bgra: Vec<u8>,
@@ -26,50 +28,47 @@ impl FrameBuffer {
         Self::default()
     }
 
-    /// 确保内部缓冲与目标尺寸及 SSAA 开关匹配，并清空颜色与深度缓冲。
-    pub(super) fn prepare(&mut self, out_w: u32, out_h: u32, ssaa: bool) -> Result<(), SkinError> {
+    /// 确保内部缓冲与目标物理尺寸及抗锯齿开关（1× / 4× RGSS MSAA）匹配，并清空颜色与深度缓冲。
+    pub(super) fn prepare(
+        &mut self,
+        out_w: u32,
+        out_h: u32,
+        msaa_4x: bool,
+    ) -> Result<(), SkinError> {
         if out_w == 0 || out_h == 0 {
             return Err(SkinError::InvalidViewport {
                 width: out_w,
                 height: out_h,
             });
         }
-        let scale = if ssaa { 2_u32 } else { 1_u32 };
-        let render_w = out_w.saturating_mul(scale);
-        let render_h = out_h.saturating_mul(scale);
-
-        let render_pixels = (render_w as usize).saturating_mul(render_h as usize);
+        let samples = if msaa_4x { 4_usize } else { 1_usize };
         let out_pixels = (out_w as usize).saturating_mul(out_h as usize);
+        let sample_count = out_pixels.saturating_mul(samples);
 
         self.out_w = out_w;
         self.out_h = out_h;
-        self.render_w = render_w;
-        self.render_h = render_h;
+        self.msaa_4x = msaa_4x;
 
-        self.color_premul.resize(render_pixels * 4, 0);
+        self.bg_premul.resize(out_pixels * 4, 0);
+        self.bg_premul.fill(0);
+
+        self.color_premul.resize(sample_count * 4, 0);
         self.color_premul.fill(0);
 
-        self.depth.resize(render_pixels, f32::INFINITY);
+        self.depth.resize(sample_count, f32::INFINITY);
         self.depth.fill(f32::INFINITY);
 
         self.output_bgra.resize(out_pixels * 4, 0);
         Ok(())
     }
 
-    pub(super) fn render_width(&self) -> u32 {
-        self.render_w
-    }
-
-    pub(super) fn render_height(&self) -> u32 {
-        self.render_h
-    }
-
     /// 释放内部堆缓冲内存（切页离开衣柜时可主动调用以压低常驻内存）。
     pub fn shrink_and_clear(&mut self) {
         self.out_w = 0;
         self.out_h = 0;
-        self.render_w = 0;
-        self.render_h = 0;
+        self.msaa_4x = false;
+        self.bg_premul.clear();
+        self.bg_premul.shrink_to_fit();
         self.color_premul.clear();
         self.color_premul.shrink_to_fit();
         self.depth.clear();
@@ -107,69 +106,128 @@ impl FrameBuffer {
     }
 }
 
-/// 将预乘 RGBA 内部缓冲解析（或 2×2 Box Downsample）为直通 BGRA 输出缓冲。
-pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer, ssaa: bool) {
-    let out_w = fb.out_w as usize;
-    let out_h = fb.out_h as usize;
+/// 将角色样本缓冲（1× 或 4× RGSS MSAA）与 1× 背景层合成，并解析为直通 BGRA 输出缓冲。
+pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer) {
+    if !fb.msaa_4x {
+        for ((fg, bg), dst) in fb
+            .color_premul
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(fb.bg_premul.as_chunks::<4>().0.iter())
+            .zip(fb.output_bgra.as_chunks_mut::<4>().0.iter_mut())
+        {
+            write_composited_bgra(fg[0], fg[1], fg[2], fg[3], bg, dst);
+        }
+        return;
+    }
 
-    if !ssaa {
-        for i in 0..(out_w * out_h) {
-            let base = i * 4;
-            if let (Some(src), Some(dst)) = (
-                fb.color_premul.get(base..base + 4),
-                fb.output_bgra.get_mut(base..base + 4),
-            ) {
-                let (r, g, b, a) = unpremultiply(src[0], src[1], src[2], src[3]);
+    // 4× RGSS MSAA 解析：每个像素 4 个预乘子样本求均值，再与 1× 背景层做预乘 Src-Over 合成
+    for ((samples, bg), dst) in fb
+        .color_premul
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip(fb.bg_premul.as_chunks::<4>().0.iter())
+        .zip(fb.output_bgra.as_chunks_mut::<4>().0.iter_mut())
+    {
+        let fg_a = ((u16::from(samples[3])
+            + u16::from(samples[7])
+            + u16::from(samples[11])
+            + u16::from(samples[15])
+            + 2)
+            >> 2) as u8;
+
+        if fg_a == 0 {
+            if bg[3] == 0 {
+                dst[0] = 0;
+                dst[1] = 0;
+                dst[2] = 0;
+                dst[3] = 0;
+            } else {
+                let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
                 dst[0] = b;
                 dst[1] = g;
                 dst[2] = r;
                 dst[3] = a;
             }
+            continue;
+        }
+
+        let fg_r = ((u16::from(samples[0])
+            + u16::from(samples[4])
+            + u16::from(samples[8])
+            + u16::from(samples[12])
+            + 2)
+            >> 2) as u8;
+        let fg_g = ((u16::from(samples[1])
+            + u16::from(samples[5])
+            + u16::from(samples[9])
+            + u16::from(samples[13])
+            + 2)
+            >> 2) as u8;
+        let fg_b = ((u16::from(samples[2])
+            + u16::from(samples[6])
+            + u16::from(samples[10])
+            + u16::from(samples[14])
+            + 2)
+            >> 2) as u8;
+
+        if fg_a == 255 {
+            dst[0] = fg_b;
+            dst[1] = fg_g;
+            dst[2] = fg_r;
+            dst[3] = 255;
+            continue;
+        }
+
+        write_composited_bgra(fg_r, fg_g, fg_b, fg_a, bg, dst);
+    }
+}
+
+/// 将预乘前景 `(fg_r, fg_g, fg_b, fg_a)` 与预乘背景 `bg` 做 Src-Over 合成并写入直通 BGRA。
+#[inline]
+fn write_composited_bgra(fg_r: u8, fg_g: u8, fg_b: u8, fg_a: u8, bg: &[u8], dst: &mut [u8]) {
+    if fg_a == 255 {
+        dst[0] = fg_b;
+        dst[1] = fg_g;
+        dst[2] = fg_r;
+        dst[3] = 255;
+        return;
+    }
+
+    if fg_a == 0 {
+        if bg[3] == 0 {
+            dst[0] = 0;
+            dst[1] = 0;
+            dst[2] = 0;
+            dst[3] = 0;
+        } else {
+            let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
+            dst[0] = b;
+            dst[1] = g;
+            dst[2] = r;
+            dst[3] = a;
         }
         return;
     }
 
-    let rw = fb.render_w as usize;
-    for y in 0..out_h {
-        let sy0 = y * 2;
-        let sy1 = sy0 + 1;
-        for x in 0..out_w {
-            let sx0 = x * 2;
-            let sx1 = sx0 + 1;
+    let (r_p, g_p, b_p, a_p) = if bg[3] == 0 {
+        (fg_r, fg_g, fg_b, fg_a)
+    } else {
+        let inv_a = u16::from(255 - fg_a);
+        let r = (u16::from(fg_r) + ((u16::from(bg[0]) * inv_a + 127) / 255)).min(255) as u8;
+        let g = (u16::from(fg_g) + ((u16::from(bg[1]) * inv_a + 127) / 255)).min(255) as u8;
+        let b = (u16::from(fg_b) + ((u16::from(bg[2]) * inv_a + 127) / 255)).min(255) as u8;
+        let a = (u16::from(fg_a) + ((u16::from(bg[3]) * inv_a + 127) / 255)).min(255) as u8;
+        (r, g, b, a)
+    };
 
-            let i00 = (sy0 * rw + sx0) * 4;
-            let i10 = (sy0 * rw + sx1) * 4;
-            let i01 = (sy1 * rw + sx0) * 4;
-            let i11 = (sy1 * rw + sx1) * 4;
-
-            let (Some(p00), Some(p10), Some(p01), Some(p11)) = (
-                fb.color_premul.get(i00..i00 + 4),
-                fb.color_premul.get(i10..i10 + 4),
-                fb.color_premul.get(i01..i01 + 4),
-                fb.color_premul.get(i11..i11 + 4),
-            ) else {
-                continue;
-            };
-
-            let avg = |c: usize| -> u8 {
-                ((u16::from(p00[c])
-                    + u16::from(p10[c])
-                    + u16::from(p01[c])
-                    + u16::from(p11[c])
-                    + 2)
-                    >> 2) as u8
-            };
-
-            let (r, g, b, a_out) = unpremultiply(avg(0), avg(1), avg(2), avg(3));
-            let out_idx = (y * out_w + x) * 4;
-            if let Some(dst) = fb.output_bgra.get_mut(out_idx..out_idx + 4) {
-                dst[0] = b;
-                dst[1] = g;
-                dst[2] = r;
-                dst[3] = a_out;
-            }
-        }
-    }
+    let (r, g, b, a) = unpremultiply(r_p, g_p, b_p, a_p);
+    dst[0] = b;
+    dst[1] = g;
+    dst[2] = r;
+    dst[3] = a;
 }
 
 #[inline]

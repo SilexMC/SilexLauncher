@@ -1,9 +1,20 @@
-//! 屏幕空间三角形光栅化、双 Pass 混合与脚底接触阴影绘制。
+//! 屏幕空间三角形光栅化（1× 与 4× RGSS MSAA）与双 Pass 混合。
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use super::FrameBuffer;
 use crate::model::Triangle;
+
+/// 标准 4× 旋转网格（RGSS）子像素采样偏移（相对于像素中心 `(+0.5, +0.5)`）。
+///
+/// 4 个采样点在 X 与 Y 轴上均均匀分布于 `{0.125, 0.375, 0.625, 0.875}`，
+/// 对近水平/近垂直方块轮廓边缘提供 4 级平滑过渡，同时保留像素贴图内部 100% 锐利度。
+const RGSS4_OFFSETS: [(f32, f32); 4] = [
+    (-0.125, -0.375),
+    (0.375, -0.125),
+    (-0.375, 0.125),
+    (0.125, 0.375),
+];
 
 /// 主方向光与背侧补光配置。
 #[derive(Debug, Clone, Copy)]
@@ -21,7 +32,7 @@ impl Default for LightRig {
     }
 }
 
-/// 在屏幕空间光栅化单个三角形（背面剔除 + 透视校正 UV + 最近邻采样 + Z-Buffer / 双 Pass 混合）。
+/// 在屏幕空间光栅化单个三角形（自动分发 1× 或 4× RGSS MSAA 管线）。
 pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
     tri: &Triangle,
     mvp: Mat4,
@@ -31,8 +42,8 @@ pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
     translucent_pass: bool,
     fb: &mut FrameBuffer,
 ) {
-    let rw = fb.render_w as f32;
-    let rh = fb.render_h as f32;
+    let rw = fb.out_w as f32;
+    let rh = fb.out_h as f32;
 
     let mut clip = [Vec4::ZERO; 3];
     for i in 0..3 {
@@ -100,16 +111,85 @@ pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
 
     let start_x = min_x as f32 + 0.5;
     let start_y = min_y as f32 + 0.5;
-    let mut w0_row = edge_fn(sx1, sy1, sx2, sy2, start_x, start_y);
-    let mut w1_row = edge_fn(sx2, sy2, sx0, sy0, start_x, start_y);
-    let mut w2_row = edge_fn(sx0, sy0, sx1, sy1, start_x, start_y);
+    let w0_init = edge_fn(sx1, sy1, sx2, sy2, start_x, start_y);
+    let w1_init = edge_fn(sx2, sy2, sx0, sy0, start_x, start_y);
+    let w2_init = edge_fn(sx0, sy0, sx1, sy1, start_x, start_y);
 
-    let stride = fb.render_w as usize;
-    let is_overlay = tri.is_overlay;
-    let min_x_usize = min_x as usize;
-    let max_x_usize = max_x as usize;
+    let setup = TriSetup {
+        inv_area,
+        inv_w0,
+        inv_w1,
+        inv_w2,
+        sz0,
+        sz1,
+        sz2,
+        uv0,
+        uv1,
+        uv2,
+        dw0_dx,
+        dw1_dx,
+        dw2_dx,
+        dw0_dy,
+        dw1_dy,
+        dw2_dy,
+        w0_init,
+        w1_init,
+        w2_init,
+        min_x,
+        max_x,
+        min_y,
+        max_y,
+        shade,
+        is_overlay: tri.is_overlay,
+        translucent_pass,
+    };
 
-    for py in min_y..=max_y {
+    if fb.msaa_4x {
+        rasterize_msaa4(&setup, sample_tex, fb);
+    } else {
+        rasterize_1x(&setup, sample_tex, fb);
+    }
+}
+
+struct TriSetup {
+    inv_area: f32,
+    inv_w0: f32,
+    inv_w1: f32,
+    inv_w2: f32,
+    sz0: f32,
+    sz1: f32,
+    sz2: f32,
+    uv0: Vec2,
+    uv1: Vec2,
+    uv2: Vec2,
+    dw0_dx: f32,
+    dw1_dx: f32,
+    dw2_dx: f32,
+    dw0_dy: f32,
+    dw1_dy: f32,
+    dw2_dy: f32,
+    w0_init: f32,
+    w1_init: f32,
+    w2_init: f32,
+    min_x: u32,
+    max_x: u32,
+    min_y: u32,
+    max_y: u32,
+    shade: f32,
+    is_overlay: bool,
+    translucent_pass: bool,
+}
+
+fn rasterize_1x<F: Fn(f32, f32) -> [u8; 4]>(s: &TriSetup, sample_tex: &F, fb: &mut FrameBuffer) {
+    let stride = fb.out_w as usize;
+    let min_x_usize = s.min_x as usize;
+    let max_x_usize = s.max_x as usize;
+
+    let mut w0_row = s.w0_init;
+    let mut w1_row = s.w1_init;
+    let mut w2_row = s.w2_init;
+
+    for py in s.min_y..=s.max_y {
         let row_start = (py as usize) * stride;
         let Some(depth_row) = fb
             .depth
@@ -129,47 +209,33 @@ pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
         let mut w2 = w2_row;
 
         for (i, depth_slot) in depth_row.iter_mut().enumerate() {
-            // area < 0，因此三角形内部满足 w0 <= 0 && w1 <= 0 && w2 <= 0
             if w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0 {
-                let b0 = w0 * inv_area;
-                let b1 = w1 * inv_area;
-                let b2 = w2 * inv_area;
+                let b0 = w0 * s.inv_area;
+                let b1 = w1 * s.inv_area;
+                let b2 = w2 * s.inv_area;
 
-                let z = b0 * sz0 + b1 * sz1 + b2 * sz2;
+                let z = b0 * s.sz0 + b1 * s.sz1 + b2 * s.sz2;
                 if z < *depth_slot {
-                    let inv_w = b0 * inv_w0 + b1 * inv_w1 + b2 * inv_w2;
+                    let inv_w = b0 * s.inv_w0 + b1 * s.inv_w1 + b2 * s.inv_w2;
                     if inv_w > 1e-6 {
                         let w_interp = 1.0 / inv_w;
-                        let uv = (uv0 * b0 + uv1 * b1 + uv2 * b2) * w_interp;
+                        let uv = (s.uv0 * b0 + s.uv1 * b1 + s.uv2 * b2) * w_interp;
                         let texel = sample_tex(uv.x, uv.y);
 
                         let c_off = i * 4;
-                        if translucent_pass {
+                        if s.translucent_pass {
                             let alpha = texel[3];
                             if alpha != 0
                                 && let Some(dst) = color_row.get_mut(c_off..c_off + 4)
                             {
-                                let r = (f32::from(texel[0]) * shade).clamp(0.0, 255.0);
-                                let g = (f32::from(texel[1]) * shade).clamp(0.0, 255.0);
-                                let b = (f32::from(texel[2]) * shade).clamp(0.0, 255.0);
-                                let src_a = f32::from(alpha) * (1.0 / 255.0);
-                                let inv_a = 1.0 - src_a;
-                                dst[0] =
-                                    (r * src_a + f32::from(dst[0]) * inv_a).clamp(0.0, 255.0) as u8;
-                                dst[1] =
-                                    (g * src_a + f32::from(dst[1]) * inv_a).clamp(0.0, 255.0) as u8;
-                                dst[2] =
-                                    (b * src_a + f32::from(dst[2]) * inv_a).clamp(0.0, 255.0) as u8;
-                                dst[3] = (f32::from(alpha) + f32::from(dst[3]) * inv_a)
-                                    .clamp(0.0, 255.0)
-                                    as u8;
+                                blend_translucent_sample(texel, s.shade, dst);
                             }
-                        } else if !is_overlay || texel[3] >= 128 {
+                        } else if !s.is_overlay || texel[3] >= 128 {
                             *depth_slot = z;
                             if let Some(dst) = color_row.get_mut(c_off..c_off + 4) {
-                                dst[0] = (f32::from(texel[0]) * shade).clamp(0.0, 255.0) as u8;
-                                dst[1] = (f32::from(texel[1]) * shade).clamp(0.0, 255.0) as u8;
-                                dst[2] = (f32::from(texel[2]) * shade).clamp(0.0, 255.0) as u8;
+                                dst[0] = (f32::from(texel[0]) * s.shade).clamp(0.0, 255.0) as u8;
+                                dst[1] = (f32::from(texel[1]) * s.shade).clamp(0.0, 255.0) as u8;
+                                dst[2] = (f32::from(texel[2]) * s.shade).clamp(0.0, 255.0) as u8;
                                 dst[3] = 255;
                             }
                         }
@@ -177,68 +243,161 @@ pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
                 }
             }
 
-            w0 += dw0_dx;
-            w1 += dw1_dx;
-            w2 += dw2_dx;
+            w0 += s.dw0_dx;
+            w1 += s.dw1_dx;
+            w2 += s.dw2_dx;
         }
 
-        w0_row += dw0_dy;
-        w1_row += dw1_dy;
-        w2_row += dw2_dy;
+        w0_row += s.dw0_dy;
+        w1_row += s.dw1_dy;
+        w2_row += s.dw2_dy;
     }
 }
 
-/// 绘制脚底柔和椭圆阴影（投影地板中心点到屏幕空间，零 Z-Write）。
-pub(super) fn draw_ground_shadow(view_proj: Mat4, fb: &mut FrameBuffer) {
-    let center = view_proj * Vec4::new(0.0, -1.0, 0.0, 1.0);
-    let edge_x = view_proj * Vec4::new(0.56, -1.0, 0.0, 1.0);
-    let edge_z = view_proj * Vec4::new(0.0, -1.0, 0.56, 1.0);
-    if center.w <= 0.05 || edge_x.w <= 0.05 || edge_z.w <= 0.05 {
-        return;
+/// 4× RGSS MSAA 三角形光栅化：
+/// - 每个像素在 4 个旋转网格子像素点评估覆盖率与独立深度；
+/// - 每个被覆盖的像素仅执行 **1 次** 质心透视 UV 贴图采样与光照计算（杜绝边界纹理溢出，
+///   保留 Minecraft 像素贴图 100% 锐利度，同时大幅压低 CPU 算力开销）。
+fn rasterize_msaa4<F: Fn(f32, f32) -> [u8; 4]>(s: &TriSetup, sample_tex: &F, fb: &mut FrameBuffer) {
+    let mut off_w0 = [0.0_f32; 4];
+    let mut off_w1 = [0.0_f32; 4];
+    let mut off_w2 = [0.0_f32; 4];
+    for idx in 0..4 {
+        let (ox, oy) = RGSS4_OFFSETS[idx];
+        off_w0[idx] = ox * s.dw0_dx + oy * s.dw0_dy;
+        off_w1[idx] = ox * s.dw1_dx + oy * s.dw1_dy;
+        off_w2[idx] = ox * s.dw2_dx + oy * s.dw2_dy;
     }
 
-    let rw = fb.render_w as f32;
-    let rh = fb.render_h as f32;
+    let stride = fb.out_w as usize;
+    let min_x_usize = s.min_x as usize;
+    let max_x_usize = s.max_x as usize;
+    let span_pixels = max_x_usize - min_x_usize + 1;
 
-    let to_screen = |c: Vec4| -> Vec2 {
-        let inv = 1.0 / c.w;
-        Vec2::new((c.x * inv * 0.5 + 0.5) * rw, (0.5 - c.y * inv * 0.5) * rh)
-    };
+    let mut w0_row = s.w0_init;
+    let mut w1_row = s.w1_init;
+    let mut w2_row = s.w2_init;
 
-    let c_s = to_screen(center);
-    let rx = (to_screen(edge_x).x - c_s.x).abs().max(8.0);
-    let ry = (to_screen(edge_z).y - c_s.y).abs().clamp(4.0, rx * 0.45);
+    for py in s.min_y..=s.max_y {
+        let row_start = (py as usize) * stride + min_x_usize;
+        let Some(depth_row) = fb
+            .depth
+            .get_mut(row_start * 4..(row_start + span_pixels) * 4)
+        else {
+            break;
+        };
+        let Some(color_row) = fb
+            .color_premul
+            .get_mut(row_start * 16..(row_start + span_pixels) * 16)
+        else {
+            break;
+        };
 
-    let min_x = (c_s.x - rx).floor().max(0.0) as u32;
-    let max_x = (c_s.x + rx).ceil().min(rw - 1.0) as u32;
-    let min_y = (c_s.y - ry).floor().max(0.0) as u32;
-    let max_y = (c_s.y + ry).ceil().min(rh - 1.0) as u32;
+        let mut w0 = w0_row;
+        let mut w1 = w1_row;
+        let mut w2 = w2_row;
 
-    let stride = fb.render_w as usize;
-    let inv_rx = 1.0 / rx;
-    let inv_ry = 1.0 / ry;
-
-    for py in min_y..=max_y {
-        let dy = (py as f32 + 0.5 - c_s.y) * inv_ry;
-        let dy2 = dy * dy;
-        let row_offset = (py as usize) * stride;
-        for px in min_x..=max_x {
-            let dx = (px as f32 + 0.5 - c_s.x) * inv_rx;
-            let d2 = dx * dx + dy2;
-            if d2 >= 1.0 {
-                continue;
+        for (depth_px, color_px) in depth_row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(color_row.as_chunks_mut::<16>().0.iter_mut())
+        {
+            // 1. 4 个旋转网格子像素覆盖率测试
+            let mut mask = 0_u8;
+            for k in 0..4 {
+                if w0 + off_w0[k] <= 0.0 && w1 + off_w1[k] <= 0.0 && w2 + off_w2[k] <= 0.0 {
+                    mask |= 1 << k;
+                }
             }
-            let falloff = (1.0 - d2) * (1.0 - d2);
-            let alpha = (falloff * 78.0).round().clamp(0.0, 255.0) as u8;
-            let color_idx = (row_offset + px as usize) * 4;
-            if let Some(dst) = fb.color_premul.get_mut(color_idx..color_idx + 4) {
-                dst[0] = 0;
-                dst[1] = 0;
-                dst[2] = 0;
-                dst[3] = alpha;
+
+            if mask != 0 {
+                // 2. 质心/中心透视 UV 采样（全覆盖取像素中心，边缘像素取首个落点避免 UV 越界渗色）
+                let (uw0, uw1, uw2) = if mask == 0b1111 {
+                    (w0, w1, w2)
+                } else {
+                    let first = mask.trailing_zeros() as usize;
+                    (w0 + off_w0[first], w1 + off_w1[first], w2 + off_w2[first])
+                };
+
+                let ub0 = uw0 * s.inv_area;
+                let ub1 = uw1 * s.inv_area;
+                let ub2 = uw2 * s.inv_area;
+                let inv_w = ub0 * s.inv_w0 + ub1 * s.inv_w1 + ub2 * s.inv_w2;
+
+                if inv_w > 1e-6 {
+                    let w_interp = 1.0 / inv_w;
+                    let uv = (s.uv0 * ub0 + s.uv1 * ub1 + s.uv2 * ub2) * w_interp;
+                    let texel = sample_tex(uv.x, uv.y);
+
+                    if s.translucent_pass {
+                        if texel[3] != 0 {
+                            for k in 0..4 {
+                                if (mask & (1 << k)) == 0 {
+                                    continue;
+                                }
+                                let z = ((w0 + off_w0[k]) * s.sz0
+                                    + (w1 + off_w1[k]) * s.sz1
+                                    + (w2 + off_w2[k]) * s.sz2)
+                                    * s.inv_area;
+                                if z < depth_px[k] {
+                                    blend_translucent_sample(
+                                        texel,
+                                        s.shade,
+                                        &mut color_px[k * 4..k * 4 + 4],
+                                    );
+                                }
+                            }
+                        }
+                    } else if !s.is_overlay || texel[3] >= 128 {
+                        let r_u8 = (f32::from(texel[0]) * s.shade).clamp(0.0, 255.0) as u8;
+                        let g_u8 = (f32::from(texel[1]) * s.shade).clamp(0.0, 255.0) as u8;
+                        let b_u8 = (f32::from(texel[2]) * s.shade).clamp(0.0, 255.0) as u8;
+
+                        for k in 0..4 {
+                            if (mask & (1 << k)) == 0 {
+                                continue;
+                            }
+                            let z = ((w0 + off_w0[k]) * s.sz0
+                                + (w1 + off_w1[k]) * s.sz1
+                                + (w2 + off_w2[k]) * s.sz2)
+                                * s.inv_area;
+                            if z < depth_px[k] {
+                                depth_px[k] = z;
+                                let o = k * 4;
+                                color_px[o] = r_u8;
+                                color_px[o + 1] = g_u8;
+                                color_px[o + 2] = b_u8;
+                                color_px[o + 3] = 255;
+                            }
+                        }
+                    }
+                }
             }
+
+            w0 += s.dw0_dx;
+            w1 += s.dw1_dx;
+            w2 += s.dw2_dx;
         }
+
+        w0_row += s.dw0_dy;
+        w1_row += s.dw1_dy;
+        w2_row += s.dw2_dy;
     }
+}
+
+#[inline]
+fn blend_translucent_sample(texel: [u8; 4], shade: f32, dst: &mut [u8]) {
+    let alpha = texel[3];
+    let r = (f32::from(texel[0]) * shade).clamp(0.0, 255.0);
+    let g = (f32::from(texel[1]) * shade).clamp(0.0, 255.0);
+    let b = (f32::from(texel[2]) * shade).clamp(0.0, 255.0);
+    let src_a = f32::from(alpha) * (1.0 / 255.0);
+    let inv_a = 1.0 - src_a;
+    dst[0] = (r * src_a + f32::from(dst[0]) * inv_a).clamp(0.0, 255.0) as u8;
+    dst[1] = (g * src_a + f32::from(dst[1]) * inv_a).clamp(0.0, 255.0) as u8;
+    dst[2] = (b * src_a + f32::from(dst[2]) * inv_a).clamp(0.0, 255.0) as u8;
+    dst[3] = (f32::from(alpha) + f32::from(dst[3]) * inv_a).clamp(0.0, 255.0) as u8;
 }
 
 #[inline]

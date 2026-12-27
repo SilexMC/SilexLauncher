@@ -1,13 +1,16 @@
-//! 纯 Rust CPU 软光栅化管线（Z-Buffer + 最近邻采样 + Flat 光照 + 2× SSAA）。
+//! 纯 Rust CPU 软光栅化管线（Z-Buffer + 最近邻采样 + Flat 光照 + 4× RGSS MSAA）。
 
+mod backdrop;
 mod framebuffer;
 mod triangle;
 
 use glam::{Mat4, Vec3};
 
+pub use self::backdrop::SpotlightConfig;
+use self::backdrop::{draw_ground_shadow, draw_stage_spotlight};
 pub use self::framebuffer::FrameBuffer;
 use self::framebuffer::resolve_to_bgra;
-use self::triangle::{LightRig, draw_ground_shadow, rasterize_triangle};
+use self::triangle::{LightRig, rasterize_triangle};
 use crate::error::SkinError;
 use crate::model::{BoneId, PlayerModel, Pose, Triangle};
 use crate::texture::{CapeTexture, SkinTexture};
@@ -19,18 +22,22 @@ pub struct RenderConfig {
     pub width: u32,
     /// 目标输出高度（逻辑像素）。
     pub height: u32,
-    /// 是否启用 2× 超采样抗锯齿（2×2 Box Downsample）。
+    /// 是否启用 4× RGSS MSAA 边缘抗锯齿（4 旋转网格覆盖率采样 + 1× 质心像素着色）。
     pub ssaa: bool,
     /// 角色绕 Y 轴水平旋转角（弧度，`0.0` 为正对镜头）。
     pub yaw_rad: f32,
     /// 相机俯仰角（弧度，正值代表略微俯视，默认约 `0.18` ≈ 10°）。
     pub pitch_rad: f32,
+    /// 相机距角色中心的基准距离（默认 `4.35`，数值越小角色在画面中占比越大）。
+    pub camera_distance: f32,
     /// 是否绘制脚底柔和接触阴影。
     pub ground_shadow: bool,
+    /// 可选舞台聚光灯效果（为 `Some` 时在角色背后与脚底绘制柔和光晕与光斑）。
+    pub spotlight: Option<SpotlightConfig>,
 }
 
 impl RenderConfig {
-    /// 构造默认视口渲染参数（开启 2× SSAA、轻微侧视角与脚底柔影）。
+    /// 构造默认视口渲染参数（开启 4× RGSS MSAA、轻微侧视角与脚底柔影）。
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         Self {
@@ -39,7 +46,9 @@ impl RenderConfig {
             ssaa: true,
             yaw_rad: -0.35,
             pitch_rad: 0.16,
+            camera_distance: 4.35,
             ground_shadow: true,
+            spotlight: None,
         }
     }
 }
@@ -79,27 +88,38 @@ impl Renderer {
     ) -> Result<(), SkinError> {
         fb.prepare(config.width, config.height, config.ssaa)?;
 
-        let rw = fb.render_width() as f32;
-        let rh = fb.render_height() as f32;
+        let rw = fb.width() as f32;
+        let rh = fb.height() as f32;
         let aspect = rw / rh.max(1.0);
 
         // 透视相机：FOV 36°，距离约 4.35 单位，保证不同宽高比下角色完整居中留白
         let fov_y = 36.0_f32.to_radians();
         let proj = Mat4::perspective_rh(fov_y, aspect, 0.1, 20.0);
 
+        let base_dist = config.camera_distance.clamp(2.8, 7.0);
         let dist = if aspect < 0.62 {
-            4.35 * (0.62 / aspect)
+            base_dist * (0.62 / aspect)
         } else {
-            4.35
+            base_dist
         };
         let pitch = config.pitch_rad.clamp(-0.6, 0.6);
         let eye = Vec3::new(0.0, dist * pitch.sin() + 0.05, dist * pitch.cos());
-        let target = Vec3::new(0.0, -0.02, 0.0);
+        let target_y = if config.spotlight.is_some() {
+            -0.08
+        } else {
+            -0.02
+        };
+        let target = Vec3::new(0.0, target_y, 0.0);
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
         let view_proj = proj * view;
 
         let root_rot = Mat4::from_rotation_y(config.yaw_rad);
         let lights = LightRig::default();
+
+        // 0. 舞台聚光灯光晕与脚底光斑（最底层，零 Z-Write）
+        if let Some(spotlight) = config.spotlight {
+            draw_stage_spotlight(view_proj, spotlight, fb);
+        }
 
         // 1. 脚底柔和椭圆阴影（先于角色绘制且不写 Z-Buffer，避免与脚底 Z-fighting）
         if config.ground_shadow {
@@ -178,8 +198,8 @@ impl Renderer {
             }
         }
 
-        // 4. 解析/降采样到最终 BGRA 输出缓冲
-        resolve_to_bgra(fb, config.ssaa);
+        // 4. 解析 4× RGSS MSAA 样本并与 1× 背景层合成到最终 BGRA 输出缓冲
+        resolve_to_bgra(fb);
         Ok(())
     }
 }

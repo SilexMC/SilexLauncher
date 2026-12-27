@@ -58,7 +58,9 @@ impl SnapshotConfig {
             ssaa: self.ssaa,
             yaw_rad: self.yaw_rad,
             pitch_rad: self.pitch_rad,
+            camera_distance: 4.35,
             ground_shadow: self.ground_shadow,
+            spotlight: None,
         }
     }
 }
