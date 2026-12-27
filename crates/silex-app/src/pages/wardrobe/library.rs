@@ -43,7 +43,10 @@ impl WardrobePage {
         }
         self.slide_epoch = self.slide_epoch.wrapping_add(1);
         self.slide_dir = dir;
-        self.nav_press_flash = Some((dir, Instant::now() + Duration::from_millis(NAV_PRESS_FLASH_MS)));
+        self.nav_press_flash = Some((
+            dir,
+            Instant::now() + Duration::from_millis(NAV_PRESS_FLASH_MS),
+        ));
         self.viewport
             .update(cx, |vp, cx| vp.kick_transition(dir, cx));
     }

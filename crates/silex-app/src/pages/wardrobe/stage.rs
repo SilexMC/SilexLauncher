@@ -50,9 +50,8 @@ impl WardrobePage {
             self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx);
         let right_near =
             self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx);
-        let right_far = show_far_slots.then(|| {
-            self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx)
-        });
+        let right_far = show_far_slots
+            .then(|| self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx));
 
         let active_skin = active_idx.and_then(|i| self.skins.get(i));
 
@@ -140,7 +139,12 @@ impl WardrobePage {
         let len = self.skins.len() as isize;
 
         if target >= 0 && target < len {
-            cards::render_side_skin_slot(&self.skins[target as usize], depth, &self.preview_paths, cx)
+            cards::render_side_skin_slot(
+                &self.skins[target as usize],
+                depth,
+                &self.preview_paths,
+                cx,
+            )
         } else if target == len {
             // 仅在队列最右侧尽头自然露出 `[+]` 人形剪影
             cards::render_add_silhouette_slot(depth, add_slot_id, cx)
@@ -150,12 +154,7 @@ impl WardrobePage {
     }
 
     /// 渲染 C 位两侧的 `<` / `>` 切换按钮（支持点按物理回弹、长按两段加速快翻）。
-    fn render_nav_arrow(
-        &self,
-        dir: i8,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_nav_arrow(&self, dir: i8, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let tokens = SilexTheme::tokens(cx);
         let is_held = self.nav_hold_dir == Some(dir);
         let is_flashing = self

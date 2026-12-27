@@ -597,6 +597,7 @@ wardrobe:
   toast_sync_failed: "同步账号皮肤失败"
   toast_apply_success: "皮肤已成功应用到当前账号"
   toast_apply_failed: "上传应用皮肤失败"
+  toast_apply_unsupported: "当前外置认证服务器不支持从启动器直接上传皮肤，请前往皮肤站网页端更换后点击「同步」"
   toast_cape_updated: "披风设置已更新"
   toast_cape_failed: "切换披风失败"
   back: "返回主页"

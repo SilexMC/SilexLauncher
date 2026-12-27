@@ -597,6 +597,7 @@ wardrobe:
   toast_sync_failed: "Failed to sync account skin"
   toast_apply_success: "Skin applied to active account"
   toast_apply_failed: "Failed to upload skin"
+  toast_apply_unsupported: "This authentication server does not support uploading skins from the launcher. Please update it on the website and click Sync."
   toast_cape_updated: "Cape updated"
   toast_cape_failed: "Failed to update cape"
   back: "Back to Home"

@@ -65,6 +65,7 @@ impl WardrobePage {
         self.synced_account_id = current_id;
         self.account_applied_skin_id = None;
         self.account_applied_variant = None;
+        self.remote_upload_supported = None;
         self.remote_capes.clear();
         self.active_cape_id = None;
 
@@ -136,6 +137,7 @@ impl WardrobePage {
             Ok::<_, silex_core::CoreError>((
                 synced_skin_id,
                 profile.skin_variant,
+                profile.uploadable_skin,
                 reloaded_skins,
                 profile.capes,
                 active_cape.and_then(|c| c.id),
@@ -155,6 +157,7 @@ impl WardrobePage {
                     Ok(Ok((
                         synced_id,
                         synced_variant,
+                        uploadable_skin,
                         reloaded,
                         capes,
                         active_cape_id,
@@ -167,6 +170,7 @@ impl WardrobePage {
                         page.active_cape_id = active_cape_id;
                         page.account_applied_skin_id = synced_id;
                         page.account_applied_variant = synced_id.map(|_| synced_variant);
+                        page.remote_upload_supported = Some(uploadable_skin);
 
                         if let Some(tex) = cape_tex {
                             page.viewport.update(cx, |vp, cx| {
@@ -278,6 +282,14 @@ impl WardrobePage {
                         );
                         skin_cache::invalidate_account_skin(cx, record_id);
                         skin_cache::prefetch_account_skins(cx);
+                    }
+                    Ok(Err(silex_core::CoreError::SkinUploadUnsupported { .. })) => {
+                        page.remote_upload_supported = Some(false);
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Warning,
+                            t!("wardrobe.toast_apply_unsupported").to_string(),
+                        );
                     }
                     Ok(Err(err)) => {
                         AppState::push_toast(

@@ -63,6 +63,8 @@ pub(crate) struct WardrobePage {
     pub(super) account_applied_skin_id: Option<Uuid>,
     /// 当前活跃账号远端已应用的模型变体（Classic / Slim）。
     pub(super) account_applied_variant: Option<SkinModelVariant>,
+    /// 当前活跃账号所属认证服务器是否支持通过 API 上传皮肤（`None` 表示尚未探测完成）。
+    pub(super) remote_upload_supported: Option<bool>,
     /// 正版多披风选择浮层是否展开。
     pub(super) cape_popover_open: bool,
     /// 当前长按快翻方向（`-1` 向左，`1` 向右，`None` 空闲）。
@@ -130,6 +132,7 @@ impl WardrobePage {
             synced_account_id: None,
             account_applied_skin_id: None,
             account_applied_variant: None,
+            remote_upload_supported: None,
             cape_popover_open: false,
             nav_hold_dir: None,
             nav_hold_epoch: 0,

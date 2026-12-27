@@ -21,7 +21,10 @@ use crate::theme::{LayoutTokens, SilexTheme};
 impl WardrobePage {
     /// 判断当前选中的皮肤或模型变体是否与活跃账号远端已应用的皮肤存在差异。
     pub(super) fn has_unapplied_account_changes(&self, cx: &Context<Self>) -> bool {
-        if !account_bar::can_remote_sync(cx) || self.syncing_account {
+        if !account_bar::can_remote_sync(cx)
+            || self.syncing_account
+            || self.remote_upload_supported == Some(false)
+        {
             return false;
         }
         let Some(selected_id) = self.selected_id else {
@@ -119,27 +122,22 @@ impl WardrobePage {
             .gap(px(8.0))
             .when(!cape_popover_buttons.is_empty(), |col| {
                 col.child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_row()
-                        .justify_start()
-                        .child(
-                            div()
-                                .px(px(10.0))
-                                .py(px(6.0))
-                                .rounded(LayoutTokens::radius_pill())
-                                .bg(tokens.surface_card_elevated)
-                                .border_1()
-                                .border_color(tokens.border_card)
-                                .shadow(tokens.shadow_popover())
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .flex_wrap()
-                                .gap(px(6.0))
-                                .children(cape_popover_buttons),
-                        ),
+                    div().w_full().flex().flex_row().justify_start().child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(LayoutTokens::radius_pill())
+                            .bg(tokens.surface_card_elevated)
+                            .border_1()
+                            .border_color(tokens.border_card)
+                            .shadow(tokens.shadow_popover())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .flex_wrap()
+                            .gap(px(6.0))
+                            .children(cape_popover_buttons),
+                    ),
                 )
             })
             .child(
