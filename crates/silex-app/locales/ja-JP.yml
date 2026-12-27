@@ -514,6 +514,8 @@ settings:
   about_copyright_desc: "Copyright © 2026 SilexMC Contributors"
   about_license_title: "オープンソースライセンス"
   about_license_desc: "MIT License の下で公開されています"
+  about_disclaimer_title: "免責事項"
+  about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "スペシャルサンクス · 本プロジェクトの UI デザインは PCL Community Edition を参考にしています"
   about_credit_modrinth: "スペシャルサンクス · 本プロジェクトの UI デザインは Modrinth App を参考にしています"
   update_current_group: "現在のバージョン"

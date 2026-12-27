@@ -514,6 +514,8 @@ settings:
   about_copyright_desc: "Copyright © 2026 SilexMC 开发者"
   about_license_title: "开源协议"
   about_license_desc: "本软件依据 MIT License 开源发布"
+  about_disclaimer_title: "免责声明"
+  about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "特别鸣谢 · 本项目的界面设计参考了 PCL Community Edition"
   about_credit_modrinth: "特别鸣谢 · 本项目的界面设计参考了 Modrinth App"
   update_current_group: "当前版本"

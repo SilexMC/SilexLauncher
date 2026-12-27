@@ -23,7 +23,7 @@
 
 ## 代码签名说明
 
-Windows 正式发行版本计划通过 SignPath Foundation 进行免费开源代码签名，并由 GitHub Actions 在受控环境中自动化构建。
+Windows 正式发行版本计划通过 SignPath Foundation 进行免费开源代码签名，并由 GitHub Actions 在受控环境中自动化构建。详情请参阅 [Code Signing Policy](./CODE_SIGNING_POLICY.md)。
 
 ---
 
@@ -52,4 +52,4 @@ We will acknowledge, triage, and coordinate a fix and release as promptly as pos
 
 ## Code Signing
 
-Official Windows releases are planned to be code-signed through the SignPath Foundation open-source signing program and built automatically via GitHub Actions in a controlled environment.
+Official Windows releases are planned to be code-signed through the SignPath Foundation open-source signing program and built automatically via GitHub Actions in a controlled environment. See the [Code Signing Policy](./CODE_SIGNING_POLICY.md) for details.

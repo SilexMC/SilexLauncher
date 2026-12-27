@@ -372,6 +372,10 @@ jobs:
           - **macOS (Apple Silicon)**：打开 `.dmg` 将 `SilexLauncher.app` 拖入「应用程序」；当前为开源自签名版本，如系统拦截请右键选择「打开」或在终端执行 `xattr -cr /Applications/SilexLauncher.app`。
           - **Linux (x64)**：下载 `.AppImage`，执行 `chmod +x SilexLauncher-*.AppImage` 后直接运行，数据默认存放在 `.AppImage` 同级 `Silex/` 目录。
           - **完整性校验**：全部产物均提供 `SHA256SUMS.txt`，内置自更新器亦会自动校验 SHA-256 摘要。
+
+          ---
+
+          **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
           EOF
 
       - name: Create GitHub Release

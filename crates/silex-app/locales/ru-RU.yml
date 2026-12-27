@@ -514,6 +514,8 @@ settings:
   about_copyright_desc: "Copyright © 2026 SilexMC Contributors"
   about_license_title: "Открытая лицензия"
   about_license_desc: "Распространяется под лицензией MIT License"
+  about_disclaimer_title: "Отказ от ответственности"
+  about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "Особая благодарность · Дизайн интерфейса вдохновлён PCL Community Edition"
   about_credit_modrinth: "Особая благодарность · Дизайн интерфейса вдохновлён Modrinth App"
   update_current_group: "Текущая версия"

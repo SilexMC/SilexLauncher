@@ -12,3 +12,15 @@
 </p>
 </div>
 
+## 免责声明 / Disclaimer
+
+本软件非 Minecraft 官方产品，未获得 Mojang 或 Microsoft 的批准，亦与 Mojang 或 Microsoft 无任何关联。
+
+**NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
+
+## 代码签名 / Code Signing
+
+免费代码签名由 [SignPath.io](https://signpath.io/) 提供，证书由 [SignPath Foundation](https://signpath.org/) 签发，详情请参阅[代码签名政策](.github/CODE_SIGNING_POLICY.md#chinese-version)。
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See our [Code signing policy](.github/CODE_SIGNING_POLICY.md) for details.
+

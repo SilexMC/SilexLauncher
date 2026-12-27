@@ -246,6 +246,7 @@ fn render_backdrop_card(
 
 const REPO_URL: &str = "https://github.com/SilexMC/SilexLauncher";
 const LICENSE_URL: &str = "https://github.com/SilexMC/SilexLauncher/blob/main/LICENSE";
+const MINECRAFT_USAGE_GUIDELINES_URL: &str = "https://www.minecraft.net/en-us/usage-guidelines";
 const PCL_CE_URL: &str = "https://github.com/PCL-Community/PCL-CE";
 const MODRINTH_APP_URL: &str = "https://github.com/modrinth/code";
 
@@ -271,6 +272,12 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
             t!("settings.about_license_title").to_string(),
             t!("settings.about_license_desc").to_string(),
             LICENSE_URL,
+        ),
+        (
+            "set-about-disclaimer",
+            t!("settings.about_disclaimer_title").to_string(),
+            t!("settings.about_disclaimer_desc").to_string(),
+            MINECRAFT_USAGE_GUIDELINES_URL,
         ),
     ];
     let credit_rows = [
