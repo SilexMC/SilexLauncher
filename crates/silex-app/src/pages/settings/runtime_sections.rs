@@ -7,7 +7,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
 use gpui_kit::{
     Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, SharedString, StatefulInteractiveElement, Styled, div, px,
+    PathPromptOptions, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path};
@@ -119,6 +119,7 @@ pub(crate) fn render_language_section(
 /// 渲染「Java」设置区：常驻可折叠托管 Java 下载面板 + Java 选择下拉与列表。
 pub(crate) fn render_java_section(
     page: &SettingsPage,
+    window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -132,7 +133,13 @@ pub(crate) fn render_java_section(
     };
 
     v_col(14.0)
-        .child(render_java_download_card(page, &javas, &runtimes_dir, cx))
+        .child(render_java_download_card(
+            page,
+            &javas,
+            &runtimes_dir,
+            window,
+            cx,
+        ))
         .child(
             section_card_shell(tokens)
                 .child(

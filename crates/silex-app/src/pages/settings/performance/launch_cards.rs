@@ -22,17 +22,24 @@ pub(super) fn render_launch_options_card(
     page: &SettingsPage,
     tokens: ThemeTokens,
     mono: SharedString,
+    window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
+    let entity = cx.entity().clone();
     collapsible_card(
         "set-launch-options-toggle",
         t!("settings.launch_options_title").to_string(),
         page.launch_options_open,
+        280.0,
         tokens,
-        cx.listener(|this, _, _, cx| {
-            this.launch_options_open = !this.launch_options_open;
-            cx.notify();
-        }),
+        window,
+        cx,
+        move |_, _, cx| {
+            entity.update(cx, |this, cx| {
+                this.launch_options_open = !this.launch_options_open;
+                cx.notify();
+            });
+        },
         v_col(14.0)
             .px(px(18.0))
             .pb(px(18.0))
@@ -83,6 +90,7 @@ pub(super) fn render_launch_options_card(
 pub(super) fn render_advanced_launch_card(
     page: &SettingsPage,
     tokens: ThemeTokens,
+    window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let (high_perf_gpu, prefer_java_exe, lock_memory) = {
@@ -93,16 +101,22 @@ pub(super) fn render_advanced_launch_card(
             launch.lock_memory,
         )
     };
+    let entity = cx.entity().clone();
 
     collapsible_card(
         "set-adv-launch-toggle",
         t!("settings.advanced_launch_title").to_string(),
         page.advanced_launch_open,
+        360.0,
         tokens,
-        cx.listener(|this, _, _, cx| {
-            this.advanced_launch_open = !this.advanced_launch_open;
-            cx.notify();
-        }),
+        window,
+        cx,
+        move |_, _, cx| {
+            entity.update(cx, |this, cx| {
+                this.advanced_launch_open = !this.advanced_launch_open;
+                cx.notify();
+            });
+        },
         v_col(14.0)
             .px(px(18.0))
             .pb(px(18.0))

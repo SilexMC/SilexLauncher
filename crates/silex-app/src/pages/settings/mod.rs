@@ -238,10 +238,10 @@ impl Render for SettingsPage {
                 runtime_sections::render_language_section(self, cx).into_any_element()
             }
             SettingsSection::Performance => {
-                performance::render_performance_section(self, cx).into_any_element()
+                performance::render_performance_section(self, window, cx).into_any_element()
             }
             SettingsSection::Java => {
-                runtime_sections::render_java_section(self, cx).into_any_element()
+                runtime_sections::render_java_section(self, window, cx).into_any_element()
             }
             SettingsSection::Theme => {
                 appearance_about::render_theme_section(self, cx).into_any_element()

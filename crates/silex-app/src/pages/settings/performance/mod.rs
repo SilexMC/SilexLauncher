@@ -6,14 +6,16 @@ mod memory_card;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Transformation, Window, div,
+    px, radians,
 };
 use rust_i18n::t;
 
+use crate::components::motion::accordion_progress;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{section_heading, shadowed_card};
 use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -57,27 +59,37 @@ pub(super) fn mono_span(
         .child(text)
 }
 
-/// 可折叠设置分组卡片公共外壳（标题栏 + 展开指示箭头 + 展开态内容区）。
+/// 可折叠设置分组卡片公共外壳（弹簧展开/收起 + 180° 旋转指示箭头 + 悬停高亮圆角）。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn collapsible_card(
     toggle_id: &'static str,
     title: impl Into<String>,
     open: bool,
+    max_body_h: f32,
     tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut App,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     body: impl IntoElement,
 ) -> impl IntoElement {
-    let chevron = if open {
-        IconName::ChevronUp
-    } else {
-        IconName::ChevronDown
-    };
+    let anim_id: SharedString = format!("{toggle_id}-accordion-anim").into();
+    let expand_progress = accordion_progress(anim_id, open, window, cx);
+    let show_body = open || expand_progress > 0.01;
+    let is_animating = !open || expand_progress < 0.995;
+    let card_group: SharedString = format!("{toggle_id}-group").into();
 
     div()
+        .group(card_group.clone())
         .w_full()
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
-        .border_color(tokens.border_card)
+        .border_color(if open {
+            tokens.accent.opacity(0.42)
+        } else {
+            tokens.border_card
+        })
+        .hover(move |s| s.border_color(tokens.accent.opacity(0.55)))
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
@@ -86,27 +98,58 @@ pub(crate) fn collapsible_card(
                 .id(toggle_id)
                 .px(px(18.0))
                 .py(px(15.0))
+                .when(show_body, |el| el.rounded_t(LayoutTokens::radius_card()))
+                .when(!show_body, |el| el.rounded(LayoutTokens::radius_card()))
                 .justify_between()
                 .cursor_pointer()
+                .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(on_toggle)
-                .child(text_span(
-                    title,
-                    14.0,
-                    FontWeight::SEMIBOLD,
-                    tokens.text_strong,
-                ))
                 .child(
-                    Icon::new(chevron)
+                    text_span(
+                        title,
+                        14.0,
+                        FontWeight::SEMIBOLD,
+                        if open {
+                            tokens.accent
+                        } else {
+                            tokens.text_strong
+                        },
+                    )
+                    .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent)),
+                )
+                .child(
+                    gpui_kit::svg()
+                        .path(IconName::ChevronDown.path())
                         .size(px(16.0))
-                        .text_color(tokens.text_muted),
+                        .text_color(if open {
+                            tokens.accent
+                        } else {
+                            tokens.text_muted
+                        })
+                        .group_hover(card_group, move |s| s.text_color(tokens.accent))
+                        .with_transformation(Transformation::rotate(radians(
+                            std::f32::consts::PI * expand_progress,
+                        ))),
                 ),
         )
-        .when(open, |card| card.child(body))
+        .when(show_body, |card| {
+            card.child(
+                div()
+                    .w_full()
+                    .opacity(expand_progress)
+                    .mt(px(-8.0 * (1.0 - expand_progress)))
+                    .when(is_animating, |el| {
+                        el.max_h(px(max_body_h * expand_progress)).overflow_hidden()
+                    })
+                    .child(body),
+            )
+        })
 }
 
 /// 渲染「启动」设置区：游戏内存卡片 + 启动选项卡片 + 可折叠高级启动选项卡片。
 pub(crate) fn render_performance_section(
     page: &mut SettingsPage,
+    window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -127,7 +170,9 @@ pub(crate) fn render_performance_section(
             tokens,
         ))
         .child(launch_cards::render_launch_options_card(
-            page, tokens, mono, cx,
+            page, tokens, mono, window, cx,
         ))
-        .child(launch_cards::render_advanced_launch_card(page, tokens, cx))
+        .child(launch_cards::render_advanced_launch_card(
+            page, tokens, window, cx,
+        ))
 }

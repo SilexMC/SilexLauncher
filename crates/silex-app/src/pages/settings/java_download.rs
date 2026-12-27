@@ -7,8 +7,8 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
 use gpui_kit::{
-    App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement, Styled, div,
-    px,
+    App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement, Styled,
+    Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::CoreError;
@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::components::ProgressBar;
+use crate::components::motion::cascade_row_entrance;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::performance::collapsible_card;
 use crate::runtime::TokioRuntime;
@@ -109,16 +110,19 @@ pub(crate) fn render_java_download_card(
     page: &SettingsPage,
     javas: &[JavaInstallation],
     runtimes_dir: &std::path::Path,
+    window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let any_downloading = has_active_java_download(cx);
     let highlighted = page.java_highlighted_major;
     let downloads_entity = cx.global::<AppState>().downloads.clone();
+    let is_open = page.java_download_open;
 
     let rows: Vec<_> = recommended_downloadable_javas()
         .iter()
-        .map(|spec| {
+        .enumerate()
+        .map(|(idx, spec)| {
             let major = spec.major_version;
             let is_managed = javas.iter().any(|j| {
                 j.major_version == major && is_managed_runtime_path(runtimes_dir, &j.executable)
@@ -142,6 +146,9 @@ pub(crate) fn render_java_download_card(
                     )
                 });
 
+            let (row_opacity, row_offset_y) =
+                cascade_row_entrance("set-java-dl-row", is_open, idx, 32, 8.0, window, cx);
+
             render_download_row(
                 major,
                 is_managed,
@@ -152,21 +159,30 @@ pub(crate) fn render_java_download_card(
                 tokens,
                 cx,
             )
+            .opacity(row_opacity)
+            .mt(row_offset_y)
         })
         .collect();
+
+    let entity = cx.entity().clone();
 
     collapsible_card(
         "set-java-download-toggle",
         t!("settings.java_download_card_title").to_string(),
-        page.java_download_open,
+        is_open,
+        440.0,
         tokens,
-        cx.listener(|this, _, _, cx| {
-            this.java_download_open = !this.java_download_open;
-            if !this.java_download_open {
-                this.java_highlighted_major = None;
-            }
-            cx.notify();
-        }),
+        window,
+        cx,
+        move |_, _, cx| {
+            entity.update(cx, |this, cx| {
+                this.java_download_open = !this.java_download_open;
+                if !this.java_download_open {
+                    this.java_highlighted_major = None;
+                }
+                cx.notify();
+            });
+        },
         v_col(12.0)
             .px(px(18.0))
             .pb(px(18.0))
