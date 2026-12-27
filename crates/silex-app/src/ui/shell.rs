@@ -5,7 +5,7 @@
 
 use gpui_kit::{
     AnyElement, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Subscription, Window, div,
+    ParentElement, Render, Styled, Subscription, Window, WindowVisibility, div,
 };
 
 use crate::components::motion::keyed_entrance;
@@ -62,6 +62,14 @@ impl LauncherShell {
             cx.observe(&logs, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
                 AppState::sync_system_theme_if_following(cx, window.appearance());
+            }),
+            cx.observe_window_visibility(window, |_, visibility, _, cx| {
+                if visibility == WindowVisibility::Hidden {
+                    crate::allocator::collect(true);
+                    let _ = crate::runtime::TokioRuntime::spawn(cx, async {
+                        crate::allocator::collect(true);
+                    });
+                }
             }),
         ];
 

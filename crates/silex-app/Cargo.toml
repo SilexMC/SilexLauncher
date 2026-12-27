@@ -7,7 +7,12 @@ repository.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# 启用 DHAT 堆内存分配热点采样（将全局分配器切换为 dhat::Alloc，退出时生成 dhat-heap.json）
+dhat-heap = ["dep:dhat"]
+
 [dependencies]
+dhat = { workspace = true, optional = true }
 gpui-kit.workspace = true
 image.workspace = true
 mimalloc.workspace = true

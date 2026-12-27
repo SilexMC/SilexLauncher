@@ -16,6 +16,7 @@ license = "MIT"
 
 [workspace.dependencies]
 clap = { version = "4.6", features = ["derive"] }
+dhat = "0.3.3"
 directories = "6.0"
 encoding_rs = "0.8"
 flate2 = "1"
@@ -136,3 +137,11 @@ codegen-units = 1
 # 软光栅皮肤渲染热路径在 Release 下单独保留最高速度优化
 [profile.release.package.silex-skin]
 opt-level = 3
+
+# DHAT 堆内存热点采样专用构建配置（保留行号与符号，关闭 fat LTO 以缩短编译时间）
+[profile.dhat]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
+lto = false
+codegen-units = 16

@@ -2,10 +2,17 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-/// 使用 mimalloc 作为桌面端全局 Rust 堆分配器，降低高频小对象分配碎片并加快空闲页归还操作系统。
+/// 默认使用 mimalloc 作为桌面端全局 Rust 堆分配器，降低高频小对象分配碎片并加快空闲页归还操作系统。
+#[cfg(not(feature = "dhat-heap"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+/// 启用 `dhat-heap` 特性时切换为 DHAT 采样分配器，用于收集堆内存峰值与调用栈热点。
+#[cfg(feature = "dhat-heap")]
+#[global_allocator]
+static GLOBAL: dhat::Alloc = dhat::Alloc;
+
+mod allocator;
 mod assets;
 mod components;
 mod config;
@@ -25,6 +32,11 @@ use theme::LayoutTokens;
 rust_i18n::i18n!("locales", fallback = "zh-CN");
 
 fn main() {
+    allocator::configure_on_startup();
+
+    #[cfg(feature = "dhat-heap")]
+    let _dhat_profiler = dhat::Profiler::new_heap();
+
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init();
