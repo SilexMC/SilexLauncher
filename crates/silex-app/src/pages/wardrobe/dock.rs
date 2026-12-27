@@ -148,21 +148,28 @@ impl WardrobePage {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
                     .gap(px(12.0))
-                    // 左下角：模型变体 + 披风 + 4× MSAA 抗锯齿
+                    // 左下角：等权 flex_1 外层左对齐，确保中间皮肤名称严格几何居中
                     .child(
                         div()
-                            .px(px(10.0))
-                            .py(px(5.0))
-                            .rounded(LayoutTokens::radius_pill())
-                            .bg(tokens.surface_card)
-                            .border_1()
-                            .border_color(tokens.border_card)
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.0))
+                            .justify_start()
+                            .child(
+                                div()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(LayoutTokens::radius_pill())
+                                    .bg(tokens.surface_card)
+                                    .border_1()
+                                    .border_color(tokens.border_card)
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
                             .child(
                                 Button::new("wardrobe-variant-classic")
                                     .xsmall()
@@ -243,12 +250,12 @@ impl WardrobePage {
                                         viewport_for_aa.update(cx, |vp, cx| vp.toggle_msaa(cx));
                                     }),
                             ),
+                            ),
                     )
-                    // 底部居中：纯皮肤名（双击无边框极简下划线原地编辑）
+                    // 底部几何居中：纯皮肤名（双击无边框极简下划线原地编辑）
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .flex_shrink_0()
                             .flex()
                             .flex_row()
                             .items_center()
@@ -306,7 +313,7 @@ impl WardrobePage {
                                 }
                             }),
                     )
-                    // 右下角：[应用(仅变更时出现)] [同步] | [复位] | [删除]
+                    // 右下角：等权 flex_1 外层右对齐，确保与左下角胶囊对称且中间名称严格几何居中
                     .child({
                         let can_sync = account_bar::can_remote_sync(cx);
                         let show_apply = self.has_unapplied_account_changes(cx);
@@ -314,16 +321,24 @@ impl WardrobePage {
                         let uploading = self.uploading_skin;
 
                         div()
-                            .px(px(10.0))
-                            .py(px(5.0))
-                            .rounded(LayoutTokens::radius_pill())
-                            .bg(tokens.surface_card)
-                            .border_1()
-                            .border_color(tokens.border_card)
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.0))
+                            .justify_end()
+                            .child(
+                                div()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(LayoutTokens::radius_pill())
+                                    .bg(tokens.surface_card)
+                                    .border_1()
+                                    .border_color(tokens.border_card)
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
                             .when(can_sync && show_apply, |bar| {
                                 bar.child(
                                     Button::new("wardrobe-apply-account")
@@ -407,6 +422,7 @@ impl WardrobePage {
                                             .size(px(14.0))
                                             .text_color(tokens.status_danger),
                                     ),
+                            ),
                             )
                     }),
             )
