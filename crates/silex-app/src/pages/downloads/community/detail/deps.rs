@@ -1,6 +1,7 @@
 //! Modrinth 详情页前置依赖检查横幅与分组内前置资源卡片渲染。
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
@@ -62,7 +63,7 @@ pub(super) fn estimate_drawer_dep_height(
 
 /// 渲染前置依赖预检结果横幅。
 pub(super) fn render_dependency_banner(
-    plan: DependencyPlan,
+    plan: Arc<DependencyPlan>,
     project_type: ProjectType,
     project_title: String,
     installing: bool,
@@ -70,7 +71,7 @@ pub(super) fn render_dependency_banner(
 ) -> impl IntoElement + use<> {
     let dep_count = plan.dependencies.len();
     let skipped = plan.skipped_existing_projects.len();
-    let root_ver = plan.root.clone();
+    let plan_for_click = Arc::clone(&plan);
 
     div()
         .w_full()
@@ -119,7 +120,7 @@ pub(super) fn render_dependency_banner(
                         .child(t!("downloads.dep_to_install_count", count = dep_count).to_string()),
                 )
                 .child(div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
-                    plan.dependencies.into_iter().map(|dep| {
+                    plan.dependencies.iter().map(|dep| {
                         StatusBadge::new(format!("{} ({})", dep.name, dep.version_number))
                             .tone(Tone::Warning)
                     }),
@@ -150,7 +151,7 @@ pub(super) fn render_dependency_banner(
                             modrinth_install::install_project_version(
                                 cx,
                                 project_title.clone(),
-                                root_ver.clone(),
+                                plan_for_click.root.clone(),
                                 target,
                             );
                         }
@@ -166,7 +167,7 @@ pub(super) struct DependencySectionProps<'a> {
     pub(super) default_open: bool,
     pub(super) title: String,
     pub(super) dep_ids: &'a [String],
-    pub(super) dep_projects: &'a HashMap<String, ProjectDetail>,
+    pub(super) dep_projects: &'a HashMap<String, Arc<ProjectDetail>>,
     pub(super) dep_icons: &'a HashMap<String, CachedIcon>,
     pub(super) is_open: bool,
     pub(super) tokens: ThemeTokens,
@@ -228,7 +229,7 @@ pub(super) fn render_dependency_section(
     if is_open {
         let mut list = div().w_full().flex().flex_col().gap(px(4.0));
         for (idx, dep_id) in dep_ids.iter().enumerate() {
-            let detail = dep_projects.get(dep_id).cloned();
+            let detail = dep_projects.get(dep_id).map(|p| p.as_ref());
             let icon = dep_icons.get(dep_id).cloned();
             let card_id = header_id.1 * 100 + idx;
             list = list.child(render_dependency_card(
@@ -248,12 +249,12 @@ pub(super) fn render_dependency_section(
 fn render_dependency_card(
     card_id: usize,
     dep_id: String,
-    detail: Option<ProjectDetail>,
+    detail: Option<&ProjectDetail>,
     icon: Option<CachedIcon>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let (title, description, downloads) = match detail {
-        Some(p) => (p.title, p.description, Some(p.downloads)),
+        Some(p) => (p.title.clone(), p.description.clone(), Some(p.downloads)),
         None => (dep_id.clone(), String::new(), None),
     };
 

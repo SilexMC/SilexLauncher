@@ -1,18 +1,21 @@
 //! Modrinth 社区状态实体的详情页分组展开、前置面板与目标实例状态方法。
 
+use std::sync::Arc;
+
 use gpui_kit::Context;
 use silex_content::modrinth::ProjectType;
 
 use crate::state::downloads::community::store::{CommunityStoreState, DetailVersionFilter};
 use crate::state::downloads::community::version_grouping::{
-    group_versions_by_mc, prioritize_groups_for_target,
+    CachedDetailGroups, build_cached_detail_groups,
 };
 
 impl CommunityStoreState {
     /// 清空当前打开的项目详情、版本分组与前置依赖缓存字段。
     pub(crate) fn reset_detail_fields(&mut self) {
         self.selected_project = None;
-        self.selected_versions.clear();
+        self.selected_versions = Arc::from([]);
+        self.cached_detail_groups = None;
         self.dependency_projects.clear();
         self.dep_in_flight.clear();
         self.expanded_version_groups.clear();
@@ -23,7 +26,41 @@ impl CommunityStoreState {
         self.detail_loading = false;
     }
 
-    /// 选择目标安装实例，同步清空已选存档与过期依赖预检。
+    /// 失效详情页版本分组派生缓存，下次读取或重排时按最新条件重建。
+    #[allow(dead_code)]
+    pub(crate) fn invalidate_detail_groups_cache(&mut self) {
+        self.cached_detail_groups = None;
+    }
+
+    /// 基于当前 `selected_versions` 一次性重建并缓存详情页版本分组。
+    pub(crate) fn rebuild_detail_groups(
+        &mut self,
+        project_type: ProjectType,
+        target_mc: Option<String>,
+        target_loader: Option<String>,
+    ) -> Arc<CachedDetailGroups> {
+        let cached = Arc::new(build_cached_detail_groups(
+            &self.selected_versions,
+            project_type,
+            target_mc,
+            target_loader,
+        ));
+        self.cached_detail_groups = Some(Arc::clone(&cached));
+        cached
+    }
+
+    /// 写入预先构建好的详情页版本分组缓存（供渲染路径失配时同步回写）。
+    pub(crate) fn set_cached_detail_groups(&mut self, cached: Arc<CachedDetailGroups>) {
+        self.cached_detail_groups = Some(cached);
+    }
+
+    /// 使已安装资源快照的实例绑定失效（供实例资源同步完成后触发重新扫描）。
+    #[allow(dead_code)]
+    pub(crate) fn invalidate_installed_snapshot(&mut self) {
+        Arc::make_mut(&mut self.installed_snapshot).instance_id = None;
+    }
+
+    /// 选择目标安装实例，同步清空已选存档、分组缓存与过期依赖预检。
     pub(crate) fn set_target_instance(
         &mut self,
         instance_id: Option<String>,
@@ -32,6 +69,7 @@ impl CommunityStoreState {
         if self.target_instance_id != instance_id {
             self.target_instance_id = instance_id;
             self.target_world_folder = None;
+            self.cached_detail_groups = None;
             self.dependency_plan = None;
             self.planned_version_id = None;
             cx.notify();
@@ -55,6 +93,7 @@ impl CommunityStoreState {
             None
         };
         self.offset = 0;
+        self.cached_detail_groups = None;
         self.filter_sync_seq = self.filter_sync_seq.wrapping_add(1);
         cx.notify();
     }
@@ -70,9 +109,12 @@ impl CommunityStoreState {
     ) {
         self.set_target_instance(Some(instance_id), cx);
         if !self.selected_versions.is_empty() {
-            let mut groups = group_versions_by_mc(&self.selected_versions, project_type);
-            prioritize_groups_for_target(&mut groups, project_type, Some(mc_version), loader_slug);
-            let auto_expand = groups.first().map(|g| g.key.clone());
+            let cached = self.rebuild_detail_groups(
+                project_type,
+                Some(mc_version.to_owned()),
+                loader_slug.map(str::to_owned),
+            );
+            let auto_expand = cached.groups.first().map(|g| g.key.clone());
             self.set_expanded_single_group(auto_expand, cx);
         }
     }

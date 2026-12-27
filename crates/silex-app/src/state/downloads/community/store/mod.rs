@@ -2,6 +2,7 @@
 
 mod detail;
 mod icons;
+mod lifecycle;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::actions::prefetch::PrefetchRegistry;
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 use crate::state::downloads::community::installed::InstalledResourcesSnapshot;
+use crate::state::downloads::community::version_grouping::CachedDetailGroups;
 
 /// 社区资源详情页的快速游戏版本筛选状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -56,9 +58,10 @@ pub(crate) struct CommunityStoreState {
     pub(crate) total_hits: u32,
     pub(crate) hits: Vec<SearchHit>,
     pub(crate) searching: bool,
-    pub(crate) selected_project: Option<ProjectDetail>,
-    pub(crate) selected_versions: Vec<ProjectVersion>,
-    pub(crate) dependency_projects: HashMap<String, ProjectDetail>,
+    pub(crate) selected_project: Option<Arc<ProjectDetail>>,
+    pub(crate) selected_versions: Arc<[ProjectVersion]>,
+    pub(crate) cached_detail_groups: Option<Arc<CachedDetailGroups>>,
+    pub(crate) dependency_projects: HashMap<String, Arc<ProjectDetail>>,
     pub(crate) dep_in_flight: HashSet<String>,
     pub(crate) expanded_version_groups: HashSet<String>,
     pub(crate) dep_section_overrides: HashMap<String, bool>,
@@ -66,12 +69,12 @@ pub(crate) struct CommunityStoreState {
     pub(crate) detail_loading: bool,
     pub(crate) target_instance_id: Option<String>,
     pub(crate) target_world_folder: Option<String>,
-    pub(crate) dependency_plan: Option<DependencyPlan>,
+    pub(crate) dependency_plan: Option<Arc<DependencyPlan>>,
     pub(crate) planned_version_id: Option<String>,
     pub(crate) planning_deps: bool,
     pub(crate) installing: bool,
     pub(crate) installing_project_ids: HashSet<String>,
-    pub(crate) installed_snapshot: InstalledResourcesSnapshot,
+    pub(crate) installed_snapshot: Arc<InstalledResourcesSnapshot>,
     pub(crate) installed_refresh_seq: u64,
     pub(crate) installed_loading: bool,
     pub(crate) last_error: Option<String>,
@@ -114,7 +117,8 @@ impl CommunityStoreState {
             hits: Vec::new(),
             searching: false,
             selected_project: None,
-            selected_versions: Vec::new(),
+            selected_versions: Arc::from([]),
+            cached_detail_groups: None,
             dependency_projects: HashMap::new(),
             dep_in_flight: HashSet::new(),
             expanded_version_groups: HashSet::new(),
@@ -128,7 +132,7 @@ impl CommunityStoreState {
             planning_deps: false,
             installing: false,
             installing_project_ids: HashSet::new(),
-            installed_snapshot: InstalledResourcesSnapshot::default(),
+            installed_snapshot: Arc::new(InstalledResourcesSnapshot::default()),
             installed_refresh_seq: 0,
             installed_loading: false,
             last_error: None,
@@ -317,6 +321,7 @@ impl CommunityStoreState {
         if self.game_version != ver {
             self.game_version = ver;
             self.offset = 0;
+            self.cached_detail_groups = None;
             cx.notify();
         }
     }
@@ -326,6 +331,7 @@ impl CommunityStoreState {
         if self.loader != loader {
             self.loader = loader;
             self.offset = 0;
+            self.cached_detail_groups = None;
             cx.notify();
         }
     }
@@ -366,6 +372,7 @@ impl CommunityStoreState {
         self.categories.clear();
         self.sort = SearchSort::Relevance;
         self.offset = 0;
+        self.cached_detail_groups = None;
         cx.notify();
     }
 

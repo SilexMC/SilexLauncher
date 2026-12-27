@@ -1,6 +1,11 @@
-//! 目标实例已安装社区资源快照查询（用于列表页与详情页“已安装”状态检测）。
+//! 目标实例已安装社区资源快照查询（用于列表页与详情页「已安装」状态检测）。
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/community/installed.rs"]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp};
 use silex_content::modrinth::{HashAlgorithmKind, ModrinthClient, ProjectVersion};
@@ -53,7 +58,7 @@ impl InstalledResourcesSnapshot {
 /// 异步扫描指定实例的已安装资源并更新 `CommunityStoreState.installed_snapshot`。
 ///
 /// 对本地尚未缓存 `modrinth_project_id` 的文件会顺带执行一次尽力而为的 SHA-512 批量反查并回写本地索引，
-/// 使手动放入 `mods/` 等目录的资源也能被准确识别为“已安装”。
+/// 使手动放入 `mods/` 等目录的资源也能被准确识别为「已安装」。
 pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
     let (config, http_client, mirror, modrinth) = {
         let app = cx.global::<AppState>();
@@ -69,10 +74,10 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
         s.installed_refresh_seq = s.installed_refresh_seq.wrapping_add(1);
         s.installed_loading = true;
         if s.installed_snapshot.instance_id.as_deref() != Some(instance_id.as_str()) {
-            s.installed_snapshot = InstalledResourcesSnapshot {
+            s.installed_snapshot = Arc::new(InstalledResourcesSnapshot {
                 instance_id: Some(instance_id.clone()),
                 ..InstalledResourcesSnapshot::default()
-            };
+            });
         }
         cx.notify();
         s.installed_refresh_seq
@@ -171,62 +176,11 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                 }
                 s.installed_loading = false;
                 if let Ok(Ok(snap)) = outcome {
-                    s.installed_snapshot = snap;
+                    s.installed_snapshot = Arc::new(snap);
                 }
                 cx.notify();
             });
         });
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use silex_content::modrinth::{FileHashes, ProjectVersion, VersionFile, VersionType};
-
-    use super::InstalledResourcesSnapshot;
-
-    fn make_version(id: &str, sha1: &str, sha512: &str) -> ProjectVersion {
-        ProjectVersion {
-            id: id.to_owned(),
-            project_id: "proj-a".to_owned(),
-            name: "v1".to_owned(),
-            version_number: "1.0.0".to_owned(),
-            changelog: None,
-            version_type: VersionType::Release,
-            loaders: vec!["fabric".to_owned()],
-            game_versions: vec!["1.21.1".to_owned()],
-            featured: false,
-            downloads: 0,
-            date_published: Some(String::new()),
-            files: vec![VersionFile {
-                url: "https://example.invalid/a.jar".to_owned(),
-                filename: "a.jar".to_owned(),
-                primary: true,
-                size: 100,
-                file_type: None,
-                hashes: FileHashes {
-                    sha1: sha1.to_owned(),
-                    sha512: sha512.to_owned(),
-                },
-            }],
-            dependencies: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn matches_by_project_id_version_id_and_file_hashes() {
-        let mut snap = InstalledResourcesSnapshot::default();
-        snap.project_ids.insert("proj-a".to_owned());
-        snap.version_ids.insert("ver-1".to_owned());
-        snap.sha1s.insert("deadbeef".to_owned());
-        snap.sha512s.insert("cafebabe".to_owned());
-
-        assert!(snap.is_project_installed("proj-a"));
-        assert!(!snap.is_project_installed("proj-b"));
-        assert!(snap.is_version_installed(&make_version("ver-1", "", "")));
-        assert!(snap.is_version_installed(&make_version("ver-2", "DEADBEEF", "")));
-        assert!(snap.is_version_installed(&make_version("ver-3", "", "CAFEBABE")));
-        assert!(!snap.is_version_installed(&make_version("ver-4", "0000", "1111")));
-    }
 }

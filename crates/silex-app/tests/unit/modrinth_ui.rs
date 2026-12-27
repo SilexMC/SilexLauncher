@@ -45,13 +45,13 @@ fn group_versions_by_mc_preserves_order_and_buckets_untagged() {
     let groups = group_versions_by_mc(&versions, ProjectType::Mod);
     assert_eq!(groups.len(), 3);
     assert_eq!(groups[0].mc_version, "1.21.4");
-    assert_eq!(groups[0].versions.len(), 2);
-    assert_eq!(groups[0].versions[0].id, "v1");
-    assert_eq!(groups[0].versions[1].id, "v3");
+    assert_eq!(groups[0].version_indices.len(), 2);
+    assert_eq!(versions[groups[0].version_indices[0]].id, "v1");
+    assert_eq!(versions[groups[0].version_indices[1]].id, "v3");
     assert_eq!(groups[1].mc_version, "1.20.1");
-    assert_eq!(groups[1].versions.len(), 1);
+    assert_eq!(groups[1].version_indices.len(), 1);
     assert_eq!(groups[2].mc_version, "");
-    assert_eq!(groups[2].versions[0].id, "v4");
+    assert_eq!(versions[groups[2].version_indices[0]].id, "v4");
 }
 
 #[test]

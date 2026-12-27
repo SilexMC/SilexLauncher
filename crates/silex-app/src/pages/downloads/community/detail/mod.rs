@@ -6,6 +6,7 @@ mod version_row;
 mod versions;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -22,10 +23,11 @@ use crate::pages::downloads::community::widgets::card_shell;
 use crate::pages::downloads::community::{project_type_icon, target_picker};
 use crate::state::AppState;
 use crate::state::downloads::community::icons::CachedIcon;
+use crate::state::downloads::community::version_grouping::{
+    VersionMcGroup, build_cached_detail_groups,
+};
 use crate::state::downloads::community::{
-    DetailVersionFilter, collect_detail_version_filters, group_versions_by_mc,
-    instance_loader_slug, is_release_mc_version, mc_version_major_series,
-    prioritize_groups_for_target,
+    DetailVersionFilter, instance_loader_slug, is_release_mc_version, mc_version_major_series,
 };
 use crate::theme::{LayoutTokens, SilexTheme};
 
@@ -41,6 +43,7 @@ pub(super) fn render_detail_view(
         detail,
         project_icon,
         versions,
+        cached_groups,
         dep_projects,
         dep_icons,
         expanded,
@@ -70,7 +73,8 @@ pub(super) fn render_detail_view(
         (
             mr.selected_project.clone(),
             project_icon,
-            mr.selected_versions.clone(),
+            Arc::clone(&mr.selected_versions),
+            mr.cached_detail_groups.clone(),
             mr.dependency_projects.clone(),
             dep_icons,
             mr.expanded_version_groups.clone(),
@@ -80,7 +84,7 @@ pub(super) fn render_detail_view(
             mr.dependency_plan.clone(),
             mr.planning_deps,
             mr.installing,
-            mr.installed_snapshot.clone(),
+            Arc::clone(&mr.installed_snapshot),
             mr.last_error.clone(),
         )
     };
@@ -151,24 +155,38 @@ pub(super) fn render_detail_view(
         }
     };
 
-    let mut all_groups = group_versions_by_mc(&versions, project_type);
-    let (major_series, has_snapshots) = collect_detail_version_filters(&all_groups);
-    prioritize_groups_for_target(
-        &mut all_groups,
-        project_type,
-        target_mc.as_deref(),
-        target_loader.as_deref(),
-    );
-    let show_quick_filter = !major_series.is_empty() || has_snapshots;
+    let cached_groups = match cached_groups {
+        Some(cached)
+            if cached.matches(project_type, target_mc.as_deref(), target_loader.as_deref()) =>
+        {
+            cached
+        }
+        _ => {
+            let rebuilt = Arc::new(build_cached_detail_groups(
+                &versions,
+                project_type,
+                target_mc,
+                target_loader,
+            ));
+            let mr = cx.global::<AppState>().community.clone();
+            mr.update(cx, |s, _| {
+                s.set_cached_detail_groups(Arc::clone(&rebuilt));
+            });
+            rebuilt
+        }
+    };
+    let show_quick_filter = !cached_groups.major_series.is_empty() || cached_groups.has_snapshots;
 
-    let groups = match &version_filter {
-        DetailVersionFilter::All => all_groups,
-        DetailVersionFilter::Series(target) => all_groups
-            .into_iter()
+    let groups: Vec<&VersionMcGroup> = match &version_filter {
+        DetailVersionFilter::All => cached_groups.groups.iter().collect(),
+        DetailVersionFilter::Series(target) => cached_groups
+            .groups
+            .iter()
             .filter(|g| mc_version_major_series(&g.mc_version).as_deref() == Some(target.as_str()))
             .collect(),
-        DetailVersionFilter::Snapshots => all_groups
-            .into_iter()
+        DetailVersionFilter::Snapshots => cached_groups
+            .groups
+            .iter()
             .filter(|g| !g.mc_version.is_empty() && !is_release_mc_version(&g.mc_version))
             .collect(),
     };
@@ -184,8 +202,8 @@ pub(super) fn render_detail_view(
         .gap(px(10.0))
         .when(show_quick_filter, |card| {
             card.child(header::render_detail_version_filter_row(
-                major_series,
-                has_snapshots,
+                &cached_groups.major_series,
+                cached_groups.has_snapshots,
                 &version_filter,
                 tokens,
             ))
@@ -237,6 +255,7 @@ pub(super) fn render_detail_view(
         scroll_col = scroll_col.child(versions::render_version_groups(
             VersionGroupsProps {
                 groups,
+                versions: &versions,
                 expanded: &expanded,
                 dep_projects: &dep_projects,
                 dep_icons: &dep_icons,

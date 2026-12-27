@@ -1,5 +1,7 @@
 //! Modrinth 详情页单条版本行渲染（版本通道徽章、元数据摘要与安装按钮）。
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
@@ -20,9 +22,11 @@ use crate::state::downloads::community::{
 use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 单条版本行渲染参数。
-pub(super) struct VersionRowProps {
+pub(super) struct VersionRowProps<'a> {
     pub(super) key: (usize, usize),
-    pub(super) ver: ProjectVersion,
+    pub(super) versions: &'a Arc<[ProjectVersion]>,
+    pub(super) ver_idx: usize,
+    pub(super) ver: &'a ProjectVersion,
     pub(super) project_type: ProjectType,
     pub(super) project_title: String,
     pub(super) modpack_input: Entity<InputState>,
@@ -33,9 +37,11 @@ pub(super) struct VersionRowProps {
 }
 
 /// 渲染单条可安装版本行。
-pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + use<> {
+pub(super) fn render_version_row(props: VersionRowProps<'_>) -> impl IntoElement + use<> {
     let VersionRowProps {
         key,
+        versions,
+        ver_idx,
         ver,
         project_type,
         project_title,
@@ -46,10 +52,11 @@ pub(super) fn render_version_row(props: VersionRowProps) -> impl IntoElement + u
         tokens,
     } = props;
     let row_id = key.0 * 1000 + key.1;
-    let info = render_version_row_info(&ver, tokens);
+    let info = render_version_row_info(ver, tokens);
     let actions = render_version_row_actions(
         row_id,
-        ver,
+        versions,
+        ver_idx,
         project_type,
         project_title,
         modpack_input,
@@ -171,7 +178,8 @@ fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl In
 #[allow(clippy::too_many_arguments)]
 fn render_version_row_actions(
     row_id: usize,
-    ver: ProjectVersion,
+    versions: &Arc<[ProjectVersion]>,
+    ver_idx: usize,
     project_type: ProjectType,
     project_title: String,
     modpack_input: Entity<InputState>,
@@ -242,6 +250,7 @@ fn render_version_row_actions(
                 .child(label),
         );
     } else {
+        let versions_for_click = Arc::clone(versions);
         row = row.child(
             Button::new(("mr-install-ver", row_id))
                 .primary()
@@ -253,6 +262,9 @@ fn render_version_row_actions(
                     t!("downloads.install").to_string()
                 })
                 .on_click(move |_, _, cx| {
+                    let Some(ver) = versions_for_click.get(ver_idx) else {
+                        return;
+                    };
                     if project_type == ProjectType::Modpack {
                         let name = modpack_input.read(cx).value().to_string();
                         modrinth_install::install_modpack_version(

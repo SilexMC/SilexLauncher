@@ -20,8 +20,9 @@ pub(crate) use store::{CommunityStoreState, DetailVersionFilter, category_to_pro
 #[cfg(test)]
 pub(crate) use target::build_install_target;
 pub(crate) use target::{instance_loader_slug, resolve_install_target};
+#[cfg(test)]
+pub(crate) use version_grouping::group_versions_by_mc;
 pub(crate) use version_grouping::{
-    VersionMcGroup, available_mc_versions, collect_detail_version_filters, group_versions_by_mc,
-    is_release_mc_version, mc_version_major_series, prioritize_groups_for_target,
+    VersionMcGroup, available_mc_versions, is_release_mc_version, mc_version_major_series,
     required_dependency_count,
 };

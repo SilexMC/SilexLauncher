@@ -21,7 +21,7 @@ use crate::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染详情页顶部快速游戏版本系列筛选行（内嵌于合并控制卡片顶部）。
 pub(super) fn render_detail_version_filter_row(
-    major_series: Vec<String>,
+    major_series: &[String],
     has_snapshots: bool,
     active: &DetailVersionFilter,
     tokens: ThemeTokens,
@@ -50,13 +50,13 @@ pub(super) fn render_detail_version_filter_row(
                 });
             },
         ))
-        .children(major_series.into_iter().enumerate().map(|(idx, series)| {
+        .children(major_series.iter().enumerate().map(|(idx, series)| {
             let is_active =
-                matches!(&active_owned, DetailVersionFilter::Series(cur) if cur == &series);
+                matches!(&active_owned, DetailVersionFilter::Series(cur) if cur == series);
             let series_click = series.clone();
             render_quick_version_pill(
                 ("mr-detail-ver-series", idx),
-                series,
+                series.clone(),
                 is_active,
                 tokens,
                 move |_, _, cx| {

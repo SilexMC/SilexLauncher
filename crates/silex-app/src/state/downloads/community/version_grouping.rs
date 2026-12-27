@@ -22,13 +22,71 @@ pub(crate) struct VersionMcGroup {
     pub(crate) required_dep_ids: Vec<String>,
     /// 该分组内去重后的可选前置项目 ID 列表。
     pub(crate) optional_dep_ids: Vec<String>,
-    /// 该分组下按原始顺序保留的项目版本列表。
-    pub(crate) versions: Vec<ProjectVersion>,
+    /// 该分组下按原始顺序保留的项目版本索引列表（指向 `selected_versions[idx]`）。
+    pub(crate) version_indices: Vec<usize>,
+}
+
+/// 详情页按游戏版本与加载器分组后的派生缓存（含推荐排序与快速筛选元数据）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CachedDetailGroups {
+    /// 构建该缓存时对应的项目类型。
+    pub(crate) project_type: ProjectType,
+    /// 构建该缓存时用于推荐置顶的目标 Minecraft 版本。
+    pub(crate) target_mc: Option<String>,
+    /// 构建该缓存时用于推荐置顶的目标加载器标识。
+    pub(crate) target_loader: Option<String>,
+    /// 已完成推荐排序的版本分组列表。
+    pub(crate) groups: Vec<VersionMcGroup>,
+    /// 正式版主版本系列列表（在推荐置顶前提取，保持自然降序）。
+    pub(crate) major_series: Vec<String>,
+    /// 是否包含快照或预览版分组。
+    pub(crate) has_snapshots: bool,
+}
+
+impl CachedDetailGroups {
+    /// 判断该缓存是否与当前的项目类型及目标筛选条件一致。
+    pub(crate) fn matches(
+        &self,
+        project_type: ProjectType,
+        target_mc: Option<&str>,
+        target_loader: Option<&str>,
+    ) -> bool {
+        self.project_type == project_type
+            && self.target_mc.as_deref() == target_mc
+            && self.target_loader.as_deref() == target_loader
+    }
+}
+
+/// 基于项目版本切片一次性构建详情页分组缓存（先提取筛选系列，再按目标实例推荐置顶）。
+pub(crate) fn build_cached_detail_groups(
+    versions: &[ProjectVersion],
+    project_type: ProjectType,
+    target_mc: Option<String>,
+    target_loader: Option<String>,
+) -> CachedDetailGroups {
+    let mut groups = group_versions_by_mc(versions, project_type);
+    let (major_series, has_snapshots) = collect_detail_version_filters(&groups);
+    prioritize_groups_for_target(
+        &mut groups,
+        versions,
+        project_type,
+        target_mc.as_deref(),
+        target_loader.as_deref(),
+    );
+    CachedDetailGroups {
+        project_type,
+        target_mc,
+        target_loader,
+        groups,
+        major_series,
+        has_snapshots,
+    }
 }
 
 /// 标记与目标实例（MC 版本 + 加载器）精确匹配的版本分组并将其稳定置顶。
 pub(crate) fn prioritize_groups_for_target(
     groups: &mut [VersionMcGroup],
+    versions: &[ProjectVersion],
     project_type: ProjectType,
     target_mc: Option<&str>,
     target_loader: Option<&str>,
@@ -47,8 +105,9 @@ pub(crate) fn prioritize_groups_for_target(
 
     for g in groups.iter_mut() {
         let any_mc = g.mc_version.eq_ignore_ascii_case(mc)
-            || g.versions
+            || g.version_indices
                 .iter()
+                .filter_map(|&idx| versions.get(idx))
                 .any(|v| v.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc)));
         let loader_match = if require_loader {
             match &loader_norm {
@@ -67,8 +126,9 @@ pub(crate) fn prioritize_groups_for_target(
     groups.sort_by_key(|g| {
         let exact_mc = g.mc_version.eq_ignore_ascii_case(mc);
         let any_mc = exact_mc
-            || g.versions
+            || g.version_indices
                 .iter()
+                .filter_map(|&idx| versions.get(idx))
                 .any(|v| v.game_versions.iter().any(|gv| gv.eq_ignore_ascii_case(mc)));
         match (g.recommended, any_mc, exact_mc) {
             (true, _, true) => 0u8,
@@ -236,7 +296,7 @@ pub(crate) fn group_versions_by_mc(
     let mut groups: Vec<VersionMcGroup> = Vec::new();
     let mut index_by_key: HashMap<String, usize> = HashMap::new();
 
-    for ver in versions {
+    for (ver_idx, ver) in versions.iter().enumerate() {
         let mc = ver
             .game_versions
             .first()
@@ -269,7 +329,7 @@ pub(crate) fn group_versions_by_mc(
                 recommended: false,
                 required_dep_ids: Vec::new(),
                 optional_dep_ids: Vec::new(),
-                versions: Vec::new(),
+                version_indices: Vec::new(),
             });
             idx
         };
@@ -298,7 +358,7 @@ pub(crate) fn group_versions_by_mc(
                 _ => {}
             }
         }
-        grp.versions.push(ver.clone());
+        grp.version_indices.push(ver_idx);
     }
 
     groups.sort_by(|a, b| {

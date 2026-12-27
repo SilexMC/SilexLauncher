@@ -1,6 +1,7 @@
 //! Modrinth 详情页按加载器 + Minecraft 版本分组的可折叠版本列表。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -11,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
-use silex_content::modrinth::{ProjectDetail, ProjectType};
+use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion};
 
 use crate::components::motion::{accordion_progress, cascade_row_entrance_with_id};
 use crate::components::{EmptyState, StatusBadge, Tone};
@@ -34,9 +35,10 @@ const DRAWER_MAX_HEIGHT_BUFFER_PX: f32 = 48.0;
 
 /// 版本分组列表渲染参数。
 pub(super) struct VersionGroupsProps<'a> {
-    pub(super) groups: Vec<VersionMcGroup>,
+    pub(super) groups: Vec<&'a VersionMcGroup>,
+    pub(super) versions: &'a Arc<[ProjectVersion]>,
     pub(super) expanded: &'a HashSet<String>,
-    pub(super) dep_projects: &'a HashMap<String, ProjectDetail>,
+    pub(super) dep_projects: &'a HashMap<String, Arc<ProjectDetail>>,
     pub(super) dep_icons: &'a HashMap<String, CachedIcon>,
     pub(super) dep_overrides: &'a HashMap<String, bool>,
     pub(super) project_type: ProjectType,
@@ -55,6 +57,7 @@ pub(super) fn render_version_groups(
 ) -> impl IntoElement + use<> {
     let VersionGroupsProps {
         groups,
+        versions,
         expanded,
         dep_projects,
         dep_icons,
@@ -91,8 +94,8 @@ pub(super) fn render_version_groups(
         let show_drawer = is_open || expand_progress > 0.01;
         let card_group: SharedString = format!("mr-ver-card-group-{}", group.key).into();
 
-        let header_title = format_group_title(&group);
-        let count = group.versions.len();
+        let header_title = format_group_title(group);
+        let count = group.version_indices.len();
 
         let req_key = format!("req:{}", group.key);
         let opt_key = format!("opt:{}", group.key);
@@ -194,7 +197,10 @@ pub(super) fn render_version_groups(
             }
 
             let reveal_key = (group_key.clone(), count, is_open);
-            for (v_idx, ver) in group.versions.into_iter().enumerate() {
+            for (v_idx, &ver_idx) in group.version_indices.iter().enumerate() {
+                let Some(ver) = versions.get(ver_idx) else {
+                    continue;
+                };
                 let row_anim_id: SharedString = format!("mr-ver-row-{group_key}-{v_idx}").into();
                 let (opacity, offset) = cascade_row_entrance_with_id(
                     row_anim_id,
@@ -206,7 +212,7 @@ pub(super) fn render_version_groups(
                     cx,
                 );
                 let is_installed = project_type != ProjectType::Modpack
-                    && installed_snapshot.is_version_installed(&ver);
+                    && installed_snapshot.is_version_installed(ver);
                 let install_ratio = cx
                     .global::<AppState>()
                     .downloads
@@ -216,6 +222,8 @@ pub(super) fn render_version_groups(
                 body = body.child(div().opacity(opacity).mt(offset).child(render_version_row(
                     VersionRowProps {
                         key: (g_idx, v_idx),
+                        versions,
+                        ver_idx,
                         ver,
                         project_type,
                         project_title: project_title.clone(),
