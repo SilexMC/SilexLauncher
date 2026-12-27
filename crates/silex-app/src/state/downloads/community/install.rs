@@ -13,8 +13,7 @@ use silex_content::modrinth::{
 use silex_content::store::ResourceManager;
 use silex_core::net::{
     DefaultMirrorProvider, DownloadTask, Downloader, DownloaderConfig, ExpectedHash,
-    HttpClientOptions, MirrorPolicy, MirrorProvider, ResourceKind as NetResourceKind,
-    build_http_client,
+    HttpClientOptions, MirrorProvider, ResourceKind as NetResourceKind, build_http_client,
 };
 use uuid::Uuid;
 
@@ -263,15 +262,27 @@ pub(crate) fn install_project_version(
         (gv, ld)
     });
 
+    let root_file_name = version.primary_file().map(|f| {
+        config
+            .community_file_name_format
+            .format_file_name(&f.filename, Some(&title))
+    });
+
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
+        let mirror: Arc<dyn MirrorProvider> =
+            Arc::new(DefaultMirrorProvider::from_app_config(&config));
         let mgr = ResourceManager::open(layout)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+        let installer = ModrinthInstaller::new(
+            ModrinthClient::new(client).with_mirror_provider(mirror),
+            mgr,
+        );
         let opts = ModrinthInstallOptions {
             game_version,
             loader,
             resolve_required_dependencies: true,
             lookup_existing_hashes_online: true,
+            root_file_name,
         };
         installer
             .install_version(&version, &target, &opts, cancel)
@@ -343,7 +354,8 @@ async fn download_and_import_mrpack(
         .join(".tmp")
         .join(format!("mrpack-{}.mrpack", Uuid::new_v4()));
 
-    let mut dl_task = DownloadTask::new(NetResourceKind::ClientData, file.url.clone(), &temp_path);
+    let mut dl_task =
+        DownloadTask::new(NetResourceKind::CommunityCdn, file.url.clone(), &temp_path);
     if file.size > 0 {
         dl_task.expected_size = Some(file.size);
     }
@@ -352,16 +364,18 @@ async fn download_and_import_mrpack(
         dl_task.expected_hash = Some(ExpectedHash::sha1(sha1));
     }
 
-    let official_mirror: Arc<dyn MirrorProvider> =
-        Arc::new(DefaultMirrorProvider::new(MirrorPolicy::OfficialOnly));
-    let downloader = Downloader::new(client.clone(), official_mirror, DownloaderConfig::default())
-        .map_err(silex_content::ContentError::Core)?;
+    let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::from_app_config(&config));
+    let downloader = Downloader::new(
+        client.clone(),
+        Arc::clone(&mirror),
+        DownloaderConfig::default(),
+    )
+    .map_err(silex_content::ContentError::Core)?;
     downloader
         .download_file(&dl_task, cancel.clone(), None)
         .await
         .map_err(silex_content::ContentError::Core)?;
 
-    let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::new(config.mirror));
     let dl_cfg = DownloaderConfig {
         max_concurrency: config.max_concurrent_downloads.max(1),
         ..DownloaderConfig::default()
@@ -443,7 +457,14 @@ pub(crate) fn install_modpack_version(
             match outcome {
                 Ok(Ok(report)) => {
                     downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
-                    versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+                    let select_id = cx
+                        .global::<AppState>()
+                        .config
+                        .auto_select_new_instance
+                        .then(|| report.instance.manifest.id.clone());
+                    versions.update(cx, |s, cx| {
+                        s.refresh_instances_and_select(layout, select_id, cx);
+                    });
                     AppState::push_toast(
                         cx,
                         ToastKind::Success,
@@ -504,7 +525,8 @@ pub(crate) fn import_mrpack_file(
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::new(config.mirror));
+        let mirror: Arc<dyn MirrorProvider> =
+            Arc::new(DefaultMirrorProvider::from_app_config(&config));
         let dl_cfg = DownloaderConfig {
             max_concurrency: config.max_concurrent_downloads.max(1),
             ..DownloaderConfig::default()
@@ -526,7 +548,14 @@ pub(crate) fn import_mrpack_file(
         cx.update(|cx| match outcome {
             Ok(Ok(report)) => {
                 downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
-                versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+                let select_id = cx
+                    .global::<AppState>()
+                    .config
+                    .auto_select_new_instance
+                    .then(|| report.instance.manifest.id.clone());
+                versions.update(cx, |s, cx| {
+                    s.refresh_instances_and_select(layout, select_id, cx);
+                });
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,

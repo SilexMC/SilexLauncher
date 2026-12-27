@@ -167,12 +167,19 @@ fn settle_combined_install(
     layout: silex_core::config::StorageLayout,
     task_id: &str,
     final_name: &str,
-    outcome: Result<silex_core::Result<()>, tokio::task::JoinError>,
+    outcome: Result<silex_core::Result<String>, tokio::task::JoinError>,
 ) {
     match outcome {
-        Ok(Ok(())) => {
+        Ok(Ok(instance_id)) => {
             downloads.update(cx, |s, cx| s.complete_task(task_id, cx));
-            versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+            let select_id = cx
+                .global::<AppState>()
+                .config
+                .auto_select_new_instance
+                .then_some(instance_id);
+            versions.update(cx, |s, cx| {
+                s.refresh_instances_and_select(layout, select_id, cx);
+            });
             AppState::push_toast(
                 cx,
                 ToastKind::Success,

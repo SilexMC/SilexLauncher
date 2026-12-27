@@ -79,6 +79,7 @@ pub(crate) fn render_content_tab(
         ));
     }
 
+    let mod_list_style = cx.global::<AppState>().config.mod_list_style;
     let list_body = render_content_list_body(
         snap.filtered_items,
         &snap.updates,
@@ -87,6 +88,7 @@ pub(crate) fn render_content_tab(
         inst_id,
         inst.manifest.mc_version.clone(),
         inst.manifest.loader.kind,
+        mod_list_style,
         tokens,
     );
 
@@ -140,6 +142,7 @@ fn render_content_list_body(
     inst_id: String,
     mc_version: String,
     loader_kind: silex_core::instance::LoaderKind,
+    mod_list_style: silex_core::config::ModListStyle,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let (syncing, total_count, has_search, any_updating) = flags;
@@ -202,6 +205,7 @@ fn render_content_list_body(
                         inst_id.clone(),
                         mc_version.clone(),
                         loader_kind,
+                        mod_list_style,
                         tokens,
                     )
                 }),

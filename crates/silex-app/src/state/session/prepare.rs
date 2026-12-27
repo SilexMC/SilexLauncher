@@ -55,7 +55,7 @@ pub(super) async fn prepare_auth(
     let authlib_injector = if matches!(account.kind, AccountKind::Yggdrasil { .. }) {
         let client = build_http_client(&HttpClientOptions::from_app_config(config))?;
         let mirror: Arc<dyn MirrorProvider> =
-            Arc::new(DefaultMirrorProvider::new(config.mirror.clone()));
+            Arc::new(DefaultMirrorProvider::from_app_config(config));
         let downloader_cfg = DownloaderConfig {
             max_concurrency: config.max_concurrent_downloads.max(1),
             ..DownloaderConfig::default()

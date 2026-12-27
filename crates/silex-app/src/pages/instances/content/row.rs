@@ -103,6 +103,7 @@ pub(super) fn render_content_row(
     instance_id: String,
     mc_version: String,
     loader_kind: LoaderKind,
+    mod_list_style: silex_core::config::ModListStyle,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let kind = view.reference.kind;
@@ -121,6 +122,20 @@ pub(super) fn render_content_row(
         .and_then(|b| b.metadata.version.clone())
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| file_name.clone());
+    let (primary_title, project_subtitle, version_subtitle) = match mod_list_style {
+        silex_core::config::ModListStyle::TitleAndFile => {
+            (display_name, Some(author_or_kind), Some(file_name))
+        }
+        silex_core::config::ModListStyle::FileAndTitle => {
+            let sub = if display_name != file_name {
+                display_name
+            } else {
+                author_or_kind.clone()
+            };
+            (file_name, Some(sub), Some(author_or_kind))
+        }
+        silex_core::config::ModListStyle::FileOnly => (file_name, None, None),
+    };
     let view_for_jump = view.clone();
     let view_for_switch = view.clone();
 
@@ -158,22 +173,24 @@ pub(super) fn render_content_row(
                         .on_click(move |_, _, cx| {
                             switch_actions::open_resource_in_downloads(cx, view_for_jump.clone());
                         })
-                        .child(display_name),
+                        .child(primary_title),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(tokens.text_muted)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(author_or_kind),
-                ),
+                .when_some(project_subtitle, |col, subtitle| {
+                    col.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(tokens.text_muted)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(subtitle),
+                    )
+                }),
         );
 
     let version_col = render_version_column(
         idx,
         version_text,
-        file_name,
+        version_subtitle,
         enabled,
         update_candidate,
         is_updating_this,
@@ -216,7 +233,7 @@ pub(super) fn render_content_row(
 fn render_version_column(
     idx: usize,
     version_text: String,
-    file_name: String,
+    version_subtitle: Option<String>,
     enabled: bool,
     update_candidate: Option<ResourceUpdateCandidate>,
     is_updating_this: bool,
@@ -307,14 +324,16 @@ fn render_version_column(
                         .whitespace_nowrap()
                         .child(version_text),
                 )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(tokens.text_muted)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(file_name),
-                ),
+                .when_some(version_subtitle, |col, subtitle| {
+                    col.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(tokens.text_muted)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(subtitle),
+                    )
+                }),
         )
 }
 

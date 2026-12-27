@@ -309,6 +309,16 @@ impl InstanceStoreState {
 
     /// 异步扫描指定方案 A 存储布局下的独立实例列表。
     pub(crate) fn refresh_instances(&mut self, layout: StorageLayout, cx: &mut Context<Self>) {
+        self.refresh_instances_and_select(layout, None, cx);
+    }
+
+    /// 异步扫描独立实例列表，并在扫描完成后可选自动选中指定实例 ID。
+    pub(crate) fn refresh_instances_and_select(
+        &mut self,
+        layout: StorageLayout,
+        select_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(task) = TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || InstanceManager::new(layout).list()).await
         }) else {
@@ -327,7 +337,11 @@ impl InstanceStoreState {
                     match outcome {
                         Ok(Ok(Ok(report))) => {
                             state.instances = report.instances;
-                            if state.active_instance_id.as_deref().is_none_or(|id| {
+                            if let Some(target_id) = select_id
+                                && state.instances.iter().any(|i| i.manifest.id == target_id)
+                            {
+                                state.active_instance_id = Some(target_id);
+                            } else if state.active_instance_id.as_deref().is_none_or(|id| {
                                 !state.instances.iter().any(|i| i.manifest.id == id)
                             }) {
                                 state.active_instance_id =

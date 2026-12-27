@@ -176,8 +176,7 @@ impl AppState {
                 }
             }
         });
-        let image_cache =
-            build_image_cache(remote_cache.as_ref(), &http_client, config.mirror.clone());
+        let image_cache = build_image_cache(remote_cache.as_ref(), &http_client, &config);
         let remote_cache_for_cleanup = remote_cache.clone();
 
         cx.set_global(Self {
@@ -245,19 +244,16 @@ impl AppState {
         self.image_cache.clone()
     }
 
-    /// 基于当前配置构造镜像源路由器。
+    /// 基于当前配置构造镜像源路由器（文件下载源、版本列表源与社区资源源独立生效）。
     pub(crate) fn mirror_provider(&self) -> Arc<dyn MirrorProvider> {
-        Arc::new(DefaultMirrorProvider::new(self.config.mirror.clone()))
+        Arc::new(DefaultMirrorProvider::from_app_config(&self.config))
     }
 
     /// 根据最新的代理与镜像策略重建共享 HTTP 客户端及图片缓存解析器。
     pub(crate) fn rebuild_network_services(&mut self) {
         self.http_client = build_shared_http_client(&self.config);
-        self.image_cache = build_image_cache(
-            self.remote_cache.as_ref(),
-            &self.http_client,
-            self.config.mirror.clone(),
-        );
+        self.image_cache =
+            build_image_cache(self.remote_cache.as_ref(), &self.http_client, &self.config);
     }
 
     /// 统一处理主路由切换：离页时主动释放对应页面的 GPUI 图片资产，切回下载页时无缝恢复当前列表图标。

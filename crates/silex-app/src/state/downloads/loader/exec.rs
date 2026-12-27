@@ -42,10 +42,9 @@ pub(super) async fn execute_combined_install(
     selection: LoaderInstallSelection,
     cancel: CancellationToken,
     tx: ThrottledSender<InstallTaskEvent>,
-) -> silex_core::Result<()> {
+) -> silex_core::Result<String> {
     let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-    let mirror: Arc<dyn MirrorProvider> =
-        Arc::new(DefaultMirrorProvider::new(config.mirror.clone()));
+    let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::from_app_config(&config));
     let dl_cfg = DownloaderConfig {
         max_concurrency: config.max_concurrent_downloads.max(1),
         ..DownloaderConfig::default()
@@ -71,7 +70,7 @@ pub(super) async fn execute_combined_install(
     let instance_id = instance.manifest.id.clone();
 
     if selection.primary.is_some() || selection.optifine.is_some() {
-        let service = LoaderService::new(client.clone(), mirror, dl_cfg)?;
+        let service = LoaderService::new(client.clone(), Arc::clone(&mirror), dl_cfg)?;
         let binding = InstanceBinding::new(layout.clone(), instance_id.clone());
 
         if let Some((kind, loader_ver)) = &selection.primary {
@@ -97,7 +96,8 @@ pub(super) async fn execute_combined_install(
                     DownloadTaskStage::InstallingContent,
                     Some("Fabric API".to_owned()),
                 ));
-                let mr_client = ModrinthClient::new(client.clone());
+                let mr_client =
+                    ModrinthClient::new(client.clone()).with_mirror_provider(Arc::clone(&mirror));
                 install_default_fabric_api(mr_client, &layout, &mc_version, &instance_id, &cancel)
                     .await?;
             }
@@ -127,7 +127,7 @@ pub(super) async fn execute_combined_install(
     }
 
     let _ = tx.try_send(InstallTaskEvent::Completed);
-    Ok(())
+    Ok(instance_id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -339,6 +339,7 @@ async fn install_default_fabric_api(
         loader: Some("fabric".to_owned()),
         resolve_required_dependencies: false,
         lookup_existing_hashes_online: false,
+        root_file_name: None,
     };
     let target = InstallTarget::InstanceDir {
         instance_id: instance_id.to_owned(),
