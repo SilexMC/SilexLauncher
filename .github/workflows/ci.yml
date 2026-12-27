@@ -73,9 +73,9 @@ jobs:
             echo "app=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # 第 1 层：秒级零编译检查（格式、TOML 规范、依赖安全与许可证审计）
+  # 第 1 层：秒级零编译检查（格式、TOML 规范、许可证与依赖源合规检查；动态安全公告审计已拆分至独立定时工作流 audit.yml）
   lint-fast:
-    name: Lint & Audit (Fast)
+    name: Lint & Policy (Fast)
     needs: [changes]
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.toml == 'true'
     runs-on: ubuntu-24.04
@@ -106,8 +106,8 @@ jobs:
           tombi format --check
           tombi lint
 
-      - name: Run cargo-deny audit
-        run: cargo deny check
+      - name: Run cargo-deny policy check
+        run: cargo deny check licenses bans sources
 
   # 第 2 层：无 GPUI 核心引擎跨平台门禁（Ubuntu，快速验证核心引擎 + Linux 兼容性）
   core-gate:
