@@ -55,6 +55,8 @@ fn accounts_store_roundtrip_and_rejects_forbidden_secret_fields() -> Result<()> 
             kind: AccountKind::Offline,
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id: None,
+            offline_skin_variant: None,
         }],
     };
 

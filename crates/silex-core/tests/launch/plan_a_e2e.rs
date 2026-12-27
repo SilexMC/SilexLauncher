@@ -277,6 +277,8 @@ async fn plan_a_install_launch_args_and_playtime_writeback_e2e() -> silex_core::
             profile_uuid: Uuid::new_v4(),
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id: None,
+            offline_skin_variant: None,
         },
         access_token: None,
         authlib_injector: None,

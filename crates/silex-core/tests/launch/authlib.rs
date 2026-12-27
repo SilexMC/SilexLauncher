@@ -168,6 +168,8 @@ async fn authlib_injector_mirror_fallback_sha256_cache_and_jvm_args() -> Result<
         },
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let spec =
         AuthlibInjectorSpec::from_account(&account, first.jar_path.clone()).ok_or_else(|| {

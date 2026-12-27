@@ -417,6 +417,8 @@ fn account_service_crud_and_vault_cleanup() -> Result<()> {
         kind: AccountKind::Microsoft,
         skin_url: Some("https://textures.minecraft.net/texture/demo".to_owned()),
         token_expires_at: Some(1_900_000_000),
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let secrets = StoredSecrets {
         access_token: Some(SecretToken::new("ms-access-secret")),
@@ -472,6 +474,8 @@ fn keyring_unavailable_blocks_disk_write_until_explicit_memory_fallback() -> Res
         kind: AccountKind::Microsoft,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let secrets = StoredSecrets {
         access_token: Some(SecretToken::new("secret-token-should-not-hit-disk")),
@@ -553,6 +557,8 @@ fn remove_account_succeeds_when_keyring_unavailable() -> Result<()> {
             kind: AccountKind::Microsoft,
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id: None,
+            offline_skin_variant: None,
         }],
     };
     store.save(&index)?;
@@ -587,6 +593,8 @@ fn upsert_account_cleans_up_orphaned_secrets_when_index_save_fails() -> Result<(
         kind: AccountKind::Microsoft,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let secrets = StoredSecrets {
         access_token: Some(SecretToken::new("should-be-cleaned-up")),
@@ -597,5 +605,51 @@ fn upsert_account_cleans_up_orphaned_secrets_when_index_save_fails() -> Result<(
     let err = service.upsert_account(ms, Some(&secrets), true);
     assert!(err.is_err());
     assert!(vault.load(ms_id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn set_offline_skin_persists_and_survives_re_adding_same_offline_user() -> Result<()> {
+    use silex_core::skin::SkinModelVariant;
+
+    let guard = TempDirGuard::new("acct-service-offline-skin")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let store = AccountStore::from_paths(&paths);
+    let mut service = AccountService::with_vault(store, Arc::new(InMemoryVault::new()));
+
+    let offline = service.add_offline_account("PaperKoi", true)?;
+    assert_eq!(offline.offline_skin_id, None);
+    assert_eq!(offline.offline_skin_variant, None);
+
+    let skin_id = Uuid::new_v4();
+    let updated = service.set_offline_skin(
+        offline.record_id,
+        Some(skin_id),
+        Some(SkinModelVariant::Slim),
+    )?;
+    assert_eq!(updated.offline_skin_id, Some(skin_id));
+    assert_eq!(updated.offline_skin_variant, Some(SkinModelVariant::Slim));
+
+    // 重新读取磁盘索引确认持久化生效
+    let reloaded = service.get_account(offline.record_id)?;
+    assert_eq!(
+        reloaded.as_ref().and_then(|a| a.offline_skin_id),
+        Some(skin_id)
+    );
+    assert_eq!(
+        reloaded.as_ref().and_then(|a| a.offline_skin_variant),
+        Some(SkinModelVariant::Slim)
+    );
+
+    // 重复添加同名离线账号应保留已绑定的本地皮肤
+    let readded = service.add_offline_account("PaperKoi", true)?;
+    assert_eq!(readded.record_id, offline.record_id);
+    assert_eq!(readded.offline_skin_id, Some(skin_id));
+    assert_eq!(readded.offline_skin_variant, Some(SkinModelVariant::Slim));
+
+    // 清除离线皮肤绑定
+    let cleared = service.set_offline_skin(offline.record_id, None, None)?;
+    assert_eq!(cleared.offline_skin_id, None);
+    assert_eq!(cleared.offline_skin_variant, None);
     Ok(())
 }

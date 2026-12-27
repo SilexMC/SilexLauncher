@@ -349,6 +349,8 @@ async fn yggdrasil_refresh_preserves_existing_skin_url_when_response_omits_skin(
         },
         skin_url: Some(expected_skin.to_owned()),
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let secrets = StoredSecrets {
         access_token: Some(SecretToken::new("ygg-access-old")),

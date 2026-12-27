@@ -169,6 +169,8 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
         kind: AccountKind::Offline,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     let options = LaunchOptions {
@@ -271,6 +273,8 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
         kind: AccountKind::Microsoft,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     let options = LaunchOptions {
@@ -374,6 +378,8 @@ fn modern_1_21_4_yggdrasil_prepends_authlib_injector_and_requires_spec() -> Resu
         },
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     let injector =
@@ -439,6 +445,8 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         kind: AccountKind::Microsoft,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     let mut ms_options = LaunchOptions {
@@ -482,6 +490,8 @@ fn online_accounts_reject_missing_or_blank_access_token() -> Result<()> {
         },
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let injector =
         AuthlibInjectorSpec::from_account(&ygg_account, PathBuf::from("/cache/authlib.jar"));
@@ -523,6 +533,8 @@ fn rejects_unsafe_version_id_and_skips_zero_window_resolution_fallback() -> Resu
         kind: AccountKind::Offline,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     for bad_id in [
@@ -621,6 +633,8 @@ fn quick_play_singleplayer_supports_rule_expansion_fallback_and_validation() -> 
         kind: AccountKind::Offline,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
 
     // 1. 元数据声明 is_quick_play_singleplayer 规则时，通过规则展开且不重复
@@ -742,6 +756,8 @@ fn for_instance_clamps_memory_bounds_consistently() -> Result<()> {
             kind: AccountKind::Offline,
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id: None,
+            offline_skin_variant: None,
         },
         access_token: None,
         authlib_injector: None,

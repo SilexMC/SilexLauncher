@@ -353,6 +353,8 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
                 kind: AccountKind::Offline,
                 skin_url: None,
                 token_expires_at: None,
+                offline_skin_id: None,
+                offline_skin_variant: None,
             },
             access_token: None,
             authlib_injector: None,

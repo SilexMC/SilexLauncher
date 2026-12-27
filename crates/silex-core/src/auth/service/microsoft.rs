@@ -208,6 +208,8 @@ impl AccountService {
             kind: AccountKind::Microsoft,
             skin_url: account.profile.skin.as_ref().map(|skin| skin.url.clone()),
             token_expires_at: Some(account.expires_at.as_second()),
+            offline_skin_id: None,
+            offline_skin_variant: None,
         };
         let secrets = StoredSecrets {
             access_token: Some(account.access_token.clone()),

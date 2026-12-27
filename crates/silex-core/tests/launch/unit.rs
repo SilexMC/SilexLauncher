@@ -40,6 +40,8 @@ fn spec_from_account_only_matches_yggdrasil() {
         },
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     let spec = AuthlibInjectorSpec::from_account(&ygg, PathBuf::from("ai.jar"));
     assert!(spec.is_some());
@@ -60,6 +62,8 @@ fn spec_from_account_only_matches_yggdrasil() {
         kind: AccountKind::Offline,
         skin_url: None,
         token_expires_at: None,
+        offline_skin_id: None,
+        offline_skin_variant: None,
     };
     assert!(AuthlibInjectorSpec::from_account(&offline, PathBuf::from("ai.jar")).is_none());
 }

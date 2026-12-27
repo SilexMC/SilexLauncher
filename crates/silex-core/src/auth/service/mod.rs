@@ -21,6 +21,7 @@ use super::model::{AccountKind, AccountSummary, StoredSecrets};
 use super::store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
 use super::vault::{CredentialVault, InMemoryVault};
 use crate::error::{CoreError, Result};
+use crate::skin::SkinModelVariant;
 
 /// 账号服务的凭据与索引存储运行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +170,7 @@ impl AccountService {
         spawn_blocking_vault("load credentials", move || vault.load(record_id)).await
     }
 
-    /// 使用 Mojang `OfflinePlayer:<username>` UUIDv3 规范登记离线账号（同 UUID 复用原 `record_id`）。
+    /// 使用 Mojang `OfflinePlayer:<username>` UUIDv3 规范登记离线账号（同 UUID 复用原 `record_id` 与已绑定皮肤）。
     pub fn add_offline_account(
         &mut self,
         username: impl Into<String>,
@@ -177,11 +178,13 @@ impl AccountService {
     ) -> Result<AccountSummary> {
         let offline = mc_authkit::offline::authenticate(username)?;
         let index = self.load_index()?.index;
-        let record_id = index
+        let existing = index
             .accounts
             .iter()
-            .find(|i| matches!(i.kind, AccountKind::Offline) && i.profile_uuid == offline.uuid)
-            .map_or_else(Uuid::new_v4, |i| i.record_id);
+            .find(|i| matches!(i.kind, AccountKind::Offline) && i.profile_uuid == offline.uuid);
+        let record_id = existing.map_or_else(Uuid::new_v4, |i| i.record_id);
+        let offline_skin_id = existing.and_then(|i| i.offline_skin_id);
+        let offline_skin_variant = existing.and_then(|i| i.offline_skin_variant);
 
         let summary = AccountSummary {
             record_id,
@@ -190,8 +193,39 @@ impl AccountService {
             kind: AccountKind::Offline,
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id,
+            offline_skin_variant,
         };
         self.upsert_account(summary, None, set_active)
+    }
+
+    /// 为离线账号绑定或清除本地衣柜皮肤（含 Classic / Slim 模型变体）并持久化。
+    pub fn set_offline_skin(
+        &mut self,
+        record_id: Uuid,
+        skin_id: Option<Uuid>,
+        variant: Option<SkinModelVariant>,
+    ) -> Result<AccountSummary> {
+        let mut index = self.load_index()?.index;
+        let Some(target) = index
+            .accounts
+            .iter_mut()
+            .find(|item| item.record_id == record_id)
+        else {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("account record '{record_id}' not found"),
+            });
+        };
+        if !matches!(target.kind, AccountKind::Offline) {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("account record '{record_id}' is not an offline account"),
+            });
+        }
+        target.offline_skin_id = skin_id;
+        target.offline_skin_variant = skin_id.and(variant);
+        let updated = target.clone();
+        self.save_index(&index)?;
+        Ok(updated)
     }
 
     /// 新增或更新一个账号记录及其敏感令牌。

@@ -4,6 +4,8 @@ use mc_authkit::SecretToken;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::skin::SkinModelVariant;
+
 /// OS Keyring 中注册的统一服务标识名。
 pub const KEYRING_SERVICE_NAME: &str = "org.silexmc.SilexLauncher";
 
@@ -41,6 +43,12 @@ pub struct AccountSummary {
     /// 访问令牌的预计过期 Unix 秒级时间戳（仅用于启动前静默续期判定，非敏感）。
     #[serde(default)]
     pub token_expires_at: Option<i64>,
+    /// 离线账号绑定的本地衣柜皮肤 ID（仅离线账号使用，非敏感）。
+    #[serde(default)]
+    pub offline_skin_id: Option<Uuid>,
+    /// 离线账号绑定的皮肤手臂模型变体（Classic / Slim，仅离线账号使用，非敏感）。
+    #[serde(default)]
+    pub offline_skin_variant: Option<SkinModelVariant>,
 }
 
 /// 存入 OS Keyring 的敏感令牌载荷。

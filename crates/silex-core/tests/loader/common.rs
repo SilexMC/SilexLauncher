@@ -182,6 +182,8 @@ pub(super) fn dummy_launch_options(
                 kind: AccountKind::Offline,
                 skin_url: None,
                 token_expires_at: None,
+                offline_skin_id: None,
+                offline_skin_variant: None,
             },
             access_token: None,
             authlib_injector: None,

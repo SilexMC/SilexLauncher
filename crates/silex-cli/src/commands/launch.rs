@@ -178,6 +178,8 @@ async fn resolve_auth(
             kind: AccountKind::Offline,
             skin_url: None,
             token_expires_at: None,
+            offline_skin_id: None,
+            offline_skin_variant: None,
         };
         return Ok(LaunchAuthContext {
             account,
