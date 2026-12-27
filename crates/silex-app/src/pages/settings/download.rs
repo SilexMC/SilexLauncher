@@ -12,7 +12,9 @@ use silex_core::config::MirrorPolicy;
 
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{section_card_shell, section_heading};
-use crate::state::settings::{set_mirror_policy, validate_mirror_base_url};
+use crate::state::settings::{
+    set_auto_select_new_instance, set_mirror_policy, validate_mirror_base_url,
+};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};
 
@@ -153,6 +155,7 @@ fn render_game_resources_card(
                         .checked(page.auto_select_new_instance)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             this.auto_select_new_instance = *checked;
+                            set_auto_select_new_instance(cx, *checked);
                             cx.notify();
                         })),
                 ),

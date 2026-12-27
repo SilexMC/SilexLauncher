@@ -60,29 +60,31 @@ pub(super) fn slider_value(event: &SliderEvent) -> f32 {
 impl SettingsPage {
     /// 构造全局设置页实体并从当前全局状态初始化各控件。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (mirror, launch, auto_game_language, locale, versions, resources) = {
+        let (config, locale, versions, resources) = {
             let app = cx.global::<AppState>();
             (
-                app.config.mirror.clone(),
-                app.config.launch.clone(),
-                app.config.auto_game_language,
+                app.config.clone(),
                 app.locale,
                 app.instances.clone(),
                 app.resources.clone(),
             )
         };
+        let launch = &config.launch;
+        let auto_game_language = config.auto_game_language;
+        let auto_select_new_instance = config.auto_select_new_instance;
 
-        let (dl, file_src_sub) = download_appearance::init_download_controls(&mirror, window, cx);
+        let (dl, download_subs) = download_appearance::init_download_controls(&config, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
             download_appearance::init_appearance_controls(window, cx);
-        let (rt, runtime_subs) = runtime::init_runtime_controls(locale, &launch, window, cx);
+        let (rt, runtime_subs) = runtime::init_runtime_controls(locale, launch, window, cx);
 
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
         res_maintenance::refresh_library_stats(cx);
         let remote_cache_loading = storage::spawn_remote_cache_stats_task(cx.entity(), cx);
 
-        let mut subscriptions = vec![ver_sub, res_sub, file_src_sub];
+        let mut subscriptions = vec![ver_sub, res_sub];
+        subscriptions.extend(download_subs);
         subscriptions.extend(appearance_subs);
         subscriptions.extend(runtime_subs);
 
@@ -96,7 +98,7 @@ impl SettingsPage {
             mirror_fallback_official: dl.mirror_fallback_official,
             file_source_select: dl.file_source_select,
             version_list_source_select: dl.version_list_source_select,
-            auto_select_new_instance: true,
+            auto_select_new_instance,
             community_source_select: dl.community_source_select,
             community_format_select: dl.community_format_select,
             mod_list_style_select: dl.mod_list_style_select,

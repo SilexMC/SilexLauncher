@@ -4,7 +4,10 @@ use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
-use silex_core::config::{AppConfig, ConfigStore, MirrorPolicy, ProxyConfig};
+use silex_core::config::{
+    AppConfig, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle, ProxyConfig,
+    SourceMirrorMode,
+};
 use silex_core::java::inspect_java_executable;
 use silex_core::net::validate_proxy_url;
 
@@ -114,6 +117,49 @@ pub(crate) fn set_mirror_policy(cx: &mut App, policy: MirrorPolicy) {
         Some(t!("settings.saved_toast").to_string()),
     );
     cx.global_mut::<AppState>().rebuild_network_services();
+}
+
+/// 更新版本与加载器列表源策略并持久化。
+pub(crate) fn set_version_list_mirror(cx: &mut App, mode: SourceMirrorMode) {
+    update_and_persist_config(
+        cx,
+        |cfg| cfg.version_list_mirror = mode,
+        Some(t!("settings.saved_toast").to_string()),
+    );
+    cx.global_mut::<AppState>().rebuild_network_services();
+}
+
+/// 更新「安装新实例后自动选定该实例」开关并持久化。
+pub(crate) fn set_auto_select_new_instance(cx: &mut App, enabled: bool) {
+    update_and_persist_config(cx, |cfg| cfg.auto_select_new_instance = enabled, None);
+}
+
+/// 更新社区资源（Modrinth）下载源策略并持久化（同步刷新共享图片缓存的镜像解析器）。
+pub(crate) fn set_community_mirror(cx: &mut App, mode: SourceMirrorMode) {
+    update_and_persist_config(
+        cx,
+        |cfg| cfg.community_mirror = mode,
+        Some(t!("settings.saved_toast").to_string()),
+    );
+    cx.global_mut::<AppState>().rebuild_network_services();
+}
+
+/// 更新社区资源下载文件名格式并持久化。
+pub(crate) fn set_community_file_name_format(cx: &mut App, format: CommunityFileNameFormat) {
+    update_and_persist_config(
+        cx,
+        |cfg| cfg.community_file_name_format = format,
+        Some(t!("settings.saved_toast").to_string()),
+    );
+}
+
+/// 更新实例内容页模组管理展示样式并持久化。
+pub(crate) fn set_mod_list_style(cx: &mut App, style: ModListStyle) {
+    update_and_persist_config(
+        cx,
+        |cfg| cfg.mod_list_style = style,
+        Some(t!("settings.saved_toast").to_string()),
+    );
 }
 
 /// 更新社区资源单页展示条数，持久化到配置并立即同步刷新社区检索结果。
