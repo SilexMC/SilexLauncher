@@ -76,36 +76,17 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
         .flex_row()
         .items_center()
         .gap(px(12.0))
-        // 左右等权 flex_1 容器包住品牌区与右侧控件，保证中间导航胶囊严格几何居中
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .child(render_brand_area(cx))
-                .child(drag_spacer()),
-        )
-        .child(div().flex_shrink_0().child(render_center_nav(active_route)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .child(drag_spacer())
-                .child(render_right_controls(
-                    cx,
-                    log_open,
-                    game_running,
-                    is_maximized,
-                    account_pill,
-                )),
-        )
+        .child(render_brand_area(cx))
+        .child(drag_spacer())
+        .child(render_center_nav(active_route))
+        .child(drag_spacer())
+        .child(render_right_controls(
+            cx,
+            log_open,
+            game_running,
+            is_maximized,
+            account_pill,
+        ))
 }
 
 fn render_brand_area(cx: &App) -> impl IntoElement {
