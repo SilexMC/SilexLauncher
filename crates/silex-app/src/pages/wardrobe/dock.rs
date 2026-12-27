@@ -158,7 +158,7 @@ impl WardrobePage {
                             .flex_row()
                             .items_center()
                             .justify_start()
-                            .child(
+                            .child({
                                 div()
                                     .px(px(10.0))
                                     .py(px(5.0))
@@ -170,87 +170,92 @@ impl WardrobePage {
                                     .flex_row()
                                     .items_center()
                                     .gap(px(6.0))
-                            .child(
-                                Button::new("wardrobe-variant-classic")
-                                    .xsmall()
-                                    .disabled(!has_skin)
-                                    .when(is_classic, |b| b.primary())
-                                    .when(!is_classic, |b| b.ghost())
-                                    .label(t!("wardrobe.variant_classic_short").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_active_variant(SkinVariant::Classic, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("wardrobe-variant-slim")
-                                    .xsmall()
-                                    .disabled(!has_skin)
-                                    .when(is_slim, |b| b.primary())
-                                    .when(!is_slim, |b| b.ghost())
-                                    .label(t!("wardrobe.variant_slim_short").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_active_variant(SkinVariant::Slim, cx);
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .w(px(1.0))
-                                    .h(px(14.0))
-                                    .mx(px(2.0))
-                                    .bg(tokens.border_subtle),
-                            )
-                            .child(if has_remote_capes {
-                                Button::new("wardrobe-toggle-cape")
-                                    .xsmall()
-                                    .when(cape_enabled || self.cape_popover_open, |b| b.primary())
-                                    .when(!cape_enabled && !self.cape_popover_open, |b| b.ghost())
-                                    .icon(if self.cape_popover_open {
-                                        IconName::ChevronUp
+                                    .child(
+                                        Button::new("wardrobe-variant-classic")
+                                            .xsmall()
+                                            .disabled(!has_skin)
+                                            .when(is_classic, |b| b.primary())
+                                            .when(!is_classic, |b| b.ghost())
+                                            .label(t!("wardrobe.variant_classic_short").to_string())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.set_active_variant(SkinVariant::Classic, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("wardrobe-variant-slim")
+                                            .xsmall()
+                                            .disabled(!has_skin)
+                                            .when(is_slim, |b| b.primary())
+                                            .when(!is_slim, |b| b.ghost())
+                                            .label(t!("wardrobe.variant_slim_short").to_string())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.set_active_variant(SkinVariant::Slim, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(1.0))
+                                            .h(px(14.0))
+                                            .mx(px(2.0))
+                                            .bg(tokens.border_subtle),
+                                    )
+                                    .child(if has_remote_capes {
+                                        Button::new("wardrobe-toggle-cape")
+                                            .xsmall()
+                                            .when(cape_enabled || self.cape_popover_open, |b| {
+                                                b.primary()
+                                            })
+                                            .when(!cape_enabled && !self.cape_popover_open, |b| {
+                                                b.ghost()
+                                            })
+                                            .icon(if self.cape_popover_open {
+                                                IconName::ChevronUp
+                                            } else {
+                                                IconName::ChevronDown
+                                            })
+                                            .label(t!("wardrobe.cape_label").to_string())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.cape_popover_open = !this.cape_popover_open;
+                                                cx.notify();
+                                            }))
                                     } else {
-                                        IconName::ChevronDown
+                                        Button::new("wardrobe-toggle-cape")
+                                            .xsmall()
+                                            .disabled(!has_skin)
+                                            .when(cape_enabled && has_skin, |b| b.primary())
+                                            .when(!cape_enabled || !has_skin, |b| b.ghost())
+                                            .label(t!("wardrobe.cape_label").to_string())
+                                            .on_click(move |_, _, cx| {
+                                                viewport_for_cape.update(cx, |vp, cx| {
+                                                    vp.set_cape_enabled(!cape_enabled, cx);
+                                                });
+                                            })
                                     })
-                                    .label(t!("wardrobe.cape_label").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.cape_popover_open = !this.cape_popover_open;
-                                        cx.notify();
-                                    }))
-                            } else {
-                                Button::new("wardrobe-toggle-cape")
-                                    .xsmall()
-                                    .disabled(!has_skin)
-                                    .when(cape_enabled && has_skin, |b| b.primary())
-                                    .when(!cape_enabled || !has_skin, |b| b.ghost())
-                                    .label(t!("wardrobe.cape_label").to_string())
-                                    .on_click(move |_, _, cx| {
-                                        viewport_for_cape.update(cx, |vp, cx| {
-                                            vp.set_cape_enabled(!cape_enabled, cx);
-                                        });
-                                    })
-                            })
-                            .child(
-                                div()
-                                    .w(px(1.0))
-                                    .h(px(14.0))
-                                    .mx(px(2.0))
-                                    .bg(tokens.border_subtle),
-                            )
-                            // 抗锯齿开关（4× RGSS MSAA 开 / 关）
-                            .child(
-                                Button::new("wardrobe-toggle-aa")
-                                    .xsmall()
-                                    .disabled(!has_skin)
-                                    .when(msaa_enabled && has_skin, |b| b.primary())
-                                    .when(!msaa_enabled || !has_skin, |b| b.ghost())
-                                    .label(if msaa_enabled {
-                                        t!("wardrobe.aa_on").to_string()
-                                    } else {
-                                        t!("wardrobe.aa_off").to_string()
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        viewport_for_aa.update(cx, |vp, cx| vp.toggle_msaa(cx));
-                                    }),
-                            ),
-                            ),
+                                    .child(
+                                        div()
+                                            .w(px(1.0))
+                                            .h(px(14.0))
+                                            .mx(px(2.0))
+                                            .bg(tokens.border_subtle),
+                                    )
+                                    // 抗锯齿开关（4× RGSS MSAA 开 / 关）
+                                    .child(
+                                        Button::new("wardrobe-toggle-aa")
+                                            .xsmall()
+                                            .disabled(!has_skin)
+                                            .when(msaa_enabled && has_skin, |b| b.primary())
+                                            .when(!msaa_enabled || !has_skin, |b| b.ghost())
+                                            .label(if msaa_enabled {
+                                                t!("wardrobe.aa_on").to_string()
+                                            } else {
+                                                t!("wardrobe.aa_off").to_string()
+                                            })
+                                            .on_click(move |_, _, cx| {
+                                                viewport_for_aa
+                                                    .update(cx, |vp, cx| vp.toggle_msaa(cx));
+                                            }),
+                                    )
+                            }),
                     )
                     // 底部几何居中：纯皮肤名（双击无边框极简下划线原地编辑）
                     .child(
@@ -320,25 +325,17 @@ impl WardrobePage {
                         let syncing = self.syncing_account;
                         let uploading = self.uploading_skin;
 
-                        div()
-                            .flex_1()
-                            .min_w_0()
+                        let right_capsule = div()
+                            .px(px(10.0))
+                            .py(px(5.0))
+                            .rounded(LayoutTokens::radius_pill())
+                            .bg(tokens.surface_card)
+                            .border_1()
+                            .border_color(tokens.border_card)
                             .flex()
                             .flex_row()
                             .items_center()
-                            .justify_end()
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(5.0))
-                                    .rounded(LayoutTokens::radius_pill())
-                                    .bg(tokens.surface_card)
-                                    .border_1()
-                                    .border_color(tokens.border_card)
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(6.0))
+                            .gap(px(6.0))
                             .when(can_sync && show_apply, |bar| {
                                 bar.child(
                                     Button::new("wardrobe-apply-account")
@@ -422,8 +419,16 @@ impl WardrobePage {
                                             .size(px(14.0))
                                             .text_color(tokens.status_danger),
                                     ),
-                            ),
-                            )
+                            );
+
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_end()
+                            .child(right_capsule)
                     }),
             )
     }
