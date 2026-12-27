@@ -5,6 +5,7 @@ edition.workspace = true
 description = "SilexLauncher 纯 Rust 核心引擎（零 UI 依赖）"
 repository.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 directories.workspace = true

@@ -46,9 +46,8 @@ ignore = true
 [bans]
 # 存在同一 crate 的多个主版本时给出警告，便于持续收敛依赖树
 multiple-versions = "warn"
-# 对通配符版本给出警告（当前工作区内部 crate 未声明 publish = false，path 依赖会被视为通配符；
-# 若后续为内部 crate 补齐 publish = false，可将此处收紧为 "deny"）
-wildcards = "warn"
+# 禁止通配符版本依赖（工作区内部 crate 均已声明 publish = false，允许 path 依赖）
+wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 workspace-default-features = "allow"

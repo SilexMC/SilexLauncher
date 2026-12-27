@@ -1,0 +1,44 @@
+#!/usr/bin/env sh
+# SilexLauncher pre-commit hook（秒级本地格式与静态检查）
+# 启用方式：git config core.hooksPath .githooks  或  just setup-hooks
+
+set -eu
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
+if [ -z "$staged_files" ]; then
+    exit 0
+fi
+
+# 1. 若有暂存的 Rust 文件，执行 rustfmt 格式检查
+if printf '%s\n' "$staged_files" | grep -qE '\.rs$'; then
+    echo "[pre-commit] 检查 Rust 代码格式（cargo fmt --all -- --check）..."
+    if ! cargo fmt --all -- --check; then
+        echo "[pre-commit] Rust 格式未通过，请运行 'cargo fmt --all' 后重新暂存。" >&2
+        exit 1
+    fi
+fi
+
+# 2. 若有暂存的 TOML 文件，执行 tombi 格式与静态检查
+if printf '%s\n' "$staged_files" | grep -qE '\.toml$'; then
+    if command -v tombi >/dev/null 2>&1; then
+        echo "[pre-commit] 检查 TOML 格式与规范（tombi）..."
+        if ! tombi format --check; then
+            echo "[pre-commit] TOML 格式未通过，请运行 'tombi format' 后重新暂存。" >&2
+            exit 1
+        fi
+        if ! tombi lint; then
+            echo "[pre-commit] TOML 静态检查未通过，请按提示修正后重新暂存。" >&2
+            exit 1
+        fi
+    else
+        echo "[pre-commit] 提示：未检测到 tombi，跳过 TOML 检查（建议安装 tombi）。" >&2
+    fi
+fi
+
+# 3. 拦截未解决的 Git 冲突标记
+if git diff --cached --check >/dev/null 2>&1; then
+    :
+else
+    echo "[pre-commit] 检测到空白字符或冲突标记问题，请检查 'git diff --cached --check'。" >&2
+    exit 1
+fi

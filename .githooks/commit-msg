@@ -1,0 +1,36 @@
+#!/usr/bin/env sh
+# SilexLauncher commit-msg hook（Conventional Commits 规范校验，与 cliff.toml 对齐）
+# 启用方式：git config core.hooksPath .githooks  或  just setup-hooks
+
+set -eu
+
+msg_file="$1"
+first_line="$(head -n 1 "$msg_file" | tr -d '\r')"
+
+# 放行 Git 自动生成的合并、回退与交互式变基提交
+case "$first_line" in
+    Merge\ *|Revert\ \"*|fixup!\ *|squash!\ *|amend!\ *)
+        exit 0
+        ;;
+esac
+
+# 与 cliff.toml 一致的 Conventional Commits 格式：
+# <type>[optional (<scope>)][optional !]: <description>
+pattern='^(feat|fix|perf|refactor|style|docs|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?(!)?: .+'
+
+if ! printf '%s\n' "$first_line" | grep -qE "$pattern"; then
+    cat >&2 <<EOF
+[commit-msg] 提交信息不符合 Conventional Commits 规范：
+  当前标题：$first_line
+
+允许格式：<type>(<scope>): <description>
+可用 type：feat | fix | perf | refactor | style | docs | test | build | ci | chore | revert
+
+示例：
+  feat(core): 支持 BMCLAPI 镜像源自动切换
+  fix(app): 修复高分屏下皮肤预览模糊问题
+  chore(deps): 升级 reqwest 至 0.12
+  feat(cli)!: 调整启动参数子命令结构
+EOF
+    exit 1
+fi

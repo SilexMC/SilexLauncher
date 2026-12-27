@@ -5,6 +5,7 @@ edition.workspace = true
 description = "SilexLauncher 纯 Rust CPU 软光栅化 Minecraft 3D 皮肤渲染引擎"
 repository.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 glam.workspace = true

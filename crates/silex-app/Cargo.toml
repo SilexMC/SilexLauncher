@@ -5,6 +5,7 @@ edition.workspace = true
 description = "SilexLauncher 桌面应用（基于 GPUI 与 gpui-kit）"
 repository.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 gpui-kit.workspace = true

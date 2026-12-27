@@ -3,9 +3,11 @@
 
 # PR 自动打标配置（actions/labeler，由 triage workflow 消费）。
 #
-# 仅覆盖「crate 范围」「国际化」「文档 / CI」维度；类型 label（bug / enhancement）
-# 与状态 label 由维护者手动维护。sync-labels 关闭，只增不减。
+# 覆盖「工作区模块（crate）」「业务领域（area / i18n）」「工程 / 文档 / 发布 / 依赖」维度；
+# 优先级（P0-P3）与流转状态（confirmed / blocked 等）由维护者手动维护。
+# sync-labels 关闭，只增不减。
 
+# ── 工作区模块（Crate） ───────────────────────────────────────────────────────
 "crate: core":
   - changed-files:
       - any-glob-to-any-file:
@@ -21,11 +23,63 @@
       - any-glob-to-any-file:
           - "crates/silex-cli/**"
 
+"crate: content":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-content/**"
+
+"crate: skin":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-skin/**"
+
+# ── 业务领域（Area / i18n） ───────────────────────────────────────────────────
+"area: auth":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/**/auth/**"
+          - "crates/**/*auth*.rs"
+          - "crates/**/*keyring*.rs"
+          - "docs/specs/auth-and-keyring.md"
+
+"area: download":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/**/download/**"
+          - "crates/**/*download*.rs"
+          - "crates/**/*mirror*.rs"
+          - "docs/specs/download-and-mirrors.md"
+
+"area: launch":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/**/launch/**"
+          - "crates/**/*launch*.rs"
+          - "crates/**/*jvm*.rs"
+          - "crates/**/*java*.rs"
+          - "docs/specs/launch-and-isolation.md"
+
+"area: ui":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/silex-app/assets/**"
+          - "crates/silex-app/src/**"
+          - "docs/specs/ui-design.md"
+
+"area: modloader":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "crates/**/modloader/**"
+          - "crates/**/*loader*.rs"
+          - "crates/**/*fabric*.rs"
+          - "crates/**/*forge*.rs"
+
 "i18n":
   - changed-files:
       - any-glob-to-any-file:
           - "crates/silex-app/locales/**"
 
+# ── 工程、文档、发布与依赖 ─────────────────────────────────────────────────────
 "docs":
   - changed-files:
       - any-glob-to-any-file:
@@ -36,8 +90,29 @@
   - changed-files:
       - any-glob-to-any-file:
           - ".github/**"
+          - ".cargo/**"
+          - ".githooks/**"
+          - ".vscode/**"
           - "/Cargo.toml"
-          - "/Cargo.lock"
+          - "/clippy.toml"
+          - "/deny.toml"
           - "/rust-toolchain.toml"
+          - "/rustfmt.toml"
+          - "/tombi.toml"
+          - "/justfile"
           - "/.editorconfig"
           - "/.gitattributes"
+          - "/.gitignore"
+
+"release":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "/CHANGELOG.md"
+          - "/cliff.toml"
+          - ".github/workflows/release.yml"
+
+"dependencies":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "/Cargo.lock"
+          - ".github/dependabot.yml"

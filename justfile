@@ -1,0 +1,73 @@
+# SilexLauncher 统一任务入口（just）
+# 查看全部命令：just --list
+
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+# 默认列出所有可用命令
+default:
+    @just --list
+
+# 安装本地 Git Hooks（pre-commit + commit-msg）
+setup-hooks:
+    git config core.hooksPath .githooks
+
+# 格式化 Rust 与 TOML 代码
+fmt:
+    cargo fmt --all
+    tombi format
+
+# 仅检查 Rust 与 TOML 格式（不修改文件）
+fmt-check:
+    cargo fmt-check
+    tombi format --check
+
+# TOML 静态规范检查
+lint-toml:
+    tombi lint
+
+# 核心引擎快速验证（跳过 GPUI，适合高频迭代）
+check-core:
+    cargo check-core
+
+# 核心引擎 Clippy 检查
+clippy-core:
+    cargo clippy-core
+
+# 核心引擎单元测试
+test-core:
+    cargo test-core
+
+# 全量 Workspace Clippy 检查
+clippy:
+    cargo clippy-all
+
+# 全量 Workspace 单元测试
+test:
+    cargo test-all
+
+# 依赖合规、安全与许可证审计
+deny:
+    cargo deny check
+
+# 提交前完整门禁（格式 + TOML + Clippy + 单测 + 依赖审计）
+gate: fmt-check lint-toml clippy test deny
+
+# 启动桌面应用（Debug 模式）
+run-app:
+    cargo run-app
+
+# 运行内部调试 CLI（可透传参数，例如：just run-cli --help）
+run-cli *args:
+    cargo run-cli {{args}}
+
+# 构建 Release 正式发布包（桌面应用）
+build-release:
+    cargo build --release -p silex-app
+
+# 预览未发布的变更日志
+changelog-unreleased:
+    git cliff --unreleased
+
+# 重新生成完整 CHANGELOG.md
+changelog:
+    git cliff -o CHANGELOG.md

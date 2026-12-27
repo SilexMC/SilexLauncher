@@ -5,6 +5,7 @@ edition.workspace = true
 description = "SilexLauncher 内容生态引擎：全局内容寻址资源库、硬链接管理、Modrinth 客户端与整合包导入导出"
 repository.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 flate2.workspace = true
