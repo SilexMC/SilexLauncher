@@ -2,14 +2,16 @@
 
 ## 总体分层
 
-`SilexLauncher` 自 v0.2 起采用 4-Crate Cargo Workspace（单向 DAG），将纯 Rust 核心引擎、内容生态引擎与桌面 UI 运行时严格解耦：
+`SilexLauncher` 当前采用 5-Crate Cargo Workspace（单向 DAG），将纯 Rust 核心引擎、内容生态引擎、3D 皮肤软光栅渲染引擎与桌面 UI 运行时严格解耦：
 
 ```text
-crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + TokioRuntime 2A 桥接)
+crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + mimalloc + TokioRuntime 2A)
         |
-        +---> crates/silex-content (内容生态引擎：CAS 硬链接库 / SQLite / Modrinth / .mrpack)
+        +---> crates/silex-content (内容生态引擎：CAS 硬链接库 / 缓存 / mcmod / Modrinth / .mrpack)
         |             |
-        v             v
+        +---> crates/silex-skin    (纯 Rust 3D 皮肤软光栅引擎：零 GPUI、零异步、#![forbid(unsafe_code)])
+        |             ^
+        v             |
 crates/silex-core    (纯 Rust 核心引擎：零 GPUI、零 SQLite，#![forbid(unsafe_code)])
         |
         +---> mc-authkit (crates.io 2.0.0)
@@ -19,21 +21,34 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 
 ## Crate 与模块职责
 
-### `crates/silex-core`（顶层 4 大语义域）
+### `crates/silex-core`（顶层 5 大语义域）
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，4 域导出（`platform` / `auth` / `game` / `instance`）与过渡期兼容重导出（`config` / `net` / `java` / `minecraft` / `launch` / `mirror` / `sanitizer`） |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，5 域导出（`platform` / `auth` / `game` / `instance` / `skin`）与兼容重导出（含 `updater`、`config` / `net` / `java` / `minecraft` / `launch` / `mirror` / `sanitizer`） |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/platform/config/{mod,model,paths,store,isolation}.rs` | 应用配置模型（移除全局不隔离策略并兼容旧版 `config.toml` 平滑升级）、方案 A 路径布局（`StorageLayout` / `LauncherPaths`：`shared/`、`resources/`、`instances/`）与 `ConfigStore` 原子持久化/损坏自愈 |
-| `src/platform/net/{mod,client,mirror,hash}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、`MirrorProvider` 域级镜像路由、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
-| `src/platform/java/{mod,model,version,detect,windows,unix}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows 注册表/常见路径与 Unix 目录扫描探测实现 |
-| `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` 分键分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
-| `src/game/minecraft/{mod,manifest,rules,maven,libraries,assets,natives}.rs` + `version/{mod,model,inherit,quick_play}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`version_supports_quick_play` 兼容性判定、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
-| `src/game/loader/{mod,exec,fabric,service}.rs` + `processor/{mod,profile}.rs` + `neoforge/{mod,steps,types}.rs` + `forge/{mod,steps,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge（1.20.1 过渡版与 1.20.2+ 现代版）/ Forge（现代 Processor 与经典 1.12.2 `versionInfo`）/ OptiFine（独立补丁与 Forge 共存）、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
-| `src/game/launch/{mod,isolation,authlib,sanitizer,encoding,runner}.rs` + `args/{mod,template}.rs` | 版本隔离重导出、`authlib-injector` 自动下载与注入、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎与 1.20+ QuickPlay 单人快捷启动（`args/`）、UTF-8/GB18030 流解码（`encoding.rs`）与子进程托管/强杀（`runner.rs`） |
-| `src/instance/{mod,model,manifest,manager,scanner}.rs` + `world/{mod,model,nbt,utf8}.rs` | 方案 A 独立实例清单（`instance.toml`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写、单实例覆写配置，以及单人存档 GZip/原始 NBT 安全解析（含 Modified UTF-8 解码）与扫描摘要 |
+| `src/platform/{fs,mod}.rs` + `memory/{mod,tests}.rs` + `updater/{mod,apply,github,version}.rs` | 文件系统工具、内存信息探测（`sysinfo`）与 GitHub Release 自更新（版本比较、SHA-256 校验、替换与启动期旧二进制清理） |
+| `src/platform/config/{mod,id,model,store,isolation}.rs` + `paths/{mod,tests}.rs` | 应用配置模型（保留单变体 `IsolationPolicy` 兼容旧版 `config.toml`）、方案 A 路径布局（`StorageLayout` / `LauncherPaths`：`shared/`、`resources/`、`instances/`、便携模式 `Silex` 与 `SILEX_DATA_DIR`）与 `ConfigStore` 原子持久化/损坏自愈 |
+| `src/platform/net/{mod,client,fetch,hash}.rs` + `mirror/{mod,tests}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、有界拉取（`fetch.rs`）、`MirrorProvider` 域级镜像路由（含 BMCLAPI 与 MCIM）、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
+| `src/platform/java/{mod,model,version,detect,windows,unix}.rs` + `runtime/{mod,adoptium,archive,mojang,scan,zulu}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows/Unix 目录扫描探测，以及 Adoptium / Zulu / Mojang 托管运行时自动下载与解压 |
+| `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend,meta,tests}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` v2 分代分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
+| `src/game/minecraft/{mod,manifest,maven,libraries,assets,natives}.rs` + `rules/{mod,pattern}.rs` + `version/{mod,model,inherit,quick_play}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`version_supports_quick_play` 兼容性判定、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
+| `src/game/loader/{mod,common,exec,fabric,service}.rs` + `processor/{mod,archive,profile,profile_tests}.rs` + `neoforge/{mod,steps,types}.rs` + `forge/{mod,steps,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge / Forge / OptiFine、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
+| `src/game/launch/{mod,offline_skin,sanitizer,encoding}.rs` + `authlib/{mod,cache}.rs` + `runner/{mod,stream}.rs` + `args/{mod,template}.rs` | 版本隔离重导出（源在 `platform::config::isolation`）、`authlib-injector` 自动下载与注入、离线模式本地回环 Yggdrasil 皮肤服务（`offline_skin.rs`）、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎与 1.20+ QuickPlay、UTF-8/GB18030 流解码与子进程托管/强杀 |
+| `src/instance/{mod,id_alloc,lock,model,manifest,manager,scanner}.rs` + `world/{mod,cursor,model,nbt,utf8}.rs` | 方案 A 独立实例清单（`instance.toml`）、稳定 ID 分配（`id_alloc.rs`）、实例并发锁（`lock.rs`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写、单实例覆写配置，以及单人存档 GZip/原始 NBT 安全解析（含 Modified UTF-8 解码）与扫描摘要 |
+| `src/skin/{mod,model,preview_cache,store,tests}.rs` + `remote/{mod,mojang,yggdrasil}.rs` | 皮肤库模型、本地持久化、离线/远程皮肤绑定、Mojang/Yggdrasil 皮肤拉取与基于 `silex-skin` 的预览缓存 |
 | `tests/{auth,config,instance,java,launch,loader,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
+
+### `crates/silex-skin`（纯 Rust 3D 皮肤软光栅渲染引擎）
+
+| 模块路径 | 当前职责与边界 |
+| --- | --- |
+| `src/{lib,error,snapshot,voxel}.rs` | `#![forbid(unsafe_code)]`，对外导出 `PlayerModel` / `AnimPlayer` / `Renderer`、3D 外层体素化与离屏快照编码 |
+| `src/anim/{mod,poses}.rs` | 角色动作姿态与动画插值 |
+| `src/model/{mod,geometry}.rs` | Classic / Slim 骨骼几何与披风建模 |
+| `src/raster/{mod,backdrop,framebuffer,triangle}.rs` | 纯 CPU 三角形软光栅、帧缓冲、背景绘制与抗锯齿 |
+| `src/texture/mod.rs` | 皮肤纹理采样与格式适配 |
+| `tests/skin_renderer.rs` | 渲染管线集成测试 |
 
 ### `crates/silex-content`（内容生态引擎）
 
@@ -43,34 +58,36 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/error.rs` | 强类型 `ContentError`（透传 `CoreError`、I/O、摘要校验、SQLite 索引、元数据与依赖解析错误） |
 | `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
 | `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
-| `src/store/manager/{mod,sync,transfer,types}.rs` | `ResourceManager`：实例资源扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
-| `src/modrinth/{mod,client/}` + `model/{mod,project,search,version}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
+| `src/store/manager/{mod,inspect,sync,transfer,types}.rs` | `ResourceManager`：实例资源检查（`inspect.rs`）、扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
+| `src/cache/{mod,eviction,image,image_codec,metadata,schema,types}.rs` | 社区资源图片与元数据本地缓存、编解码与淘汰策略 |
+| `src/mcmod/{mod,tests}.rs` | mcmod 资料/索引辅助支持 |
+| `src/modrinth/{mod,client/{mod,dispatch,http,tests}}` + `model/{mod,project,search,version}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
 | `src/modpack/{mod,model,extract,loader,mrpack,export}.rs` | `.mrpack` 整合包格式解析、防 Zip Slip / Zip Bomb 安全解压、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、以及命中 Modrinth 自动瘦身导出 |
-| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/modrinth/` | 外置集成测试套件（覆盖 CAS 去重、硬链接、6 类元数据、SQLite 并发 WAL、自动纳管、秒复制、外部导入、Modrinth 客户端/依赖/CoW 更新、`.mrpack` 往返闭环与路径安全） |
+| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/modrinth/` | 外置集成测试套件 |
 
 ### `crates/silex-app`
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/main.rs` | 应用入口、`rust-i18n` 初始化、`gpui-kit` 应用启动、主窗口创建与外置单测入口（`tests/unit/mod.rs`） |
-| `src/assets.rs` | 自定义 `SilexAssets` 资源源：内嵌原创燧石晶体 Logo SVG，并委托 `gpui_kit::assets::AllAssets` 提供全量 Lucide 图标 |
+| `src/main.rs` | 应用入口、`mimalloc::MiMalloc` 全局分配器、启动期 `cleanup_old_binary()` 旧二进制清理、`rust-i18n` 初始化、`gpui-kit` 应用启动与主窗口创建 |
+| `src/assets.rs` | 自定义 `SilexAssets` 资源源：内嵌原创燧石晶体 Logo SVG 与方块/加载器/头像图标，并委托 `gpui_kit::assets::AllAssets` 提供全量 Lucide 图标 |
 | `src/config.rs` | 官方默认公开 Azure `client_id` 定义及 `SILEX_MS_CLIENT_ID` 覆写读取 |
-| `src/i18n.rs` | 系统 Locale 探测与运行时双语热切换（联动 `rust-i18n`） |
+| `src/i18n.rs` | 系统 Locale 探测与运行时 7 语言热切换（联动 `rust-i18n`） |
 | `src/runtime/{mod,throttle}.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + `AbortOnDrop` 自动 `abort`）与 60 ms 高频事件节流合流通道 |
-| `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色、阴影投影、平台字体与 `gpui-kit` 主题桥接 |
-| `src/state/{mod,app,settings}.rs` + `{accounts,instances,downloads,session}/` | 按 4 大业务域收拢的纯状态层：`accounts`（身份认证）、`instances`（实例 CRUD + `resources/` + `worlds.rs`）、`downloads`（原版清单 + `loader/` + `community/` + 任务队列）、`session`（启动管线 + 5,000 行脱敏日志） |
-| `src/components/{mod,card,modal,motion,pixel_art,progress,sidebar_nav,status}.rs` + `top_nav/` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、胶囊子标签、三段内存条与统一模态框，严禁依赖 `silex-core` 或 `crate::state`） |
-| `src/ui/{mod,shell,header,overlays}.rs` | 应用主壳层、56px 视觉居中一体化胶囊顶栏、4 项顶层路由、全局 Toast 栈与下载活动指示器 |
-| `src/pages/{home,accounts,instances,downloads,settings,logs}/` | 按领域拆分的业务页面与独立实时脱敏日志窗口，仅消费 `state/`、`components/`、`theme/` 与 `t!()` |
-| `locales/` | 编译期嵌入的 `zh-CN.yml` 与 `en-US.yml` 双语资源（`_version: 1`，键集一致性由单测强校验） |
-| `tests/unit/{mod,i18n,app_helpers,state_v02,modrinth_ui,versions_tabs,export_and_settings}.rs` | `silex-app` 外置单元测试套件（主题色板、节流通道、环形脱敏日志、双语键一致性、社区筛选与设置校验） |
+| `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色、`WindowBackdropMode`（4 模式）、阴影投影、平台字体与 `gpui-kit` 主题桥接 |
+| `src/state/{mod,app,network,settings}.rs` + `{accounts,instances,downloads,session}/` | 纯状态层：`accounts`（含 `skin_cache.rs`）、`instances`（CRUD + `resources/` + `worlds.rs`）、`downloads`（原版清单 + `loader/` + `community/` + 队列）、`session`（启动管线 + 5,000 行脱敏日志）与 `network`（网络/镜像状态） |
+| `src/components/{mod,card,modal,motion,pixel_art,progress,sidebar_nav,status}.rs` + `{top_nav,skin_viewport}/` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、弹簧胶囊子标签、`SkinViewport` 3D 预览、三段内存条与统一模态框） |
+| `src/ui/{mod,shell,header,overlays,window_controls}.rs` | 应用主壳层、56px 视觉居中一体化胶囊顶栏、窗口控制三键、4 项顶层路由（含衣柜子视图 `NavRoute::Wardrobe`）、全局 Toast 栈与下载活动指示器 |
+| `src/pages/{home,accounts,instances,downloads,wardrobe,settings,logs}/` | 按领域拆分的业务页面（`settings/` 含 `java_download` / `update` / `storage` / `performance` 等；`instances/` 含 `import_panel` / `export_tab` / `settings` 等）与独立实时脱敏日志窗口 |
+| `locales/` | 编译期嵌入的 7 语言 YAML 资源（`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`，`_version: 1`） |
+| `tests/unit/{mod,i18n,app_helpers,state_v02,modrinth_ui,versions_tabs,export_and_settings}.rs` | `silex-app` 外置单元测试套件 |
 
 ### `crates/silex-cli`
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
 | `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `content/modrinth/{mod,pack}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info` 环境自检、`sanitize` 脱敏验证、`download` 原版清单与下载安装、`auth/` 账号认证、`java` 探测匹配、`launch` 启动预览与托管、`instance` 独立实例 CRUD、`resource` 全局资源库自动纳管/复用/秒复制/外部导入/GC、`modrinth` 社区检索/安装/更新与 `.mrpack` 导入导出、`loader` 四大 Mod Loader 列表查询与安装） |
+| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `content/modrinth/{mod,pack}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info`、`sanitize`、`download`、`auth/`、`java`、`launch`、`instance`、`resource`、`modrinth`、`loader`） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 
@@ -84,4 +101,5 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 1. `silex-core` 永远不引入任何 GPUI 或 UI 相关依赖，且必须保持 Windows / macOS / Linux 三平台可编译。
 2. `silex-core` 永远不硬编码 Azure `client_id`，所有认证配置由调用方显式传入。
 3. 所有令牌凭据严格经由 `CredentialVault` 存入 OS Keyring；任何日志、错误回显与启动命令预览必须经过 `LogSanitizer`。
-4. 全仓遵循 `unwrap_used = "deny"`、`expect_used = "deny"`、`panic = "deny"`。
+4. `silex-skin` 强制 `#![forbid(unsafe_code)]`，保持零 GPUI / 零异步依赖，并在 `[profile.dev]` 与 `[profile.release]` 下均开启 `opt-level = 3`。
+5. 全仓遵循 `unwrap_used = "deny"`、`expect_used = "deny"`、`panic = "deny"`。

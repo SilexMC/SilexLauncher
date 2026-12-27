@@ -11,7 +11,7 @@
 ## ADR-002：GPUI <-> Tokio 桥接采用方案 2A（极简内置封装）
 
 - **状态**：已采纳
-- **决策**：在 `silex-app/src/runtime.rs` 内自维护约 60–80 行 Zed 官方 `gpui_tokio` 同款桥接层，直接包裹多线程 Tokio Runtime 并提供 Drop 自动 `abort` 的 `spawn` 封装，不引入第三方 `gpui-tokio-bridge`。
+- **决策**：在 `silex-app/src/runtime/mod.rs`（及 `throttle.rs`）内自维护约 60–80 行 Zed 官方 `gpui_tokio` 同款桥接层，直接包裹多线程 Tokio Runtime 并提供 Drop 自动 `abort` 的 `spawn` 封装，不引入第三方 `gpui-tokio-bridge`。
 - **依据**：`gpui-kit 1.0.0` 锁定 `gpui = "=0.3.0"` 且无内置 Tokio 桥；现有社区桥接 crate 依赖旧版 `gpui 0.2.x` 存在类型冲突；`async-compat` 仅提供单线程运行时，无法满足 64 并发下载与子进程日志流吞吐需求。
 
 ## ADR-003：v0.1 凭据存储严格仅使用 OS Keyring
@@ -32,10 +32,10 @@
 - **决策**：`silex-core` 原生内置默认版本隔离（三级策略）、`MirrorProvider` 域级镜像路由（BMCLAPI 优先 + 官方源兜底）、`authlib-injector` 自动注入与 `LogSanitizer` 统一脱敏管线。
 - **依据**：覆盖国内玩家最核心的下载可用性、多版本兼容、外置登录与社区求助防泄密痛点。
 
-## ADR-006：全中文仓内文档注释 + 简体中文提交信息 + `rust-i18n` v4 双语 UI
+## ADR-006：全中文仓内文档注释 + 简体中文提交信息 + `rust-i18n` v4 多语言 UI
 
-- **状态**：已采纳
-- **决策**：仓内文档、注释与 Conventional Commits 全部采用简体中文并严禁 Emoji；UI 使用与 `gpui-kit` 同构的 `rust-i18n` v4，首批支持 `zh-CN` 与 `en-US`。
+- **状态**：已采纳（已由首批双语扩展至 7 语言）
+- **决策**：仓内文档、注释与 Conventional Commits 全部采用简体中文并严禁 Emoji；UI 使用与 `gpui-kit` 同构的 `rust-i18n` v4，当前内置 `zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR` 7 种语言。
 - **依据**：贴合中国社区定位，降低中文团队协作与维护阻力，同时为桌面端保留规范的多语言扩展能力。
 
 ## ADR-007：v0.1 桌面端原创视觉架构（“燧石极简”顶栏胶囊 + 非对称启动台 + 独立日志窗口）
@@ -44,11 +44,29 @@
 - **决策**：采用 100% 原创的“燧石极简（Flint & Slate）”设计体系——顶部 `56px` 一体化胶囊标题导航栏、深黑曜石板岩暗色优先基底（`#0F1117`/`#13161F`）配燧石青碧（`#14B8A6`）招牌强调色与亮色/8 色板热切换；首页采用左 62% 主启动舞台大卡 + 右 38% 实例切卡栈的非对称双栏启动台；子页采用水平分段子标签与双列 Bento 卡片网格；实时脱敏日志在 v0.1 通过 `gpui_kit::open_window` 以独立窗口落地，跨窗共享 `Entity<LogStore>`。详细规范见 [../reference/specs/ui-design.md](../reference/specs/ui-design.md)。
 - **依据**：彻底区别于既有第三方启动器的视觉轮廓，形成 SilexLauncher 独立高辨识度品牌形象，同时放弃实时毛玻璃等高开销特效以保证 GPUI 1:1 还原与跨平台流畅度。
 
-## ADR-008：v0.2 4-Crate 双核心分层、方案 A 独立实例仓与 XMCL 式全局资源链接库
+## ADR-008：v0.2+ 5-Crate 分层、方案 A 独立实例仓与 XMCL 式全局资源链接库
 
-- **状态**：已采纳（v0.2 起生效，取代 ADR-001 的 3-Crate 分层与 ADR-005 中“允许全局不隔离”的旧策略）
+- **状态**：已采纳（取代 ADR-001 的 3-Crate 分层与 ADR-005 中“允许全局不隔离”的旧策略；自 v1.0.0 起包含 `silex-skin` 形成 5-Crate DAG）
 - **决策**：
-  1. **Workspace 升级为 4-Crate 单向 DAG**：`mc-authkit <- silex-core <- silex-content <- silex-app`（`silex-cli` 依赖 `silex-core` + `silex-content`）。
-  2. **`silex-core` 顶层 4 域收拢（零 SQLite、零 UI）**：收拢为 `platform/{config,net,java}`、`auth/`、`game/{minecraft,loader,launch}`、`instance/` 四大高内聚语义域；`silex-content` 独立承载 `store/`（CAS + 硬链接 + SQLite）、`modrinth/` 与 `modpack/` 三大内容生态域。
+  1. **Workspace 升级为 5-Crate 单向 DAG**：`mc-authkit <- silex-core <- silex-content <- silex-app`，`silex-skin` 作为纯 Rust 零 `unsafe` 渲染库由 `silex-core` 与 `silex-app` 共同依赖（`silex-cli` 依赖 `silex-core` + `silex-content`）。
+  2. **`silex-core` 顶层 5 域收拢（零 SQLite、零 UI）**：收拢为 `platform/{config,net,java,fs,memory,updater}`、`auth/`、`game/{minecraft,loader,launch}`、`instance/`、`skin/`；`silex-content` 承载 `store/`（CAS + 硬链接 + SQLite）、`cache/`、`mcmod/`、`modrinth/` 与 `modpack/`。
   3. **方案 A 同盘统一根目录布局**：默认将 `shared/{assets,libraries,versions,runtimes}`、`resources/{blobs,index.db}`、`instances/<instance_id>/` 收敛在同一 `<silex_root>` 下，彻底移除全局不隔离模式（读取旧版 `config.toml` 时容错忽略 `isolation` 字段并平滑升级）；同盘优先使用 NTFS 硬链接（跨卷降级复制），`blobs/` 只读保护防污染，用户手动拖入模组/资源包/光影包时自动纳管去重，外部 `.minecraft`/PCL/HMCL 资产通过「导入外部实例」迁移。
 - **依据**：防止 `silex-core` 因引入 SQLite、Modrinth 与整合包逻辑而膨胀，同时通过天然同盘布局确保 Windows 免管理员权限 100% 命中硬链接零双倍磁盘占用，兼顾多实例彻底隔离与跨实例秒复用体验。
+
+## ADR-009：纯 Rust CPU 软光栅 3D 皮肤引擎（`silex-skin`）与离线本地皮肤服务
+
+- **状态**：已采纳
+- **决策**：新增独立 crate `crates/silex-skin`（`#![forbid(unsafe_code)]`，零 GPUI/异步依赖），并在根 `Cargo.toml` 的 `[profile.dev]` 与 `[profile.release]` 下单独配置 `opt-level = 3`；离线账号的本地皮肤绑定经由 `silex-core/src/game/launch/offline_skin.rs` 启动本地回环 `127.0.0.1:0` Yggdrasil 服务并配合 `authlib-injector` 注入游戏。
+- **依据**：避免引入重型 3D GPU 管线与平台着色器兼容问题，确保衣柜实时预览帧率与离线账号皮肤渲染一致性。
+
+## ADR-010：`silex-app` 采用 `mimalloc` 全局分配器
+
+- **状态**：已采纳
+- **决策**：`crates/silex-app/src/main.rs` 显式启用 `mimalloc::MiMalloc` 作为 `#[global_allocator]`。
+- **依据**：降低 GPUI 高频 UI 分配、图片解码与软光栅帧缓冲场景下的分配器开销。
+
+## ADR-011：内置 GitHub Release 自更新与托管 Java 运行时下载
+
+- **状态**：已采纳
+- **决策**：`silex-core/src/platform/updater/` 实现基于 GitHub Releases 的版本检查、下载、SHA-256 校验与替换安装（启动时执行 `cleanup_old_binary()` 清理旧二进制）；`silex-core/src/platform/java/runtime/` 支持从 Adoptium / Zulu / Mojang 下载 Java 运行时至 `shared/runtimes/`。
+- **依据**：减少用户在安装对应版本 Java 与跟进启动器版本时的手动操作成本。

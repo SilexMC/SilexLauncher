@@ -1,6 +1,6 @@
 # 实现与验证状态看板
 
-本文件实时追踪 `SilexLauncher` 各阶段（v0.1 已归档 / v0.2 进行中）各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
+本文件实时追踪 `SilexLauncher` 各阶段（当前 workspace 版本 `1.0.0`，5-Crate 架构）各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
 
 状态图例：`规划中`（仅设计约定） | `已建骨架`（类型/trait/模块已落位且编译通过） | `已实现`（核心运行逻辑完成） | `已验证`（通过自动化测试或端到端联调）
 
@@ -13,7 +13,7 @@
 | `mc-authkit` 依赖接入 | `silex-core` | 已验证 | 已接入 crates.io `mc-authkit 2.0.0` 并启用全特性 + `loopback-server` |
 | GPUI + `gpui-kit 1.0` 空壳窗口 | `silex-app` | 已验证 | 最小主界面骨架、亮/暗主题基础与中文标题就绪 |
 | GPUI <-> Tokio 桥接（方案 2A） | `silex-app` | 已验证 | `TokioRuntime` Global、Drop 自动 `abort` 与单测验证 |
-| `rust-i18n` v4 双语骨架（`zh-CN` / `en-US`） | `silex-app` | 已验证 | 编译期 YAML 语言包加载与系统 Locale 探测就绪 |
+| `rust-i18n` v4 多语言框架 | `silex-app` | 已验证 | 编译期 YAML 语言包加载与系统 Locale 探测就绪；已扩展至 7 种内置语言（`zh-CN` / `zh-TW` / `en-US` / `ja-JP` / `ru-RU` / `es-ES` / `pt-BR`） |
 | `silex-cli` 调试壳 | `silex-cli` | 已验证 | 已可独立运行输出环境与默认配置诊断信息 |
 
 ## 阶段 1：核心引擎地基（`silex-core` + `silex-cli`）
@@ -39,11 +39,11 @@
 | --- | --- | --- | --- |
 | UI 设计规范与 `gpui-kit` 四项技术探针 | `silex-app` | 已验证 | 完成 Gate-UI 原创“燧石极简”设计定型、四项探针与 `../DesignPrototype/` 全套交互原型正式冻结，规范与打磨备忘见 `docs/reference/specs/ui-design.md` |
 | 主题 Design Token、状态层与 60ms 节流桥接 | `silex-app` | 已验证 | 已实现 `theme/`（亮暗双模 + 8 强调色）、`state/`（子域实体 + 5,000 行日志环缓冲 + 60 ms 节流合流）并通过单测 |
-| 通用 UI 积木库、主壳层路由与双语字典体系 | `silex-app` | 已验证 | 已实现 `components/`（零业务耦合积木）、`ui/`（56px 一体化胶囊顶栏、Toast 栈、全局下载活动指示器与 4 路由主壳层）及 `zh-CN`/`en-US` 双语键集一致性校验 |
-| 首页双岛启动台与灵动状态岛 | `silex-app` | 已验证 | 已实现 `pages/home/` 左 62% 纯净启动岛台、右 38% 快捷切卡与右下角滚轮轮替灵动状态岛，完整对接 `state/launch.rs` |
-| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 已验证 | 已实现 `pages/accounts/` 244px 账号浮层、`⇄` 原地切号、UUID 复制与微软 Device Code/PKCE、Yggdrasil（多角色）及离线弹窗 |
-| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 已验证 | 已实现 `pages/versions/` 磁贴网格与四标签详情（内容/世界/单版本设置覆写/导出），以及 `pages/downloads/` 清单筛选与 60 ms 节流并发任务队列 |
-| 独立实时脱敏日志窗口与 7 项全局设置页 | `silex-app` | 已验证 | 已实现 `pages/settings/` 7 项分区设置与 `config.toml` 原子落盘，以及 `pages/logs/` 独立 5,000 行虚拟滚动脱敏日志窗口；通过防腐体检站 #3 全量审计 |
+| 通用 UI 积木库、主壳层路由与多语言字典体系 | `silex-app` | 已验证 | 已实现 `components/`（零业务耦合积木）、`ui/`（56px 一体化胶囊顶栏、Toast 栈、全局下载活动指示器与 4 路由主壳层）及 7 语言键集一致性校验 |
+| 首页双岛启动台与灵动状态岛 | `silex-app` | 已验证 | 已实现 `pages/home/` 左 62% 纯净启动岛台、右 38% 快捷切卡与右下角滚轮轮替灵动状态岛，完整对接 `state/session/` |
+| 顶栏账号浮层小菜单与添加账号弹窗 | `silex-app` | 已验证 | 已实现 `pages/accounts/` 244px 账号浮层、`⇄` 原地切号、UUID 复制、衣柜快捷入口与微软 Device Code/PKCE、Yggdrasil（多角色）及离线弹窗 |
+| 实例库磁贴网格、四标签详情与下载中心 | `silex-app` | 已验证 | 已实现 `pages/instances/` 磁贴网格与四标签详情（内容/世界/单版本设置覆写/导出），以及 `pages/downloads/` 清单筛选与 60 ms 节流并发任务队列 |
+| 独立实时脱敏日志窗口与全局设置页 | `silex-app` | 已验证 | 已实现 `pages/settings/` 8 项分区设置（新增「更新」）与 `config.toml` 原子落盘，以及 `pages/logs/` 独立 5,000 行虚拟滚动脱敏日志窗口；通过防腐体检站 #3 全量审计 |
 
 ## v0.2 阶段 A：架构收拢与方案 A 底座重构
 
@@ -90,4 +90,17 @@
 | 状态层方案 A 升级与 60ms 节流接入 | `silex-app` | 已验证 | 升级 `VersionStoreState` 对接 `InstanceManager`（按最后游玩时间排序、Loader 徽标与游玩时长），新增 `ResourcesStore`、`ModrinthStore` 与 `WorldsStore`，全链路异步非阻塞并通过 60 ms 节流通道联动灵动状态岛 |
 | 下载页四大 Loader 配置与 Modrinth 5 类社区检索 | `silex-app` | 已验证 | 接入 Fabric / NeoForge / Forge / OptiFine 真实版本列表与联合安装；实装 Modrinth 5 类资源检索、两行筛选、分页、详情页版本分组折叠、目标实例/存档选择、前置依赖检查与一键硬链接安装 |
 | 实例页 4 标签全真实化与全局资源库统计 | `silex-app` | 已验证 | 实装「内容」（自动纳管/启停/移除/导入/全局复用/更新检查/GC）、「世界」（NBT 缩略图与 QuickPlay 快捷启动）、「设置」（改名不动目录/硬链接秒复制/自定义图标/两步确认删除/外部 `.minecraft` 与 `.mrpack` 导入）与「导出」（`.mrpack` 瘦身导出）；全局设置页接入方案 A 说明与 `resources/blobs/` 占用统计/GC |
-| 防腐体检站 #4（`silex-app` v0.2 全量防腐审计） | `silex-app` / `silex-core` | 已验证 | 独立只读审计确认 4-Crate 单向依赖、UI 零同步阻塞、凭据零泄露、双语键集 100% 对称、零 Emoji；清零全部 P0 阻断项并完成方案 2 领域重排：`runtime/{mod,throttle}.rs` 下沉并发底座、`state/` 顶层收敛为 `accounts` / `instances`（含 `resources/` 与合并后的 `worlds.rs`）/ `downloads`（含 `loader/` 与 `community/`，消除 `modrinth` 供应商名泄漏）/ `session`（含 `logs.rs`），`pages/versions/` 同步更名为 `pages/instances/`，`locales/` 清理 81 个孤儿键（剩余 504 活跃键） |
+| 防腐体检站 #4（`silex-app` v0.2 全量防腐审计） | `silex-app` / `silex-core` | 已验证 | 独立只读审计确认 4-Crate 单向依赖、UI 零同步阻塞、凭据零泄露、双语键集 100% 对称、零 Emoji；清零全部 P0 阻断项并完成方案 2 领域重排：`runtime/{mod,throttle}.rs` 下沉并发底座、`state/` 顶层收敛为 `accounts` / `instances`（含 `resources/` 与合并后的 `worlds.rs`）/ `downloads`（含 `loader/` 与 `community/`，消除 `modrinth` 供应商名泄漏）/ `session`（含 `logs.rs`），`pages/versions/` 同步更名为 `pages/instances/`，`locales/` 清理 81 个孤儿键（此后新增衣柜/更新/多语言，当前活跃键数以语言包为准） |
+
+## v1.0.0 新增子系统与发布能力
+
+| 能力项 | 所属 Crate | 状态 | 说明 |
+| --- | --- | --- | --- |
+| 3D 皮肤软光栅引擎 `silex-skin` | `silex-skin` | 已验证 | 新增第 5 个 workspace crate：`anim` / `model` / `raster` / `snapshot` / `texture` / `voxel`，零 `unsafe`、零 GPUI/异步依赖，dev/release 均开启 `opt-level = 3`，含 `tests/skin_renderer.rs` |
+| 皮肤管理、衣柜页与离线本地皮肤服务 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/skin/`（`model` / `store` / `preview_cache` / `remote/{mojang,yggdrasil}`）与 `game/launch/offline_skin.rs`（本地回环 Yggdrasil 皮肤服务）；`silex-app` 新增 `components/skin_viewport/`、`state/accounts/skin_cache.rs` 与 `pages/wardrobe/`，支持离线账号绑定本地皮肤与游戏内注入 |
+| 自动 Java 运行时下载 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/platform/java/runtime/{adoptium,zulu,mojang,archive,scan}.rs` 与 `silex-app/src/pages/settings/java_download.rs`，支持托管下载至 `shared/runtimes/` |
+| 启动器自更新 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/platform/updater/{github,apply,version}.rs`、`silex-app/src/pages/settings/update/` 及启动期 `cleanup_old_binary()` 旧二进制清理 |
+| 社区资源缓存与 `mcmod` 支持 | `silex-content` | 已验证 | 新增 `silex-content/src/cache/{eviction,image,image_codec,metadata,schema,types}.rs`（图片与元数据缓存淘汰）及 `silex-content/src/mcmod/` |
+| `mimalloc`、窗口控制与三平台发布打包 | `silex-app` / Repo | 已验证 | `silex-app/src/main.rs` 接入 `mimalloc::MiMalloc` 全局分配器，`ui/window_controls.rs` 独立窗口控制；`packaging/`（Linux `.desktop` / macOS `Info.plist.in`）与 `.github/workflows/release.yml` 三平台构建及 `SHA256SUMS.txt` |
+| 平台基础能力与实例并发锁 | `silex-core` | 已验证 | 新增 `platform/{fs.rs,memory/}`、`instance/{id_alloc.rs,lock.rs}` 与 `platform/net/mirror/`（含 MCIM 社区镜像路由） |
+| 7 语言国际化与窗口毛玻璃/弹簧动效 | `silex-app` | 已验证 | 扩展 `locales/` 至 7 语言（`zh-CN` / `zh-TW` / `en-US` / `ja-JP` / `ru-RU` / `es-ES` / `pt-BR`），接入 `WindowBackdropMode`（4 模式）与 `Spring` 动画组件 |

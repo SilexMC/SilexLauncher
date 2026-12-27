@@ -12,6 +12,22 @@
 </p>
 </div>
 
+## 快速开始
+
+环境要求：Rust `stable`（`>= 1.100`，`edition = 2024`），推荐安装 [`just`](https://github.com/casey/just)。Linux 下编译还需系统图形/窗口开发包（详见 [docs/guides/development.md](docs/guides/development.md)）。
+
+```sh
+just run-app          # 启动桌面端
+just run-cli --help   # 运行核心调试 CLI
+just gate             # 运行完整校验门禁（fmt / tombi / clippy / test / deny）
+```
+
+## 文档导航
+
+- [docs/README.md](docs/README.md)：工程文档总索引（架构、规范、开发指南与已知坑点）
+- [docs/guides/development.md](docs/guides/development.md)：本地开发环境搭建、调试与发布说明
+- [CONTRIBUTING](.github/CONTRIBUTING.md) · [CHANGELOG](CHANGELOG.md) · [AGENTS.md](AGENTS.md)
+
 ## 免责声明 / Disclaimer
 
 本软件非 Minecraft 官方产品，未获得 Mojang 或 Microsoft 的批准，亦与 Mojang 或 Microsoft 无任何关联。

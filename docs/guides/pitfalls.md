@@ -4,7 +4,7 @@
 
 ## 1. `gpui-kit 1.0` 与旧版 `gpui-tokio-bridge` 版本冲突
 
-`gpui-kit 1.0.0` 精确锁定 `gpui = "=0.3.0"`，而 crates.io 上的 `gpui-tokio-bridge 0.1.0` 仍依赖 `gpui = "0.2.2"`，混用会导致双份 `gpui` 类型冲突。因此本项目采用方案 2A，在 `crates/silex-app/src/runtime.rs` 中直接基于 `gpui_kit::*` 维护极简 `TokioRuntime` 桥接。
+`gpui-kit 1.0.0` 精确锁定 `gpui = "=0.3.0"`，而 crates.io 上的 `gpui-tokio-bridge 0.1.0` 仍依赖 `gpui = "0.2.2"`，混用会导致双份 `gpui` 类型冲突。因此本项目采用方案 2A，在 `crates/silex-app/src/runtime/mod.rs` 中直接基于 `gpui_kit::*` 维护极简 `TokioRuntime` 桥接。
 
 ## 2. 统一通过 `gpui_kit` 门面消费 GPUI 与组件（`Assets` vs `AllAssets`）
 
@@ -30,11 +30,11 @@ BMCLAPI 对缺失或伪造 `User-Agent` 及极端高并发请求会触发限流�
 
 ## 7. Debug 模式下的 GPUI 渲染帧率
 
-全 Debug 编译下 `gpui-kit` 及其图形依赖未优化会导致调试窗口明显掉帧。根 `Cargo.toml` 必须保留 `[profile.dev.package."*"] opt-level = 2`，在不牺牲本仓增量编译速度的前提下保证开发期 UI 流畅。
+全 Debug 编译下 `gpui-kit` 及其图形依赖未优化会导致调试窗口明显掉帧。根 `Cargo.toml` 必须保留 `[profile.dev.package."*"] opt-level = 2`，并对软光栅渲染库 `silex-skin` 在 `[profile.dev]` 与 `[profile.release]` 下均单独配置 `opt-level = 3`，在不牺牲其余本仓增量编译速度的前提下保证开发期 UI 与 3D 皮肤预览流畅。
 
 ## 8. `gpui-kit 1.0` 要求 Rust 1.100+ 稳定版
 
-`gpui-macros 0.3.0` 与 `gpui-pre-macros 0.3.16` 使用了在 Rust `1.100` 稳定的 `str::trim_prefix`（`trim_prefix_suffix`）。若使用低于 `1.100` 的工具链（如 `1.99.0`）编译 `silex-app` 会报 `E0658`；开发环境与 CI 需保持 `rustup update stable`（`>= 1.100`）。
+`gpui-macros 0.3.0` 与 `gpui-pre-macros 0.3.16` 使用了在 Rust `1.100` 稳定的 `str::trim_prefix`（`trim_prefix_suffix`）。若使用低于 `1.100` 的工具链（如 `1.99.0`）编译 `silex-app` 会报 `E0658`；当前 `rust-toolchain.toml` 跟踪浮动 `channel = "stable"`（根 `Cargo.toml` 未显式声明 `rust-version`），开发环境与 CI 需保持 `rustup update stable`（`>= 1.100`）。
 
 ## 9. Windows 凭据管理器单条 2560 字节硬上限
 
@@ -52,7 +52,7 @@ MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强�
 
 ## 12. `rust-i18n` v4 单语言 YAML 文件必须使用 `_version: 1`
 
-`rust-i18n-support 4.x` 在解析 `locales/zh-CN.yml` / `locales/en-US.yml` 时，若文件顶部标注 `_version: 2`，会按“单文件多语言”格式（`key: { zh-CN: "...", en-US: "..." }`）解析，导致按语言拆分的嵌套字典全部被误解析为语言码，`t!("...")` 在运行期回落为原始键名。按语言分文件存放时必须使用 `_version: 1`（或省略 `_version`），并通过单元测试校验 `t!(...)` 实际译文输出。
+`rust-i18n-support 4.x` 在解析 `crates/silex-app/locales/` 下的 7 个单语言 YAML 文件（`zh-CN.yml`、`zh-TW.yml`、`en-US.yml`、`ja-JP.yml`、`ru-RU.yml`、`es-ES.yml`、`pt-BR.yml`）时，若文件顶部标注 `_version: 2`，会按“单文件多语言”格式（`key: { zh-CN: "...", en-US: "..." }`）解析，导致按语言拆分的嵌套字典全部被误解析为语言码，`t!("...")` 在运行期回落为原始键名。按语言分文件存放时必须使用 `_version: 1`（或省略 `_version`），并通过单元测试校验 `t!(...)` 实际译文输出。
 
 ## 13. Windows 自定义标题栏严禁将交互控件包在 `WindowControlArea::Drag` 内
 

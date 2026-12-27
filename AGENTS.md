@@ -6,7 +6,7 @@
 
 - **语言策略**：本仓库面向中国玩家与中文社区。所有仓库文档（`README.md`、`docs/`、`AGENTS.md`）、代码注释（`///`、`//!`、`//`）以及 Git Commit Message 统一使用**简体中文**；Rust 代码标识符、模块名、类型与错误枚举遵循英文惯例。
 - **格式卫生**：代码、注释、文档与提交信息中**严禁使用任何 Emoji**。
-- **用户界面文案**：`silex-core` 严禁硬编码面向终端用户的自然语言提示，必须返回强类型错误或结构化事件；`silex-app` 统一通过 `rust-i18n`（v4）渲染本地化文案（首批内置 `zh-CN` 与 `en-US`）。
+- **用户界面文案**：`silex-core` 严禁硬编码面向终端用户的自然语言提示，必须返回强类型错误或结构化事件；`silex-app` 统一通过 `rust-i18n`（v4）渲染本地化文案（内置 7 种语言：`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`）。
 
 ## 项目架构与当前阶段
 
@@ -16,16 +16,16 @@
 
 | Crate 路径 | 定位与职责 | 硬性依赖边界 |
 | --- | --- | --- |
-| `crates/silex-core` | 纯 Rust 核心引擎（4 域：`platform` / `auth` / `game` / `instance`）：配置与方案 A 路径布局、账号编排与 `CredentialVault`、版本清单/继承链/Loader 与多源下载校验、Java 探测、`authlib-injector` 注入、进程托管、日志脱敏与本地实例管理 | **零 GPUI 依赖、零 SQLite 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id` |
-| `crates/silex-content` | 纯 Rust 内容生态引擎（3 域：`store` / `modrinth` / `modpack`）：XMCL 式全局内容寻址资源库（CAS）与硬链接引擎、SQLite 索引、Modrinth 社区检索与依赖安装、`.mrpack` 整合包导入导出 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；严格单向依赖 `silex-core` |
-| `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、状态视图、主题、i18n、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
+| `crates/silex-core` | 纯 Rust 核心引擎（5 域：`platform` / `auth` / `game` / `instance` / `skin`）：配置与方案 A 路径布局、账号编排与 `CredentialVault`、版本清单/继承链/Loader 与多源下载校验、Java 探测与自动运行时下载、`authlib-injector` 与离线皮肤服务注入、进程托管、日志脱敏、启动器自更新、皮肤数据/预览缓存与本地实例管理 | **零 GPUI 依赖、零 SQLite 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id` |
+| `crates/silex-content` | 纯 Rust 内容生态引擎（5 域：`store` / `cache` / `mcmod` / `modrinth` / `modpack`）：XMCL 式全局内容寻址资源库（CAS）与硬链接引擎、SQLite 索引、社区图片/元数据缓存、mcmod 辅助、Modrinth 社区检索与依赖安装、`.mrpack` 整合包导入导出 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；严格单向依赖 `silex-core` |
+| `crates/silex-skin` | 纯 Rust 3D 皮肤软光栅渲染引擎（`anim` / `model` / `raster` / `snapshot` / `texture` / `voxel`）：Classic/Slim 骨骼模型、外层体素化、披风渲染、抗锯齿与离屏快照 | **零 GPUI 依赖、零异步依赖**；`#![forbid(unsafe_code)]`；dev/release 单独配置 `opt-level = 3` |
+| `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、衣柜/3D 视口、状态视图、主题、7 语言 i18n、`mimalloc` 全局分配器、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
 | `crates/silex-cli` | 极薄内部调试壳：用于跳过 GPUI 编译快速联调与回归 `silex-core` / `silex-content` 端到端流程 | 仅依赖 `silex-core`、`silex-content` 与轻量 CLI 工具，不承载核心业务逻辑 |
 
-### 范围边界（v0.1 已归档 / v0.2 进行中 / v0.3+ 暂缓）
+### 范围边界（当前版本 `1.0.0`）
 
-- **v0.1（已完成归档）**：微软正版 / Yggdrasil（ALI） / 离线账号接入、严格 OS Keyring 凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + 官方回退）、Java 自动探测、版本隔离、`authlib-injector` 注入、一键启动与实时脱敏日志、基础 GPUI 桌面闭环。
-- **v0.2（当前演进阶段）**：4-Crate 双核心分层、方案 A 独立实例仓 + XMCL 式全局资源硬链接库（自动纳管、秒复制、外部 `.minecraft` 导入）、版本 `inheritsFrom` 继承链与四大 Mod Loader（Fabric / NeoForge / Forge / OptiFine）、Modrinth 5 类社区资源生态、`.mrpack` 导入导出、世界存档 NBT 解析与 QuickPlay。
-- **v0.3+（暂缓实现，仅预留扩展口）**：CurseForge 在线 API、自动 Java 运行时下载、崩溃诊断分析器、便携模式加密保险库、3D 皮肤渲染、联机模块、启动器自更新。
+- **已落地核心能力**：微软正版 / Yggdrasil（ALI） / 离线账号接入、OS Keyring v2 分代分片凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + MCIM + 官方回退）、Java 自动探测与运行时自动下载（Adoptium / Zulu / Mojang）、方案 A 独立实例仓 + XMCL 式全局资源硬链接库（自动纳管、秒复制、外部 `.minecraft` 导入）、版本 `inheritsFrom` 继承链与四大 Mod Loader（Fabric / NeoForge / Forge / OptiFine）、Modrinth 5 类社区资源生态、`.mrpack` 导入导出、世界存档 NBT 解析与 QuickPlay、3D 皮肤渲染（`silex-skin` + 衣柜页 + 离线本地皮肤服务）、启动器手动检查与 GitHub Release 自更新、7 语言国际化、三平台发布打包配置。
+- **后续演进（暂缓实现）**：CurseForge 在线 API、崩溃诊断分析器、便携模式加密保险库、联机模块。
 
 ## 工程与安全红线
 
@@ -84,11 +84,11 @@
   - `just lint-toml`（等价于 `tombi lint`）
 - **快速核心验证（跳过 GPUI 重编）**：
   - `just check-core`（等价于 `cargo check-core`）
-  - `just clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`）
-  - `just test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`）
+  - `just clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`；注：CI `core-gate` 额外包含 `-p silex-skin`）
+  - `just test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`；注：CI `core-gate` 额外包含 `-p silex-skin`）
 - **全量 Workspace 门禁（提交前必跑）**：
   - `just gate`（一键串行执行 `fmt-check` + `lint-toml` + `clippy` + `test` + `deny`）
-  - 分步执行：`just clippy`（`cargo clippy-all`）、`just test`（`cargo test-all`）、`just deny`（`cargo deny check`；离线快速核验：`cargo deny --offline check bans licenses sources`）
+  - 分步执行：`just clippy`（`cargo clippy-all`）、`just test`（`cargo test-all`）、`just deny`（`cargo deny check`；离线快速核验：`cargo deny --offline check bans licenses sources`）。注：CI `ci.yml` 的 `lint-fast` 仅执行 `licenses bans sources`，安全公告审计已拆分至独立定时/手动工作流 `.github/workflows/audit.yml`，静态安全扫描由 `.github/workflows/codeql.yml` 执行。
 - **常用运行与发版构建**：
   - `just run-app`（`cargo run-app`） / `just run-cli --help`（`cargo run-cli -- --help`） / `just build-release`
 - **变更日志生成（发版前必跑，需安装 `git-cliff`）**：

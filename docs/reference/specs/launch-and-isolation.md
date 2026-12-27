@@ -2,7 +2,7 @@
 
 ## 方案 A 存储布局与完全隔离策略（v0.2）
 
-自 v0.2（ADR-008）起，启动器全面采用**方案 A（独立实例仓 + XMCL 式全局内容寻址资源库）**并彻底移除“全局不隔离”模式（旧版 `config.toml` 中残留的 `isolation_policy` 字段反序列化时静默忽略，平滑升级）：
+自 v0.2（ADR-008）起，启动器全面采用**方案 A（独立实例仓 + XMCL 式全局内容寻址资源库）**并默认移除“全局不隔离”模式（源码 `platform/config/{model,isolation}.rs` 暂留单变体 `IsolationPolicy::Isolated` 与 `InstanceIsolationOverride::ForceShared` 以兼容旧配置与接口；默认路径解析还支持 `SILEX_DATA_DIR` 环境变量与便携目录 `Silex`，`$APPIMAGE` 及 macOS `.app` 回退至系统用户目录）：
 
 - **全局共享底座（`<silex_root>/shared/`）**：集中存放标准 Mojang 只读共享资产（`assets/`、`libraries/`、`versions/` 与预留 `runtimes/`），同 MC 版本多实例天然零重复占用。
 - **全局内容寻址资源库（`<silex_root>/resources/`）**：
@@ -25,7 +25,7 @@
    - 缺失 `javaVersion` 字段的旧版 `<version>.json` 默认按 Java 8 处理；
    - **Java 8 严格精确匹配**：要求 Java 8 时仅允许匹配主版本为 `8` 的运行时，禁止向上回退至 Java 17 / 21 等高版本；
    - **现代版本（Java > 8）兼容匹配**：精确匹配目标主版本优先；无精确版本时，受控兼容回退至大于目标主版本的最小兼容高版本；
-   - 若无符合契约的可用运行时，返回强类型 `CoreError::JavaVersionMismatch` 提示用户切换或安装对应 Java。
+   - 若无符合契约的可用运行时，返回强类型 `CoreError::JavaVersionMismatch` 提示用户切换或安装对应 Java；启动器同时内置 `platform/java/runtime/`（`adoptium` / `zulu` / `mojang` / `archive` / `scan`），支持托管下载并解压运行时至 `shared/runtimes/`。
 
 ## Natives 安全解压规范
 
@@ -42,7 +42,7 @@
 3. **合并规则**：`mainClass`、`version_type`、`assetIndex`、`assets`、`javaVersion`、`downloads` 子非空覆盖父；`arguments.{jvm,game}` 父前子后拼接（若仅含老版 `minecraftArguments` 则子覆盖父）；`libraries` 子库置前并按 Maven `group:artifact[:classifier]` 覆盖父库（无条件子库覆盖全部同键父库，带 `rules` 子库仅覆盖同键且 `rules` 相同的父库，避免误删其他平台库）。
 4. **共享本体 JAR 引用**：`effective_jar_id()` 优先返回非空 `jar` 字段（合并后默认回退父版本 ID），Classpath 主 JAR 指向 `shared/versions/<jar_id>/<jar_id>.jar`，而 `--version`（`${version_name}`）保持子版本 `id`。
 
-## `authlib-injector` 自动注入
+## `authlib-injector` 自动注入与离线本地皮肤服务
 
 使用 Yggdrasil 账号启动时，启动器自动：
 1. 校验本地缓存的 `<cache_dir>/authlib-injector.jar`（缺失或摘要校验失败时按镜像策略下载并做 SHA-256 校验）。
@@ -50,20 +50,22 @@
    - `-javaagent:<authlib_injector_jar>=<api_url>`
    - `-Dauthlibinjector.yggdrasil.prefetched=<prefetched_base64>`（直接消费 `mc-authkit` 生成的原文 Base64）。
 
+使用绑定了本地皮肤（Classic / Slim）的离线账号启动时，`game/launch/offline_skin.rs` 中的 `OfflineSkinServer` 会在本地回环地址 `127.0.0.1:0` 启动轻量 Yggdrasil 服务，配合 `authlib-injector` 将衣柜皮肤注入游戏进程。
+
 ## 子进程托管与 `LogSanitizer` 脱敏
 
-- **Windows 无黑窗完整采流**：优先使用 `java.exe` 搭配 `CommandExt::creation_flags(0x0800_0000)`（`CREATE_NO_WINDOW`），既不弹黑框，又能完整捕获 JVM 早期报错与游戏 stdout/stderr（避免 `javaw.exe` 丢输出）。
+- **Windows 无黑窗完整采流**：`runner/mod.rs` 默认优先使用 `java.exe` 搭配 `CommandExt::creation_flags(0x0800_0000)`（`CREATE_NO_WINDOW`），既不弹黑框，又能完整捕获 JVM 早期报错与游戏 stdout/stderr（避免 `javaw.exe` 丢输出）；`GlobalLaunchConfig::prefer_java_exe` 默认为 `false`；日志通道容量 `DEFAULT_LOG_CHANNEL_CAPACITY = 1024`，退出排空超时 `LOG_DRAIN_TIMEOUT = 5s`。
 - **编码容错**：逐行读取子进程输出，优先 UTF-8 解码，遇到 Windows 中文系统老版本 MC 的非 UTF-8 字节流时安全回退 GBK/GB18030 解码，严禁因编码错误中断日志采集。
 - **统一脱敏（`LogSanitizer`）**：
   - 精确替换当前会话注册的 `access_token`、`refresh_token`、`client_token`；
-  - 规则兜底拦截 `--accessToken <value>`、`Bearer <token>` 与标准三段式 JWT（`eyJ...`）；
+  - 规则兜底拦截 `--accessToken <value>`、`Bearer <token>`、标准三段式 JWT（`eyJ...`）以及 JSON 凭据键（`accessToken`、`access_token`、`refresh_token`、`clientToken`）；
   - 启动命令预览、实时日志面板、崩溃日志导出与 `tracing` 诊断输出必须全部经由 `LogSanitizer` 过滤。
 
 ## 单人世界存档 NBT 解析与 1.20+ QuickPlay 快捷启动
 
 1. **轻量安全 NBT 解析（`silex-core/src/instance/world/`）**：
    - 自动识别 GZip（`0x1f 0x8b`）与未压缩原始 NBT，文件读取前预检 `metadata().len()` 并对文件与解压流均施加 `MAX_LEVEL_DAT_BYTES = 16 MiB` 上限防 OOM 与压缩炸弹；
-   - 嵌套深度上限 `MAX_NBT_DEPTH = 64`；所有数组/列表分配前校验剩余字节数；显式拒绝 `TAG_List(TAG_End, len > 0)` 零字节元素炸弹；
+   - 嵌套深度上限 `MAX_NBT_DEPTH = 64`，节点总数上限 `MAX_NBT_NODES = 250_000`；所有数组/列表分配前校验剩余字节数；显式拒绝 `TAG_List(TAG_End, len > 0)` 零字节元素炸弹；
    - 字符串支持标准 UTF-8 与 Java Modified UTF-8（`0xC0 0x80`、CESU-8 代理对），异常字节安全降级为替换字符；
    - 扫描 `saves/` 时容错跳过缺失或损坏 `level.dat` 的目录，按 `last_played_ms` 降序、`level_name` 升序、`folder_name` 升序排列。
 2. **1.20+ QuickPlay Singleplayer（`--quickPlaySingleplayer`）**：
