@@ -20,8 +20,7 @@ use crate::pages::downloads::community::filters::popovers::{
 use crate::pages::downloads::community::target_picker;
 use crate::state::AppState;
 use crate::state::downloads::community::{
-    FilterOption, actions as modrinth_actions, available_mc_versions, category_options_for,
-    loader_options_for,
+    FilterOption, actions as modrinth_actions, category_options_for, loader_options_for,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
 
@@ -38,14 +37,18 @@ pub(super) fn render_filters(
     let (sort, active_mc, active_loader, active_categories, has_filters, mc_versions) = {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
-        let manifest = app.downloads.read(cx).manifest.clone();
+        let mc_versions = if page.mc_version_popover_open {
+            (*app.downloads.read(cx).cached_mc_versions).clone()
+        } else {
+            Vec::new()
+        };
         (
             mr.sort,
             mr.game_version.clone(),
             mr.loader.clone(),
             mr.categories.clone(),
             mr.has_active_filters(),
-            available_mc_versions(manifest.as_ref()),
+            mc_versions,
         )
     };
 

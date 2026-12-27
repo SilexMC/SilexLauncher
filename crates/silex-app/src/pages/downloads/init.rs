@@ -56,7 +56,7 @@ impl DownloadsPage {
                     mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
                 if should_invalidate {
                     mr.update(cx, |s, cx| {
-                        s.installed_snapshot.instance_id = None;
+                        s.invalidate_installed_snapshot();
                         cx.notify();
                     });
                 }
@@ -230,7 +230,7 @@ impl DownloadsPage {
                 installed_inst,
                 mr.filter_sync_seq,
                 mr.game_version.clone(),
-                (project_type, mr.offset, mr.limit),
+                (project_type, mr.offset, mr.limit, mr.search_seq),
             )
         };
 

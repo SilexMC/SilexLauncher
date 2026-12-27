@@ -65,7 +65,7 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
             CacheLookup::Fresh(entry) => {
                 if let Ok(manifest) = serde_json::from_str::<VersionManifest>(&entry.payload) {
                     downloads.update(cx, |s, cx| {
-                        s.manifest = Some(manifest);
+                        s.set_manifest(manifest);
                         s.manifest_loading = false;
                         s.last_error = None;
                         cx.notify();
@@ -76,7 +76,7 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
             CacheLookup::Stale(entry) => {
                 if let Ok(manifest) = serde_json::from_str::<VersionManifest>(&entry.payload) {
                     downloads.update(cx, |s, cx| {
-                        s.manifest = Some(manifest);
+                        s.set_manifest(manifest);
                         s.manifest_loading = false;
                         s.last_error = None;
                         cx.notify();
@@ -135,7 +135,7 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
                 }
                 match outcome {
                     Ok(Ok(manifest)) => {
-                        s.manifest = Some(manifest);
+                        s.set_manifest(manifest);
                         s.last_error = None;
                     }
                     Ok(Err(err)) => {

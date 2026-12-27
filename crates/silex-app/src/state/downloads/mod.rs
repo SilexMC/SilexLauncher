@@ -6,6 +6,7 @@ pub(crate) mod loader;
 pub(crate) mod task;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::Context;
 use silex_core::instance::LoaderKind;
@@ -62,6 +63,8 @@ pub(crate) struct ContentTaskSpec {
 pub(crate) struct DownloadStoreState {
     pub(crate) category: DownloadCategory,
     pub(crate) manifest: Option<VersionManifest>,
+    /// 基于当前版本清单预计算的 Minecraft 正式版号列表缓存（按 `Arc` 共享避免渲染期克隆）。
+    pub(crate) cached_mc_versions: Arc<Vec<String>>,
     pub(crate) manifest_loading: bool,
     #[allow(dead_code)]
     pub(crate) filter_tab: ManifestFilterTab,
@@ -80,6 +83,9 @@ impl DownloadStoreState {
         Self {
             category: DownloadCategory::Minecraft,
             manifest: None,
+            cached_mc_versions: Arc::new(
+                crate::state::downloads::community::available_mc_versions(None),
+            ),
             manifest_loading: false,
             filter_tab: ManifestFilterTab::Release,
             search_query: String::new(),
@@ -90,6 +96,19 @@ impl DownloadStoreState {
             tasks: Vec::new(),
             last_error: None,
         }
+    }
+
+    /// 写入 Minecraft 官方版本总清单，并同步刷新缓存的正式版号列表。
+    pub(crate) fn set_manifest(&mut self, manifest: VersionManifest) {
+        self.manifest = Some(manifest);
+        self.cached_mc_versions = Arc::new(
+            crate::state::downloads::community::available_mc_versions(self.manifest.as_ref()),
+        );
+    }
+
+    /// 离开下载页路由时裁剪可按需重建的 Loader 列表缓存，保留任务队列、清单与筛选状态。
+    pub(crate) fn trim_on_route_leave(&mut self) {
+        self.loader_lists.clear();
     }
 
     pub(crate) fn set_category(&mut self, category: DownloadCategory, cx: &mut Context<Self>) {

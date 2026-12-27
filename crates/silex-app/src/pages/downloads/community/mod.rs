@@ -54,7 +54,13 @@ pub(crate) fn render_community_view(
             window,
             cx,
         ))
-        .child(list::render_result_list(project_type, tokens, window, cx));
+        .child(list::render_result_list(
+            project_type,
+            scroll_handle,
+            tokens,
+            window,
+            cx,
+        ));
 
     let scroll_area = div()
         .id("dl-community-scroll-area")

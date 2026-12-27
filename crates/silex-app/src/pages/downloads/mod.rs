@@ -66,7 +66,7 @@ pub(crate) struct DownloadsPage {
     pub(crate) modpack_name_input: Entity<InputState>,
     pub(crate) accordions: ManifestAccordions,
     filter_synced_project_type: Option<ProjectType>,
-    last_community_scroll_key: Option<(ProjectType, u32, u32)>,
+    last_community_scroll_key: Option<(ProjectType, u32, u32, u64)>,
     last_filter_sync_seq: u64,
     last_selected_version: Option<String>,
     last_modpack_project_id: Option<String>,
