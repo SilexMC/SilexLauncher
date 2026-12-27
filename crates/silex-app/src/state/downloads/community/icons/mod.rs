@@ -196,7 +196,8 @@ fn release_in_flight_batch(
 /// 重新预取当前社区列表或详情页可见项目的图标（用于离开下载页清空 L1 后再次切回时快速从磁盘缓存恢复）。
 pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
     let community = cx.global::<AppState>().community.clone();
-    let (urls, cancel) = community.update(cx, |s, _cx| {
+    let batch = community.update(cx, |s, _cx| {
+        let is_detail = s.selected_project.is_some();
         let mut urls = Vec::new();
         if let Some(detail) = &s.selected_project {
             if let Some(url) = &detail.icon_url {
@@ -207,19 +208,37 @@ pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
                     urls.push(url.clone());
                 }
             }
-            let cancel = s.reset_detail_icon_batch();
-            (urls, cancel)
         } else {
+            if s.searching {
+                return None;
+            }
             for hit in &s.hits {
                 if let Some(url) = &hit.icon_url {
                     urls.push(url.clone());
                 }
             }
-            let cancel = s.reset_search_icon_batch();
-            (urls, cancel)
         }
+
+        // 仅当确实存在尚未入缓存且未在途拉取的图标时才重置批次令牌，
+        // 避免误取消刚发起的搜索/详情预取批次导致整页图标全部被跳过。
+        let has_missing = urls.iter().any(|raw| {
+            let trimmed = raw.trim();
+            is_http_icon_url(trimmed)
+                && !s.icon_lru.contains(trimmed)
+                && !s.icon_in_flight.contains(trimmed)
+        });
+        if !has_missing {
+            return None;
+        }
+
+        let cancel = if is_detail {
+            s.reset_detail_icon_batch()
+        } else {
+            s.reset_search_icon_batch()
+        };
+        Some((urls, cancel))
     });
-    if !urls.is_empty() {
+    if let Some((urls, cancel)) = batch {
         prefetch_icons(urls, cancel, cx);
     }
 }

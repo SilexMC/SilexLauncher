@@ -220,12 +220,16 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                             mr.update(cx, |s, cx| {
                                 s.preset_for_instance(pt, browse_id.clone(), mc_ver, loader, cx);
                             });
+                            // 先完成路由切换再发起新搜索，避免 transition_route 中的图标恢复逻辑干扰本次搜索批次
+                            AppState::set_route(cx, NavRoute::Downloads);
                             community_actions::search_projects(cx, true);
                         } else {
+                            AppState::set_route(cx, NavRoute::Downloads);
                             community_actions::switch_project_type_and_search(cx, pt);
                         }
+                    } else {
+                        AppState::set_route(cx, NavRoute::Downloads);
                     }
-                    AppState::set_route(cx, NavRoute::Downloads);
                 }),
         )
 }
