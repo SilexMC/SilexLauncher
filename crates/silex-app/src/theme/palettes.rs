@@ -94,10 +94,10 @@ impl WindowBackdropMode {
 /// 8 种内置强调色预设标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum AccentId {
-    /// 燧石青碧（默认招牌强调色）。
-    #[default]
+    /// 燧石青碧。
     Teal,
-    /// 矿石天蓝。
+    /// 矿石天蓝（默认招牌强调色）。
+    #[default]
     Sky,
     /// 绿宝石。
     Emerald,
@@ -147,10 +147,11 @@ impl AccentId {
         }
     }
 
-    /// 按短标识符解析强调色，未知值回落至默认 [`AccentId::Teal`]。
+    /// 按短标识符解析强调色，未知值回落至默认 [`AccentId::Sky`]。
     #[allow(dead_code)]
     pub(crate) fn from_id(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "teal" => Self::Teal,
             "sky" => Self::Sky,
             "emerald" => Self::Emerald,
             "indigo" => Self::Indigo,
@@ -158,7 +159,7 @@ impl AccentId {
             "amber" => Self::Amber,
             "orange" => Self::Orange,
             "rose" => Self::Rose,
-            _ => Self::Teal,
+            _ => Self::Sky,
         }
     }
 

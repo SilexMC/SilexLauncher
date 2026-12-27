@@ -176,12 +176,12 @@ impl SilexTheme {
         });
     }
 
-    /// 读取当前全局主题状态，若尚未初始化则回落至默认暗色燧石青碧。
+    /// 读取当前全局主题状态，若尚未初始化则回落至默认暗色矿石天蓝。
     #[allow(dead_code)]
     pub(crate) fn current(cx: &App) -> Self {
         cx.try_global::<Self>()
             .copied()
-            .unwrap_or_else(|| Self::new(SilexThemeMode::Dark, AccentId::Teal))
+            .unwrap_or_else(|| Self::new(SilexThemeMode::Dark, AccentId::Sky))
     }
 
     /// 快捷获取当前全量语义化 Token。

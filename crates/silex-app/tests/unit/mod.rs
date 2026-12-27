@@ -74,7 +74,7 @@ fn accent_presets_cover_all_eight_ids_with_safe_fallback() {
         let palette = accent.palette();
         assert_eq!(palette.id, *accent);
     }
-    assert_eq!(AccentId::from_id("unknown-accent"), AccentId::Teal);
+    assert_eq!(AccentId::from_id("unknown-accent"), AccentId::Sky);
     assert_eq!(AccentId::from_id("  ROSE "), AccentId::Rose);
 }
 

@@ -42,7 +42,7 @@ fn main() {
         .with_assets(assets::SilexAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            SilexTheme::init(cx, SilexThemeMode::Dark, AccentId::Teal);
+            SilexTheme::init(cx, SilexThemeMode::Dark, AccentId::Sky);
             if let Err(err) = runtime::TokioRuntime::init(cx) {
                 tracing::error!(%err, "failed to initialize Tokio runtime bridge");
                 cx.quit();
