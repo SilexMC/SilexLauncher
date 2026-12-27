@@ -89,6 +89,17 @@ impl Render for LauncherShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = SilexTheme::current(cx);
         if self.applied_backdrop != theme.backdrop {
+            // Windows 上 GPUI 的 `Blurred` 走 `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)`，
+            // 而 `Mica`/`MicaAlt` 走 `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE)` 且不会清除旧的 Accent 状态，
+            // 导致从毛玻璃切到云母时被残留的 Acrylic 遮盖。先切一次 `Opaque` 重置为 `ACCENT_DISABLED` 再应用云母即可立即生效。
+            if self.applied_backdrop == WindowBackdropMode::Blurred
+                && matches!(
+                    theme.backdrop,
+                    WindowBackdropMode::Mica | WindowBackdropMode::MicaAlt
+                )
+            {
+                window.set_background_appearance(gpui_kit::WindowBackgroundAppearance::Opaque);
+            }
             window.set_background_appearance(theme.backdrop.to_gpui());
             self.applied_backdrop = theme.backdrop;
         }
