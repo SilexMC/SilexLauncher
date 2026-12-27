@@ -44,8 +44,9 @@ allow = [
 ignore = true
 
 [bans]
-# 存在同一 crate 的多个主版本时给出警告，便于持续收敛依赖树
-multiple-versions = "warn"
+# 上游 UI 依赖树（GPUI 等）存在大量无法由下游统一的多版本间接依赖，日常审计允许共存以保持零噪音；
+# 需要瘦身依赖树时，可手动运行 `cargo tree -d` 专项排查
+multiple-versions = "allow"
 # 禁止通配符版本依赖（工作区内部 crate 均已声明 publish = false，允许 path 依赖）
 wildcards = "deny"
 allow-wildcard-paths = true
