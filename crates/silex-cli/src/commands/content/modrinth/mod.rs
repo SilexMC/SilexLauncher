@@ -330,6 +330,7 @@ async fn run_install(
                 loader: args.loader,
                 resolve_required_dependencies: !args.no_deps,
                 lookup_existing_hashes_online: true,
+                root_file_name: None,
             },
             CancellationToken::new(),
         )

@@ -72,6 +72,8 @@ pub struct ModrinthInstallOptions {
     pub resolve_required_dependencies: bool,
     /// 检查目标实例已有依赖时，是否对缺少 Modrinth 映射的本地文件按 SHA-512 在线反查（默认 `true`）。
     pub lookup_existing_hashes_online: bool,
+    /// 可选主资源自定义落盘文件名（为空时沿用 Modrinth 原始文件名）。
+    pub root_file_name: Option<String>,
 }
 
 impl Default for ModrinthInstallOptions {
@@ -81,6 +83,7 @@ impl Default for ModrinthInstallOptions {
             loader: None,
             resolve_required_dependencies: true,
             lookup_existing_hashes_online: true,
+            root_file_name: None,
         }
     }
 }

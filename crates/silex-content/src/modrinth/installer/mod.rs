@@ -82,7 +82,13 @@ impl ModrinthInstaller {
                     version.id
                 ),
             })?;
-        target.relative_path_for_file(&root_file.filename)?;
+        let root_target_name = options
+            .root_file_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&root_file.filename);
+        target.relative_path_for_file(root_target_name)?;
 
         let plan = self
             .plan_dependencies(version, target, options, cancel.clone())
@@ -91,13 +97,13 @@ impl ModrinthInstaller {
         let mut installed_deps = Vec::with_capacity(plan.dependencies.len());
         for dep_ver in &plan.dependencies {
             let item = self
-                .install_single_version(dep_ver, target, true, cancel.clone())
+                .install_single_version(dep_ver, target, None, true, cancel.clone())
                 .await?;
             installed_deps.push(item);
         }
 
         let root_item = self
-            .install_single_version(&plan.root, target, false, cancel)
+            .install_single_version(&plan.root, target, Some(root_target_name), false, cancel)
             .await?;
 
         Ok(ModrinthInstallReport {
@@ -143,18 +149,53 @@ impl ModrinthInstaller {
         }
 
         let temp_dir = self.resources.blobs().blobs_dir().join(TEMP_SUBDIR);
-        let temp_path = download_url_to_temp_verified(
-            self.client.http_client(),
-            &file.url,
-            &temp_dir,
-            ExpectedDownload {
-                sha512: (!expected_sha512.is_empty()).then_some(expected_sha512.as_str()),
-                sha1: (!expected_sha1.is_empty()).then_some(expected_sha1.as_str()),
-                size: (file.size > 0).then_some(file.size),
-            },
-            &cancel,
-        )
-        .await?;
+        let candidates = self
+            .client
+            .mirror_provider()
+            .and_then(|m| {
+                m.resolve_candidates(silex_core::net::ResourceKind::CommunityCdn, &file.url)
+                    .ok()
+            })
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| vec![file.url.clone()]);
+        let expected = ExpectedDownload {
+            sha512: (!expected_sha512.is_empty()).then_some(expected_sha512.as_str()),
+            sha1: (!expected_sha1.is_empty()).then_some(expected_sha1.as_str()),
+            size: (file.size > 0).then_some(file.size),
+        };
+        let mut temp_path = None;
+        let mut last_err = None;
+        for url in &candidates {
+            match download_url_to_temp_verified(
+                self.client.http_client(),
+                url,
+                &temp_dir,
+                expected,
+                &cancel,
+            )
+            .await
+            {
+                Ok(path) => {
+                    temp_path = Some(path);
+                    break;
+                }
+                Err(err) if err.is_cancelled() => return Err(err),
+                Err(err) => {
+                    tracing::warn!(%err, %url, "modrinth cdn download attempt failed, trying fallback");
+                    last_err = Some(err);
+                }
+            }
+        }
+        let temp_path = match temp_path {
+            Some(path) => path,
+            None => {
+                return Err(last_err.unwrap_or_else(|| ContentError::ModrinthApi {
+                    status: None,
+                    url: file.url.clone(),
+                    detail: "no download candidates available".to_owned(),
+                }));
+            }
+        };
 
         let stored_res = self.resources.blobs().put_file(&temp_path);
         let _ = remove_file_forcing_writable(&temp_path);
@@ -173,6 +214,7 @@ impl ModrinthInstaller {
         &self,
         version: &ProjectVersion,
         target: &InstallTarget,
+        override_file_name: Option<&str>,
         is_dependency: bool,
         cancel: CancellationToken,
     ) -> Result<InstalledModrinthItem> {
@@ -184,7 +226,11 @@ impl ModrinthInstaller {
                     version.id
                 ),
             })?;
-        let rel_path = target.relative_path_for_file(&file.filename)?;
+        let target_file_name = override_file_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&file.filename);
+        let rel_path = target.relative_path_for_file(target_file_name)?;
         let (indexed, deduplicated) = self
             .download_file_to_blob(
                 file,
@@ -204,7 +250,7 @@ impl ModrinthInstaller {
         Ok(InstalledModrinthItem {
             project_id: version.project_id.clone(),
             version_id: version.id.clone(),
-            file_name: file.filename.clone(),
+            file_name: target_file_name.to_owned(),
             reference,
             deduplicated,
             is_dependency,

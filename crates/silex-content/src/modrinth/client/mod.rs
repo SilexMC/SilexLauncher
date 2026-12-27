@@ -102,6 +102,11 @@ impl ModrinthClient {
         self
     }
 
+    /// 返回可选的镜像源路由器句柄（供资源文件下载器解析 CDN 镜像候选地址）。
+    pub(crate) fn mirror_provider(&self) -> Option<&Arc<dyn MirrorProvider>> {
+        self.mirror_provider.as_ref()
+    }
+
     /// 返回底层共享 HTTP 客户端引用。
     pub fn http_client(&self) -> &reqwest::Client {
         &self.client
