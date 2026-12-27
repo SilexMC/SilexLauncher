@@ -10,6 +10,7 @@ use tracing::debug;
 use url::Url;
 
 use crate::error::{ContentError, Result};
+use crate::modrinth::client::{CacheValidators, ConditionalResponse};
 use crate::modrinth::model::HashAlgorithmKind;
 
 /// 内部 HTTP 重试配置切片。
@@ -19,22 +20,25 @@ pub(super) struct RetryPolicy {
     pub(super) initial_backoff: Duration,
     pub(super) max_backoff: Duration,
     pub(super) max_response_bytes: usize,
+    pub(super) request_timeout: Duration,
 }
 
-/// 发送请求并解析为可选 JSON（HTTP 404 返回 `Ok(None)`）。
+/// 发送请求并解析为可选条件 JSON（HTTP 404 返回 `Ok(None)`，HTTP 304 返回 `NotModified`）。
 ///
 /// 当 `fast_fallback` 为 `true`（存在后续候选镜像/官方源）时：
-/// - 保留 HTTP 429 限流重试逻辑；
-/// - 遇到 5xx 或传输层错误立即返回错误，由调用方立刻回退至下一个候选地址。
+/// - 遇到 HTTP 429、5xx、408 或传输层错误均不在当前源上重试退避，立即返回错误，
+///   由调用方立刻切源并向镜像健康追踪器上报失败。
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
     client: &reqwest::Client,
     policy: &RetryPolicy,
     method: Method,
     url: Url,
     body: Option<&B>,
+    validators: Option<&CacheValidators>,
     cancel: CancellationToken,
     fast_fallback: bool,
-) -> Result<Option<T>> {
+) -> Result<Option<ConditionalResponse<T>>> {
     let max_attempts = policy.max_retries.saturating_add(1);
     for attempt in 0..max_attempts {
         if cancel.is_cancelled() {
@@ -42,6 +46,22 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
         }
 
         let mut req = client.request(method.clone(), url.clone());
+        if !policy.request_timeout.is_zero() {
+            req = req.timeout(policy.request_timeout);
+        }
+        if let Some(v) = validators {
+            if let Some(etag) = v.etag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                req = req.header(header::IF_NONE_MATCH, etag);
+            }
+            if let Some(last_modified) = v
+                .last_modified
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req = req.header(header::IF_MODIFIED_SINCE, last_modified);
+            }
+        }
         if let Some(payload) = body {
             req = req.json(payload);
         }
@@ -60,19 +80,30 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                 if status == StatusCode::NOT_FOUND {
                     return Ok(None);
                 }
+                if status == StatusCode::NOT_MODIFIED {
+                    let etag = extract_header(response.headers(), header::ETAG);
+                    let last_modified = extract_header(response.headers(), header::LAST_MODIFIED);
+                    return Ok(Some(ConditionalResponse::NotModified {
+                        etag,
+                        last_modified,
+                    }));
+                }
                 if status.is_success() {
+                    let etag = extract_header(response.headers(), header::ETAG);
+                    let last_modified = extract_header(response.headers(), header::LAST_MODIFIED);
                     let bytes =
-                        read_bounded_body(response, policy.max_response_bytes, &url).await?;
+                        read_bounded_body(response, policy.max_response_bytes, &url, &cancel)
+                            .await?;
                     let parsed = serde_json::from_slice(&bytes)
                         .map_err(|err| api_err(Some(status.as_u16()), &url, err))?;
-                    return Ok(Some(parsed));
+                    return Ok(Some(ConditionalResponse::Modified {
+                        value: parsed,
+                        etag,
+                        last_modified,
+                    }));
                 }
 
-                let retryable = if fast_fallback {
-                    status == StatusCode::TOO_MANY_REQUESTS
-                } else {
-                    should_retry_status(status)
-                };
+                let retryable = !fast_fallback && should_retry_status(status);
                 if attempt + 1 < max_attempts && retryable {
                     let delay = retry_delay(
                         response.headers(),
@@ -229,7 +260,12 @@ async fn sleep_cancellable(delay: Duration, cancel: &CancellationToken) -> Resul
 }
 
 /// 流式读取响应体并强制执行字节上限，防止异常响应导致内存耗尽。
-async fn read_bounded_body(mut response: Response, max_bytes: usize, url: &Url) -> Result<Vec<u8>> {
+async fn read_bounded_body(
+    mut response: Response,
+    max_bytes: usize,
+    url: &Url,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>> {
     let status = response.status().as_u16();
     if let Some(len) = response.content_length()
         && len > max_bytes as u64
@@ -242,11 +278,17 @@ async fn read_bounded_body(mut response: Response, max_bytes: usize, url: &Url) 
     }
 
     let mut buffer = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|err| api_err(Some(status), url, err))?
-    {
+    loop {
+        let next_chunk = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                return Err(ContentError::Core(silex_core::CoreError::Cancelled));
+            }
+            chunk = response.chunk() => chunk.map_err(|err| api_err(Some(status), url, err))?,
+        };
+        let Some(chunk) = next_chunk else {
+            break;
+        };
         if buffer.len().saturating_add(chunk.len()) > max_bytes {
             return Err(ContentError::ModrinthApi {
                 status: Some(status),
@@ -257,6 +299,16 @@ async fn read_bounded_body(mut response: Response, max_bytes: usize, url: &Url) 
         buffer.extend_from_slice(&chunk);
     }
     Ok(buffer)
+}
+
+/// 提取非空 UTF-8 响应头值。
+fn extract_header(headers: &header::HeaderMap, name: header::HeaderName) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// 包装 Modrinth API 错误。

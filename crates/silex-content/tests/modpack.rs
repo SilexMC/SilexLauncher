@@ -152,6 +152,7 @@ async fn export_then_import_roundtrip_slims_modrinth_and_restores_all_files() {
             initial_backoff: Duration::from_millis(5),
             max_backoff: Duration::from_millis(20),
             max_response_bytes: 1024 * 1024,
+            ..ModrinthClientConfig::default()
         },
     );
 

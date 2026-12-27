@@ -23,6 +23,7 @@ fn make_client(base_url: &str) -> ModrinthClient {
             initial_backoff: Duration::from_millis(10),
             max_backoff: Duration::from_millis(50),
             max_response_bytes: 1024 * 1024,
+            ..ModrinthClientConfig::default()
         },
     )
 }

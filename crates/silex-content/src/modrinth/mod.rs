@@ -4,7 +4,10 @@ pub mod client;
 pub mod installer;
 pub mod model;
 
-pub use client::{DEFAULT_MODRINTH_API_BASE, ModrinthClient, ModrinthClientConfig};
+pub use client::{
+    CacheValidators, ConditionalResponse, DEFAULT_MODRINTH_API_BASE, ModrinthClient,
+    ModrinthClientConfig,
+};
 pub use installer::{
     BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
     ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport, ModrinthInstaller,

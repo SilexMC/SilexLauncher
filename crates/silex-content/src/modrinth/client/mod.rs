@@ -32,6 +32,42 @@ const BATCH_CHUNK_SIZE: usize = 256;
 /// 默认响应体最大允许字节数（16 MiB）。
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
+/// 默认单次 API HTTP 尝试超时（8 秒），避免与大文件下载共用 30 秒超时导致卡死。
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// 默认多候选源 GET 请求对冲宽限期（600 毫秒）。
+const DEFAULT_HEDGE_DELAY: Duration = Duration::from_millis(600);
+
+/// HTTP 条件请求缓存验证器（`ETag` / `Last-Modified`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CacheValidators {
+    /// 上次响应返回的 `ETag` 值。
+    pub etag: Option<String>,
+    /// 上次响应返回的 `Last-Modified` 值。
+    pub last_modified: Option<String>,
+}
+
+/// HTTP 条件请求响应结果（区分 `304 Not Modified` 与 `2xx` 新内容）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConditionalResponse<T> {
+    /// 服务端返回 HTTP 304 Not Modified，本地缓存依然有效。
+    NotModified {
+        /// 服务端可能刷新的 `ETag`。
+        etag: Option<String>,
+        /// 服务端可能刷新的 `Last-Modified`。
+        last_modified: Option<String>,
+    },
+    /// 服务端返回 2xx 新内容。
+    Modified {
+        /// 解析后的响应数据。
+        value: T,
+        /// 响应头中的 `ETag`。
+        etag: Option<String>,
+        /// 响应头中的 `Last-Modified`。
+        last_modified: Option<String>,
+    },
+}
+
 /// [`ModrinthClient`] 可配置参数。
 #[derive(Debug, Clone)]
 pub struct ModrinthClientConfig {
@@ -45,6 +81,10 @@ pub struct ModrinthClientConfig {
     pub max_backoff: Duration,
     /// 单次 API JSON 响应体最大允许字节数。
     pub max_response_bytes: usize,
+    /// 单次 API HTTP 尝试超时时长（设为 `Duration::ZERO` 时不额外覆写客户端超时）。
+    pub request_timeout: Duration,
+    /// 多候选源 GET 请求的对冲宽限期（设为 `Duration::ZERO` 时关闭对冲竞速，按顺序回退）。
+    pub hedge_delay: Duration,
 }
 
 impl Default for ModrinthClientConfig {
@@ -55,6 +95,8 @@ impl Default for ModrinthClientConfig {
             initial_backoff: Duration::from_millis(250),
             max_backoff: Duration::from_secs(5),
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            hedge_delay: DEFAULT_HEDGE_DELAY,
         }
     }
 }
@@ -123,25 +165,22 @@ impl ModrinthClient {
         query: &SearchQuery,
         cancel: CancellationToken,
     ) -> Result<SearchResult> {
-        let mut url = self.endpoint_url(&["search"])?;
-        {
-            let mut pairs = url.query_pairs_mut();
-            if let Some(text) = query
-                .query
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                pairs.append_pair("query", text);
-            }
-            if let Some(facets_json) = query.build_facets_json() {
-                pairs.append_pair("facets", &facets_json);
-            }
-            pairs.append_pair("index", query.index.as_str());
-            pairs.append_pair("offset", &query.offset.to_string());
-            pairs.append_pair("limit", &query.effective_limit().to_string());
-        }
+        let url = self.build_search_url(query)?;
         self.get_json(url, cancel).await
+    }
+
+    /// 带条件验证器（`ETag` / `Last-Modified`）搜索 Modrinth 社区资源。
+    ///
+    /// 若服务端返回 `304 Not Modified`，直接返回 [`ConditionalResponse::NotModified`]，
+    /// 跳过响应体读取与 JSON 反序列化。
+    pub async fn search_conditional(
+        &self,
+        query: &SearchQuery,
+        validators: Option<&CacheValidators>,
+        cancel: CancellationToken,
+    ) -> Result<ConditionalResponse<SearchResult>> {
+        let url = self.build_search_url(query)?;
+        self.get_json_conditional(url, validators, cancel).await
     }
 
     /// 查询单个项目详情（接受项目 ID 或 URL slug）。
@@ -150,9 +189,19 @@ impl ModrinthClient {
         id_or_slug: &str,
         cancel: CancellationToken,
     ) -> Result<ProjectDetail> {
-        let safe_id = validate_path_token("project id or slug", id_or_slug)?;
-        let url = self.endpoint_url(&["project", safe_id])?;
+        let url = self.build_project_url(id_or_slug)?;
         self.get_json(url, cancel).await
+    }
+
+    /// 带条件验证器（`ETag` / `Last-Modified`）查询单个项目详情。
+    pub async fn get_project_conditional(
+        &self,
+        id_or_slug: &str,
+        validators: Option<&CacheValidators>,
+        cancel: CancellationToken,
+    ) -> Result<ConditionalResponse<ProjectDetail>> {
+        let url = self.build_project_url(id_or_slug)?;
+        self.get_json_conditional(url, validators, cancel).await
     }
 
     /// 批量查询多个项目详情（空列表直接返回空向量）。
@@ -183,33 +232,20 @@ impl ModrinthClient {
         filter: &ListVersionsQuery,
         cancel: CancellationToken,
     ) -> Result<Vec<ProjectVersion>> {
-        let safe_id = validate_path_token("project id or slug", id_or_slug)?;
-        let mut url = self.endpoint_url(&["project", safe_id, "version"])?;
-        let loaders = clean_tokens(&filter.loaders);
-        let loaders_json = if loaders.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_string(&loaders).map_err(|err| api_err(None, &url, err))?)
-        };
-        let game_versions = clean_tokens(&filter.game_versions);
-        let game_versions_json = if game_versions.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_string(&game_versions).map_err(|err| api_err(None, &url, err))?)
-        };
-        {
-            let mut pairs = url.query_pairs_mut();
-            if let Some(json) = &loaders_json {
-                pairs.append_pair("loaders", json);
-            }
-            if let Some(json) = &game_versions_json {
-                pairs.append_pair("game_versions", json);
-            }
-            if let Some(featured) = filter.featured {
-                pairs.append_pair("featured", if featured { "true" } else { "false" });
-            }
-        }
+        let url = self.build_project_versions_url(id_or_slug, filter)?;
         self.get_json(url, cancel).await
+    }
+
+    /// 带条件验证器（`ETag` / `Last-Modified`）列出指定项目的版本列表。
+    pub async fn list_project_versions_conditional(
+        &self,
+        id_or_slug: &str,
+        filter: &ListVersionsQuery,
+        validators: Option<&CacheValidators>,
+        cancel: CancellationToken,
+    ) -> Result<ConditionalResponse<Vec<ProjectVersion>>> {
+        let url = self.build_project_versions_url(id_or_slug, filter)?;
+        self.get_json_conditional(url, validators, cancel).await
     }
 
     /// 查询单个版本详情。
@@ -334,12 +370,74 @@ impl ModrinthClient {
         Ok(combined)
     }
 
+    fn build_search_url(&self, query: &SearchQuery) -> Result<url::Url> {
+        let mut url = self.endpoint_url(&["search"])?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            if let Some(text) = query
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                pairs.append_pair("query", text);
+            }
+            if let Some(facets_json) = query.build_facets_json() {
+                pairs.append_pair("facets", &facets_json);
+            }
+            pairs.append_pair("index", query.index.as_str());
+            pairs.append_pair("offset", &query.offset.to_string());
+            pairs.append_pair("limit", &query.effective_limit().to_string());
+        }
+        Ok(url)
+    }
+
+    fn build_project_url(&self, id_or_slug: &str) -> Result<url::Url> {
+        let safe_id = validate_path_token("project id or slug", id_or_slug)?;
+        self.endpoint_url(&["project", safe_id])
+    }
+
+    fn build_project_versions_url(
+        &self,
+        id_or_slug: &str,
+        filter: &ListVersionsQuery,
+    ) -> Result<url::Url> {
+        let safe_id = validate_path_token("project id or slug", id_or_slug)?;
+        let mut url = self.endpoint_url(&["project", safe_id, "version"])?;
+        let loaders = clean_tokens(&filter.loaders);
+        let loaders_json = if loaders.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&loaders).map_err(|err| api_err(None, &url, err))?)
+        };
+        let game_versions = clean_tokens(&filter.game_versions);
+        let game_versions_json = if game_versions.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&game_versions).map_err(|err| api_err(None, &url, err))?)
+        };
+        {
+            let mut pairs = url.query_pairs_mut();
+            if let Some(json) = &loaders_json {
+                pairs.append_pair("loaders", json);
+            }
+            if let Some(json) = &game_versions_json {
+                pairs.append_pair("game_versions", json);
+            }
+            if let Some(featured) = filter.featured {
+                pairs.append_pair("featured", if featured { "true" } else { "false" });
+            }
+        }
+        Ok(url)
+    }
+
     fn retry_policy(&self) -> RetryPolicy {
         RetryPolicy {
             max_retries: self.config.max_retries,
             initial_backoff: self.config.initial_backoff,
             max_backoff: self.config.max_backoff,
             max_response_bytes: self.config.max_response_bytes,
+            request_timeout: self.config.request_timeout,
         }
     }
 }

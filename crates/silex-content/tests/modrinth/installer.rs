@@ -67,6 +67,7 @@ fn make_installer(base_url: &str, root: &Path) -> (ModrinthInstaller, ResourceMa
             initial_backoff: Duration::from_millis(5),
             max_backoff: Duration::from_millis(20),
             max_response_bytes: 1024 * 1024,
+            ..ModrinthClientConfig::default()
         },
     );
     let mgr = ResourceManager::from_root(root).unwrap();
