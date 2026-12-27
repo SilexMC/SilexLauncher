@@ -77,7 +77,7 @@ pub(super) fn canonical_search_cache_key(query: &SearchQuery) -> String {
 }
 
 /// 构造 Modrinth 项目详情缓存键。
-pub(super) fn project_cache_key(project_id: &str) -> String {
+pub(crate) fn project_cache_key(project_id: &str) -> String {
     format!("modrinth:project:{project_id}")
 }
 

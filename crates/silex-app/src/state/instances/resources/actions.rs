@@ -3,24 +3,74 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::{App, AsyncApp, Image, ImageFormat};
 use rust_i18n::t;
-use silex_content::cache::transcode_icon_to_webp_128_with_backdrop;
+use silex_content::cache::{ImageCache, RemoteCache, transcode_icon_to_webp_128_with_backdrop};
+use silex_content::modrinth::ProjectDetail;
 use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceKind, ResourceManager};
 
 use crate::runtime::TokioRuntime;
+use crate::state::downloads::community::actions::cache::project_cache_key;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::helpers::infer_import_kind;
 use crate::state::{AppState, ToastKind};
 
-/// 单次同步/检索最多提取的归档内嵌图标数量上限。
+/// 单次同步/检索最多提取的图标数量上限。
 const MAX_ICONS_PER_LOAD: usize = 128;
+
+fn detect_cached_image_format(bytes: &[u8]) -> ImageFormat {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        ImageFormat::Gif
+    } else {
+        ImageFormat::Webp
+    }
+}
+
+/// 尝试从本地持久化缓存中读取已关联 Modrinth 项目的封面图标（纯离线读盘，不触发网络请求）。
+fn load_cached_modrinth_icon(
+    blob: &IndexedBlob,
+    remote_cache: Option<&RemoteCache>,
+    image_cache: Option<&ImageCache>,
+) -> Option<CachedIcon> {
+    let project_id = blob
+        .modrinth_project_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let (remote_cache, image_cache) = (remote_cache?, image_cache?);
+    let key = project_cache_key(project_id);
+    let entry = remote_cache
+        .get_metadata(&key, Duration::MAX)
+        .ok()?
+        .into_value()?;
+    let detail: ProjectDetail = serde_json::from_str(&entry.payload).ok()?;
+    let icon_url = detail
+        .icon_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())?;
+    let (cached, bytes) = image_cache
+        .get_cached_image_with_bytes(icon_url)
+        .ok()?
+        .into_value()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let fmt = detect_cached_image_format(&bytes);
+    Some(CachedIcon::new(
+        Arc::new(Image::from_bytes(fmt, bytes)),
+        cached.light_backdrop.unwrap_or(false),
+    ))
+}
 
 fn load_icons_for_blobs(
     mgr: &ResourceManager,
     blobs: &[&IndexedBlob],
+    remote_cache: Option<&RemoteCache>,
+    image_cache: Option<&ImageCache>,
 ) -> Vec<(String, CachedIcon)> {
     let mut icons = Vec::new();
     let mut seen = HashSet::new();
@@ -30,6 +80,10 @@ fn load_icons_for_blobs(
         }
         let sha = blob.hashes.sha256.as_str();
         if !seen.insert(sha) {
+            continue;
+        }
+        if let Some(modrinth_icon) = load_cached_modrinth_icon(blob, remote_cache, image_cache) {
+            icons.push((sha.to_owned(), modrinth_icon));
             continue;
         }
         let Some(icon_entry) = blob.metadata.icon_path.as_deref() else {
@@ -54,11 +108,16 @@ fn load_icons_for_blobs(
     icons
 }
 
-/// 异步执行实例资源目录自动纳管并加载合并展示视图与内嵌图标。
+/// 异步执行实例资源目录自动纳管并加载合并展示视图与图标（优先已缓存 Modrinth 项目图标，缺失回退归档内嵌图）。
 pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
-    let (layout, resources) = {
+    let (layout, resources, remote_cache, image_cache) = {
         let app = cx.global::<AppState>();
-        (app.config.storage_layout(), app.resources.clone())
+        (
+            app.config.storage_layout(),
+            app.resources.clone(),
+            app.remote_cache(),
+            app.image_cache(),
+        )
     };
     let expected_instance_id = instance_id.clone();
     resources.update(cx, |s, cx| {
@@ -79,7 +138,12 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             let report = mgr.sync_instance(&instance_id)?;
             let items = mgr.list_instance_resources(&instance_id, None)?;
             let blobs: Vec<&IndexedBlob> = items.iter().filter_map(|v| v.blob.as_ref()).collect();
-            let icons = load_icons_for_blobs(&mgr, &blobs);
+            let icons = load_icons_for_blobs(
+                &mgr,
+                &blobs,
+                remote_cache.as_deref(),
+                image_cache.as_deref(),
+            );
             Ok((report, items, icons))
         })
         .await
@@ -303,11 +367,16 @@ pub(crate) fn install_from_global_blob(
     .detach();
 }
 
-/// 检索全局 CAS 资源库供一键复用抽屉展示，并缓存内嵌图标。
+/// 检索全局 CAS 资源库供一键复用抽屉展示，并缓存图标（优先已缓存 Modrinth 项目图标，缺失回退归档内嵌图）。
 pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
-    let (layout, resources) = {
+    let (layout, resources, remote_cache, image_cache) = {
         let app = cx.global::<AppState>();
-        (app.config.storage_layout(), app.resources.clone())
+        (
+            app.config.storage_layout(),
+            app.resources.clone(),
+            app.remote_cache(),
+            app.image_cache(),
+        )
     };
     resources.update(cx, |s, cx| {
         s.library_loading = true;
@@ -318,7 +387,8 @@ pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
             let mgr = ResourceManager::open(layout)?;
             let blobs = mgr.search_global_blobs(&query)?;
             let refs: Vec<&IndexedBlob> = blobs.iter().collect();
-            let icons = load_icons_for_blobs(&mgr, &refs);
+            let icons =
+                load_icons_for_blobs(&mgr, &refs, remote_cache.as_deref(), image_cache.as_deref());
             Ok((blobs, icons))
         })
         .await
