@@ -42,6 +42,7 @@
         "silex-cli": "debug",
         "silex-content": "content",
         "silex-core": "core",
-        "silex-skin": "components"
+        "silex-skin": "components",
+        "packaging": "packages"
     }
 }
