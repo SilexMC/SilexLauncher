@@ -31,3 +31,33 @@ fn portable_layout_resolves_beside_exe_and_creates_base_dirs() {
 
     let _ = std::fs::remove_dir_all(&sandbox);
 }
+
+#[test]
+fn detects_macos_app_bundle_parent_correctly() {
+    let inside = Path::new("/Applications/SilexLauncher.app/Contents/MacOS/SilexLauncher");
+    assert_eq!(
+        macos_app_bundle_parent(inside),
+        Some(PathBuf::from("/Applications"))
+    );
+
+    let custom = Path::new("/Users/tester/Desktop/SilexLauncher.app/Contents/MacOS/silex-app");
+    assert_eq!(
+        macos_app_bundle_parent(custom),
+        Some(PathBuf::from("/Users/tester/Desktop"))
+    );
+
+    let plain_bin = Path::new("/usr/local/bin/silex-app");
+    assert_eq!(macos_app_bundle_parent(plain_bin), None);
+}
+
+#[test]
+fn resolves_runtime_exe_path_respecting_platform() {
+    let current = Some(PathBuf::from("/tmp/.mount_Silex/usr/bin/silex-app"));
+    let appimage = Some(PathBuf::from("/home/user/Desktop/SilexLauncher.AppImage"));
+    let resolved = resolve_runtime_exe_path(current.clone(), appimage.clone());
+    if cfg!(target_os = "linux") {
+        assert_eq!(resolved, appimage);
+    } else {
+        assert_eq!(resolved, current);
+    }
+}

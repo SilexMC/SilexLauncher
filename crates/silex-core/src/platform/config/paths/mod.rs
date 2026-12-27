@@ -107,12 +107,16 @@ pub struct LauncherPaths {
 }
 
 impl LauncherPaths {
-    /// 解析 `SilexLauncher` 数据目录布局（默认便携模式：生成在可执行文件同级的 `Silex/` 目录下）。
+    /// 解析 `SilexLauncher` 数据目录布局（Windows 与 Linux AppImage 默认便携模式，macOS `.app` 默认系统用户目录）。
     ///
     /// 解析优先级：
     /// 1. 环境变量 `SILEX_DATA_DIR`（若显式设置且非空）；
-    /// 2. 可执行文件所在目录同级的 `Silex/` 便携数据文件夹（仿 PCL / HMCL 便携管理习惯）；
-    /// 3. 仅当可执行文件所在目录不可写（如只读系统目录）或无法解析时，安全回退至操作系统用户目录。
+    /// 2. 若运行于 macOS `.app/Contents/MacOS/` 应用包内：
+    ///    - 当 `.app` 外部同级已存在可写的 `Silex/` 目录时，启用便携模式；
+    ///    - 否则走 macOS 标准用户目录（`~/Library/Application Support/...`），避免写入 `.app` 内部导致签名失效或覆盖更新丢存档；
+    /// 3. Windows `.exe` / Linux `.AppImage`（自动识别 `$APPIMAGE`）/ 普通可执行文件：
+    ///    - 优先使用可执行文件同级的 `Silex/` 便携数据文件夹（仿 PCL / HMCL 便携管理习惯）；
+    ///    - 若所在目录不可写（如只读系统目录），安全回退至操作系统用户目录。
     pub fn resolve() -> Result<Self> {
         if let Some(custom_root) = std::env::var_os(DATA_DIR_ENV_VAR)
             .map(PathBuf::from)
@@ -121,18 +125,30 @@ impl LauncherPaths {
             return Ok(Self::from_root(custom_root));
         }
 
-        if let Some(exe_dir) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        let appimage_env = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty());
+
+        if let Some(exe_path) = resolve_runtime_exe_path(std::env::current_exe().ok(), appimage_env)
         {
-            let portable_root = exe_dir.join(PORTABLE_DATA_DIR_NAME);
-            if is_dir_writable(&portable_root) {
-                return Ok(Self::from_root(portable_root));
+            if let Some(bundle_parent) = macos_app_bundle_parent(&exe_path) {
+                let portable_root = bundle_parent.join(PORTABLE_DATA_DIR_NAME);
+                if portable_root.is_dir() && is_dir_writable(&portable_root) {
+                    return Ok(Self::from_root(portable_root));
+                }
+                return Self::resolve_system_user_dirs();
             }
-            tracing::warn!(
-                path = %portable_root.display(),
-                "portable data directory beside executable is not writable, falling back to system user directory"
-            );
+
+            if let Some(exe_dir) = exe_path.parent() {
+                let portable_root = exe_dir.join(PORTABLE_DATA_DIR_NAME);
+                if is_dir_writable(&portable_root) {
+                    return Ok(Self::from_root(portable_root));
+                }
+                tracing::warn!(
+                    path = %portable_root.display(),
+                    "portable data directory beside executable is not writable, falling back to system user directory"
+                );
+            }
         }
 
         Self::resolve_system_user_dirs()
@@ -291,6 +307,41 @@ impl LauncherPaths {
             logs_dir: root.join("logs"),
         }
     }
+}
+
+/// 解析当前运行时用于便携目录定位的真实可执行文件路径。
+///
+/// 在 Linux AppImage 运行环境下，`std::env::current_exe()` 指向只读 FUSE 挂载点
+/// `/tmp/.mount_.../usr/bin/...`，此时优先使用 AppImage 运行时注入的 `APPIMAGE` 真实路径。
+fn resolve_runtime_exe_path(
+    current_exe: Option<PathBuf>,
+    appimage_env: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if cfg!(target_os = "linux")
+        && let Some(appimage) = appimage_env
+        && !appimage.as_os_str().is_empty()
+    {
+        return Some(appimage);
+    }
+    current_exe
+}
+
+/// 若 `exe_path` 位于 macOS `.app/Contents/MacOS/<bin>` 应用包内，返回 `.app` 所在的父目录。
+fn macos_app_bundle_parent(exe_path: &Path) -> Option<PathBuf> {
+    let macos_dir = exe_path.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let bundle_dir = contents_dir.parent()?;
+    let ext = bundle_dir.extension()?.to_str()?;
+    if !ext.eq_ignore_ascii_case("app") {
+        return None;
+    }
+    bundle_dir.parent().map(Path::to_path_buf)
 }
 
 /// 探测目标便携数据目录是否可创建并写入临时探测文件，探测完成后立即清理。

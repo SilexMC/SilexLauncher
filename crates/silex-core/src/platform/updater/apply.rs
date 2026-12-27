@@ -174,12 +174,29 @@ where
 
 /// 将已下载的更新包应用到当前运行的可执行文件并拉起新进程。
 ///
+/// - Windows / Linux（含 `.AppImage`）：采用原子原地替换并重启新进程；
+/// - macOS `.dmg`：调用系统 `open` 挂载并打开磁盘镜像，由用户按 macOS 标准方式拖入 `Applications`。
+///
 /// 调用方在收到 `Ok(())` 后应立即优雅退出当前旧进程（例如调用 `cx.quit()`）。
 pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
-    let current_exe = std::env::current_exe().map_err(|source| CoreError::Io {
-        path: PathBuf::from("current_exe"),
-        source,
-    })?;
+    let lower_name = downloaded_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    #[cfg(target_os = "macos")]
+    if lower_name.ends_with(".dmg") {
+        Command::new("open")
+            .arg(downloaded_path)
+            .spawn()
+            .map_err(|source| CoreError::Io {
+                path: downloaded_path.to_path_buf(),
+                source,
+            })?;
+        return Ok(());
+    }
+
+    let current_exe = resolve_updatable_executable()?;
 
     let staged_new = append_extension(&current_exe, "new");
     let backup_old = append_extension(&current_exe, "old");
@@ -188,11 +205,6 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
     let _ = std::fs::remove_file(&staged_new);
 
     // 若下载的是 ZIP 压缩包，则安全提取其中的可执行文件；否则直接复制到 .new
-    let lower_name = downloaded_path
-        .file_name()
-        .map(|s| s.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-
     if lower_name.ends_with(".zip") {
         extract_executable_from_zip(downloaded_path, &staged_new)?;
     } else {
@@ -253,7 +265,7 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
 
 /// 在启动器启动初期静默清理上次自更新遗留的 `.old` 与 `.new` 文件。
 pub fn cleanup_old_binary() {
-    let Ok(current_exe) = std::env::current_exe() else {
+    let Ok(current_exe) = resolve_updatable_executable() else {
         return;
     };
     for ext in ["old", "new"] {
@@ -363,7 +375,15 @@ fn validate_executable_header(path: &Path) -> Result<()> {
             });
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        if n < 4 || header != [0x7f, b'E', b'L', b'F'] {
+            return Err(CoreError::InvalidMetadata {
+                detail: "downloaded file is not a valid Linux ELF/AppImage executable".to_owned(),
+            });
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         if n < 4 {
             return Err(CoreError::InvalidMetadata {
@@ -373,6 +393,25 @@ fn validate_executable_header(path: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// 解析可原地替换的当前可执行文件路径。
+///
+/// 在 Linux AppImage 下优先返回 `$APPIMAGE` 环境变量指向的真实磁盘文件路径，
+/// 避免尝试修改只读 FUSE 挂载目录 `/tmp/.mount_...`。
+fn resolve_updatable_executable() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        return Ok(appimage);
+    }
+
+    std::env::current_exe().map_err(|source| CoreError::Io {
+        path: PathBuf::from("current_exe"),
+        source,
+    })
 }
 
 /// 在原路径末尾追加 `.ext` 后缀（保留原有扩展名，例如 `silex-app.exe` -> `silex-app.exe.old`）。
@@ -414,10 +453,13 @@ mod tests {
 
         let bad = dir.join("bad.exe");
         std::fs::write(&bad, b"<html>404</html>").unwrap();
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         assert!(validate_executable_header(&bad).is_err());
 
-        let good = dir.join("good.exe");
+        let good = dir.join("good.bin");
+        #[cfg(target_os = "linux")]
+        std::fs::write(&good, b"\x7fELFdummy").unwrap();
+        #[cfg(not(target_os = "linux"))]
         std::fs::write(&good, b"MZ\x90\x00dummy").unwrap();
         assert!(validate_executable_header(&good).is_ok());
 
