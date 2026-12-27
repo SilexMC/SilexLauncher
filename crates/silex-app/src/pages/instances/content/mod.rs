@@ -180,27 +180,32 @@ fn render_content_list_body(
         .flex()
         .flex_col()
         .child(render_table_header(tokens))
-        .children(filtered_items.into_iter().enumerate().map(|(idx, (view, icon))| {
-            let candidate = updates
-                .iter()
-                .find(|c| c.reference.relative_path == view.reference.relative_path)
-                .cloned();
-            let is_updating_this =
-                updating_single_path == Some(view.reference.relative_path.as_str());
-            row::render_content_row(
-                idx,
-                idx + 1 == total_rows,
-                view,
-                icon,
-                candidate,
-                is_updating_this,
-                any_updating,
-                inst_id.clone(),
-                mc_version.clone(),
-                loader_kind,
-                tokens,
-            )
-        }))
+        .children(
+            filtered_items
+                .into_iter()
+                .enumerate()
+                .map(|(idx, (view, icon))| {
+                    let candidate = updates
+                        .iter()
+                        .find(|c| c.reference.relative_path == view.reference.relative_path)
+                        .cloned();
+                    let is_updating_this =
+                        updating_single_path == Some(view.reference.relative_path.as_str());
+                    row::render_content_row(
+                        idx,
+                        idx + 1 == total_rows,
+                        view,
+                        icon,
+                        candidate,
+                        is_updating_this,
+                        any_updating,
+                        inst_id.clone(),
+                        mc_version.clone(),
+                        loader_kind,
+                        tokens,
+                    )
+                }),
+        )
         .into_any_element()
 }
 

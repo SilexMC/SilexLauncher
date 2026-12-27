@@ -103,8 +103,7 @@ where
 
     let hovered_key: SharedString = format!("{id_prefix}-hovered-idx").into();
     let layout_key: SharedString = format!("{id_prefix}-hover-layout").into();
-    let hovered_state: Entity<Option<usize>> =
-        window.use_keyed_state(hovered_key, cx, |_, _| None);
+    let hovered_state: Entity<Option<usize>> = window.use_keyed_state(hovered_key, cx, |_, _| None);
     let layout_state: Entity<Rc<RefCell<HoverPillLayout>>> =
         window.use_keyed_state(layout_key, cx, |_, _| {
             Rc::new(RefCell::new(HoverPillLayout::default()))
@@ -266,9 +265,14 @@ where
     if let Some((all_selected, on_clear)) = all_row {
         let all_id: SharedString = format!("{id_prefix}-opt-all").into();
         shell = shell
-            .child(render_all_row(all_id, all_selected, tokens, move |e, w, c| {
-                on_clear(e, w, c);
-            }))
+            .child(render_all_row(
+                all_id,
+                all_selected,
+                tokens,
+                move |e, w, c| {
+                    on_clear(e, w, c);
+                },
+            ))
             .child(
                 div()
                     .h(px(1.0))
@@ -390,7 +394,11 @@ where
         .when(active, |row| row.bg(tokens.accent.opacity(0.14)))
         .hover(move |s| s.bg(tokens.surface_item_hover))
         .on_click(on_click)
-        .child(div().truncate().child(t!("downloads.community_all").to_string()))
+        .child(
+            div()
+                .truncate()
+                .child(t!("downloads.community_all").to_string()),
+        )
         .when(active, |row| {
             row.child(
                 Icon::new(IconName::Check)

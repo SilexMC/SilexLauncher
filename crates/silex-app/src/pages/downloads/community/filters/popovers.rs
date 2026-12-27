@@ -62,15 +62,11 @@ pub(super) fn render_mc_combobox_column(
                 .xsmall()
                 .h(px(26.0))
                 .w(px(26.0))
-                .child(
-                    Icon::new(mc_chevron)
-                        .size(px(14.0))
-                        .text_color(if mc_open {
-                            tokens.accent
-                        } else {
-                            tokens.text_muted
-                        }),
-                ),
+                .child(Icon::new(mc_chevron).size(px(14.0)).text_color(if mc_open {
+                    tokens.accent
+                } else {
+                    tokens.text_muted
+                })),
         )
         .content(move |_state, window, cx| {
             render_mc_version_popover_list(
@@ -134,7 +130,11 @@ pub(super) fn render_loader_popover_column(
 ) -> impl IntoElement {
     let is_active = active_loader.is_some();
     let summary = active_loader
-        .and_then(|val| options.iter().find(|opt| opt.value.eq_ignore_ascii_case(val)))
+        .and_then(|val| {
+            options
+                .iter()
+                .find(|opt| opt.value.eq_ignore_ascii_case(val))
+        })
         .map(|opt| t!(opt.i18n_key).to_string())
         .unwrap_or_else(|| t!("downloads.community_all").to_string());
     let active_owned = active_loader.map(str::to_owned);
@@ -336,15 +336,11 @@ fn build_dropdown_trigger(
                         .text_color(tokens.text_primary)
                         .child(summary),
                 )
-                .child(
-                    Icon::new(chevron)
-                        .size(px(14.0))
-                        .text_color(if is_open {
-                            tokens.accent
-                        } else {
-                            tokens.text_muted
-                        }),
-                ),
+                .child(Icon::new(chevron).size(px(14.0)).text_color(if is_open {
+                    tokens.accent
+                } else {
+                    tokens.text_muted
+                })),
         )
 }
 
@@ -488,14 +484,7 @@ fn render_sort_popover_list(
         .collect();
 
     render_spring_single_select_shell(
-        "mr-sort",
-        open_epoch,
-        180.0,
-        None,
-        items,
-        tokens,
-        window,
-        cx,
+        "mr-sort", open_epoch, 180.0, None, items, tokens, window, cx,
     )
 }
 

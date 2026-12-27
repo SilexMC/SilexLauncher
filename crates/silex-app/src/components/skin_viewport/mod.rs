@@ -466,12 +466,10 @@ impl SkinViewport {
                         &mut fb,
                     );
                     let next_image = match render_res {
-                        Ok(()) => RgbaImage::from_raw(
-                            fb.width(),
-                            fb.height(),
-                            fb.bgra_bytes().to_vec(),
-                        )
-                        .map(|bgra| Arc::new(RenderImage::new(vec![Frame::new(bgra)]))),
+                        Ok(()) => {
+                            RgbaImage::from_raw(fb.width(), fb.height(), fb.bgra_bytes().to_vec())
+                                .map(|bgra| Arc::new(RenderImage::new(vec![Frame::new(bgra)])))
+                        }
                         Err(err) => {
                             tracing::warn!(%err, "failed to rasterize 3D skin preview frame");
                             None
