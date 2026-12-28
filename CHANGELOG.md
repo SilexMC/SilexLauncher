@@ -5,6 +5,23 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.3.0] - 2026-12-28
+
+### 问题修复
+
+- **updater**: 在 GitHub API 触发 403/429 限流时自动降级至网页端端点 ([d4c4a29](https://github.com/SilexMC/SilexLauncher/commit/d4c4a2968d2900d84ce0c40c0c3383c9c2a14431))
+
+### 性能优化
+
+- **app**: 接入 mimalloc 空闲页归还、离页回收调度与 dhat 采样配置 ([cb3aa8b](https://github.com/SilexMC/SilexLauncher/commit/cb3aa8b315f18e89ea475327016f9372abb427fb))
+- **app**: 社区列表固定行高视口裁剪与筛选条 MC 版本缓存 ([ce7048b](https://github.com/SilexMC/SilexLauncher/commit/ce7048b7b7a6b5b25c3811e2c6688975b4e1da14))
+- **app**: 社区详情页 Arc 化、索引分组缓存与离页状态裁剪 ([1a13c7d](https://github.com/SilexMC/SilexLauncher/commit/1a13c7d1cae6d6df7430c34bef465c950429cd2b))
+- **skin**: 跳过纯前景背景缓冲分配并直出 BGRA 消除每帧拷贝 ([9d75bdf](https://github.com/SilexMC/SilexLauncher/commit/9d75bdf0beb26b0b916078df88997d699c53d001))
+
+### 重构优化
+
+- **tests**: 将 src 内测试文件迁至 tests 目录并收紧 AGENTS.md 规范 ([9f0c413](https://github.com/SilexMC/SilexLauncher/commit/9f0c413f02438fd39266c068ad147389d1abe6f4))
+- **tests**: 将 7 处内联单元测试外置至 tests 目录 ([82d1f40](https://github.com/SilexMC/SilexLauncher/commit/82d1f40e41c55e8956fb261956c010aa4460552b))
 ## [1.2.0] - 2026-12-27
 
 ### 新增功能
