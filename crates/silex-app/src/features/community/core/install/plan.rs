@@ -7,6 +7,7 @@ use silex_content::modrinth::{
 };
 use uuid::Uuid;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::install::exec::run_install_project_version_with_task;
 use crate::features::community::core::model::target::{
@@ -17,7 +18,6 @@ use crate::features::community::core::store::cache::{
 };
 use crate::features::downloads::{ContentTaskSpec, DownloadStoreGlobal, DownloadTaskStage};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 根据目标实例的游戏版本与加载器，从项目版本列表中挑选最优兼容版本。
 ///

@@ -10,6 +10,7 @@ use rust_i18n::t;
 use silex_content::store::BlobSearchQuery;
 
 use super::toolbar_filters::{render_filter_pills, render_menu_item, render_search_box};
+use crate::app::{AppState, NavRoute};
 use crate::features::community::{
     actions as community_actions, category_to_project_type, instance_loader_slug,
 };
@@ -18,7 +19,6 @@ use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::{
     ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
 };
-use crate::state::{AppState, NavRoute};
 use crate::ui::theme::ThemeTokens;
 
 /// 工具栏渲染快照。

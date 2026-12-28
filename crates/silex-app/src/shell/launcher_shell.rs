@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::app::toast::render_toast_stack;
+use crate::app::{AppState, NavRoute};
 use crate::features::accounts::{AccountStoreGlobal, AddAccountModal, render_account_popover};
 use crate::features::downloads::DownloadsPage;
 use crate::features::home::render_home_page;
@@ -16,8 +17,7 @@ use crate::features::instances::InstancesPage;
 use crate::features::session::LogStoreGlobal;
 use crate::features::settings::SettingsPage;
 use crate::features::wardrobe::WardrobePage;
-use crate::shell_legacy::header::render_top_header;
-use crate::state::{AppState, NavRoute};
+use crate::shell::header::render_top_header;
 use crate::ui::theme::{SilexTheme, WindowBackdropMode};
 use crate::ui::widgets::motion::keyed_entrance;
 
@@ -25,7 +25,7 @@ use crate::ui::widgets::motion::keyed_entrance;
 pub(crate) struct LauncherShell {
     bg_focus_handle: FocusHandle,
     add_account_modal: Entity<AddAccountModal>,
-    versions_page: Entity<InstancesPage>,
+    instances_page: Entity<InstancesPage>,
     downloads_page: Entity<DownloadsPage>,
     settings_page: Entity<SettingsPage>,
     wardrobe_page: Entity<WardrobePage>,
@@ -48,7 +48,7 @@ impl LauncherShell {
         );
 
         let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
-        let versions_page = cx.new(|cx| InstancesPage::new(window, cx));
+        let instances_page = cx.new(|cx| InstancesPage::new(window, cx));
         let downloads_page = cx.new(|cx| DownloadsPage::new(window, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(window, cx));
         let wardrobe_page = cx.new(|cx| WardrobePage::new(window, cx));
@@ -74,7 +74,7 @@ impl LauncherShell {
         Self {
             bg_focus_handle: cx.focus_handle().tab_stop(false),
             add_account_modal,
-            versions_page,
+            instances_page,
             downloads_page,
             settings_page,
             wardrobe_page,
@@ -87,7 +87,7 @@ impl LauncherShell {
     fn render_active_route(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match cx.global::<AppState>().route {
             NavRoute::Home => render_home_page(window, cx).into_any_element(),
-            NavRoute::Instances => self.versions_page.clone().into_any_element(),
+            NavRoute::Instances => self.instances_page.clone().into_any_element(),
             NavRoute::Downloads => self.downloads_page.clone().into_any_element(),
             NavRoute::Settings => self.settings_page.clone().into_any_element(),
             NavRoute::Wardrobe => self.wardrobe_page.clone().into_any_element(),

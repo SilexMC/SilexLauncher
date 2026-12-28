@@ -16,9 +16,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::{AppState, NavRoute};
 use crate::features::instances::core::LaunchPhase;
-use crate::shell_legacy::window_controls::render_window_controls;
-use crate::state::{AppState, NavRoute};
+use crate::shell::window_controls::render_window_controls;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::top_nav::{PillNavItem, TopNavTrack};
 use crate::ui::widgets::PixelAvatar;

@@ -13,9 +13,9 @@ use uuid::Uuid;
 
 use super::actions::{account_handles, finish_login_result, open_url, snapshot_from_service};
 use super::{AccountStoreGlobal, AccountStoreState, DeviceCodeState};
+use crate::app::AppState;
 use crate::infra::config::resolve_microsoft_client_id;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::app::AppState;
 
 enum DeviceCodeUiEvent {
     Prompt(DeviceCodeState),

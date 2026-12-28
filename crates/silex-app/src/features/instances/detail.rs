@@ -10,6 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::app::AppState;
 use crate::features::instances::core::worlds as world_actions;
 use crate::features::instances::core::{
     InstanceDetailTab, format_play_time_localized, loader_badge_label,
@@ -19,7 +20,6 @@ use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::{
     InstancesPage, render_instance_avatar, resources_view as content, settings_tab as settings,
 };
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::top_nav::{SubTabBar, SubTabItem};
 

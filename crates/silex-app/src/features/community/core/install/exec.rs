@@ -16,6 +16,7 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::downloads::{
@@ -26,7 +27,6 @@ use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, ThrottledSender,
     throttled_channel,
 };
-use crate::state::{AppState, ToastKind};
 
 /// 后台泵送节流事件至下载队列状态实体（驱动列表按钮、任务面板与主页灵动岛实时刷新）。
 pub(super) fn spawn_task_event_pump(

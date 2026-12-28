@@ -19,10 +19,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::session::focus_log_window_or_toast;
 use crate::features::settings::store::set_diagnostic_log;
 use crate::features::settings::{SettingsPage, storage};
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。

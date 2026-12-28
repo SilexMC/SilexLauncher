@@ -15,12 +15,12 @@ use silex_core::instance::{InstanceManager, LoaderKind};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::resources::actions::sync_and_load_instance;
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, throttled_channel,
 };
-use crate::state::{AppState, ToastKind};
 
 /// 批量检查实例内 Modrinth 资源的可用更新。
 pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {

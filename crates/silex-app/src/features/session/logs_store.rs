@@ -12,11 +12,11 @@ use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessExitStatu
 use tokio::sync::mpsc;
 
 use super::LogStoreGlobal;
+use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, throttled_channel,
 };
-use crate::state::{AppState, ToastKind};
 
 /// 环形日志缓冲区默认最大保留行数。
 pub(crate) const MAX_LOG_LINES: usize = 5_000;

@@ -6,11 +6,11 @@ use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, ResourceKind, ResourceManager};
 
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::resources::ResourceFilterKind;
 use crate::features::instances::resources::actions::{search_global_blobs, sync_and_load_instance};
 use crate::features::instances::resources::helpers::infer_import_kind;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 切换实例内指定资源的启用/禁用状态并同步索引。
 pub(crate) fn toggle_resource_enabled(

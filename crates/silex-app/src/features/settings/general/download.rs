@@ -10,12 +10,12 @@ use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px}
 use rust_i18n::t;
 use silex_core::config::MirrorPolicy;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{section_card_shell, section_heading};
 use crate::features::settings::store::{
     set_auto_select_new_instance, set_mirror_policy, validate_mirror_base_url,
 };
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 
 /// 渲染「下载」设置区：对齐原型两张设置卡片（游戏资源获取行为 + 社区资源获取行为）。

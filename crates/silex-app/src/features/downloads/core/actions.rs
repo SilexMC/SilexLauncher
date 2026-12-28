@@ -7,10 +7,10 @@ use silex_content::cache::CacheLookup;
 use silex_core::minecraft::{InstallOptions, VanillaInstaller, VersionManifest};
 use silex_core::net::DownloaderConfig;
 
+use crate::app::AppState;
 use crate::features::downloads::loader::LoaderInstallSelection;
 use crate::features::downloads::loader::actions as loader_actions;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 const MANIFEST_CACHE_KEY: &str = "mc:manifest_v2";
 const MANIFEST_CACHE_CATEGORY: &str = "mc:manifest";

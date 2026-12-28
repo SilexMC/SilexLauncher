@@ -29,7 +29,7 @@ use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::state::AppState;
+use crate::app::AppState;
 use crate::ui::skin_viewport::SkinViewport;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 

@@ -12,13 +12,13 @@ use silex_core::instance::InstanceManager;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::community::core::model::format_file_size;
 use crate::features::instances::core::helpers::{
     SUPPORTED_ICON_EXTENSIONS, validate_custom_icon_path,
 };
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 自定义实例图标文件体积上限（4 MiB）。
 const MAX_CUSTOM_ICON_BYTES: u64 = 4 * 1024 * 1024;

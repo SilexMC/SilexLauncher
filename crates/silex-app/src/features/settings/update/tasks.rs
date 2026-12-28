@@ -12,10 +12,10 @@ use silex_core::updater::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::settings::SettingsPage;
 use crate::features::settings::update::UpdaterUiState;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 仅由用户主动点击触发：从 GitHub Releases 检查是否存在高于当前版本的新发布。
 pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {

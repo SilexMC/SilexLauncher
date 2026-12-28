@@ -1,6 +1,4 @@
-//! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
-
-mod actions;
+//! 全局应用状态中枢（路由、语言、主题、配置与跨层依赖倒置钩子）。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,16 +11,13 @@ use silex_core::net::MirrorProvider;
 use silex_core::platform::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
-pub(crate) use crate::app::navigation::{NavRoute, SettingsSection};
-pub(crate) use crate::app::toast::{ToastItem, ToastKind};
-use crate::app::{maintenance, navigation::LogWindowOpener, services};
-use crate::features::accounts::actions as account_actions;
-use crate::features::community::CommunityStoreGlobal;
-use crate::features::downloads::DownloadStoreGlobal;
-use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal};
-use crate::infra::i18n::{self, AppLocale};
+use crate::app::navigation::{
+    ConfigPersistHook, LogWindowOpener, NavRoute, RouteTransitionHooks, SettingsSection, TrayHooks,
+};
+use crate::app::services;
+use crate::app::toast::ToastItem;
+use crate::infra::i18n::AppLocale;
 use crate::infra::runtime::TokioRuntime;
-use crate::ui::theme::SilexTheme;
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
 #[allow(dead_code)]
@@ -43,8 +38,14 @@ pub(crate) struct AppState {
     pub(crate) paths: Option<LauncherPaths>,
     /// 独立日志窗口单例句柄守卫（防止重复弹出多个日志窗）。
     pub(crate) log_window: Option<AnyWindowHandle>,
-    /// 独立日志窗口打开或聚焦回调（由应用壳层注册，避免状态层反向依赖页面层）。
+    /// 独立日志窗口打开或聚焦回调（由应用壳层注册）。
     pub(super) log_window_opener: Option<LogWindowOpener>,
+    /// 路由切换生命周期回调（由应用壳层注册）。
+    pub(super) route_hooks: Option<RouteTransitionHooks>,
+    /// 系统托盘操作回调（由应用壳层注册）。
+    pub(super) tray_hooks: Option<TrayHooks>,
+    /// 全局配置异步持久化回调（由应用壳层注册）。
+    pub(super) config_persister: Option<ConfigPersistHook>,
     /// 主页右下角灵动状态岛当前轮替索引。
     pub(crate) home_activity_index: usize,
     /// 活跃 Toast 队列。
@@ -69,24 +70,13 @@ impl Global for AppState {}
 
 #[allow(dead_code)]
 impl AppState {
-    /// 初始化全局状态、加载 `config.toml` 并创建各业务域实体。
-    pub(crate) fn init(cx: &mut App, initial_locale: AppLocale) {
-        let services::BootstrapConfig {
-            paths,
-            config,
-            locale: effective_locale,
-        } = services::bootstrap_paths_and_config(initial_locale);
-        i18n::apply_locale(effective_locale);
-        SilexTheme::init_from_config(cx, &config.theme);
-
-        let versions = InstanceStoreGlobal::entity(cx);
-        let community = CommunityStoreGlobal::entity(cx);
-        let page_size = config.community_page_size;
-        community.update(cx, |s, _| {
-            s.limit = page_size.clamp(1, 100);
-        });
-
-        let initial_layout = config.storage_layout();
+    /// 使用已加载的配置与路径初始化 `AppState`，并返回远端缓存句柄供壳层派发维护任务。
+    pub(crate) fn init_with_config(
+        cx: &mut App,
+        effective_locale: AppLocale,
+        config: AppConfig,
+        paths: Option<LauncherPaths>,
+    ) -> Option<Arc<RemoteCache>> {
         let account_service = services::build_account_service(paths.as_ref());
         let remote_cache = services::open_remote_cache(paths.as_ref());
         let network = services::build_network_services(&config, remote_cache.as_ref());
@@ -102,6 +92,9 @@ impl AppState {
             paths,
             log_window: None,
             log_window_opener: None,
+            route_hooks: None,
+            tray_hooks: None,
+            config_persister: None,
             home_activity_index: 0,
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -113,15 +106,7 @@ impl AppState {
             image_cache: network.image_cache,
         });
 
-        if let Some(cache) = remote_cache_for_cleanup {
-            maintenance::spawn_startup_cache_maintenance(cx, cache);
-        }
-
-        account_actions::load_accounts(cx);
-        versions.update(cx, |state, cx| {
-            state.refresh_instances(initial_layout, cx);
-            state.refresh_javas(cx);
-        });
+        remote_cache_for_cleanup
     }
 
     /// 获取全局共享 HTTP 客户端克隆（底层 `Arc` 复用连接池）。
@@ -175,55 +160,27 @@ impl AppState {
         .detach();
     }
 
-    /// 统一处理主路由切换：离页时主动裁剪重页面状态并防抖归还空闲堆页，切回下载页时无缝恢复列表图标。
+    /// 统一处理主路由切换：通过壳层注入的生命周期钩子完成离页裁剪与切回预热。
     pub(super) fn transition_route(
         cx: &mut App,
         next_route: NavRoute,
         pending_settings: Option<SettingsSection>,
     ) {
-        let community = CommunityStoreGlobal::entity(cx);
-        let downloads = DownloadStoreGlobal::entity(cx);
-        let resources = ResourcesStoreGlobal::entity(cx);
-        let prev_route = {
+        let (prev_route, route_hooks) = {
             let state = cx.global_mut::<Self>();
             let prev = state.route;
             if let Some(section) = pending_settings {
                 state.pending_settings_section = Some(section);
             }
             state.route = next_route;
-            prev
+            (prev, state.route_hooks)
         };
 
         if prev_route != next_route {
-            match prev_route {
-                NavRoute::Downloads => {
-                    community.update(cx, |s, cx| s.trim_on_route_leave(cx));
-                    downloads.update(cx, |s, _| s.trim_on_route_leave());
-                    Self::schedule_deferred_memory_collect(cx);
-                }
-                NavRoute::Instances => {
-                    resources.update(cx, |s, cx| s.clear_icon_cache(cx));
-                    Self::schedule_deferred_memory_collect(cx);
-                }
-                NavRoute::Wardrobe => {
-                    Self::schedule_deferred_memory_collect(cx);
-                }
-                NavRoute::Home | NavRoute::Settings => {}
+            if let Some(hooks) = route_hooks {
+                (hooks.on_leave)(cx, prev_route);
+                (hooks.on_enter)(cx, next_route);
             }
-
-            match next_route {
-                NavRoute::Downloads => {
-                    let category = downloads.read(cx).category;
-                    if crate::features::community::category_to_project_type(category).is_some() {
-                        crate::features::community::icons::prefetch_current_community_icons(cx);
-                    }
-                }
-                NavRoute::Instances => {
-                    crate::features::instances::resources::actions::reload_active_icons(cx);
-                }
-                NavRoute::Home | NavRoute::Wardrobe | NavRoute::Settings => {}
-            }
-
             cx.refresh_windows();
         } else if pending_settings.is_some() {
             cx.refresh_windows();

@@ -10,7 +10,7 @@ use gpui_kit::{
     Styled, Window, div, px,
 };
 
-use crate::state::AppState;
+use crate::app::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::mount_entrance;
 

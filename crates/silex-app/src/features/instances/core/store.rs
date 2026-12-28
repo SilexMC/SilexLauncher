@@ -360,7 +360,7 @@ impl InstanceStoreState {
     /// 异步探测托管目录与本机已安装的 Java 运行时列表（合并用户手动导入的自定义路径）。
     pub(crate) fn refresh_javas(&mut self, cx: &mut Context<Self>) {
         let (runtimes_dir, custom_paths) = {
-            let config = &cx.global::<crate::state::AppState>().config;
+            let config = &cx.global::<crate::app::AppState>().config;
             (
                 config.storage_layout().shared_runtimes_dir(),
                 config.java.custom_java_paths.clone(),

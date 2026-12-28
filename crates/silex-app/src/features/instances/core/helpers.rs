@@ -1,6 +1,6 @@
 //! 实例设置、图标校验、外部导入与 `.mrpack` 导出纯逻辑辅助函数。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use silex_content::store::ImportExternalRequest;
 use silex_core::config::validate_safe_id;
@@ -23,21 +23,8 @@ pub(crate) fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'s
         .ok_or("versions.icon_invalid_format")
 }
 
-/// 解析实例清单中的图标路径（相对路径相对于实例目录，不执行磁盘 stat）。
-pub(crate) fn resolve_instance_icon_path(
-    instance_dir: &Path,
-    icon_path: Option<&Path>,
-) -> Option<PathBuf> {
-    let raw = icon_path?;
-    if raw.as_os_str().is_empty() {
-        return None;
-    }
-    if raw.is_absolute() {
-        Some(raw.to_path_buf())
-    } else {
-        Some(instance_dir.join(raw))
-    }
-}
+#[cfg(test)]
+pub(crate) use crate::app::widgets::resolve_instance_icon_path;
 
 /// 根据实例 ID 与导出版本号生成安全的 `.mrpack` 文件名预览。
 pub(crate) fn build_export_filename(instance_id: &str, version_raw: &str) -> String {

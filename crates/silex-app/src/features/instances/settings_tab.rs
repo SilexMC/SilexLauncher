@@ -14,10 +14,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::actions as version_actions;
 use crate::features::instances::core::helpers::validate_rename_name;
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染紧凑双栏零滚动实例设置页（左：运行环境 + 实例管理；右：基本信息）。

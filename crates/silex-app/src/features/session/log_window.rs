@@ -17,8 +17,8 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::launch::{GameLogLevel, LogStream};
 
+use crate::app::AppState;
 use crate::app::toast::render_toast_stack;
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 

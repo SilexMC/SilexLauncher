@@ -6,7 +6,7 @@ use silex_content::modrinth::{InstallTarget, ProjectType};
 use silex_content::store::ResourceKind;
 use silex_core::instance::LoaderKind;
 
-use crate::state::{AppState, ToastKind};
+use crate::app::{AppState, ToastKind};
 
 /// 将实例 [`LoaderKind`] 转换为 Modrinth 标准加载器标识（原版与独立 OptiFine 返回 `None`）。
 pub(crate) const fn instance_loader_slug(kind: LoaderKind) -> Option<&'static str> {

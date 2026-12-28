@@ -10,9 +10,9 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, SharedString, Window};
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::features::settings::{SettingsPage, SettingsSection, storage};
-use crate::state::AppState;
 use crate::ui::theme::{AccentId, WindowBackdropMode};
 
 pub(super) type StringSelect = Entity<SelectState<SearchableVec<SharedString>>>;

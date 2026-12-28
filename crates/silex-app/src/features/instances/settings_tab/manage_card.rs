@@ -14,11 +14,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::actions as version_actions;
 use crate::features::instances::core::helpers::validate_duplicate_name;
 use crate::features::instances::settings_tab::{field_label, settings_card};
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「实例管理」左文右钮行容器（可选底部分隔线）。

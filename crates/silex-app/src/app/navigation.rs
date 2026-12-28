@@ -1,6 +1,7 @@
-//! 主导航路由、设置分区枚举与独立日志窗口打开钩子契约。
+//! 主导航路由、设置分区枚举与跨层依赖倒置钩子契约。
 
 use gpui_kit::App;
+use silex_core::config::AppConfig;
 
 /// 顶栏 4 项纯净二字主路由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -41,8 +42,26 @@ pub(crate) enum SettingsSection {
     Update,
 }
 
-/// 独立日志窗口打开或聚焦回调函数签名（由应用壳层在初始化阶段注入）。
+/// 独立日志窗口打开或聚焦回调函数签名（由壳层在启动引导阶段注入）。
 pub(crate) type LogWindowOpener = fn(&mut App);
+
+/// 全局配置异步持久化回调函数签名（由壳层在启动引导阶段注入）。
+pub(crate) type ConfigPersistHook = fn(&mut App, Box<dyn FnOnce(&mut AppConfig)>);
+
+/// 路由切换生命周期钩子集合（由壳层在启动引导阶段注入，用于裁剪离页缓存或预热图标）。
+#[derive(Clone, Copy)]
+pub(crate) struct RouteTransitionHooks {
+    pub(crate) on_leave: fn(&mut App, NavRoute),
+    pub(crate) on_enter: fn(&mut App, NavRoute),
+}
+
+/// 系统托盘操作钩子集合（由壳层在启动引导阶段注入，避免业务切片反向依赖 `shell/`）。
+#[derive(Clone, Copy)]
+pub(crate) struct TrayHooks {
+    pub(crate) hide_to_tray: fn(&mut App),
+    pub(crate) is_in_tray: fn(&App) -> bool,
+    pub(crate) restore_from_tray: fn(&mut App),
+}
 
 /// 调用已注册的回调打开或聚焦独立日志窗口。
 pub(crate) fn invoke_log_window_opener(cx: &mut App, opener: Option<LogWindowOpener>) {

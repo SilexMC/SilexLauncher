@@ -5,11 +5,11 @@ use gpui_kit::{AppContext, Context, ScrollHandle, Window};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
+use crate::app::AppState;
 use crate::features::community::core::actions as modrinth_actions;
 use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::downloads::{DownloadsPage, ManifestAccordions};
 use crate::features::instances::core::worlds as worlds_actions;
-use crate::state::AppState;
 
 impl DownloadsPage {
     /// 构造下载中心视图实体并订阅下载、实例、Modrinth 与世界存档状态更新。

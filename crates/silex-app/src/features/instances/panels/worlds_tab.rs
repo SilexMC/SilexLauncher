@@ -12,12 +12,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::{InstanceRecord, WorldSummary};
 
+use crate::app::AppState;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::worlds as world_actions;
 use crate::features::instances::core::worlds::{
     current_unix_ms, format_last_played_relative, world_game_mode_i18n_key,
 };
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, PixelBlock, PixelBlockKind, Tone};
 

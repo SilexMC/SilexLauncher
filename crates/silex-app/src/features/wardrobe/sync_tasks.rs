@@ -17,9 +17,9 @@ use uuid::Uuid;
 
 use super::WardrobePage;
 use super::dock::active_account_summary;
+use crate::app::{AppState, ToastKind};
 use crate::features::accounts::actions::{self as account_actions, AccountSnapshot};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 后台 Tokio 任务返回句柄类型别名。
 pub(super) type SpawnTask<T> = Option<Task<Result<Result<T, silex_core::CoreError>, JoinError>>>;

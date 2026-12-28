@@ -12,13 +12,13 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::helpers::{
     infer_dir_display_name, validate_external_import_form,
 };
 use crate::features::instances::core::transfer as version_transfer;
 use crate::features::instances::panels::import_panel::{form_label, mode_chip};
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
 

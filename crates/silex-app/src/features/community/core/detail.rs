@@ -15,6 +15,7 @@ use silex_content::cache::CacheLookup;
 use silex_content::modrinth::{ProjectDetail, ProjectVersion};
 use tokio_util::sync::CancellationToken;
 
+use crate::app::AppState;
 use crate::features::community::core::icons;
 use crate::features::community::core::store::cache::{
     CachedJson, PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL, cache_get_json_with_meta, project_cache_key,
@@ -22,7 +23,6 @@ use crate::features::community::core::store::cache::{
 };
 use crate::features::community::core::store::l1_cache::L1Entry;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 use apply::{apply_project_detail_to_store, find_optimistic_detail};
 pub(crate) use deps::ensure_expanded_dependencies_loaded;

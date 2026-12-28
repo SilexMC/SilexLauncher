@@ -9,6 +9,7 @@ use silex_content::cache::CacheLookup;
 use silex_content::modrinth::{ProjectType, SearchResult};
 use tokio_util::sync::CancellationToken;
 
+use crate::app::AppState;
 use crate::features::community::CommunityStoreState;
 use crate::features::community::core::icons;
 use crate::features::community::core::prefetch::prefetch_search_projects_batch;
@@ -19,7 +20,6 @@ use crate::features::community::core::store::cache::{
     SEARCH_SOFT_TTL, cache_get_json_with_meta, canonical_search_cache_key,
 };
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 /// 切换 Modrinth 项目类型并立即发起首屏检索。
 pub(crate) fn switch_project_type_and_search(cx: &mut App, project_type: ProjectType) {

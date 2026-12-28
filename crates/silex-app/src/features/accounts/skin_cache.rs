@@ -11,8 +11,8 @@ use silex_skin::SkinTexture;
 use uuid::Uuid;
 
 use super::{AccountStoreGlobal, AccountStoreState};
+use crate::app::AppState;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 /// 裁剪并放大后的头像边长（px），使用最近邻缩放保持像素边缘锐利。
 const AVATAR_SIZE_PX: u32 = 64;

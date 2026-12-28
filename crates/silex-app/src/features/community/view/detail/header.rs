@@ -11,11 +11,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType};
 
+use crate::app::{AppState, ToastKind};
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::view::project_type_icon;
 use crate::features::community::view::widgets::{card_shell, render_project_icon};
 use crate::features::community::{DetailVersionFilter, format_compact_count};
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{StatusBadge, Tone};
 

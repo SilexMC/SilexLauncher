@@ -11,9 +11,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{group_title, section_card_shell, section_heading};
-use crate::state::AppState;
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens, WindowBackdropMode};
 
 fn setting_row() -> Div {

@@ -4,10 +4,10 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::instances::{
     ExportFormDraft, ImportFormDraft, InstancesPage, SettingsFormDraft,
 };
-use crate::state::AppState;
 
 /// 订阅输入框文本变化事件并触发当前视图重绘。
 fn subscribe_notify_on_change(

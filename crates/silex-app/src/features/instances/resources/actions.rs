@@ -11,9 +11,9 @@ use std::collections::HashSet;
 use gpui_kit::{App, AsyncApp};
 use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceManager};
 
+use crate::app::AppState;
 use crate::features::instances::resources::icons::load_icons_for_blobs;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 fn collect_modrinth_project_ids(blobs: &[&IndexedBlob]) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -168,7 +168,7 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| {
-            if cx.global::<AppState>().route != crate::state::NavRoute::Instances {
+            if cx.global::<AppState>().route != crate::app::NavRoute::Instances {
                 return;
             }
             if let Ok(Ok(Ok(icons))) = outcome {

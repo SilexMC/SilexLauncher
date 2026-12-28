@@ -8,8 +8,8 @@ use silex_content::store::{DuplicateInstanceRequest, ResourceManager};
 use silex_core::config::InstanceIsolationOverride;
 use silex_core::instance::{InstanceConfig, InstanceManager};
 
+use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 /// 表单原始字段解析为合法的 [`InstanceConfig`]。
 ///

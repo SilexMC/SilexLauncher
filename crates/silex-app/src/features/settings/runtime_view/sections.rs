@@ -11,12 +11,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path};
 
+use crate::app::{AppState, ToastKind};
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{group_title, section_card_shell, section_heading};
 use crate::features::settings::runtime_view::java_panel::render_java_download_card;
 use crate::features::settings::runtime_view::java_tasks::trigger_remove_managed_java;
 use crate::features::settings::store::{import_custom_java, set_selected_java_path};
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::EmptyState;
 

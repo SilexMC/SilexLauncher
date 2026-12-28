@@ -8,8 +8,8 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::widgets::render_instance_avatar;
+use crate::app::{AppState, NavRoute};
 use crate::features::instances::core::loader_badge_label;
-use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右侧上部最近实例快捷切卡面板。

@@ -16,8 +16,8 @@ use super::LogStoreGlobal;
 use super::launch::cancel_or_kill_launch;
 use super::log_window::LogWindow;
 use super::logs_store::export_sanitized_logs_to_path;
+use crate::app::{AppState, ToastKind};
 use crate::features::instances::core::LaunchPhase;
-use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染日志窗口顶部过滤与操作工具栏（1:1 对齐冻结原型）。

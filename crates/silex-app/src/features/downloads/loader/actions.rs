@@ -12,6 +12,7 @@ use silex_core::net::DownloaderConfig;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::downloads::loader::exec::execute_combined_install;
 use crate::features::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, LoaderListSlot, loader_display_name,
@@ -22,7 +23,6 @@ use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, throttled_channel,
 };
-use crate::state::{AppState, ToastKind};
 
 const LOADER_CACHE_CATEGORY: &str = "loader:list";
 const LOADER_SOFT_TTL: Duration = Duration::from_secs(30 * 60);

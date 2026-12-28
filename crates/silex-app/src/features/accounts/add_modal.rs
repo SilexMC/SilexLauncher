@@ -15,8 +15,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::{AccountStoreGlobal, AddAccountTab, actions as account_actions, login_flows};
+use crate::app::AppState;
 use crate::infra::i18n::AppLocale;
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::top_nav::{SubTabBar, SubTabItem};
 use crate::ui::widgets::{InlineHint, ModalDialog, Tone};

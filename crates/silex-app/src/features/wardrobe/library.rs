@@ -10,8 +10,8 @@ use silex_skin::{SkinVariant, SnapshotConfig};
 use uuid::Uuid;
 
 use super::WardrobePage;
+use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 impl WardrobePage {
     /// 删除指定自定义皮肤并就近定位到相邻皮肤。

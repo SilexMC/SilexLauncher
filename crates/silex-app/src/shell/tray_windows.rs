@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WNDCLASSW,
 };
 
-use super::{TrayCommand, TrayLabels};
+use super::tray::{TrayCommand, TrayLabels};
 
 const WM_TRAY_ICON: u32 = WM_APP + 101;
 const TRAY_ICON_ID: u32 = 1;

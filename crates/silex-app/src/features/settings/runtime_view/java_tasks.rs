@@ -14,10 +14,10 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::features::settings::SettingsPage;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::{AppState, ToastKind};
 
 const JAVA_TASK_ID_PREFIX: &str = "java-runtime-";
 

@@ -11,11 +11,11 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::shell_legacy::LauncherShell;
+use crate::shell::LauncherShell;
 use crate::ui::theme::LayoutTokens;
 
 #[cfg(target_os = "windows")]
-mod windows;
+use super::tray_windows as windows;
 
 /// 托盘菜单与提示文本（在主线程根据当前语言环境构建）。
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]

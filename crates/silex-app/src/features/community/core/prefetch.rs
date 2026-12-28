@@ -10,6 +10,7 @@ use gpui_kit::App;
 use silex_content::cache::RemoteCache;
 use silex_content::modrinth::{ModrinthClient, ProjectDetail, ProjectVersion};
 
+use crate::app::AppState;
 use crate::features::community::core::detail::{
     CachedSlot, ProjectBundleRequest, fetch_project_bundle,
 };
@@ -18,7 +19,6 @@ use crate::features::community::core::store::cache::{
     cache_put_projects_batch, project_cache_key, versions_cache_key,
 };
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 pub(crate) use registry::{HoverHotBundle, PrefetchBundleOutcome, PrefetchRegistry};
 pub(super) use registry::{SingleflightSlot, wait_for_prefetch};

@@ -9,6 +9,7 @@ use silex_content::modrinth::{CacheValidators, ModrinthClient, ProjectDetail};
 use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
+use crate::app::AppState;
 use crate::features::community::CommunityStoreState;
 use crate::features::community::core::icons;
 use crate::features::community::core::model::version_grouping::{
@@ -19,7 +20,6 @@ use crate::features::community::core::store::cache::{
 };
 use crate::features::community::core::store::l1_cache::CommunityL1Cache;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 /// 仅收集当前已展开版本分组中的必要/可选前置依赖项目 ID（去重且零重算）。
 pub(super) fn collect_expanded_dependency_ids(

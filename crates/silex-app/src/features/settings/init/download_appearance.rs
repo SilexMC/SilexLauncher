@@ -9,13 +9,13 @@ use silex_core::config::{
     AppConfig, CommunityFileNameFormat, MirrorPolicy, ModListStyle, SourceMirrorMode,
 };
 
+use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::init::{StringSelect, new_select, new_slider, slider_value};
 use crate::features::settings::store::{
     set_community_file_name_format, set_community_mirror, set_mirror_policy, set_mod_list_style,
     set_version_list_mirror, validate_mirror_base_url,
 };
-use crate::state::AppState;
 use crate::ui::theme::{AccentId, SilexTheme, WindowBackdropMode};
 
 pub(super) struct DownloadControls {

@@ -17,10 +17,10 @@ use super::LogStoreGlobal;
 use super::logs_store::LogStore;
 use super::prepare::{prepare_and_spawn, prepare_auth};
 use super::prepare_runtime::localize_core_error;
+use crate::app::{AppState, ToastKind};
 use crate::features::accounts::{AccountStoreGlobal, AddAccountTab};
 use crate::features::instances::core::{InstanceStoreState, LaunchPhase};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::app::{AppState, ToastKind};
 
 /// 触发当前活跃实例的一键启动流程。
 pub(crate) fn start_launch(cx: &mut App) {
@@ -227,7 +227,7 @@ async fn run_launch_pipeline(
     match visibility {
         LauncherVisibility::KeepOpen => {}
         LauncherVisibility::MinimizeToTray => {
-            cx.update(crate::tray::hide_to_tray);
+            cx.update(AppState::hide_to_tray);
         }
         LauncherVisibility::CloseOnLaunch => {
             cx.update(|cx| cx.quit());
@@ -248,8 +248,8 @@ async fn run_launch_pipeline(
                     state.refresh_instances(layout.clone(), cx);
                 });
                 cx.update(|cx| {
-                    if crate::tray::is_in_tray(cx) {
-                        crate::tray::restore_from_tray(cx);
+                    if AppState::is_in_tray(cx) {
+                        AppState::restore_from_tray(cx);
                     }
                 });
                 if let Some(status) = exit_status

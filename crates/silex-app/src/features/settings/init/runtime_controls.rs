@@ -8,6 +8,7 @@ use silex_core::config::{
 };
 use silex_core::java::JavaRuntimeSource;
 
+use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::init::new_select;
 use crate::features::settings::init::runtime_form::{
@@ -18,7 +19,6 @@ use crate::features::settings::store::{
     set_java_auto_select, set_java_download_source, update_and_persist_config,
 };
 use crate::infra::i18n::AppLocale;
-use crate::state::AppState;
 
 /// 初始化语言、Java 探测模式、启动选项及高级启动参数控件与订阅。
 pub(super) fn init_runtime_controls(

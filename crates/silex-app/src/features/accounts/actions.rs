@@ -15,9 +15,9 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{AccountMenuView, AccountStoreGlobal, AccountStoreState, skin_cache};
+use crate::app::{AppState, ToastKind};
 use crate::infra::config::resolve_microsoft_client_id;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::app::{AppState, ToastKind};
 
 /// 账号列表快照元组（账号列表、活跃 ID、当前凭据库模式）。
 pub(crate) type AccountSnapshot = (Vec<AccountSummary>, Option<Uuid>, VaultMode);

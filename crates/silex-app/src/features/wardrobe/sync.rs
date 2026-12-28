@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::WardrobePage;
 use super::dock::active_account_summary;
 use super::sync_tasks::{self, resolve_online_account};
+use crate::app::{AppState, ToastKind};
 use crate::features::accounts::{actions as account_actions, skin_cache};
-use crate::state::{AppState, ToastKind};
 
 impl WardrobePage {
     /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风，或恢复离线账号已绑定的本地皮肤。

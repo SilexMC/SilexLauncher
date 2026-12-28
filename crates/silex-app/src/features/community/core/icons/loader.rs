@@ -9,12 +9,12 @@ use silex_content::cache::CacheLookup;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::app::AppState;
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::icons::cache::CachedIcon;
 use crate::features::community::core::icons::network::spawn_network_icon_batch;
 use crate::features::community::core::store::CommunityStoreState;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::AppState;
 
 /// 磁盘批量读盘与网络拉取结果通道容量。
 pub(super) const ICON_BATCH_CHANNEL_CAPACITY: usize = 32;

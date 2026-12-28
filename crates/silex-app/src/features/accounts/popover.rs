@@ -15,7 +15,7 @@ use super::switch_view::{
     render_account_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
 use super::{AccountMenuView, AccountStoreGlobal, AddAccountTab, actions as account_actions};
-use crate::state::{AppState, NavRoute, ToastKind};
+use crate::app::{AppState, NavRoute, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::mount_entrance;
 use crate::ui::widgets::{InlineHint, Tone};

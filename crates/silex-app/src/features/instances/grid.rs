@@ -12,12 +12,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::app::{AppState, NavRoute};
 use crate::features::instances::core::{
     InstanceSort, actions as version_actions, format_play_time_minutes, loader_kind_label,
 };
 use crate::features::instances::panels::import_panel;
 use crate::features::instances::{InstancesPage, render_instance_avatar};
-use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::stagger_entrance;
 use crate::ui::widgets::{StatusBadge, Tone};

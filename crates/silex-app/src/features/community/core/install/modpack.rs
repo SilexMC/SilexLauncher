@@ -17,6 +17,7 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
+use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::install::exec::spawn_task_event_pump;
 use crate::features::downloads::{
@@ -24,7 +25,6 @@ use crate::features::downloads::{
 };
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{ThrottledSender, throttled_channel};
-use crate::state::{AppState, ToastKind};
 
 fn emit_mrpack_progress(
     tx: &ThrottledSender<InstallTaskEvent>,

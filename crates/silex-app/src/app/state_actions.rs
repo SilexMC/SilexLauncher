@@ -1,11 +1,16 @@
-//! 全局应用状态辅助动作（路由快捷入口、系统内存探测、语言/主题/毛玻璃、Toast 与目录打开）。
+//! 全局应用状态辅助动作（路由快捷入口、系统内存探测、语言/主题/毛玻璃、托盘钩子、Toast 与目录打开）。
 
 use gpui_kit::{AnyWindowHandle, App, WindowAppearance};
-use silex_core::config::GlobalLaunchConfig;
+use silex_core::config::{AppConfig, GlobalLaunchConfig};
 use silex_core::platform::memory::SystemMemoryInfo;
 
-use super::{AppState, NavRoute, SettingsSection, ToastItem, ToastKind};
-use crate::app::{navigation, preferences, services};
+use crate::app::navigation::{
+    self, ConfigPersistHook, LogWindowOpener, NavRoute, RouteTransitionHooks, SettingsSection,
+    TrayHooks,
+};
+use crate::app::state::AppState;
+use crate::app::toast::{ToastItem, ToastKind};
+use crate::app::{preferences, services};
 use crate::infra::i18n::{self, AppLocale};
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
@@ -21,10 +26,55 @@ impl AppState {
         Self::transition_route(cx, NavRoute::Settings, Some(section));
     }
 
-    /// 切换至设置 → Java 分区，自动展开下载面板并高亮指定缺失的 Java 主版本。
+    /// 切换至设置 -> Java 分区，自动展开下载面板并高亮指定缺失的 Java 主版本。
     pub(crate) fn open_java_download_guide(cx: &mut App, required_major: u32) {
         cx.global_mut::<Self>().pending_java_download_major = Some(required_major);
         Self::transition_route(cx, NavRoute::Settings, Some(SettingsSection::Java));
+    }
+
+    /// 注册路由切换生命周期钩子（由应用壳层在初始化阶段注入）。
+    pub(crate) fn set_route_hooks(cx: &mut App, hooks: RouteTransitionHooks) {
+        cx.global_mut::<Self>().route_hooks = Some(hooks);
+    }
+
+    /// 注册系统托盘操作钩子（由应用壳层在初始化阶段注入）。
+    pub(crate) fn set_tray_hooks(cx: &mut App, hooks: TrayHooks) {
+        cx.global_mut::<Self>().tray_hooks = Some(hooks);
+    }
+
+    /// 注册全局配置异步持久化回调（由应用壳层在初始化阶段注入）。
+    pub(crate) fn set_config_persister(cx: &mut App, persister: ConfigPersistHook) {
+        cx.global_mut::<Self>().config_persister = Some(persister);
+    }
+
+    fn persist_config_change(cx: &mut App, mutate: impl FnOnce(&mut AppConfig) + 'static) {
+        if let Some(persister) = cx.global::<Self>().config_persister {
+            persister(cx, Box::new(mutate));
+        } else {
+            mutate(&mut cx.global_mut::<Self>().config);
+            cx.refresh_windows();
+        }
+    }
+
+    /// 调用已注册的托盘钩子将主窗口收纳至系统托盘。
+    pub(crate) fn hide_to_tray(cx: &mut App) {
+        if let Some(hooks) = cx.try_global::<Self>().and_then(|s| s.tray_hooks) {
+            (hooks.hide_to_tray)(cx);
+        }
+    }
+
+    /// 查询当前是否处于系统托盘状态。
+    pub(crate) fn is_in_tray(cx: &App) -> bool {
+        cx.try_global::<Self>()
+            .and_then(|s| s.tray_hooks)
+            .is_some_and(|hooks| (hooks.is_in_tray)(cx))
+    }
+
+    /// 调用已注册的托盘钩子从系统托盘恢复主窗口。
+    pub(crate) fn restore_from_tray(cx: &mut App) {
+        if let Some(hooks) = cx.try_global::<Self>().and_then(|s| s.tray_hooks) {
+            (hooks.restore_from_tray)(cx);
+        }
     }
 
     /// 获取带 2 秒节流缓存的本机物理内存探测快照。
@@ -45,24 +95,16 @@ impl AppState {
     pub(crate) fn set_locale(cx: &mut App, locale: AppLocale) {
         cx.global_mut::<Self>().locale = locale;
         i18n::apply_locale(locale);
-        crate::features::settings::store::update_and_persist_config(
-            cx,
-            move |cfg| cfg.locale = Some(locale.code().to_owned()),
-            None,
-        );
+        Self::persist_config_change(cx, move |cfg| cfg.locale = Some(locale.code().to_owned()));
     }
 
     /// 热切换明暗主题与强调色、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
         preferences::apply_theme(cx, mode, accent);
-        crate::features::settings::store::update_and_persist_config(
-            cx,
-            move |cfg| {
-                cfg.theme.mode = mode.to_config();
-                cfg.theme.accent = accent.id().to_owned();
-            },
-            None,
-        );
+        Self::persist_config_change(cx, move |cfg| {
+            cfg.theme.mode = mode.to_config();
+            cfg.theme.accent = accent.id().to_owned();
+        });
     }
 
     /// 切换「跟随系统主题」开关并持久化至 `config.toml`；开启时立即同步当前系统外观，关闭时恢复手动模式。
@@ -73,11 +115,7 @@ impl AppState {
     ) {
         let configured_mode = cx.global::<Self>().config.theme.mode;
         preferences::apply_follow_system_theme(cx, follow, system_appearance, configured_mode);
-        crate::features::settings::store::update_and_persist_config(
-            cx,
-            move |cfg| cfg.theme.follow_system = follow,
-            None,
-        );
+        Self::persist_config_change(cx, move |cfg| cfg.theme.follow_system = follow);
     }
 
     /// 若当前启用了「跟随系统主题」，按操作系统窗口外观实时同步明暗模式（不触发写盘）。
@@ -102,14 +140,10 @@ impl AppState {
     /// 热切换窗口级系统毛玻璃材质与背景不透明度、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
         let opacity_percent = preferences::apply_backdrop(cx, backdrop, backdrop_opacity);
-        crate::features::settings::store::update_and_persist_config(
-            cx,
-            move |cfg| {
-                cfg.theme.backdrop = backdrop.to_config();
-                cfg.theme.backdrop_opacity_percent = opacity_percent;
-            },
-            None,
-        );
+        Self::persist_config_change(cx, move |cfg| {
+            cfg.theme.backdrop = backdrop.to_config();
+            cfg.theme.backdrop_opacity_percent = opacity_percent;
+        });
     }
 
     /// 记录或清理独立日志窗口句柄。
@@ -118,7 +152,7 @@ impl AppState {
     }
 
     /// 注册独立日志窗口打开或聚焦回调（由应用壳层在初始化阶段注入）。
-    pub(crate) fn set_log_window_opener(cx: &mut App, opener: navigation::LogWindowOpener) {
+    pub(crate) fn set_log_window_opener(cx: &mut App, opener: LogWindowOpener) {
         cx.global_mut::<Self>().log_window_opener = Some(opener);
     }
 

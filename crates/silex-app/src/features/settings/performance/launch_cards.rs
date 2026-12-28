@@ -11,12 +11,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::performance::{
     collapsible_card, h_row, mono_span, text_span, v_col,
 };
 use crate::features::settings::store::update_and_persist_config;
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染可折叠「启动选项」卡片（窗口大小、启动器可见性、自定义信息）。

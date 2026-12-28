@@ -30,14 +30,14 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::AppState;
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::infra::i18n::AppLocale;
-use crate::state::AppState;
 use crate::ui::theme::LayoutTokens;
 use crate::ui::widgets::motion::keyed_entrance;
 use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
-pub(crate) use crate::state::app::SettingsSection;
+pub(crate) use crate::app::SettingsSection;
 
 /// 持有设置页交互控件状态的视图实体。
 pub(crate) struct SettingsPage {
