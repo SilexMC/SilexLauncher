@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::validate_safe_id;
 use crate::error::{CoreError, Result};
 use crate::instance::model::InstanceConfig;
-use crate::platform::config::validate_safe_id;
-use crate::platform::fs::write_text_atomic;
+use crate::sys::fs::write_text_atomic;
 
 /// 方案 A 独立实例清单文件名（存放于 `instances/<id>/instance.toml`）。
 pub const INSTANCE_MANIFEST_FILE_NAME: &str = "instance.toml";
@@ -243,7 +243,7 @@ where
     S: serde::Serializer,
 {
     let mut normalized = overrides.clone();
-    normalized.isolation = crate::platform::config::InstanceIsolationOverride::Inherit;
+    normalized.isolation = crate::config::InstanceIsolationOverride::Inherit;
     normalized.serialize(serializer)
 }
 

@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::config::LauncherPaths;
 use crate::error::{CoreError, Result};
-use crate::platform::fs::{backup_corrupted_file, write_bytes_atomic, write_text_atomic};
 use crate::skin::model::{
     SKIN_LIBRARY_SCHEMA_VERSION, SavedSkin, SkinLibraryIndex, SkinModelVariant,
 };
+use crate::sys::fs::{backup_corrupted_file, write_bytes_atomic, write_text_atomic};
 
 /// 导入皮肤结果，区分新导入与内容哈希去重命中。
 #[derive(Debug, Clone, PartialEq, Eq)]

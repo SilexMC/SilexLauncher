@@ -116,7 +116,7 @@ impl SettingsPage {
             memory_auto: launch.memory_auto,
             memory_max_mb: launch.memory_max_mb,
             memory_min_mb: launch.memory_min_mb,
-            sys_memory: silex_core::platform::memory::probe_system_memory(),
+            sys_memory: silex_core::sys::memory::probe_system_memory(),
             sys_memory_updated_at: std::time::Instant::now(),
             xmx_slider: rt.xmx_slider,
             xms_slider: rt.xms_slider,

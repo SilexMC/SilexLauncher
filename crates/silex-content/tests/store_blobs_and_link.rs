@@ -9,7 +9,7 @@ use silex_content::store::{
     BlobStore, DISABLED_SUFFIX, LinkMode, compute_hashes_from_bytes, compute_hashes_from_file,
     is_disabled_path, link_blob_to_target, set_readonly, toggle_disabled, unlink_resource,
 };
-use silex_core::platform::config::StorageLayout;
+use silex_core::config::StorageLayout;
 use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn Error>>;

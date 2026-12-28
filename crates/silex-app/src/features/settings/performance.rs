@@ -19,7 +19,7 @@ use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{section_heading, shadowed_card};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::accordion_progress;
-use silex_core::platform::memory::probe_system_memory;
+use silex_core::sys::memory::probe_system_memory;
 
 const MEM_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 

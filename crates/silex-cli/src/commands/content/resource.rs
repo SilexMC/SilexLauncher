@@ -6,7 +6,7 @@ use clap::{Subcommand, ValueEnum};
 use silex_content::store::{
     BlobSearchQuery, DuplicateInstanceRequest, ImportExternalRequest, ResourceKind, ResourceManager,
 };
-use silex_core::platform::config::{ConfigStore, LauncherPaths};
+use silex_core::config::{ConfigStore, LauncherPaths};
 
 /// CLI 可选的资源类别参数。
 #[derive(Debug, Clone, Copy, ValueEnum)]

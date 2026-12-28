@@ -258,11 +258,12 @@ pub(super) fn prepare_and_spawn(
 
     // 将全局启动设置（内存、窗口、自定义信息、高级参数）合并到未覆写的实例字段中。
     if launch_cfg.memory_auto {
-        if let Some(sys_mem) = silex_core::platform::memory::probe_system_memory() {
-            let profile = silex_core::platform::memory::InstanceMemoryProfile::from_instance_dir(
-                &record.instance_dir,
-                Some(java_arch),
-            );
+        if let Some(sys_mem) = silex_core::sys::memory::probe_system_memory() {
+            let profile =
+                silex_core::sys::memory::InstanceMemoryProfile::from_instance_dir_with_bitness(
+                    &record.instance_dir,
+                    matches!(java_arch, silex_core::java::JavaArch::X86),
+                );
             let rec = sys_mem.recommend_for(&profile);
             tracing::info!(
                 instance = %record.manifest.id,

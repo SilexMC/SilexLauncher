@@ -9,7 +9,7 @@ use silex_content::store::{
     BlobSearchQuery, IndexedBlob, InstanceResourceRef, LinkMode, ResourceIndex, ResourceKind,
     ResourceMetadata, SCHEMA_VERSION, compute_hashes_from_bytes,
 };
-use silex_core::platform::config::StorageLayout;
+use silex_core::config::StorageLayout;
 use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn Error>>;

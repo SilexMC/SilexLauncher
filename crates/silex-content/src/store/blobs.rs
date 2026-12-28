@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use sha1::Digest as _;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use silex_core::platform::config::StorageLayout;
+use silex_core::config::StorageLayout;
 use uuid::Uuid;
 
 use crate::error::{ContentError, Result};

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
+use crate::config::{StorageLayout, validate_safe_id};
 use crate::error::{CoreError, Result};
-use crate::platform::config::{StorageLayout, validate_safe_id};
 
 /// 原子创建无碰撞、跨平台安全的稳定实例目录并返回 `(id, path)`。
 pub(super) fn allocate_and_create_dir(

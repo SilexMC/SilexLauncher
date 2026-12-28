@@ -11,11 +11,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::model::AccountSummary;
+use crate::config::LauncherPaths;
 use crate::error::{CoreError, Result};
-use crate::platform::config::LauncherPaths;
-use crate::platform::fs::{
-    TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic,
-};
+use crate::sys::fs::{TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic};
 
 /// 禁止出现在 `accounts.toml` 中的敏感字段名黑名单。
 const FORBIDDEN_SECRET_KEYS: [&str; 5] = [

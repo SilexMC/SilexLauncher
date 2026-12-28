@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{App, WindowAppearance};
 use silex_core::config::{GlobalLaunchConfig, ThemeConfig, ThemeModeConfig};
 use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
-use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
+use silex_core::sys::memory::{SystemMemoryInfo, probe_system_memory};
 
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 

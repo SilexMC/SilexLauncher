@@ -2,7 +2,7 @@
 
 use silex_core::auth::mc_authkit::offline;
 use silex_core::config::{ConfigLoadStatus, ConfigStore, LauncherPaths};
-use silex_core::mirror::{DefaultMirrorProvider, MirrorProvider, ResourceKind};
+use silex_core::net::mirror::{DefaultMirrorProvider, MirrorProvider, ResourceKind};
 
 /// SilexLauncher 官方默认公开 Azure App Client ID（OAuth 2.0 Public Client，非机密）。
 const DEFAULT_MICROSOFT_CLIENT_ID: &str = "c7ed5fd1-6fc9-4702-a507-748d25bb1e8b";

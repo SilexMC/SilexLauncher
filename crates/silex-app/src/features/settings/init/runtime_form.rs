@@ -90,7 +90,7 @@ pub(super) fn init_memory_sliders(
     launch: &GlobalLaunchConfig,
     cx: &mut Context<SettingsPage>,
 ) -> (Entity<SliderState>, Entity<SliderState>, Vec<Subscription>) {
-    let sys_memory = silex_core::platform::memory::probe_system_memory();
+    let sys_memory = silex_core::sys::memory::probe_system_memory();
     let slider_max_gb = sys_memory
         .as_ref()
         .map(|m| {

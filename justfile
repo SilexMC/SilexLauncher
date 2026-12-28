@@ -52,9 +52,9 @@ deny:
 # 提交前完整门禁（格式 + TOML + Clippy + 单测 + 依赖审计）
 gate: fmt-check lint-toml clippy test deny
 
-# 防腐静态门禁（src 零内联测试、零测试文件、生产文件 <= 400 行、目录平铺 <= 8 个 .rs 文件）
+# 防腐静态门禁（src 零内联测试、零测试文件、生产文件 <= 400 行、crate 根 src/ <= 16、子目录 <= 8 个 .rs 文件，核心与宿主 crate 零 mod.rs）
 anti-decay:
-    @Get-ChildItem -Recurse -Filter *.rs crates/*/src | ForEach-Object { if ($_.Name -eq 'tests.rs' -or $_.Name -like '*_tests.rs') { throw "Test file in src gate failed: $($_.FullName)" }; $c = (Get-Content $_.FullName).Count; $r = Get-Content $_.FullName -Raw; if ($c -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($c lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }; Write-Output "anti-decay gate passed"
+    @Get-ChildItem -Recurse -Filter *.rs crates/*/src | ForEach-Object { if ($_.Name -eq 'tests.rs' -or $_.Name -like '*_tests.rs') { throw "Test file in src gate failed: $($_.FullName)" }; $c = (Get-Content $_.FullName).Count; $r = Get-Content $_.FullName -Raw; if ($c -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($c lines)" } }; Get-ChildItem -Directory crates/*/src | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 16) { throw "Crate root fan-out gate failed: $($_.FullName) ($n files)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }; Get-ChildItem -Recurse -Filter mod.rs crates/silex-core/src, crates/silex-core/tests, crates/silex-app/src, crates/silex-app/tests | ForEach-Object { throw "mod.rs gate failed: $($_.FullName)" }; Write-Output "anti-decay gate passed"
 
 # 启动桌面应用（Debug 模式）
 run-app:

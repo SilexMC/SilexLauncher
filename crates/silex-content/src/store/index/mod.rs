@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension as _, params};
-use silex_core::platform::config::StorageLayout;
+use silex_core::config::StorageLayout;
 
 use crate::error::{ContentError, Result};
 use crate::store::index::schema::{row_to_blob, run_migrations, unix_timestamp_secs};

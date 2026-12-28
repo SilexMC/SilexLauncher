@@ -2,7 +2,7 @@
 
 use gpui_kit::{AnyWindowHandle, App, WindowAppearance};
 use silex_core::config::{AppConfig, GlobalLaunchConfig};
-use silex_core::platform::memory::SystemMemoryInfo;
+use silex_core::sys::memory::SystemMemoryInfo;
 
 use crate::app::navigation::{
     self, ConfigPersistHook, LogWindowOpener, NavRoute, RouteTransitionHooks, SettingsSection,
