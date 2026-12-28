@@ -5,7 +5,7 @@ use std::time::Duration;
 use silex_content::error::ContentError;
 use silex_content::modrinth::{
     HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery, ModrinthClient,
-    ModrinthClientConfig, ProjectType, SearchQuery, SearchSort,
+    ModrinthClientConfig, ProjectType, SearchQuery, SearchSort, strip_versions_changelog,
 };
 use silex_content::store::ResourceKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
@@ -173,6 +173,7 @@ async fn project_detail_and_version_filtering_work() {
                 loaders: vec!["fabric".to_owned()],
                 game_versions: vec!["1.20.1".to_owned()],
                 featured: Some(true),
+                include_changelog: None,
             },
             CancellationToken::new(),
         )
@@ -340,4 +341,44 @@ async fn rejects_invalid_tokens_and_respects_cancellation() {
     cancel.cancel();
     let cancelled = client.get_project("sodium", cancel).await.unwrap_err();
     assert!(cancelled.is_cancelled());
+}
+
+#[tokio::test]
+async fn list_project_versions_passes_include_changelog_false_and_strips_changelog() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/project/AANobbMI/version"))
+        .and(query_param("include_changelog", "false"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "id": "ver_no_cl",
+                "project_id": "AANobbMI",
+                "name": "Sodium 0.6",
+                "version_number": "0.6.0",
+                "changelog": "mirror ignored include_changelog=false",
+                "version_type": "release",
+                "loaders": ["fabric"],
+                "game_versions": ["1.21.1"],
+                "featured": false,
+                "files": []
+            }])),
+        )
+        .mount(&server)
+        .await;
+
+    let client = make_client(&server.uri());
+    let mut versions = client
+        .list_project_versions(
+            "AANobbMI",
+            &ListVersionsQuery::without_changelog(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(versions.len(), 1);
+    assert!(versions[0].changelog.is_some());
+
+    strip_versions_changelog(&mut versions);
+    assert_eq!(versions[0].changelog, None);
 }

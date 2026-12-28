@@ -292,6 +292,7 @@ async fn run_install(
                         loaders: args.loader.clone().into_iter().collect(),
                         game_versions: args.mc_version.clone().into_iter().collect(),
                         featured: None,
+                        include_changelog: Some(false),
                     },
                     CancellationToken::new(),
                 )

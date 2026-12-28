@@ -129,6 +129,25 @@ pub struct ListVersionsQuery {
     pub game_versions: Vec<String>,
     /// 可选仅筛选精选版本。
     pub featured: Option<bool>,
+    /// 是否在版本列表响应中包含更新日志（设为 `Some(false)` 可显著减小响应体积）。
+    pub include_changelog: Option<bool>,
+}
+
+impl ListVersionsQuery {
+    /// 构造默认不包含更新日志（`include_changelog = Some(false)`）的版本列表查询参数。
+    pub fn without_changelog() -> Self {
+        Self {
+            include_changelog: Some(false),
+            ..Self::default()
+        }
+    }
+}
+
+/// 防御性清空版本列表中的 `changelog` 字段，防止镜像源忽略 `include_changelog=false` 参数导致大体积文本回流。
+pub fn strip_versions_changelog(versions: &mut [ProjectVersion]) {
+    for version in versions {
+        version.changelog = None;
+    }
 }
 
 /// Modrinth 哈希反查支持的摘要算法。

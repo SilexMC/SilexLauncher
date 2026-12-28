@@ -202,6 +202,7 @@ async fn resolve_dependency_version(
         loaders: options.loader.iter().cloned().collect(),
         game_versions: options.game_version.iter().cloned().collect(),
         featured: None,
+        include_changelog: Some(false),
     };
     let candidates = client
         .list_project_versions(pid, &filter, cancel.clone())

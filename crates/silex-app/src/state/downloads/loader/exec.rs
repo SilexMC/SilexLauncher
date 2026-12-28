@@ -297,6 +297,7 @@ async fn install_default_fabric_api(
         loaders: vec!["fabric".to_owned()],
         game_versions: vec![mc_version.to_owned()],
         featured: None,
+        include_changelog: Some(false),
     };
     let versions = match mr_client
         .list_project_versions("fabric-api", &query, cancel.clone())

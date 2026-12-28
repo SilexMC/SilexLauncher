@@ -8,5 +8,5 @@ pub use project::{ProjectDetail, ProjectGalleryImage, ProjectType};
 pub use search::{SearchHit, SearchQuery, SearchResult, SearchSort};
 pub use version::{
     DependencyType, FileHashes, HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery,
-    ProjectVersion, VersionDependency, VersionFile, VersionType,
+    ProjectVersion, VersionDependency, VersionFile, VersionType, strip_versions_changelog,
 };

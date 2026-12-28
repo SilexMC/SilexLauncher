@@ -17,4 +17,5 @@ pub use model::{
     DependencyType, FileHashes, HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery,
     ProjectDetail, ProjectGalleryImage, ProjectType, ProjectVersion, SearchHit, SearchQuery,
     SearchResult, SearchSort, VersionDependency, VersionFile, VersionType,
+    strip_versions_changelog,
 };
