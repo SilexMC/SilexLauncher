@@ -123,6 +123,41 @@ pub enum ModListStyle {
     FileOnly,
 }
 
+/// 启动前将启动器语言同步至实例 `options.txt`（`lang:` 字段）的策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameLanguageSyncMode {
+    /// 不同步，保持游戏原有语言设置。
+    Off,
+    /// 仅在实例尚无 `options.txt` 时首次创建并写入，后续保留玩家在游戏内的修改（默认）。
+    #[default]
+    FirstLaunchOnly,
+    /// 每次启动均强制将 `options.txt` 的 `lang:` 覆写为当前启动器语言。
+    Always,
+}
+
+/// 兼容旧版布尔字段 `auto_game_language`（`true => FirstLaunchOnly`，`false => Off`）
+/// 与新版枚举字符串的反序列化器。
+fn deserialize_game_language_sync_mode<'de, D>(
+    deserializer: D,
+) -> std::result::Result<GameLanguageSyncMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum RawMode {
+        Bool(bool),
+        Mode(GameLanguageSyncMode),
+    }
+
+    match RawMode::deserialize(deserializer)? {
+        RawMode::Bool(true) => Ok(GameLanguageSyncMode::FirstLaunchOnly),
+        RawMode::Bool(false) => Ok(GameLanguageSyncMode::Off),
+        RawMode::Mode(mode) => Ok(mode),
+    }
+}
+
 /// 全局版本隔离策略。
 ///
 /// v0.2 方案 A 已全面切换为独立实例仓完全隔离，移除全局不隔离策略；
@@ -284,9 +319,15 @@ pub struct AppConfig {
     /// 社区资源列表单页展示条数（`1..=100`，默认 `20`）。
     #[serde(default = "default_community_page_size")]
     pub community_page_size: u32,
-    /// 启动前是否自动将实例游戏语言（`options.txt` 的 `lang`）同步为启动器语言。
-    #[serde(default = "default_true")]
-    pub auto_game_language: bool,
+    /// 启动前同步实例游戏语言（`options.txt` 的 `lang:`）的策略。
+    ///
+    /// 兼容旧版 `auto_game_language` 布尔字段（`true` 映射为 `FirstLaunchOnly`，`false` 映射为 `Off`）。
+    #[serde(
+        default,
+        alias = "auto_game_language",
+        deserialize_with = "deserialize_game_language_sync_mode"
+    )]
+    pub game_language_sync: GameLanguageSyncMode,
     /// 用户显式选择的界面语言代码（如 `"zh-CN"`、`"en-US"`；`None` 表示首次按系统环境探测）。
     #[serde(default)]
     pub locale: Option<String>,
@@ -321,7 +362,7 @@ impl AppConfig {
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             proxy: ProxyConfig::System,
             community_page_size: DEFAULT_COMMUNITY_PAGE_SIZE,
-            auto_game_language: true,
+            game_language_sync: GameLanguageSyncMode::FirstLaunchOnly,
             locale: None,
             theme: ThemeConfig::default(),
             java: JavaSettingsConfig::default(),

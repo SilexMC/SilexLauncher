@@ -37,6 +37,7 @@ pub use version::{
     ArgumentEntry, ArgumentValue, AssetIndexInfo, DEFAULT_LEGACY_JAVA_MAJOR_VERSION,
     DownloadArtifact, JavaVersionInfo, Library, LibraryDownloads, LibraryExtract,
     MAX_INHERITANCE_DEPTH, VersionArguments, VersionDownloads, VersionMetadata,
-    fetch_version_metadata, fetch_version_metadata_with_cancel, merge_version_metadata,
-    resolve_version_metadata, resolve_version_with_loader, version_supports_quick_play,
+    fetch_version_metadata, fetch_version_metadata_with_cancel, format_minecraft_lang_code,
+    merge_version_metadata, resolve_version_metadata, resolve_version_with_loader,
+    version_supports_quick_play, version_uses_legacy_lang_code,
 };

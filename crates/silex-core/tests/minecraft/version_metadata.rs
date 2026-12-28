@@ -3,7 +3,8 @@
 use silex_core::error::Result;
 use silex_core::minecraft::{
     OsArch, OsName, Rule, RuleAction, RuleContext, RuleOs, VersionMetadata, VersionType,
-    evaluate_rules, version_supports_quick_play,
+    evaluate_rules, format_minecraft_lang_code, version_supports_quick_play,
+    version_uses_legacy_lang_code,
 };
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives` 映射与缺失可选 `sha1`/`size`）。
@@ -249,4 +250,56 @@ fn quick_play_parses_minor_prefix_before_rc_suffix() {
     assert!(version_supports_quick_play("1.21.4"));
     assert!(version_supports_quick_play("23w14a"));
     assert!(!version_supports_quick_play("23w13a"));
+}
+
+#[test]
+fn legacy_lang_code_casing_distinguishes_1_10_and_1_11() {
+    for legacy in [
+        "1.0",
+        "1.2.5",
+        "1.6.4",
+        "1.7.10",
+        "1.8.9",
+        "1.9.4",
+        "1.10",
+        "1.10.2",
+        "1.10.2-forge-12.18.3.2511",
+        "1.8.9-OptiFine_HD_U_M5",
+        "15w31a",
+        "16w21b",
+        "16w31a",
+        "b1.7.3",
+        "a1.2.6",
+    ] {
+        assert!(
+            version_uses_legacy_lang_code(legacy),
+            "expected legacy lang casing for '{legacy}'"
+        );
+        assert_eq!(format_minecraft_lang_code("zh_cn", legacy), "zh_CN");
+        assert_eq!(format_minecraft_lang_code("en_us", legacy), "en_US");
+        assert_eq!(format_minecraft_lang_code("pt_br", legacy), "pt_BR");
+    }
+
+    for modern in [
+        "1.11",
+        "1.11-pre1",
+        "1.11.2",
+        "1.12.2",
+        "1.16.5",
+        "1.20.1",
+        "1.21.4",
+        "26.1",
+        "16w32a",
+        "17w06a",
+        "23w14a",
+        "",
+    ] {
+        assert!(
+            !version_uses_legacy_lang_code(modern),
+            "expected modern lowercase lang casing for '{modern}'"
+        );
+        assert_eq!(format_minecraft_lang_code("zh_cn", modern), "zh_cn");
+        assert_eq!(format_minecraft_lang_code("zh_CN", modern), "zh_cn");
+        assert_eq!(format_minecraft_lang_code("en_US", modern), "en_us");
+    }
 }

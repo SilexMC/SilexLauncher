@@ -6,8 +6,8 @@ use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountKind, AccountService, AccountSummary};
 use silex_core::config::{
-    AppConfig, GlobalLaunchConfig, JavaSettingsConfig, LauncherPaths, StorageLayout,
-    WindowSizePreset,
+    AppConfig, GameLanguageSyncMode, GlobalLaunchConfig, JavaSettingsConfig, LauncherPaths,
+    StorageLayout, WindowSizePreset,
 };
 use silex_core::instance::{InstanceManager, InstanceRecord, ResolvedInstanceSettings};
 use silex_core::java::{
@@ -19,8 +19,8 @@ use silex_core::launch::{
     ensure_authlib_injector_jar, spawn_instance_process,
 };
 use silex_core::minecraft::{
-    NativesExtractOptions, RuleContext, prepare_natives_to_dir, resolve_libraries,
-    resolve_version_metadata,
+    NativesExtractOptions, RuleContext, format_minecraft_lang_code, prepare_natives_to_dir,
+    resolve_libraries, resolve_version_metadata,
 };
 use silex_core::net::{
     DefaultMirrorProvider, DownloaderConfig, HttpClientOptions, MirrorProvider, build_http_client,
@@ -198,7 +198,7 @@ pub(super) fn prepare_and_spawn(
     record: &InstanceRecord,
     launch_cfg: &GlobalLaunchConfig,
     java_cfg: &JavaSettingsConfig,
-    target_mc_lang: Option<&'static str>,
+    game_language_sync: Option<(&'static str, GameLanguageSyncMode)>,
     auth: LaunchAuthContext,
     quick_play_world: Option<String>,
     cancel: &CancellationToken,
@@ -232,8 +232,14 @@ pub(super) fn prepare_and_spawn(
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }
-    if let Some(mc_lang) = target_mc_lang {
-        apply_game_language(&record.instance_dir, mc_lang);
+    if let Some((base_lang, sync_mode)) = game_language_sync {
+        let mc_version = if !record.manifest.mc_version.trim().is_empty() {
+            record.manifest.mc_version.as_str()
+        } else {
+            version_meta.effective_jar_id()
+        };
+        let formatted_lang = format_minecraft_lang_code(base_lang, mc_version);
+        apply_game_language(&record.instance_dir, &formatted_lang, sync_mode);
     }
     run_pre_launch_command(&launch_cfg.pre_launch_command, &record.instance_dir);
 
@@ -379,32 +385,57 @@ fn apply_windows_gpu_preference(java_exe: &std::path::Path, high_perf: bool) {
 #[cfg(not(target_os = "windows"))]
 fn apply_windows_gpu_preference(_java_exe: &std::path::Path, _high_perf: bool) {}
 
-fn apply_game_language(instance_dir: &std::path::Path, mc_lang: &str) {
+fn apply_game_language(instance_dir: &std::path::Path, mc_lang: &str, mode: GameLanguageSyncMode) {
+    if matches!(mode, GameLanguageSyncMode::Off) {
+        return;
+    }
+
     let options_path = instance_dir.join("options.txt");
     let target_line = format!("lang:{mc_lang}");
 
-    if let Ok(raw) = std::fs::read_to_string(&options_path) {
-        let mut found = false;
-        let mut lines: Vec<String> = raw
-            .lines()
-            .map(|line| {
-                if line.starts_with("lang:") {
-                    found = true;
-                    target_line.clone()
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect();
-        if !found {
-            lines.push(target_line);
+    match mode {
+        GameLanguageSyncMode::Off => {}
+        GameLanguageSyncMode::FirstLaunchOnly => {
+            if options_path.exists() {
+                return;
+            }
+            let _ = std::fs::create_dir_all(instance_dir);
+            let _ = std::fs::write(&options_path, format!("{target_line}\n"));
         }
-        let mut out = lines.join("\n");
-        out.push('\n');
-        let _ = std::fs::write(&options_path, out);
-    } else {
-        let _ = std::fs::create_dir_all(instance_dir);
-        let _ = std::fs::write(&options_path, format!("{target_line}\n"));
+        GameLanguageSyncMode::Always => {
+            if let Ok(raw) = std::fs::read_to_string(&options_path) {
+                let mut found = false;
+                let mut changed = false;
+                let mut lines: Vec<String> = raw
+                    .lines()
+                    .map(|line| {
+                        if line.starts_with("lang:") {
+                            found = true;
+                            if line != target_line {
+                                changed = true;
+                                target_line.clone()
+                            } else {
+                                line.to_owned()
+                            }
+                        } else {
+                            line.to_owned()
+                        }
+                    })
+                    .collect();
+                if !found {
+                    lines.push(target_line);
+                    changed = true;
+                }
+                if changed {
+                    let mut out = lines.join("\n");
+                    out.push('\n');
+                    let _ = std::fs::write(&options_path, out);
+                }
+            } else {
+                let _ = std::fs::create_dir_all(instance_dir);
+                let _ = std::fs::write(&options_path, format!("{target_line}\n"));
+            }
+        }
     }
 }
 
@@ -485,5 +516,84 @@ pub(crate) fn localize_core_error(err: &CoreError) -> String {
             }
         }
         _ => format!("{}: {}", t!("home.launch_failed"), err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("silex-prepare-{name}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("create temp dir");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn apply_game_language_off_never_creates_or_modifies_options() {
+        let dir = TempDirGuard::new("lang-off");
+        apply_game_language(&dir.0, "zh_cn", GameLanguageSyncMode::Off);
+        assert!(!dir.0.join("options.txt").exists());
+
+        std::fs::write(dir.0.join("options.txt"), "lang:en_us\nfov:0.5\n").unwrap();
+        apply_game_language(&dir.0, "zh_cn", GameLanguageSyncMode::Off);
+        let content = std::fs::read_to_string(dir.0.join("options.txt")).unwrap();
+        assert_eq!(content, "lang:en_us\nfov:0.5\n");
+    }
+
+    #[test]
+    fn apply_game_language_first_launch_only_respects_existing_options() {
+        let dir = TempDirGuard::new("lang-first");
+        apply_game_language(&dir.0, "zh_CN", GameLanguageSyncMode::FirstLaunchOnly);
+        let initial = std::fs::read_to_string(dir.0.join("options.txt")).unwrap();
+        assert_eq!(initial, "lang:zh_CN\n");
+
+        // 玩家在游戏内修改为英文后，再次启动不应被覆写。
+        std::fs::write(dir.0.join("options.txt"), "fov:0.5\nlang:en_US\n").unwrap();
+        apply_game_language(&dir.0, "zh_CN", GameLanguageSyncMode::FirstLaunchOnly);
+        let after = std::fs::read_to_string(dir.0.join("options.txt")).unwrap();
+        assert_eq!(after, "fov:0.5\nlang:en_US\n");
+    }
+
+    #[test]
+    fn apply_game_language_always_overwrites_or_appends_lang_line() {
+        let dir = TempDirGuard::new("lang-always");
+        apply_game_language(&dir.0, "zh_cn", GameLanguageSyncMode::Always);
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("options.txt")).unwrap(),
+            "lang:zh_cn\n"
+        );
+
+        // 覆盖已有的 lang: 行
+        std::fs::write(
+            dir.0.join("options.txt"),
+            "fov:0.5\nlang:en_us\nmusic:1.0\n",
+        )
+        .unwrap();
+        apply_game_language(&dir.0, "zh_cn", GameLanguageSyncMode::Always);
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("options.txt")).unwrap(),
+            "fov:0.5\nlang:zh_cn\nmusic:1.0\n"
+        );
+
+        // options.txt 缺少 lang: 行时追加
+        std::fs::write(dir.0.join("options.txt"), "fov:0.5\n").unwrap();
+        apply_game_language(&dir.0, "zh_CN", GameLanguageSyncMode::Always);
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("options.txt")).unwrap(),
+            "fov:0.5\nlang:zh_CN\n"
+        );
     }
 }

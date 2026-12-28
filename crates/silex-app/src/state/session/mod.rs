@@ -11,7 +11,7 @@ use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
 use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::auth::{AccountService, AccountSummary};
-use silex_core::config::{AppConfig, LauncherPaths, LauncherVisibility};
+use silex_core::config::{AppConfig, GameLanguageSyncMode, LauncherPaths, LauncherVisibility};
 use silex_core::instance::InstanceRecord;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -197,9 +197,13 @@ async fn run_launch_pipeline(
     let launch_cfg = config.launch.clone();
     let java_cfg = config.java.clone();
     let visibility = launch_cfg.launcher_visibility;
-    let target_mc_lang = config
-        .auto_game_language
-        .then(|| cx.update(|cx| cx.global::<AppState>().locale.minecraft_lang_code()));
+    let game_language_sync = match config.game_language_sync {
+        GameLanguageSyncMode::Off => None,
+        mode => {
+            let lang = cx.update(|cx| cx.global::<AppState>().locale.minecraft_lang_code());
+            Some((lang, mode))
+        }
+    };
     let spawn_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {
@@ -208,7 +212,7 @@ async fn run_launch_pipeline(
                     &instance,
                     &launch_cfg,
                     &java_cfg,
-                    target_mc_lang,
+                    game_language_sync,
                     auth,
                     quick_play_world,
                     &cancel,

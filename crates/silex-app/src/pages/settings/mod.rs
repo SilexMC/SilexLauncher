@@ -79,7 +79,7 @@ pub(crate) struct SettingsPage {
     pub(crate) mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
     // Language
     pub(crate) language_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) auto_game_language: bool,
+    pub(crate) game_language_sync_select: Entity<SelectState<SearchableVec<SharedString>>>,
     // Launch (原 Performance)
     pub(crate) memory_auto: bool,
     pub(crate) memory_max_mb: u32,

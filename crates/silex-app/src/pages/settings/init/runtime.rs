@@ -6,7 +6,8 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, Subscription, Window};
 use rust_i18n::t;
 use silex_core::config::{
-    GlobalLaunchConfig, JavaSettingsConfig, LauncherVisibility, WindowSizePreset,
+    GameLanguageSyncMode, GlobalLaunchConfig, JavaSettingsConfig, LauncherVisibility,
+    WindowSizePreset,
 };
 use silex_core::java::JavaRuntimeSource;
 
@@ -20,6 +21,7 @@ use crate::state::settings::{
 
 pub(super) struct RuntimeControls {
     pub(super) language_select: StringSelect,
+    pub(super) game_language_sync_select: StringSelect,
     pub(super) java_mode_select: StringSelect,
     pub(super) java_source_select: StringSelect,
     pub(super) xmx_slider: Entity<SliderState>,
@@ -258,6 +260,7 @@ fn init_window_controls(
 /// 初始化语言、Java 探测模式、启动选项及高级启动参数控件与订阅。
 pub(super) fn init_runtime_controls(
     locale: AppLocale,
+    game_language_sync: GameLanguageSyncMode,
     launch: &GlobalLaunchConfig,
     java: &JavaSettingsConfig,
     window: &mut Window,
@@ -267,6 +270,21 @@ pub(super) fn init_runtime_controls(
     let lang_idx = locales.iter().position(|l| *l == locale).unwrap_or(0);
     let lang_labels: Vec<&'static str> = locales.iter().map(|l| l.label()).collect();
     let language_select = new_select(&lang_labels, lang_idx, window, cx);
+    let game_lang_sync_idx = match game_language_sync {
+        GameLanguageSyncMode::FirstLaunchOnly => 0,
+        GameLanguageSyncMode::Always => 1,
+        GameLanguageSyncMode::Off => 2,
+    };
+    let game_language_sync_select = new_select(
+        &[
+            t!("settings.lang_game_sync_first_only"),
+            t!("settings.lang_game_sync_always"),
+            t!("settings.lang_game_sync_off"),
+        ],
+        game_lang_sync_idx,
+        window,
+        cx,
+    );
     let java_mode_idx = if java.auto_select { 0 } else { 1 };
     let java_mode_select = new_select(
         &[
@@ -337,6 +355,20 @@ pub(super) fn init_runtime_controls(
             AppState::set_locale(cx, next);
         }
     });
+    let game_lang_sync_sub = cx.subscribe(
+        &game_language_sync_select,
+        |_, entity, event: &SelectEvent<_>, cx| {
+            if matches!(event, SelectEvent::Confirm(_)) {
+                let mode = match entity.read(cx).selected_index(cx).map(|ix| ix.row) {
+                    Some(1) => GameLanguageSyncMode::Always,
+                    Some(2) => GameLanguageSyncMode::Off,
+                    _ => GameLanguageSyncMode::FirstLaunchOnly,
+                };
+                update_and_persist_config(cx, move |cfg| cfg.game_language_sync = mode, None);
+                cx.notify();
+            }
+        },
+    );
     let java_mode_sub = cx.subscribe(
         &java_mode_select,
         |this, entity, event: &SelectEvent<_>, cx| {
@@ -394,7 +426,13 @@ pub(super) fn init_runtime_controls(
         cx,
     );
 
-    let mut subs = vec![lang_sub, java_mode_sub, java_source_sub, vis_sub];
+    let mut subs = vec![
+        lang_sub,
+        game_lang_sync_sub,
+        java_mode_sub,
+        java_source_sub,
+        vis_sub,
+    ];
     subs.extend(mem_subs);
     subs.extend(win_subs);
     subs.extend([custom_info_sub, jvm_sub, game_args_sub, pre_cmd_sub]);
@@ -402,6 +440,7 @@ pub(super) fn init_runtime_controls(
     (
         RuntimeControls {
             language_select,
+            game_language_sync_select,
             java_mode_select,
             java_source_select,
             xmx_slider,

@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
 use gpui_kit::{
     Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
@@ -18,9 +17,7 @@ use crate::pages::settings::general::{group_title, section_card_shell, section_h
 use crate::pages::settings::java_download::{
     render_java_download_card, trigger_remove_managed_java,
 };
-use crate::state::settings::{
-    import_custom_java, set_selected_java_path, update_and_persist_config,
-};
+use crate::state::settings::{import_custom_java, set_selected_java_path};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};
 
@@ -49,13 +46,12 @@ fn mono_span(text: String, mono: SharedString, size: f32, weight: FontWeight, co
         .child(text)
 }
 
-/// 渲染「语言」设置区：严格对齐冻结原型图 9（启动器语言下拉 + 游戏语言开关）。
+/// 渲染「语言」设置区（启动器语言下拉 + 游戏语言同步策略下拉）。
 pub(crate) fn render_language_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let auto_game_lang = page.auto_game_language;
 
     v_col(14.0)
         .child(section_heading(
@@ -101,18 +97,10 @@ pub(crate) fn render_language_section(
                         tokens.text_primary,
                     ))
                     .child(
-                        Switch::new("set-auto-game-lang-switch")
-                            .checked(auto_game_lang)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                let val = *checked;
-                                this.auto_game_language = val;
-                                update_and_persist_config(
-                                    cx,
-                                    move |cfg| cfg.auto_game_language = val,
-                                    None,
-                                );
-                                cx.notify();
-                            })),
+                        div()
+                            .w(px(210.0))
+                            .flex_shrink_0()
+                            .child(Select::new(&page.game_language_sync_select).w_full()),
                     ),
             ),
         )

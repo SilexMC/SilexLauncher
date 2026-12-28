@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use silex_core::error::{CoreError, Result};
 use silex_core::platform::config::{
-    AppConfig, ConfigLoadStatus, ConfigStore, InstanceIsolationOverride, IsolationPolicy,
-    LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir, resolve_game_dir_checked,
-    validate_safe_id,
+    AppConfig, ConfigLoadStatus, ConfigStore, GameLanguageSyncMode, InstanceIsolationOverride,
+    IsolationPolicy, LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir,
+    resolve_game_dir_checked, validate_safe_id,
 };
 use silex_core::platform::net::MirrorPolicy;
 use uuid::Uuid;
@@ -423,5 +423,43 @@ max_concurrent_downloads = 16
     assert!(parsed.java.auto_select);
     assert_eq!(parsed.java.selected_java_path, None);
     assert!(parsed.java.custom_java_paths.is_empty());
+    assert_eq!(
+        parsed.game_language_sync,
+        GameLanguageSyncMode::FirstLaunchOnly
+    );
+    Ok(())
+}
+
+#[test]
+fn game_language_sync_mode_roundtrips_and_upgrades_legacy_bool() -> Result<()> {
+    let legacy_true = r#"
+minecraft_dir = "C:/SilexData"
+auto_game_language = true
+"#;
+    assert_eq!(
+        AppConfig::from_toml_str(legacy_true)?.game_language_sync,
+        GameLanguageSyncMode::FirstLaunchOnly
+    );
+
+    let legacy_false = r#"
+minecraft_dir = "C:/SilexData"
+auto_game_language = false
+"#;
+    assert_eq!(
+        AppConfig::from_toml_str(legacy_false)?.game_language_sync,
+        GameLanguageSyncMode::Off
+    );
+
+    for mode in [
+        GameLanguageSyncMode::Off,
+        GameLanguageSyncMode::FirstLaunchOnly,
+        GameLanguageSyncMode::Always,
+    ] {
+        let mut cfg = AppConfig::with_default_minecraft_dir(PathBuf::from("C:/SilexData"));
+        cfg.game_language_sync = mode;
+        let encoded = cfg.to_toml_string()?;
+        let decoded = AppConfig::from_toml_str(&encoded)?;
+        assert_eq!(decoded.game_language_sync, mode);
+    }
     Ok(())
 }

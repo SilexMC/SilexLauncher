@@ -71,14 +71,19 @@ impl SettingsPage {
             )
         };
         let launch = &config.launch;
-        let auto_game_language = config.auto_game_language;
         let auto_select_new_instance = config.auto_select_new_instance;
 
         let (dl, download_subs) = download_appearance::init_download_controls(&config, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
             download_appearance::init_appearance_controls(window, cx);
-        let (rt, runtime_subs) =
-            runtime::init_runtime_controls(locale, launch, &config.java, window, cx);
+        let (rt, runtime_subs) = runtime::init_runtime_controls(
+            locale,
+            config.game_language_sync,
+            launch,
+            &config.java,
+            window,
+            cx,
+        );
 
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, _, cx| cx.notify());
@@ -106,7 +111,7 @@ impl SettingsPage {
             community_format_select: dl.community_format_select,
             mod_list_style_select: dl.mod_list_style_select,
             language_select: rt.language_select,
-            auto_game_language,
+            game_language_sync_select: rt.game_language_sync_select,
             memory_auto: launch.memory_auto,
             memory_max_mb: launch.memory_max_mb,
             memory_min_mb: launch.memory_min_mb,
@@ -219,6 +224,16 @@ impl SettingsPage {
                 t!("settings.dl_mod_style_zh_title"),
                 t!("settings.dl_mod_style_en_title"),
                 t!("settings.dl_mod_style_file_only"),
+            ],
+            window,
+            cx,
+        );
+        refresh_select(
+            &self.game_language_sync_select,
+            &[
+                t!("settings.lang_game_sync_first_only"),
+                t!("settings.lang_game_sync_always"),
+                t!("settings.lang_game_sync_off"),
             ],
             window,
             cx,
