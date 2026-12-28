@@ -70,7 +70,7 @@ fn cache_and_animation_budget_constants_match_governance_policy() {
     assert_eq!(DEFAULT_MAX_CACHE_BYTES, 128 * 1024 * 1024);
     assert_eq!(DEFAULT_MAX_METADATA_CACHE_BYTES, 32 * 1024 * 1024);
     assert_eq!(DEFAULT_MAX_IMAGE_CACHE_BYTES, 96 * 1024 * 1024);
-    assert_eq!(MAX_VERSIONS_ENTRIES, 150);
+    assert_eq!(MAX_VERSIONS_ENTRIES, 200);
     assert_eq!(HARD_TTL_SEARCH, Duration::from_secs(7 * 24 * 60 * 60));
     assert_eq!(HARD_TTL_VERSIONS, Duration::from_secs(14 * 24 * 60 * 60));
     assert_eq!(HARD_TTL_PROJECT, Duration::from_secs(30 * 24 * 60 * 60));
@@ -128,7 +128,16 @@ fn sqlite_pragmas_upgrade_legacy_db_to_incremental_auto_vacuum_and_shrink_on_cle
 
     // 用 RemoteCache::open 打开后应自动切换为 INCREMENTAL（2）并配置 WAL
     let cache = RemoteCache::open(db_path.clone(), images_dir, DEFAULT_MAX_CACHE_BYTES).unwrap();
-    let payload = "a".repeat(32 * 1024);
+    // 构造不可压缩的高熵 ASCII 载荷，确保写入后触发物理页增长以验证 clear_all 回缩效果
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let payload: String = (0..(32 * 1024))
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (0x21 + ((state >> 32) as u8 % 94)) as char
+        })
+        .collect();
     for i in 0..20 {
         cache
             .put_metadata(&format!("k_{i}"), "modrinth:project", &payload, None, None)

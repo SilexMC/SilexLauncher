@@ -2,11 +2,14 @@
 //!
 //! 特性：
 //! - 单飞去重（Singleflight）：同一 URL 并发请求合并为一次网络拉取与转码；
+//! - 条件请求 304 闭环：本地已缓存且具 `ETag` 时附加 `If-None-Match`，命中 `304 Not Modified` 零重下、零转码、零覆写；
 //! - 并发信号量限流（默认 4 并发）；
 //! - 镜像候选 URL 顺序回退（通过 [`UrlCandidateResolver`] 注入）；
 //! - `spawn_blocking` 中完成解码、等比缩放至 `<= 128x128`、动图抽帧规范化、底色判定与原子落盘；
 //! - 存量超大旧缓存读盘自愈与 `light_backdrop` 惰性回填；
 //! - 非破坏性刷新：拉取或转码失败时绝不删除已有旧缓存文件。
+
+mod fetch;
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,9 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use silex_core::CoreError;
 use tokio::sync::{Semaphore, broadcast};
-use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 pub use crate::cache::image_codec::{
@@ -29,9 +30,9 @@ pub use crate::cache::image_codec::{
 use crate::cache::image_codec::{
     transcode_icon_preserving_animation_with_backdrop, write_icon_atomically,
 };
-use crate::cache::metadata::{CacheLookup, ImageCacheRecord, RemoteCache, is_fresh};
+use crate::cache::metadata::{CacheLookup, RemoteCache, is_fresh};
 use crate::cache::schema::unix_timestamp_secs;
-use crate::error::{ContentError, Result};
+use crate::error::Result;
 
 /// 图标缓存默认最大并发下载数。
 pub const DEFAULT_IMAGE_CONCURRENCY: usize = 4;
@@ -66,18 +67,19 @@ pub struct CachedImage {
     pub light_backdrop: Option<bool>,
 }
 
-type InFlightPayload = (CachedImage, Arc<Vec<u8>>);
-type InFlightMap = HashMap<String, broadcast::Sender<std::result::Result<InFlightPayload, String>>>;
+pub(super) type InFlightPayload = (CachedImage, Arc<Vec<u8>>);
+pub(super) type InFlightMap =
+    HashMap<String, broadcast::Sender<std::result::Result<InFlightPayload, String>>>;
 
 /// 远程图标下载、转码与磁盘缓存管理器。
 pub struct ImageCache {
-    cache: Arc<RemoteCache>,
-    http: reqwest::Client,
-    url_resolver: UrlCandidateResolver,
-    semaphore: Arc<Semaphore>,
-    in_flight: Arc<Mutex<InFlightMap>>,
-    request_timeout: Duration,
-    soft_ttl: Duration,
+    pub(super) cache: Arc<RemoteCache>,
+    pub(super) http: reqwest::Client,
+    pub(super) url_resolver: UrlCandidateResolver,
+    pub(super) semaphore: Arc<Semaphore>,
+    pub(super) in_flight: Arc<Mutex<InFlightMap>>,
+    pub(super) request_timeout: Duration,
+    pub(super) soft_ttl: Duration,
 }
 
 impl ImageCache {
@@ -272,264 +274,6 @@ impl ImageCache {
             Ok(CacheLookup::Fresh((cached, loaded_bytes)))
         } else {
             Ok(CacheLookup::Stale((cached, loaded_bytes)))
-        }
-    }
-
-    /// 拉取远程图标、规范化转码并原子写入磁盘与索引库。
-    ///
-    /// - 同一 `source_url` 并发调用自动执行单飞去重；
-    /// - 拉取或转码失败时绝不删除磁盘上已有的旧缓存文件。
-    pub async fn fetch_and_cache(
-        &self,
-        source_url: &str,
-        cancel: CancellationToken,
-    ) -> Result<CachedImage> {
-        let (cached, _bytes) = self.fetch_and_cache_inner(source_url, cancel).await?;
-        Ok(cached)
-    }
-
-    /// 拉取远程图标、规范化转码并落盘，同时直接返回已编码的内存字节与 `light_backdrop` 元数据，
-    /// 避免调用方在落盘后再次 `spawn_blocking` 重读磁盘并二次解码。
-    pub async fn fetch_and_cache_with_bytes(
-        &self,
-        source_url: &str,
-        cancel: CancellationToken,
-    ) -> Result<(CachedImage, Vec<u8>)> {
-        let (cached, bytes) = self.fetch_and_cache_inner(source_url, cancel).await?;
-        let owned = Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone());
-        Ok((cached, owned))
-    }
-
-    async fn fetch_and_cache_inner(
-        &self,
-        source_url: &str,
-        cancel: CancellationToken,
-    ) -> Result<InFlightPayload> {
-        if cancel.is_cancelled() {
-            return Err(ContentError::Core(CoreError::Cancelled));
-        }
-
-        let hash = url_hash(source_url);
-
-        // 单飞去重：若已有同 URL 正在拉取，直接订阅其广播结果
-        let existing_rx = {
-            let mut guard = self
-                .in_flight
-                .lock()
-                .map_err(|_| ContentError::DatabaseLock)?;
-            if let Some(tx) = guard.get(&hash) {
-                Some(tx.subscribe())
-            } else {
-                let (tx, _rx) = broadcast::channel(1);
-                guard.insert(hash.clone(), tx);
-                None
-            }
-        };
-
-        if let Some(mut rx) = existing_rx {
-            return tokio::select! {
-                () = cancel.cancelled() => Err(ContentError::Core(CoreError::Cancelled)),
-                recv = rx.recv() => match recv {
-                    Ok(Ok(payload)) => Ok(payload),
-                    Ok(Err(detail)) => Err(ContentError::Cache { detail }),
-                    Err(_) => Err(ContentError::Core(CoreError::Cancelled)),
-                }
-            };
-        }
-
-        // Leader 守卫：无论正常返回、错误还是 Future 被外部取消/Drop，都确保移除 in_flight 条目
-        let mut guard = InFlightGuard {
-            map: Arc::clone(&self.in_flight),
-            key: hash.clone(),
-            active: true,
-        };
-
-        let result = self
-            .fetch_and_cache_leader(source_url, &hash, &cancel)
-            .await;
-
-        // 先从 in_flight 移除再广播，确保后续新请求不会订阅到已完成通道
-        let tx = guard.take_sender();
-        if let Some(tx) = tx {
-            let payload = match &result {
-                Ok(data) => Ok(data.clone()),
-                Err(err) => Err(err.to_string()),
-            };
-            let _ = tx.send(payload);
-        }
-
-        result
-    }
-
-    /// 单飞 Leader 执行逻辑：限流 -> 候选 URL 下载 -> 阻塞池转码落盘 -> 更新数据库索引。
-    async fn fetch_and_cache_leader(
-        &self,
-        source_url: &str,
-        hash: &str,
-        cancel: &CancellationToken,
-    ) -> Result<InFlightPayload> {
-        let _permit = tokio::select! {
-            () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
-            acq = Arc::clone(&self.semaphore).acquire_owned() => {
-                acq.map_err(|_| ContentError::Core(CoreError::Cancelled))?
-            }
-        };
-
-        let mut candidates = (self.url_resolver)(source_url);
-        if candidates.is_empty() {
-            candidates.push(source_url.to_owned());
-        }
-
-        let (raw_bytes, etag) = self.download_from_candidates(&candidates, cancel).await?;
-
-        if cancel.is_cancelled() {
-            return Err(ContentError::Core(CoreError::Cancelled));
-        }
-
-        let images_dir = self.cache.images_dir().to_path_buf();
-        let hash_owned = hash.to_owned();
-        let (rel_path, final_path, width, height, icon_bytes, light_backdrop) =
-            tokio::task::spawn_blocking(
-                move || -> Result<(String, PathBuf, u32, u32, Vec<u8>, bool)> {
-                    let (icon_bytes, width, height, ext, light_backdrop) =
-                        transcode_icon_preserving_animation_with_backdrop(&raw_bytes)?;
-                    let (rel_path, final_path) =
-                        write_icon_atomically(&images_dir, &hash_owned, ext, &icon_bytes)?;
-                    Ok((
-                        rel_path,
-                        final_path,
-                        width,
-                        height,
-                        icon_bytes,
-                        light_backdrop,
-                    ))
-                },
-            )
-            .await
-            .map_err(|err| ContentError::Cache {
-                detail: format!("image transcode worker failed: {err}"),
-            })??;
-
-        let size_bytes = icon_bytes.len() as u64;
-        let now = unix_timestamp_secs();
-        let record = ImageCacheRecord {
-            url_hash: hash.to_owned(),
-            source_url: source_url.to_owned(),
-            rel_path,
-            width,
-            height,
-            size_bytes,
-            etag,
-            fetched_at: now,
-            last_accessed_at: now,
-            light_backdrop: Some(light_backdrop),
-        };
-        self.cache.upsert_image_record(&record)?;
-
-        let cached = CachedImage {
-            url_hash: record.url_hash,
-            source_url: record.source_url,
-            path: final_path,
-            width,
-            height,
-            size_bytes,
-            stale: false,
-            light_backdrop: Some(light_backdrop),
-        };
-
-        Ok((cached, Arc::new(icon_bytes)))
-    }
-
-    /// 按候选列表顺序拉取原始图片字节与可选 `ETag`。
-    async fn download_from_candidates(
-        &self,
-        candidates: &[String],
-        cancel: &CancellationToken,
-    ) -> Result<(Vec<u8>, Option<String>)> {
-        let mut last_error: Option<String> = None;
-
-        for candidate in candidates {
-            if cancel.is_cancelled() {
-                return Err(ContentError::Core(CoreError::Cancelled));
-            }
-
-            let req_fut = async {
-                let resp = self
-                    .http
-                    .get(candidate)
-                    .timeout(self.request_timeout)
-                    .send()
-                    .await
-                    .map_err(|err| format!("request error for {candidate}: {err}"))?;
-
-                let status = resp.status();
-                if !status.is_success() {
-                    return Err(format!("non-2xx status {status} for {candidate}"));
-                }
-
-                let etag = resp
-                    .headers()
-                    .get(reqwest::header::ETAG)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned);
-
-                let bytes = resp
-                    .bytes()
-                    .await
-                    .map_err(|err| format!("body read error for {candidate}: {err}"))?;
-                if bytes.is_empty() {
-                    return Err(format!("empty image response for {candidate}"));
-                }
-
-                Ok((bytes.to_vec(), etag))
-            };
-
-            let outcome = tokio::select! {
-                () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
-                res = req_fut => res,
-            };
-
-            match outcome {
-                Ok(ok) => return Ok(ok),
-                Err(err) => {
-                    warn!(url = %candidate, error = %err, "icon candidate download failed, trying next");
-                    last_error = Some(err);
-                }
-            }
-        }
-
-        Err(ContentError::Cache {
-            detail: last_error.unwrap_or_else(|| "no candidate urls available".to_owned()),
-        })
-    }
-}
-
-/// 单飞映射表 RAII 清理守卫。
-struct InFlightGuard {
-    map: Arc<Mutex<InFlightMap>>,
-    key: String,
-    active: bool,
-}
-
-impl InFlightGuard {
-    fn take_sender(
-        &mut self,
-    ) -> Option<broadcast::Sender<std::result::Result<InFlightPayload, String>>> {
-        if !self.active {
-            return None;
-        }
-        self.active = false;
-        self.map
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.remove(&self.key))
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        if self.active {
-            let _ = self.take_sender();
         }
     }
 }

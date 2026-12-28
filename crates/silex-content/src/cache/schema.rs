@@ -6,11 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, Row};
 
+use crate::cache::codec::decode_payload;
 use crate::cache::types::{ImageCacheRecord, MetadataEntry};
 use crate::error::Result;
 
 /// 远程缓存数据库当前 Schema 版本号。
-pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 2;
+pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 pub(super) const BUSY_TIMEOUT_MS: u64 = 5_000;
@@ -20,13 +21,15 @@ const AUTO_VACUUM_INCREMENTAL: i64 = 2;
 
 /// 配置 SQLite 连接性能与空间回收 PRAGMA。
 ///
-/// 若当前数据库未启用 `auto_vacuum = INCREMENTAL`（值不为 `2`），则切换并立即执行一次 `VACUUM`
-/// 使其对既有数据库文件生效。
+/// 必须在 `PRAGMA journal_mode = WAL` 之前设置 `auto_vacuum = INCREMENTAL`，
+/// 避免新建空库先写入 `auto_vacuum = NONE` 文件头导致后续空库 `VACUUM` 跳过重写；
+/// 若既有数据库仍未启用 `INCREMENTAL`（值不为 `2`），则执行一次 `VACUUM` 使其生效。
 pub(super) fn configure_pragmas(conn: &mut Connection, enable_wal: bool) -> Result<()> {
     conn.execute_batch(
         r#"
         PRAGMA cache_size = -2000;
         PRAGMA temp_store = MEMORY;
+        PRAGMA auto_vacuum = INCREMENTAL;
         "#,
     )?;
     if enable_wal {
@@ -46,9 +49,40 @@ pub(super) fn configure_pragmas(conn: &mut Connection, enable_wal: bool) -> Resu
     Ok(())
 }
 
-/// 增量归还最多 256 个空闲页给操作系统，控制数据库物理文件体积。
-pub(super) fn incremental_vacuum(conn: &Connection) -> Result<()> {
-    conn.execute_batch("PRAGMA incremental_vacuum(256);")?;
+/// 配置独立只读连接的 SQLite PRAGMA（强制 `query_only = ON` 并复用页缓存与内存临时表）。
+pub(super) fn configure_read_only_pragmas(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+        PRAGMA query_only = ON;
+        PRAGMA cache_size = -2000;
+        PRAGMA temp_store = MEMORY;
+        "#,
+    )?;
+    Ok(())
+}
+
+/// 运行期单次增量回收最大空闲页数上限（2,048 页，约 8 MiB）。
+pub(in crate::cache) const MAX_RUNTIME_VACUUM_PAGES: i64 = 2_048;
+
+/// 执行 `PRAGMA incremental_vacuum(pages)` 并完整消费结果集，确保 SQLite 真正归还空闲页。
+///
+/// `pages == 0` 表示归还全部空闲页；`pages > 0` 表示最多归还 `pages` 页。
+pub(in crate::cache) fn run_incremental_vacuum(conn: &Connection, pages: i64) -> Result<()> {
+    let sql = format!("PRAGMA incremental_vacuum({pages})");
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query([])?;
+    while rows.next()?.is_some() {}
+    Ok(())
+}
+
+/// 运行期有界增量回收：查询 `PRAGMA freelist_count`，当存在空闲页时按上限 2,048 页归还操作系统，
+/// 避免在写入/淘汰路径长时间持有写锁。
+pub(in crate::cache) fn incremental_vacuum_bounded(conn: &Connection) -> Result<()> {
+    let freelist: i64 = conn.query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+    if freelist > 0 {
+        let pages = freelist.min(MAX_RUNTIME_VACUUM_PAGES);
+        run_incremental_vacuum(conn, pages)?;
+    }
     Ok(())
 }
 
@@ -89,6 +123,50 @@ CREATE INDEX IF NOT EXISTS idx_image_cache_last_accessed
 /// v2 增量迁移：为 `image_cache` 补充 `light_backdrop` 持久化列（允许 `NULL` 兼容 v1 存量行）。
 const MIGRATION_V2_SQL: &str = "ALTER TABLE image_cache ADD COLUMN light_backdrop INTEGER;";
 
+/// v3 增量迁移：新增 `metadata_cache` 压缩编码与热度治理列（按需幂等追加）。
+const MIGRATION_V3_COLUMNS: [(&str, &str); 4] = [
+    (
+        "encoding",
+        "ALTER TABLE metadata_cache ADD COLUMN encoding INTEGER NOT NULL DEFAULT 0;",
+    ),
+    (
+        "raw_size_bytes",
+        "ALTER TABLE metadata_cache ADD COLUMN raw_size_bytes INTEGER NOT NULL DEFAULT 0;",
+    ),
+    (
+        "hit_count",
+        "ALTER TABLE metadata_cache ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 1;",
+    ),
+    (
+        "pinned",
+        "ALTER TABLE metadata_cache ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+    ),
+];
+
+/// v3 增量迁移：分类 LRU 复合索引与存量膨胀数据清理。
+const MIGRATION_V3_POST_SQL: &str = r#"
+CREATE INDEX IF NOT EXISTS idx_metadata_cache_cat_lru
+    ON metadata_cache(category, last_accessed_at ASC, cache_key ASC);
+UPDATE metadata_cache
+    SET raw_size_bytes = size_bytes
+    WHERE raw_size_bytes = 0;
+DELETE FROM metadata_cache
+    WHERE category = 'modrinth:versions';
+"#;
+
+/// 检查指定数据表是否已包含给定列名。
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let sql = format!("PRAGMA table_info({table})");
+    let mut stmt = conn.prepare(&sql)?;
+    let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    for col in cols {
+        if col? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// 按 `PRAGMA user_version` 幂等执行版本化 Schema 迁移。
 pub(super) fn run_migrations(conn: &mut Connection) -> Result<()> {
     let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -97,25 +175,26 @@ pub(super) fn run_migrations(conn: &mut Connection) -> Result<()> {
         if current_version < 1 {
             tx.execute_batch(MIGRATION_V1_SQL)?;
         }
-        if current_version < 2 {
-            let has_light_backdrop = {
-                let mut stmt = tx.prepare("PRAGMA table_info(image_cache)")?;
-                let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
-                let mut found = false;
-                for col in cols {
-                    if col? == "light_backdrop" {
-                        found = true;
-                        break;
-                    }
+        if current_version < 2 && !has_column(&tx, "image_cache", "light_backdrop")? {
+            tx.execute_batch(MIGRATION_V2_SQL)?;
+        }
+        if current_version < 3 {
+            for (column, alter_sql) in MIGRATION_V3_COLUMNS {
+                if !has_column(&tx, "metadata_cache", column)? {
+                    tx.execute_batch(alter_sql)?;
                 }
-                found
-            };
-            if !has_light_backdrop {
-                tx.execute_batch(MIGRATION_V2_SQL)?;
             }
+            tx.execute_batch(MIGRATION_V3_POST_SQL)?;
         }
         tx.pragma_update(None, "user_version", REMOTE_CACHE_SCHEMA_VERSION)?;
         tx.commit()?;
+
+        // 仅当从已有旧版本（v1 / v2）升级到 v3 时执行全量 VACUUM 回收删除历史版本缓存释放的空间；
+        // 新建数据库（current_version == 0）或已是 v3 时无需重复 VACUUM。
+        if current_version > 0 && current_version < 3 {
+            conn.execute_batch("VACUUM;")?;
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
     }
     Ok(())
 }
@@ -133,33 +212,45 @@ pub(super) fn unix_timestamp_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// 查询元数据表与图片表各自的字节占用，返回 `(metadata_bytes, image_bytes)`。
-pub(super) fn query_usage_bytes(conn: &Connection) -> Result<(u64, u64)> {
-    let (meta, img): (i64, i64) = conn.query_row(
-        r#"
-        SELECT
-            (SELECT COALESCE(SUM(size_bytes), 0) FROM metadata_cache),
-            (SELECT COALESCE(SUM(size_bytes), 0) FROM image_cache)
-        "#,
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok((meta.max(0) as u64, img.max(0) as u64))
-}
-
-/// 将 `metadata_cache` 行映射为 [`MetadataEntry`]。
-pub(super) fn row_to_metadata_entry(row: &Row<'_>) -> rusqlite::Result<MetadataEntry> {
+/// 将 `metadata_cache` 行映射为 [`MetadataEntry`]；若载荷解码/解压失败返回 `Ok(Err(reason))`
+/// 以便调用方触发读路径自愈删除。
+pub(super) fn row_to_metadata_entry(
+    row: &Row<'_>,
+) -> rusqlite::Result<std::result::Result<MetadataEntry, &'static str>> {
+    let cache_key: String = row.get(0)?;
+    let category: String = row.get(1)?;
+    let payload_ref = row.get_ref(2)?;
+    let etag: Option<String> = row.get(3)?;
+    let last_modified: Option<String> = row.get(4)?;
+    let fetched_at: i64 = row.get(5)?;
+    let last_accessed_at: i64 = row.get(6)?;
     let size_bytes: i64 = row.get(7)?;
-    Ok(MetadataEntry {
-        cache_key: row.get(0)?,
-        category: row.get(1)?,
-        payload: row.get(2)?,
-        etag: row.get(3)?,
-        last_modified: row.get(4)?,
-        fetched_at: row.get(5)?,
-        last_accessed_at: row.get(6)?,
-        size_bytes: size_bytes.max(0) as u64,
-    })
+    let encoding: i64 = row.get(8)?;
+    let raw_size_bytes: i64 = row.get(9)?;
+
+    let payload = match decode_payload(payload_ref, encoding) {
+        Ok(text) => text,
+        Err(reason) => return Ok(Err(reason)),
+    };
+
+    let size_bytes = size_bytes.max(0) as u64;
+    let raw_size_bytes = if raw_size_bytes > 0 {
+        raw_size_bytes as u64
+    } else {
+        payload.len() as u64
+    };
+
+    Ok(Ok(MetadataEntry {
+        cache_key,
+        category,
+        payload,
+        etag,
+        last_modified,
+        fetched_at,
+        last_accessed_at,
+        size_bytes,
+        raw_size_bytes,
+    }))
 }
 
 /// 将 `image_cache` 行映射为 [`ImageCacheRecord`]。

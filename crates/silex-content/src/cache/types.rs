@@ -11,17 +11,13 @@ pub const DEFAULT_MAX_METADATA_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 /// 图片缓存默认分项容量上限（96 MiB）。
 pub const DEFAULT_MAX_IMAGE_CACHE_BYTES: u64 = 96 * 1024 * 1024;
 
-/// `modrinth:versions` 分类默认最大条目上限（LRU 裁剪）。
-pub const MAX_VERSIONS_ENTRIES: usize = 150;
-
-/// `modrinth:search` 分类硬过期时长（7 天）。
-pub const HARD_TTL_SEARCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-
-/// `modrinth:versions` 分类硬过期时长（14 天）。
-pub const HARD_TTL_VERSIONS: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-
-/// `modrinth:project` 分类硬过期时长（30 天）。
-pub const HARD_TTL_PROJECT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+pub use crate::cache::policy::{
+    CATEGORY_HASH_MISS, CATEGORY_LOADER_LIST, CATEGORY_PROJECT, CATEGORY_SEARCH, CATEGORY_VERSIONS,
+    CategoryPolicy, EVICTION_LOW_WATERMARK_PERCENT, EvictionPriority, HARD_TTL_DEFAULT,
+    HARD_TTL_HASH_MISS, HARD_TTL_LOADER_LIST, HARD_TTL_PROJECT, HARD_TTL_SEARCH, HARD_TTL_VERSIONS,
+    KNOWN_METADATA_CATEGORIES, MAX_SINGLE_METADATA_ENTRY_BYTES, MAX_VERSIONS_ENTRIES,
+    SOFT_TTL_HASH_MISS, policy_for_category,
+};
 
 /// SWR（Stale-While-Revalidate）缓存查询结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,8 +80,36 @@ pub struct MetadataEntry {
     pub fetched_at: i64,
     /// 最近一次访问的 Unix 秒级时间戳（供 LRU 淘汰使用）。
     pub last_accessed_at: i64,
-    /// 载荷字节大小。
+    /// 实际落盘载荷字节大小（压缩存储时为压缩后 BLOB 字节数）。
     pub size_bytes: u64,
+    /// 原始未压缩 UTF-8 载荷字节大小。
+    pub raw_size_bytes: u64,
+}
+
+/// 元数据缓存的轻量元信息（不含载荷本体，用于快速预检与条件请求复用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataMeta {
+    /// 最近一次拉取或 304 校验成功的 Unix 秒级时间戳。
+    pub fetched_at: i64,
+    /// 可选的 HTTP `ETag` 响应头。
+    pub etag: Option<String>,
+    /// 可选的 HTTP `Last-Modified` 响应头。
+    pub last_modified: Option<String>,
+}
+
+/// 单事务批量写入元数据缓存时的待写入条目。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MetadataWriteItem<'a> {
+    /// 缓存主键（如 `modrinth:project:<id>`）。
+    pub key: &'a str,
+    /// 缓存分类（如 `modrinth:project`、`modrinth:hash_miss`）。
+    pub category: &'a str,
+    /// 原始 UTF-8 元数据载荷。
+    pub payload: &'a str,
+    /// 可选的 HTTP `ETag` 响应头。
+    pub etag: Option<&'a str>,
+    /// 可选的 HTTP `Last-Modified` 响应头。
+    pub last_modified: Option<&'a str>,
 }
 
 /// `image_cache` 表中的单条图片元数据记录（仅存相对路径与尺寸，不存二进制 BLOB）。
@@ -118,14 +142,20 @@ pub struct ImageCacheRecord {
 pub struct CacheStats {
     /// 元数据缓存条目数。
     pub metadata_count: u64,
-    /// 元数据缓存总字节数。
+    /// 元数据缓存实际落盘载荷总字节数（压缩后）。
     pub metadata_bytes: u64,
+    /// 元数据缓存原始未压缩载荷总字节数。
+    pub metadata_raw_bytes: u64,
     /// 图片缓存条目数。
     pub image_count: u64,
     /// 图片缓存总字节数。
     pub image_bytes: u64,
-    /// 元数据与图片缓存总占用字节数。
+    /// 元数据落盘载荷与图片缓存总占用字节数。
     pub total_bytes: u64,
+    /// 数据库文件在磁盘上的实际总字节数（`remote_cache.db` + `-wal` + `-shm`，内存模式为 0）。
+    pub db_disk_bytes: u64,
+    /// 磁盘实际总占用字节数（`db_disk_bytes + image_bytes`）。
+    pub total_disk_bytes: u64,
 }
 
 /// 单次 LRU 配额淘汰执行报告。

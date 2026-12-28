@@ -1,5 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod stage2_governance;
+mod stage3_concurrency;
+mod v3_stage1;
+
 use std::fs;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -23,7 +27,7 @@ impl RemoteCache {
         fetched_at: i64,
         last_accessed_at: i64,
     ) -> Result<()> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_write_conn()?;
         conn.execute(
             "UPDATE metadata_cache SET fetched_at = ?2, last_accessed_at = ?3 WHERE cache_key = ?1",
             rusqlite::params![key, fetched_at, last_accessed_at],
@@ -37,7 +41,7 @@ impl RemoteCache {
         fetched_at: i64,
         last_accessed_at: i64,
     ) -> Result<()> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_write_conn()?;
         conn.execute(
             "UPDATE image_cache SET fetched_at = ?2, last_accessed_at = ?3 WHERE url_hash = ?1",
             rusqlite::params![url_hash, fetched_at, last_accessed_at],
@@ -228,7 +232,8 @@ fn metadata_versions_lru_cap_and_hard_ttl_prune() {
     let cache =
         RemoteCache::open_in_memory(tmp.path().join("images"), DEFAULT_MAX_CACHE_BYTES).unwrap();
 
-    // 写入超过 MAX_VERSIONS_ENTRIES（150）条，应自动裁剪至 150 条
+    // 写入超过 MAX_VERSIONS_ENTRIES（200）条，触发 100% 高水位后应滞后收口至 <= 85% 低水位，
+    // 后续写入仍受分类上限约束且不超过 MAX_VERSIONS_ENTRIES。
     let total = MAX_VERSIONS_ENTRIES + 12;
     for i in 0..total {
         let key = format!("modrinth:versions:proj_{i:03}");
@@ -239,7 +244,6 @@ fn metadata_versions_lru_cap_and_hard_ttl_prune() {
             .set_metadata_timestamps(&key, 1_000_000 + i as i64, 1_000_000 + i as i64)
             .unwrap();
     }
-    // 触发最后一次写入完成裁剪
     cache
         .put_metadata(
             "modrinth:versions:latest",
@@ -249,9 +253,11 @@ fn metadata_versions_lru_cap_and_hard_ttl_prune() {
             None,
         )
         .unwrap();
-    assert_eq!(
-        cache.stats().unwrap().metadata_count,
-        MAX_VERSIONS_ENTRIES as u64
+    let count_after_writes = cache.stats().unwrap().metadata_count;
+    assert!(
+        count_after_writes <= MAX_VERSIONS_ENTRIES as u64
+            && count_after_writes >= (MAX_VERSIONS_ENTRIES as u64 * 85) / 100,
+        "expected versions count in [85%, 100%], got {count_after_writes}"
     );
 
     // 验证硬 TTL 清理：search > 7d、versions > 14d、project > 30d 均被清理，未过期项保留
@@ -658,7 +664,10 @@ fn remote_cache_v1_to_v2_migration_and_light_backdrop_backfill() {
     let remote = Arc::new(
         RemoteCache::open(db_path.clone(), images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap(),
     );
-    assert_eq!(remote.schema_version().unwrap(), 2);
+    assert_eq!(
+        remote.schema_version().unwrap(),
+        REMOTE_CACHE_SCHEMA_VERSION
+    );
     let before = remote.get_image_record(&hash).unwrap().unwrap();
     assert_eq!(before.light_backdrop, None);
 
@@ -679,7 +688,10 @@ fn remote_cache_v1_to_v2_migration_and_light_backdrop_backfill() {
     assert_eq!(after.light_backdrop, Some(true));
 
     let remote_reopened = RemoteCache::open(db_path, images_dir, DEFAULT_MAX_CACHE_BYTES).unwrap();
-    assert_eq!(remote_reopened.schema_version().unwrap(), 2);
+    assert_eq!(
+        remote_reopened.schema_version().unwrap(),
+        REMOTE_CACHE_SCHEMA_VERSION
+    );
     assert_eq!(
         remote_reopened
             .get_image_record(&hash)
