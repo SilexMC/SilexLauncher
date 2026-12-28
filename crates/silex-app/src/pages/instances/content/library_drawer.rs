@@ -7,6 +7,7 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -69,9 +70,9 @@ pub(super) fn render_library_drawer(
                 .into_any_element()
         } else {
             div()
-                .id("inst-library-scroll")
+                .id("inst-library-list")
+                .w_full()
                 .max_h(px(260.0))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
@@ -79,6 +80,8 @@ pub(super) fn render_library_drawer(
                     let already = installed_hashes.contains(&blob.hashes.sha256);
                     render_library_row(idx, blob, icon, already, instance_id.clone(), tokens)
                 }))
+                .overflow_y_scrollbar()
+                .id("inst-library-scroll")
                 .into_any_element()
         })
 }
@@ -241,6 +244,7 @@ fn render_library_row(
 
     div()
         .id(("inst-lib-row", idx))
+        .flex_shrink_0()
         .w_full()
         .px(px(10.0))
         .py(px(8.0))
