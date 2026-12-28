@@ -7,7 +7,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::pages::instances::render_instance_avatar;
+use crate::components::render_instance_avatar;
 use crate::state::instances::loader_badge_label;
 use crate::state::{AppState, NavRoute};
 use crate::theme::{LayoutTokens, SilexTheme};

@@ -7,9 +7,8 @@ use silex_core::config::{GlobalLaunchConfig, ThemeConfig};
 use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
 use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
 
-use super::{AppState, NavRoute, ToastItem, ToastKind};
+use super::{AppState, NavRoute, SettingsSection, ToastItem, ToastKind};
 use crate::i18n::{self, AppLocale};
-use crate::pages::settings::SettingsSection;
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
 #[allow(dead_code)]
@@ -149,6 +148,20 @@ impl AppState {
     /// 记录或清理独立日志窗口句柄。
     pub(crate) fn set_log_window(cx: &mut App, handle: Option<AnyWindowHandle>) {
         cx.global_mut::<Self>().log_window = handle;
+    }
+
+    /// 注册独立日志窗口打开或聚焦回调（由应用壳层在初始化阶段注入）。
+    pub(crate) fn set_log_window_opener(cx: &mut App, opener: fn(&mut App)) {
+        cx.global_mut::<Self>().log_window_opener = Some(opener);
+    }
+
+    /// 调用已注册的回调打开或聚焦独立日志窗口。
+    pub(crate) fn open_log_window(cx: &mut App) {
+        if let Some(opener) = cx.global::<Self>().log_window_opener {
+            opener(cx);
+        } else {
+            tracing::warn!("log window opener has not been registered");
+        }
     }
 
     /// 推入一条 Toast 通知（到时自动消失，也可点击提前关闭）。

@@ -38,27 +38,7 @@ use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::LayoutTokens;
 
-/// 全局设置页左侧 7 项分类导航。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum SettingsSection {
-    /// 通用（游戏目录、全局资源库统计与启动器日志）。
-    #[default]
-    General,
-    /// 下载（游戏资源与社区资源获取行为）。
-    Download,
-    /// 语言（启动器语言与游戏语言）。
-    Language,
-    /// 性能（全局内存策略与高级启动选项）。
-    Performance,
-    /// Java（自动探测列表与手动导入验证）。
-    Java,
-    /// 主题（外观模式与强调色）。
-    Theme,
-    /// 关于（版本信息、MIT 协议与技术栈致谢）。
-    About,
-    /// 更新（手动检查 GitHub Releases 并下载更新）。
-    Update,
-}
+pub(crate) use crate::state::app::SettingsSection;
 
 /// 持有设置页交互控件状态的视图实体。
 pub(crate) struct SettingsPage {

@@ -143,7 +143,7 @@ pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
 
 /// 打开或聚焦独立实时脱敏日志窗口。
 pub(crate) fn focus_log_window_or_toast(cx: &mut App) {
-    crate::pages::logs::open_or_focus_log_window(cx);
+    AppState::open_log_window(cx);
 }
 
 struct LaunchPipelineContext {

@@ -14,17 +14,12 @@ mod settings;
 mod worlds_tab;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{
-    AnyElement, Context, Entity, IntoElement, ObjectFit, Render, Styled, StyledImage as _,
-    Subscription, Window, img, px,
-};
-use silex_core::instance::InstanceRecord;
+use gpui_kit::{Context, Entity, IntoElement, Render, Subscription, Window};
 
-use crate::components::{PixelBlock, PixelBlockKind};
 use crate::i18n::AppLocale;
 use crate::state::AppState;
-use crate::state::instances::helpers::resolve_instance_icon_path;
 
+pub(crate) use crate::components::render_instance_avatar;
 pub(crate) use drafts::{ExportFormDraft, ImportFormDraft, ImportMode, SettingsFormDraft};
 
 /// 持有原生输入状态的实例管理页视图实体。
@@ -51,29 +46,6 @@ pub(crate) struct InstancesPage {
     pub(crate) export_draft: ExportFormDraft,
     last_locale: AppLocale,
     _subscriptions: Vec<Subscription>,
-}
-
-/// 渲染实例头像（优先显示自定义图标，否则回退像素方块）。
-pub(crate) fn render_instance_avatar(inst: &InstanceRecord, size: f32, radius: f32) -> AnyElement {
-    if let Some(raw_icon) = inst.manifest.icon_path.as_deref()
-        && let Some(kind) = PixelBlockKind::from_builtin_path(raw_icon)
-    {
-        return PixelBlock::new(kind, size)
-            .rounded(px(radius))
-            .into_any_element();
-    }
-    if let Some(icon_path) =
-        resolve_instance_icon_path(&inst.instance_dir, inst.manifest.icon_path.as_deref())
-    {
-        return img(icon_path)
-            .size(px(size))
-            .rounded(px(radius))
-            .object_fit(ObjectFit::Cover)
-            .into_any_element();
-    }
-    PixelBlock::new(PixelBlockKind::from_seed(&inst.manifest.id), size)
-        .rounded(px(radius))
-        .into_any_element()
 }
 
 impl Render for InstancesPage {

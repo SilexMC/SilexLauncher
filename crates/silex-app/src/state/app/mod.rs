@@ -15,7 +15,6 @@ use silex_core::platform::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
 use crate::i18n::{self, AppLocale};
-use crate::pages::settings::SettingsSection;
 use crate::runtime::TokioRuntime;
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
@@ -42,6 +41,28 @@ pub(crate) enum NavRoute {
     Settings,
     /// 3D 皮肤衣柜全幅页（入口位于账号浮层菜单）。
     Wardrobe,
+}
+
+/// 全局设置页左侧 7 项分类导航。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SettingsSection {
+    /// 通用（游戏目录、全局资源库统计与启动器日志）。
+    #[default]
+    General,
+    /// 下载（游戏资源与社区资源获取行为）。
+    Download,
+    /// 语言（启动器语言与游戏语言）。
+    Language,
+    /// 性能（全局内存策略与高级启动选项）。
+    Performance,
+    /// Java（自动探测列表与手动导入验证）。
+    Java,
+    /// 主题（外观模式与强调色）。
+    Theme,
+    /// 关于（版本信息、MIT 协议与技术栈致谢）。
+    About,
+    /// 更新（手动检查 GitHub Releases 并下载更新）。
+    Update,
 }
 
 /// 轻量级 Toast 提示严重级别。
@@ -89,6 +110,8 @@ pub(crate) struct AppState {
     pub(crate) paths: Option<LauncherPaths>,
     /// 独立日志窗口单例句柄守卫（防止重复弹出多个日志窗）。
     pub(crate) log_window: Option<AnyWindowHandle>,
+    /// 独立日志窗口打开或聚焦回调（由应用壳层注册，避免状态层反向依赖页面层）。
+    pub(super) log_window_opener: Option<fn(&mut App)>,
     /// 主页右下角灵动状态岛当前轮替索引。
     pub(crate) home_activity_index: usize,
     /// 活跃 Toast 队列。
@@ -206,6 +229,7 @@ impl AppState {
             config,
             paths,
             log_window: None,
+            log_window_opener: None,
             home_activity_index: 0,
             toasts: Vec::new(),
             next_toast_id: 1,
