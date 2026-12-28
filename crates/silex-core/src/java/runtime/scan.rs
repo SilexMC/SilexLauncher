@@ -3,9 +3,9 @@
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{CoreError, Result};
-use crate::platform::java::detect::{SystemJavaDetector, deduplicate_and_sort};
-use crate::platform::java::model::{JavaDetector, JavaInstallation};
-use crate::platform::java::version::inspect_java_executable;
+use crate::java::detect::{SystemJavaDetector, deduplicate_and_sort};
+use crate::java::model::{JavaDetector, JavaInstallation};
+use crate::java::version::inspect_java_executable;
 
 /// 当前平台标准 `java` 可执行文件名。
 #[cfg(windows)]

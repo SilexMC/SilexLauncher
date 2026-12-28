@@ -8,7 +8,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::error::{CoreError, Result};
-use crate::platform::config::{AppConfig, ProxyConfig};
+use crate::net::policy::ProxyConfig;
 
 /// 默认 TCP/TLS 连接超时时长。
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -64,11 +64,6 @@ impl HttpClientOptions {
             proxy,
             ..Self::default()
         }
-    }
-
-    /// 从应用全局配置提取网络代理设置并构造客户端选项。
-    pub fn from_app_config(config: &AppConfig) -> Self {
-        Self::from_proxy(config.proxy.clone())
     }
 }
 

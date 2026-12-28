@@ -6,7 +6,7 @@ use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::platform::net::mirror::{MirrorProvider, ResourceKind};
+use crate::net::mirror::{MirrorProvider, ResourceKind};
 
 /// 远程文本元数据抓取默认大小上限（16 MiB），防止异常超大响应体耗尽内存。
 pub const DEFAULT_MAX_TEXT_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;

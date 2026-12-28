@@ -9,16 +9,16 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::platform::java::model::JavaArch;
-use crate::platform::java::runtime::archive::validate_relative_path;
-use crate::platform::java::runtime::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
-use crate::platform::java::version::parse_java_major_version;
-use crate::platform::net::downloader::{
+use crate::java::model::JavaArch;
+use crate::java::runtime::archive::validate_relative_path;
+use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
+use crate::java::version::parse_java_major_version;
+use crate::net::downloader::{
     DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, ProgressCallback,
 };
-use crate::platform::net::fetch::fetch_text_with_mirror;
-use crate::platform::net::hash::ExpectedHash;
-use crate::platform::net::mirror::{MirrorProvider, ResourceKind};
+use crate::net::fetch::fetch_text_with_mirror;
+use crate::net::hash::ExpectedHash;
+use crate::net::mirror::{MirrorProvider, ResourceKind};
 
 /// Mojang 官方 Java 运行时总索引地址（`piston-meta.mojang.com` 自动命中 BMCLAPI）。
 const MOJANG_JAVA_RUNTIME_ALL_URL: &str = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";

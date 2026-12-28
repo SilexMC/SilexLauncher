@@ -1,8 +1,4 @@
-//! 多源并发原子下载器（支持流式 SHA1/SHA256 校验、镜像回退、指数退避与取消清理）。
-
-mod attempt;
-pub mod progress;
-pub mod types;
+//! 多源并发原子下载调度引擎。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,18 +9,11 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::platform::net::downloader::attempt::download_with_fallback;
-use crate::platform::net::downloader::progress::emit_progress;
-pub use crate::platform::net::downloader::progress::{
-    DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback,
-};
-use crate::platform::net::downloader::types::io_err;
-pub use crate::platform::net::downloader::types::{
-    DEFAULT_INITIAL_BACKOFF, DEFAULT_MAX_BACKOFF, DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_RETRIES,
-    DownloadOutcome, DownloadTask, DownloaderConfig, part_file_path,
-};
-use crate::platform::net::hash::verify_file;
-use crate::platform::net::mirror::MirrorProvider;
+use crate::net::downloader::attempt::download_with_fallback;
+use crate::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
+use crate::net::downloader::types::{DownloadOutcome, DownloadTask, DownloaderConfig, io_err};
+use crate::net::hash::verify_file;
+use crate::net::mirror::MirrorProvider;
 
 /// 多源并发 SHA1/SHA256 原子下载器。
 #[derive(Clone)]

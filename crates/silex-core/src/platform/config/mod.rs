@@ -21,3 +21,21 @@ pub use preferences::{
     WindowBackdropConfig,
 };
 pub use store::{ConfigLoadOutcome, ConfigLoadStatus, ConfigStore};
+
+impl crate::net::client::HttpClientOptions {
+    /// 从应用全局配置提取网络代理设置并构造客户端选项。
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self::from_proxy(config.proxy.clone())
+    }
+}
+
+impl crate::net::mirror::DefaultMirrorProvider {
+    /// 基于全局 [`AppConfig`] 构造分源镜像路由器（文件下载源、版本列表源与社区资源源独立生效）。
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self::with_source_modes(
+            config.mirror.clone(),
+            config.version_list_mirror,
+            config.community_mirror,
+        )
+    }
+}

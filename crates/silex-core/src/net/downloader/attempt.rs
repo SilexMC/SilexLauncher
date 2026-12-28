@@ -8,15 +8,13 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 use crate::error::{CoreError, Result};
-use crate::platform::net::downloader::progress::{
-    DownloadProgressEvent, ProgressCallback, emit_progress,
-};
-use crate::platform::net::downloader::types::{
+use crate::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
+use crate::net::downloader::types::{
     AttemptError, DownloadOutcome, DownloadTask, DownloaderConfig, backoff_duration,
     is_retryable_status, part_file_path,
 };
-use crate::platform::net::hash::StreamingHasher;
-use crate::platform::net::mirror::MirrorProvider;
+use crate::net::hash::StreamingHasher;
+use crate::net::mirror::MirrorProvider;
 
 /// 按候选源顺序与指数退避重试策略执行单文件下载，并向镜像路由器回传健康状态。
 pub(super) async fn download_with_fallback(

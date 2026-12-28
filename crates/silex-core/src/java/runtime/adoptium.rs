@@ -6,13 +6,11 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::platform::java::model::JavaArch;
-use crate::platform::java::runtime::archive::extract_archive;
-use crate::platform::java::runtime::{
-    JavaInstallPhase, JavaInstallProgress, JavaProgressCallback, download_archive_with_candidates,
-};
-use crate::platform::net::hash::ExpectedHash;
-use crate::platform::net::mirror::MirrorPolicy;
+use crate::java::model::JavaArch;
+use crate::java::runtime::archive::{download_archive_with_candidates, extract_archive};
+use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
+use crate::net::hash::ExpectedHash;
+use crate::net::policy::MirrorPolicy;
 
 #[derive(Debug, Deserialize)]
 struct AdoptiumAsset {

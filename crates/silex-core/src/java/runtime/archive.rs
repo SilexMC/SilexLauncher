@@ -1,4 +1,4 @@
-//! Java 运行时归档（`.zip` / `.tar.gz`）安全解压与原子落盘辅助。
+//! Java 运行时归档（`.zip` / `.tar.gz`）流式下载、安全解压与原子落盘辅助。
 
 use std::fs::File;
 use std::io;
@@ -6,9 +6,13 @@ use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
 use tar::Archive;
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
+use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
+use crate::net::hash::{ExpectedHash, verify_file};
 
 /// 校验归档或清单内的相对路径，严禁路径穿越、绝对路径或驱动器前缀。
 pub(super) fn validate_relative_path(raw: &str) -> Result<PathBuf> {
@@ -31,6 +35,138 @@ pub(super) fn validate_relative_path(raw: &str) -> Result<PathBuf> {
         });
     }
     Ok(clean)
+}
+
+/// 按候选 URL 顺序流式下载归档文件至 `dest`，支持取消、字节进度回调与可选 SHA-256 校验。
+pub(super) async fn download_archive_with_candidates(
+    client: &reqwest::Client,
+    candidates: &[String],
+    dest: &Path,
+    expected_size: Option<u64>,
+    expected_hash: Option<ExpectedHash>,
+    cancel: CancellationToken,
+    progress: Option<JavaProgressCallback>,
+) -> Result<()> {
+    let mut last_err = String::new();
+    let mut last_url = String::new();
+
+    for url in candidates {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        last_url = url.clone();
+
+        let _ = tokio::fs::remove_file(dest).await;
+        match stream_single_archive(client, url, dest, expected_size, &cancel, progress.as_ref())
+            .await
+        {
+            Ok(()) => {
+                if verify_file(dest, expected_size, expected_hash.as_ref()).await? {
+                    return Ok(());
+                }
+                last_err = "archive checksum or size verification failed".to_owned();
+            }
+            Err(CoreError::Cancelled) => {
+                let _ = tokio::fs::remove_file(dest).await;
+                return Err(CoreError::Cancelled);
+            }
+            Err(err) => {
+                last_err = err.to_string();
+            }
+        }
+    }
+
+    let _ = tokio::fs::remove_file(dest).await;
+    Err(CoreError::DownloadFailed {
+        url: last_url,
+        path: dest.to_path_buf(),
+        detail: last_err,
+    })
+}
+
+async fn stream_single_archive(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    expected_size: Option<u64>,
+    cancel: &CancellationToken,
+    progress: Option<&JavaProgressCallback>,
+) -> Result<()> {
+    let mut resp = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(CoreError::Cancelled),
+        res = client.get(url).send() => res.map_err(|err| CoreError::DownloadFailed {
+            url: url.to_owned(),
+            path: dest.to_path_buf(),
+            detail: format!("request error: {err}"),
+        })?,
+    };
+
+    if !resp.status().is_success() {
+        return Err(CoreError::DownloadFailed {
+            url: url.to_owned(),
+            path: dest.to_path_buf(),
+            detail: format!("unexpected HTTP status {}", resp.status()),
+        });
+    }
+
+    let total_bytes = expected_size.or_else(|| resp.content_length()).unwrap_or(0);
+    let mut file = tokio::fs::File::create(dest)
+        .await
+        .map_err(|source| CoreError::Io {
+            path: dest.to_path_buf(),
+            source,
+        })?;
+
+    let mut downloaded: u64 = 0;
+    let mut last_reported: u64 = 0;
+
+    loop {
+        let chunk = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(CoreError::Cancelled),
+            res = resp.chunk() => res.map_err(|err| CoreError::DownloadFailed {
+                url: url.to_owned(),
+                path: dest.to_path_buf(),
+                detail: format!("stream read error: {err}"),
+            })?,
+        };
+        let Some(bytes) = chunk else {
+            break;
+        };
+        file.write_all(&bytes)
+            .await
+            .map_err(|source| CoreError::Io {
+                path: dest.to_path_buf(),
+                source,
+            })?;
+        downloaded = downloaded.saturating_add(bytes.len() as u64);
+
+        if let Some(cb) = progress
+            && downloaded.saturating_sub(last_reported) >= 256 * 1024
+        {
+            last_reported = downloaded;
+            let frac = if total_bytes > 0 {
+                (downloaded as f32 / total_bytes as f32).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            cb(JavaInstallProgress {
+                phase: JavaInstallPhase::Downloading,
+                completed_files: 0,
+                total_files: 1,
+                downloaded_bytes: downloaded,
+                total_bytes,
+                fraction: 0.05 + frac * 0.85,
+            });
+        }
+    }
+
+    file.flush().await.map_err(|source| CoreError::Io {
+        path: dest.to_path_buf(),
+        source,
+    })?;
+    Ok(())
 }
 
 /// 将 `.zip` 或 `.tar.gz` 运行时归档安全解压至 `dest_dir`，并自动剥离单层公共顶层目录。
