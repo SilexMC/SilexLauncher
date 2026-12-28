@@ -8,9 +8,9 @@ use gpui_kit::{
     ParentElement, Render, Styled, Subscription, Window, WindowVisibility, div,
 };
 
+use crate::features::home::render_home_page;
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::downloads::DownloadsPage;
-use crate::pages::home::render_home_page;
 use crate::pages::instances::InstancesPage;
 use crate::pages::settings::SettingsPage;
 use crate::pages::wardrobe::WardrobePage;

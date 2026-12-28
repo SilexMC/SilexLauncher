@@ -10,9 +10,9 @@ mod side_panel;
 
 use gpui_kit::{App, IntoElement, ParentElement, Styled, Window, div, px, relative};
 
-use crate::pages::home::activity_island::render_activity_island;
-use crate::pages::home::hero::render_hero_stage;
-use crate::pages::home::side_panel::render_side_panel;
+use crate::features::home::activity_island::render_activity_island;
+use crate::features::home::hero::render_hero_stage;
+use crate::features::home::side_panel::render_side_panel;
 
 /// 渲染主页非对称双栏启动台。
 pub(crate) fn render_home_page(window: &mut Window, cx: &mut App) -> impl IntoElement {

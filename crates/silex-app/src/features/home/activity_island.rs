@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use crate::pages::home::activity_slides::{
+use crate::features::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
 };
