@@ -45,7 +45,7 @@ impl AppState {
     pub(crate) fn set_locale(cx: &mut App, locale: AppLocale) {
         cx.global_mut::<Self>().locale = locale;
         i18n::apply_locale(locale);
-        crate::state::settings::update_and_persist_config(
+        crate::features::settings::store::update_and_persist_config(
             cx,
             move |cfg| cfg.locale = Some(locale.code().to_owned()),
             None,
@@ -55,7 +55,7 @@ impl AppState {
     /// 热切换明暗主题与强调色、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
         preferences::apply_theme(cx, mode, accent);
-        crate::state::settings::update_and_persist_config(
+        crate::features::settings::store::update_and_persist_config(
             cx,
             move |cfg| {
                 cfg.theme.mode = mode.to_config();
@@ -73,7 +73,7 @@ impl AppState {
     ) {
         let configured_mode = cx.global::<Self>().config.theme.mode;
         preferences::apply_follow_system_theme(cx, follow, system_appearance, configured_mode);
-        crate::state::settings::update_and_persist_config(
+        crate::features::settings::store::update_and_persist_config(
             cx,
             move |cfg| cfg.theme.follow_system = follow,
             None,
@@ -102,7 +102,7 @@ impl AppState {
     /// 热切换窗口级系统毛玻璃材质与背景不透明度、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
         let opacity_percent = preferences::apply_backdrop(cx, backdrop, backdrop_opacity);
-        crate::state::settings::update_and_persist_config(
+        crate::features::settings::store::update_and_persist_config(
             cx,
             move |cfg| {
                 cfg.theme.backdrop = backdrop.to_config();

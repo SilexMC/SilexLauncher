@@ -2,4 +2,3 @@
 
 pub(crate) mod downloads;
 pub(crate) mod instances;
-pub(crate) mod settings;

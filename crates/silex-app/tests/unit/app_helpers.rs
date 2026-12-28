@@ -202,7 +202,7 @@ fn format_speed_scales_bytes_kilobytes_and_megabytes() {
 
 #[test]
 fn settings_validators_clamp_concurrency_and_validate_mirror_urls() {
-    use crate::state::settings::{
+    use crate::features::settings::store::{
         MAX_CONCURRENCY, MIN_CONCURRENCY, clamp_concurrency, validate_mirror_base_url,
     };
 

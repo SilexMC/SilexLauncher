@@ -1,0 +1,105 @@
+//! 设置页「更新」分区入口模块：状态机定义、异步任务与子视图聚合。
+
+mod panel;
+mod release_notes;
+pub(crate) mod tasks;
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, px};
+use rust_i18n::t;
+use silex_core::updater::ReleaseInfo;
+
+use crate::features::settings::SettingsPage;
+use crate::features::settings::general::{group_title, section_heading};
+use crate::ui::theme::SilexTheme;
+
+pub(super) const RELEASES_PAGE_URL: &str = "https://github.com/SilexMC/SilexLauncher/releases";
+
+/// 设置页「更新」分区的显式状态机（仅由用户手动交互驱动）。
+#[derive(Debug, Clone, Default)]
+pub(crate) enum UpdaterUiState {
+    /// 初始态：尚未手动检查过更新。
+    #[default]
+    Idle,
+    /// 正在向 GitHub Releases API 查询最新版本。
+    Checking,
+    /// 当前已是最新可用版本。
+    UpToDate {
+        /// 远端最新可用标签名。
+        latest_tag: String,
+    },
+    /// 仓库目前没有符合条件的公开 Release。
+    NoReleases,
+    /// 检测到新版本，等待用户决定是否下载安装。
+    Available {
+        /// 新版本元数据与平台资产信息。
+        release: Box<ReleaseInfo>,
+    },
+    /// 正在流式下载更新包。
+    Downloading {
+        /// 目标版本元数据。
+        release: Box<ReleaseInfo>,
+        /// 已下载字节数。
+        downloaded: u64,
+        /// 总字节数（未知时为 `None`）。
+        total: Option<u64>,
+    },
+    /// 正在校验文件、替换主程序并准备重启。
+    Applying {
+        /// 目标版本元数据。
+        release: Box<ReleaseInfo>,
+    },
+    /// 检查、下载或替换过程中发生错误。
+    Error {
+        /// 错误诊断详情。
+        message: String,
+        /// 若在下载/替换阶段失败，保留目标版本以便重试或打开网页。
+        release: Option<Box<ReleaseInfo>>,
+    },
+}
+
+/// 渲染「更新」设置区。
+pub(crate) fn render_update_section(
+    page: &SettingsPage,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let mono = cx.theme().mono_font_family.clone();
+
+    div()
+        .h_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(section_heading(
+            t!("settings.cat_update").to_string(),
+            tokens,
+        ))
+        .child(group_title(
+            t!("settings.update_current_group").to_string(),
+            tokens,
+        ))
+        .child(panel::render_check_card(page, mono.clone(), tokens, cx))
+        .child(group_title(
+            t!("settings.update_status_group").to_string(),
+            tokens,
+        ))
+        .child(panel::render_status_card(page, mono, tokens, cx))
+}
+
+pub(super) fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}

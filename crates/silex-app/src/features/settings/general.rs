@@ -1,5 +1,11 @@
 //! 设置页「通用」分区视图及设置页共用小积木。
 
+mod appearance;
+mod download;
+
+pub(crate) use appearance::render_theme_section;
+pub(crate) use download::render_download_section;
+
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
@@ -14,9 +20,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::features::session::focus_log_window_or_toast;
-use crate::pages::settings::{SettingsPage, storage};
+use crate::features::settings::store::set_diagnostic_log;
+use crate::features::settings::{SettingsPage, storage};
 use crate::state::AppState;
-use crate::state::settings::set_diagnostic_log;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。

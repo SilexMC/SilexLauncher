@@ -10,7 +10,7 @@ use crate::features::home::activity_slides::{
     slide_click_action, slide_header,
 };
 use crate::features::session::{LogStoreGlobal, focus_log_window_or_toast};
-use crate::pages::settings::SettingsSection;
+use crate::features::settings::SettingsSection;
 use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};

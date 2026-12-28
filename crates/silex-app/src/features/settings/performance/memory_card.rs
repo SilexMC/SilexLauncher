@@ -9,9 +9,9 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::platform::memory::SystemMemoryInfo;
 
-use crate::pages::settings::SettingsPage;
-use crate::pages::settings::performance::{h_row, mono_span, text_span, v_col};
-use crate::state::settings::update_and_persist_config;
+use crate::features::settings::SettingsPage;
+use crate::features::settings::performance::{h_row, mono_span, text_span, v_col};
+use crate::features::settings::store::update_and_persist_config;
 use crate::ui::theme::ThemeTokens;
 use crate::ui::widgets::SectionCard;
 

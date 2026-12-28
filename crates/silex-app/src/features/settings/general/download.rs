@@ -10,9 +10,9 @@ use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px}
 use rust_i18n::t;
 use silex_core::config::MirrorPolicy;
 
-use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{section_card_shell, section_heading};
-use crate::state::settings::{
+use crate::features::settings::SettingsPage;
+use crate::features::settings::general::{section_card_shell, section_heading};
+use crate::features::settings::store::{
     set_auto_select_new_instance, set_mirror_policy, validate_mirror_base_url,
 };
 use crate::state::{AppState, ToastKind};

@@ -15,8 +15,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{section_heading, shadowed_card};
+use crate::features::settings::SettingsPage;
+use crate::features::settings::general::{section_heading, shadowed_card};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::accordion_progress;
 use silex_core::platform::memory::probe_system_memory;

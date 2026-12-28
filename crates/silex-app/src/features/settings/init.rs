@@ -1,7 +1,8 @@
 //! 全局设置页控件初始化与状态订阅绑定。
 
 mod download_appearance;
-mod runtime;
+mod runtime_controls;
+mod runtime_form;
 
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SearchableVec, SelectState};
@@ -9,7 +10,7 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{AppContext, Context, Entity, SharedString, Window};
 use rust_i18n::t;
 
-use crate::pages::settings::{SettingsPage, SettingsSection, storage};
+use crate::features::settings::{SettingsPage, SettingsSection, storage};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::ui::theme::{AccentId, WindowBackdropMode};
@@ -76,7 +77,7 @@ impl SettingsPage {
         let (dl, download_subs) = download_appearance::init_download_controls(&config, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
             download_appearance::init_appearance_controls(window, cx);
-        let (rt, runtime_subs) = runtime::init_runtime_controls(
+        let (rt, runtime_subs) = runtime_controls::init_runtime_controls(
             locale,
             config.game_language_sync,
             launch,
@@ -141,7 +142,7 @@ impl SettingsPage {
             accent_select,
             backdrop_select,
             backdrop_opacity_slider,
-            update_state: crate::pages::settings::update::UpdaterUiState::Idle,
+            update_state: crate::features::settings::update::UpdaterUiState::Idle,
             update_include_prerelease: config.update_include_prerelease.unwrap_or_else(|| {
                 silex_core::updater::SemVer::parse(env!("CARGO_PKG_VERSION"))
                     .is_some_and(|v| v.is_prerelease())

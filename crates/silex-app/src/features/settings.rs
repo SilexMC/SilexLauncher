@@ -1,16 +1,15 @@
 //! 全局设置页（左侧 `192px` 极简窄栏 + 7 项分组设置卡片流）。
 //!
 //! 严格对照冻结原型 `DesignPrototype/src/pages/settings.ts` 与 `docs/reference/specs/ui-design.md` 实现，
-//! 所有配置项修改即时生效并经 `state::settings` 自动原子持久化至 `config.toml`。
+//! 所有配置项修改即时生效并经 `features::settings::store` 自动原子持久化至 `config.toml`。
 
-mod appearance_about;
-mod download;
+mod about;
 mod general;
 mod init;
-mod java_download;
 mod performance;
-mod runtime_sections;
+mod runtime_view;
 mod storage;
+pub(crate) mod store;
 mod update;
 
 use std::path::PathBuf;
@@ -212,21 +211,19 @@ impl Render for SettingsPage {
                 general::render_general_section(self, cx).into_any_element()
             }
             SettingsSection::Download => {
-                download::render_download_section(self, cx).into_any_element()
+                general::render_download_section(self, cx).into_any_element()
             }
             SettingsSection::Language => {
-                runtime_sections::render_language_section(self, cx).into_any_element()
+                runtime_view::render_language_section(self, cx).into_any_element()
             }
             SettingsSection::Performance => {
                 performance::render_performance_section(self, window, cx).into_any_element()
             }
             SettingsSection::Java => {
-                runtime_sections::render_java_section(self, window, cx).into_any_element()
+                runtime_view::render_java_section(self, window, cx).into_any_element()
             }
-            SettingsSection::Theme => {
-                appearance_about::render_theme_section(self, cx).into_any_element()
-            }
-            SettingsSection::About => appearance_about::render_about_section(cx).into_any_element(),
+            SettingsSection::Theme => general::render_theme_section(self, cx).into_any_element(),
+            SettingsSection::About => about::render_about_section(cx).into_any_element(),
             SettingsSection::Update => update::render_update_section(self, cx).into_any_element(),
         };
 

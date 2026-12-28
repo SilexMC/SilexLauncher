@@ -3,8 +3,8 @@
 use gpui_kit::{App, AsyncApp, Entity};
 use rust_i18n::t;
 
+use crate::features::settings::SettingsPage;
 use crate::infra::runtime::TokioRuntime;
-use crate::pages::settings::SettingsPage;
 use crate::state::{AppState, ToastKind};
 
 /// 仅派发后台异步查询远程缓存统计任务（不立即借用 `page`，适用于 `SettingsPage::new` 初始化阶段）。

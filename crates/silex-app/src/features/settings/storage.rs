@@ -21,8 +21,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::pages::settings::SettingsPage;
-use crate::pages::settings::general::{readonly_path_box, section_card_shell};
+use crate::features::settings::SettingsPage;
+use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::state::AppState;
 use crate::state::downloads::community::format_file_size;
 use crate::state::instances::resources::maintenance as res_maintenance;
