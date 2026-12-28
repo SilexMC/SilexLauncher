@@ -59,11 +59,11 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 | `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
 | `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
 | `src/store/manager/{mod,inspect,sync,transfer,types}.rs` | `ResourceManager`：实例资源检查（`inspect.rs`）、扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
-| `src/cache/{mod,eviction,image,image_codec,metadata,schema,types}.rs` | 社区资源图片与元数据本地缓存、编解码与淘汰策略 |
+| `src/cache/{mod,codec,counters,policy,schema,touches,types}.rs` + `{eviction,image,image_codec,metadata}/` | 远程资源缓存 v3（`remote_cache.db` + `images/`）：Schema v3 迁移、`flate2` 自适应 Raw Deflate 压缩与损坏自愈、WAL 读写连接分离与内存合并 Touch、分类隔离配额 + 100%/85% 滞后水位 + 2 MiB 准入 + 价值感知/`pinned` 淘汰、哈希负缓存与 `ImageCache` HTTP 304 复用 |
 | `src/mcmod/{mod,tests}.rs` | mcmod 资料/索引辅助支持 |
 | `src/modrinth/{mod,client/{mod,dispatch,http,tests}}` + `model/{mod,project,search,version}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
 | `src/modpack/{mod,model,extract,loader,mrpack,export}.rs` | `.mrpack` 整合包格式解析、防 Zip Slip / Zip Bomb 安全解压、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、以及命中 Modrinth 自动瘦身导出 |
-| `tests/{smoke,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/modrinth/` | 外置集成测试套件 |
+| `tests/{smoke,cache_governance,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/{cache,mcmod,modrinth}/` | 外置集成测试套件（含远程缓存 v3 迁移/治理/并发/304 闭环测试） |
 
 ### `crates/silex-app`
 

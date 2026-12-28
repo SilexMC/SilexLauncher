@@ -70,3 +70,14 @@
 - **状态**：已采纳
 - **决策**：`silex-core/src/platform/updater/` 实现基于 GitHub Releases 的版本检查、下载、SHA-256 校验与替换安装（启动时执行 `cleanup_old_binary()` 清理旧二进制）；`silex-core/src/platform/java/runtime/` 支持从 Adoptium / Zulu / Mojang 下载 Java 运行时至 `shared/runtimes/`。
 - **依据**：减少用户在安装对应版本 Java 与跟进启动器版本时的手动操作成本。
+
+## ADR-012：远程资源缓存 v3 智能化重构（透明 Deflate 压缩、分类滞后治理与悬停零写盘热槽）
+
+- **状态**：已采纳
+- **决策**：
+  1. **零新增第三方 Crate 复用 `flate2`**：`RemoteCache` 升级至 Schema v3（迁移时自动清理膨胀的旧版 `modrinth:versions` 并执行 `VACUUM`），对 `>= 1024B` 载荷采用自适应 Raw Deflate 透明压缩（不可压缩自动回退明文，读取损坏自动删除自愈），全程复用既有 `flate2` 依赖，不引入额外压缩 Crate。
+  2. **不提供模组更新日志（changelog）展示**：Modrinth 版本拉取与落盘链路统一请求 `include_changelog=false` 并在写盘前防御性剥离 `changelog`，彻底消除版本列表 JSON 的主体存储膨胀。
+  3. **分类隔离 + 100%/85% 滞后水位 + 价值感知淘汰**：为 `modrinth:project` / `modrinth:versions` / `modrinth:search` / `loader:list` / `modrinth:hash_miss` 设定独立字节与条数配额及硬 TTL，单条压缩后超过 2 MiB 拒收并删除同键旧值，淘汰按价值分与 `pinned` 已安装项目保活排序。
+  4. **WAL 读写连接分离与内存合并 Touch**：文件模式分离只读（`query_only = ON`）与写连接，读命中不再同步写盘更新 `last_accessed_at` / `hit_count`，改由内存哈希表合并后在写操作、淘汰、显式刷盘或 Drop 时批量落盘；`ImageCache` 补齐 HTTP 304 复用闭环。
+  5. **悬停零写盘内存热槽与应用层多级缓存**：社区列表悬停预取采用 250ms 防抖与有界短期内存热槽，绝不直接写入 SQLite，仅在用户实际点击进入详情消费热槽后才单事务落盘；叠加进程内 L1 热缓存、详情单飞去重、离线 Stale-If-Error 降级、哈希负缓存（`modrinth:hash_miss`）与按实际 `db + wal + shm + images` 统计的诚实磁盘占用。
+- **依据**：在零新增依赖前提下同时解决 `remote_cache.db` 体积膨胀、高频读触发 SQLite 写锁竞争、列表悬停无效写放大与离线弱网体验退化问题，使社区浏览与实例资源管理在长期使用下保持稳定低占用与低延迟。
