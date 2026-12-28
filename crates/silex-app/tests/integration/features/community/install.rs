@@ -1,6 +1,7 @@
-use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
+//! Modrinth 社区资源兼容版本选取单元测试。
 
-use super::pick_best_compatible_version;
+use silex_app::test_support::features::community::pick_best_compatible_version;
+use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
 
 fn make_ver(
     id: &str,

@@ -27,7 +27,7 @@ pub(crate) const DEFAULT_MAX_BATCH_SIZE: usize = 512;
 
 /// 创建一对带背压的节流事件发送端与批量接收端。
 #[allow(dead_code)]
-pub(crate) fn throttled_channel<T>(capacity: usize) -> (ThrottledSender<T>, ThrottledReceiver<T>) {
+pub fn throttled_channel<T>(capacity: usize) -> (ThrottledSender<T>, ThrottledReceiver<T>) {
     let cap = capacity.max(1);
     let (tx, rx) = mpsc::channel(cap);
     (ThrottledSender { tx }, ThrottledReceiver { rx })
@@ -36,7 +36,7 @@ pub(crate) fn throttled_channel<T>(capacity: usize) -> (ThrottledSender<T>, Thro
 /// 节流通道发送端（可跨线程克隆）。
 #[derive(Debug)]
 #[allow(dead_code)]
-pub(crate) struct ThrottledSender<T> {
+pub struct ThrottledSender<T> {
     tx: mpsc::Sender<T>,
 }
 
@@ -51,7 +51,7 @@ impl<T> Clone for ThrottledSender<T> {
 #[allow(dead_code)]
 impl<T> ThrottledSender<T> {
     /// 非阻塞尝试投递事件；队列满或接收端关闭时返回 `false` 而不阻塞生产者。
-    pub(crate) fn try_send(&self, item: T) -> bool {
+    pub fn try_send(&self, item: T) -> bool {
         self.tx.try_send(item).is_ok()
     }
 
@@ -69,7 +69,7 @@ impl<T> ThrottledSender<T> {
 /// 节流通道批量接收端。
 #[derive(Debug)]
 #[allow(dead_code)]
-pub(crate) struct ThrottledReceiver<T> {
+pub struct ThrottledReceiver<T> {
     rx: mpsc::Receiver<T>,
 }
 
@@ -90,7 +90,7 @@ impl<T> ThrottledReceiver<T> {
     }
 
     /// 使用调用方提供的异步计时器工厂执行时间片合流（运行时无关，便于单元测试）。
-    pub(crate) async fn recv_batch_with_timer<F, Fut>(
+    pub async fn recv_batch_with_timer<F, Fut>(
         &mut self,
         interval: Duration,
         max_batch: usize,
@@ -142,7 +142,7 @@ impl<T> ThrottledReceiver<T> {
     }
 
     /// 立即同步排空当前队列中至多 `max_batch` 条待处理事件。
-    pub(crate) fn try_drain_batch(&mut self, max_batch: usize) -> Vec<T> {
+    pub fn try_drain_batch(&mut self, max_batch: usize) -> Vec<T> {
         let limit = max_batch.max(1);
         let mut batch = Vec::new();
         while batch.len() < limit {

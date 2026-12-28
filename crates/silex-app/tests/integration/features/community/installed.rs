@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use silex_app::test_support::features::community::InstalledResourcesSnapshot;
 use silex_content::cache::{DEFAULT_MAX_CACHE_BYTES, RemoteCache};
 use silex_content::modrinth::{
     FileHashes, HashAlgorithmKind, ModrinthClient, ModrinthClientConfig, ProjectVersion,
@@ -15,8 +16,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-
-use super::InstalledResourcesSnapshot;
 
 fn make_version(id: &str, sha1: &str, sha512: &str) -> ProjectVersion {
     ProjectVersion {

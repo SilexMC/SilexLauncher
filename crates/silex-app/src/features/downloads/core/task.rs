@@ -10,7 +10,7 @@ use crate::features::downloads::loader::{InstallTaskEvent, LoaderInstallSelectio
 
 /// 单个下载任务的生命周期状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DownloadTaskStatus {
+pub enum DownloadTaskStatus {
     /// 正在执行。
     Running,
     /// 已全部完成并校验通过。
@@ -23,7 +23,7 @@ pub(crate) enum DownloadTaskStatus {
 
 /// 单个下载任务当前所处的安装阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DownloadTaskStage {
+pub enum DownloadTaskStage {
     /// 拉取版本总清单。
     FetchingManifest,
     /// 下载版本元数据。
@@ -44,19 +44,19 @@ pub(crate) enum DownloadTaskStage {
 
 /// 单个安装/下载任务的聚合视图状态。
 #[derive(Debug, Clone)]
-pub(crate) struct DownloadTaskItem {
+pub struct DownloadTaskItem {
     /// 任务唯一标识。
     pub(crate) id: String,
     /// 目标版本号（如 `1.21.4`）。
     pub(crate) version: String,
     /// 目标实例显示名称（纯原版默认等同 `version`）。
-    pub(crate) instance_name: String,
+    pub instance_name: String,
     /// 本次安装选用的 Mod Loader 组合（用于展示与重试）。
     pub(crate) loader_selection: LoaderInstallSelection,
     /// 当前安装阶段。
-    pub(crate) stage: DownloadTaskStage,
+    pub stage: DownloadTaskStage,
     /// 可选次级阶段详情（如 `"Fabric 0.16.10"`）。
-    pub(crate) stage_detail: Option<String>,
+    pub stage_detail: Option<String>,
     /// 是否为社区资源/整合包下载任务（与原版 Loader 安装区分）。
     pub(crate) is_community: bool,
     /// 关联的 Modrinth 项目 ID（供列表页与详情页读取实时安装进度）。
@@ -64,11 +64,11 @@ pub(crate) struct DownloadTaskItem {
     /// 关联的 Modrinth 版本 ID（供详情页版本行定位实时进度）。
     pub(crate) community_version_id: Option<String>,
     /// 已完成（含本地跳过）的文件数量。
-    pub(crate) completed_files: usize,
+    pub completed_files: usize,
     /// 计划总文件数量。
-    pub(crate) total_files: usize,
+    pub total_files: usize,
     /// 已完成文件的累计字节数。
-    pub(crate) downloaded_bytes: u64,
+    pub downloaded_bytes: u64,
     /// 当前正在流式下载文件的已接收字节数（用于单文件与大文件平滑进度条）。
     pub(crate) in_flight_bytes: u64,
     /// 计划总字节数（非零时优先按字节比例计算平滑进度）。
@@ -80,7 +80,7 @@ pub(crate) struct DownloadTaskItem {
     /// 上次测速采样时间。
     pub(crate) last_sample_at: Instant,
     /// 当前任务状态。
-    pub(crate) status: DownloadTaskStatus,
+    pub status: DownloadTaskStatus,
     /// 失败时的错误摘要。
     pub(crate) error: Option<String>,
     /// 关联的取消令牌（点击取消即触发 `.part` 清理）。
@@ -89,7 +89,7 @@ pub(crate) struct DownloadTaskItem {
 
 impl DownloadTaskItem {
     /// 构造运行中的新下载任务。
-    pub(crate) fn new_running(
+    pub fn new_running(
         id: impl Into<String>,
         version: impl Into<String>,
         cancel_token: CancellationToken,
@@ -120,7 +120,7 @@ impl DownloadTaskItem {
     }
 
     /// 构造带实例名与 Loader 组合的联合安装任务。
-    pub(crate) fn new_combined(
+    pub fn new_combined(
         id: impl Into<String>,
         version: impl Into<String>,
         instance_name: impl Into<String>,
@@ -139,7 +139,7 @@ impl DownloadTaskItem {
     }
 
     /// 计算 `[0.0, 1.0]` 范围内的归一化完成进度。
-    pub(crate) fn progress_ratio(&self) -> f32 {
+    pub fn progress_ratio(&self) -> f32 {
         match self.status {
             DownloadTaskStatus::Completed => 1.0,
             _ if self.total_bytes > 0 => (self.effective_downloaded_bytes() as f64
@@ -151,12 +151,12 @@ impl DownloadTaskItem {
     }
 
     /// 剩余未完成文件数。
-    pub(crate) fn remaining_files(&self) -> usize {
+    pub fn remaining_files(&self) -> usize {
         self.total_files.saturating_sub(self.completed_files)
     }
 
     /// 将单条 [`InstallEvent`] 合流应用到任务聚合态。
-    pub(crate) fn apply_event(&mut self, event: &InstallEvent) {
+    pub fn apply_event(&mut self, event: &InstallEvent) {
         match event {
             InstallEvent::FetchingManifest => {
                 self.stage = DownloadTaskStage::FetchingManifest;
@@ -187,7 +187,7 @@ impl DownloadTaskItem {
     }
 
     /// 将单条 [`InstallTaskEvent`] 合流应用到联合安装任务聚合态。
-    pub(crate) fn apply_task_event(&mut self, event: &InstallTaskEvent) {
+    pub fn apply_task_event(&mut self, event: &InstallTaskEvent) {
         match event {
             InstallTaskEvent::Vanilla(InstallEvent::Completed { .. }) => {
                 // 原版阶段完成不立即将整个联合任务置为 Completed，等待后续 Loader 收尾。

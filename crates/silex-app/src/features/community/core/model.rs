@@ -11,11 +11,7 @@ pub(crate) use format::{
     PaginationInfo, collapse_single_line, compute_pagination, format_compact_count,
     format_file_size,
 };
-#[cfg(test)]
-pub(crate) use target::build_install_target;
 pub(crate) use target::{instance_loader_slug, resolve_install_target};
-#[cfg(test)]
-pub(crate) use version_grouping::group_versions_by_mc;
 pub(crate) use version_grouping::{
     VersionMcGroup, available_mc_versions, is_release_mc_version, mc_version_major_series,
     required_dependency_count,

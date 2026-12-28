@@ -9,26 +9,26 @@ use super::facets::CURATED_MC_VERSIONS;
 
 /// 按主 Minecraft 版本（模组/整合包附带加载器）聚合后的项目版本分组。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct VersionMcGroup {
+pub struct VersionMcGroup {
     /// 稳定分组唯一键（用于展开态与动效标识，如 `26.4.1::neoforge` 或 `26.4.1`）。
-    pub(crate) key: String,
+    pub key: String,
     /// 主 Minecraft 版本号（空字符串表示未标注游戏版本）。
-    pub(crate) mc_version: String,
+    pub mc_version: String,
     /// 展示用加载器名称（仅模组与整合包填充，如 `NeoForge` / `Fabric`）。
     pub(crate) loader_label: Option<String>,
     /// 是否精确匹配当前目标实例的游戏版本与加载器（用于置顶推荐展示）。
-    pub(crate) recommended: bool,
+    pub recommended: bool,
     /// 该分组内去重后的必要前置项目 ID 列表。
     pub(crate) required_dep_ids: Vec<String>,
     /// 该分组内去重后的可选前置项目 ID 列表。
     pub(crate) optional_dep_ids: Vec<String>,
     /// 该分组下按原始顺序保留的项目版本索引列表（指向 `selected_versions[idx]`）。
-    pub(crate) version_indices: Vec<usize>,
+    pub version_indices: Vec<usize>,
 }
 
 /// 详情页按游戏版本与加载器分组后的派生缓存（含推荐排序与快速筛选元数据）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CachedDetailGroups {
+pub struct CachedDetailGroups {
     /// 构建该缓存时对应的项目类型。
     pub(crate) project_type: ProjectType,
     /// 构建该缓存时用于推荐置顶的目标 Minecraft 版本。
@@ -36,16 +36,16 @@ pub(crate) struct CachedDetailGroups {
     /// 构建该缓存时用于推荐置顶的目标加载器标识。
     pub(crate) target_loader: Option<String>,
     /// 已完成推荐排序的版本分组列表。
-    pub(crate) groups: Vec<VersionMcGroup>,
+    pub groups: Vec<VersionMcGroup>,
     /// 正式版主版本系列列表（在推荐置顶前提取，保持自然降序）。
-    pub(crate) major_series: Vec<String>,
+    pub major_series: Vec<String>,
     /// 是否包含快照或预览版分组。
-    pub(crate) has_snapshots: bool,
+    pub has_snapshots: bool,
 }
 
 impl CachedDetailGroups {
     /// 判断该缓存是否与当前的项目类型及目标筛选条件一致。
-    pub(crate) fn matches(
+    pub fn matches(
         &self,
         project_type: ProjectType,
         target_mc: Option<&str>,
@@ -58,7 +58,7 @@ impl CachedDetailGroups {
 }
 
 /// 基于项目版本切片一次性构建详情页分组缓存（先提取筛选系列，再按目标实例推荐置顶）。
-pub(crate) fn build_cached_detail_groups(
+pub fn build_cached_detail_groups(
     versions: &[ProjectVersion],
     project_type: ProjectType,
     target_mc: Option<String>,
@@ -141,7 +141,7 @@ pub(crate) fn prioritize_groups_for_target(
 }
 
 /// 合并原版清单最新正式版与常用版本，生成去重且有序的 MC 版本筛选列表。
-pub(crate) fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
+pub fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
     let mut out = Vec::with_capacity(28);
     let mut seen = HashSet::new();
     if let Some(m) = manifest {
@@ -288,7 +288,7 @@ fn format_loader_display(raw: &str) -> String {
 }
 
 /// 按游戏版本（模组与整合包额外按加载器拆分）进行分组：正式版置顶降序排列，快照/预览版排在最低正式版下方降序排列。
-pub(crate) fn group_versions_by_mc(
+pub fn group_versions_by_mc(
     versions: &[ProjectVersion],
     project_type: ProjectType,
 ) -> Vec<VersionMcGroup> {
@@ -381,7 +381,7 @@ pub(crate) fn group_versions_by_mc(
 }
 
 /// 统计指定版本中 `required` 级别前置依赖的数量。
-pub(crate) fn required_dependency_count(version: &ProjectVersion) -> usize {
+pub fn required_dependency_count(version: &ProjectVersion) -> usize {
     version
         .dependencies
         .iter()

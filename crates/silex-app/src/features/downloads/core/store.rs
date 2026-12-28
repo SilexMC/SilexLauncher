@@ -17,7 +17,7 @@ use crate::features::downloads::loader::{
 
 /// 下载中心左侧窄栏分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum DownloadCategory {
+pub enum DownloadCategory {
     /// Minecraft 原版客户端。
     #[default]
     Minecraft,

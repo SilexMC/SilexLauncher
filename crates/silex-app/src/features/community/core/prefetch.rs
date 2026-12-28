@@ -1,6 +1,6 @@
 //! Modrinth 社区资源列表批量预热（`get_projects` 单事务批量写盘）与悬停 250ms 防抖内存热槽预取。
 
-mod registry;
+pub(crate) mod registry;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,11 +20,12 @@ use crate::features::community::core::store::cache::{
 };
 use crate::infra::runtime::TokioRuntime;
 
-pub(crate) use registry::{HoverHotBundle, PrefetchBundleOutcome, PrefetchRegistry};
-pub(super) use registry::{SingleflightSlot, wait_for_prefetch};
+pub use registry::{
+    HoverHotBundle, PrefetchBundleOutcome, PrefetchRegistry, SingleflightSlot, wait_for_prefetch,
+};
 
 /// 单次搜索列表批量预热的最大项目 ID 数量。
-pub(super) const BATCH_PREFETCH_LIMIT: usize = 20;
+pub const BATCH_PREFETCH_LIMIT: usize = 20;
 
 /// 悬停触发预取前的防抖延迟（250ms，快速扫过列表不发任何请求）。
 const HOVER_PREFETCH_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -38,7 +39,8 @@ pub(super) fn filter_batch_prefetch_ids(
     filter_batch_prefetch_ids_with_ttl(remote_cache, project_ids, limit, PROJECT_SOFT_TTL)
 }
 
-fn filter_batch_prefetch_ids_with_ttl(
+/// 使用指定软 TTL 过滤待批量预热的项目 ID（截断、去重并跳过 `Fresh` 条目）。
+pub fn filter_batch_prefetch_ids_with_ttl(
     remote_cache: &Option<Arc<RemoteCache>>,
     project_ids: &[String],
     limit: usize,
@@ -290,7 +292,3 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
     };
     task.detach();
 }
-
-#[cfg(test)]
-#[path = "../../../../tests/unit/community/prefetch.rs"]
-mod tests;

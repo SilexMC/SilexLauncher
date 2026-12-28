@@ -16,11 +16,11 @@ pub(crate) const DEFAULT_BACKDROP_OPACITY: f32 = 0.72;
 /// 注册在 GPUI 全局上下文中的 SilexLauncher 主题状态。
 #[derive(Debug, Clone, Copy)]
 #[allow(dead_code)]
-pub(crate) struct SilexTheme {
+pub struct SilexTheme {
     /// 当前明暗模式。
-    pub(crate) mode: SilexThemeMode,
+    pub mode: SilexThemeMode,
     /// 当前强调色标识。
-    pub(crate) accent: AccentId,
+    pub accent: AccentId,
     /// 当前窗口级系统毛玻璃材质。
     pub(crate) backdrop: WindowBackdropMode,
     /// 毛玻璃启用时的背景不透明度（`0.20..=0.95`）。
@@ -28,14 +28,14 @@ pub(crate) struct SilexTheme {
     /// 当前强调色板。
     pub(crate) palette: AccentPalette,
     /// 当前解析后的全量语义化 Token。
-    pub(crate) tokens: ThemeTokens,
+    pub tokens: ThemeTokens,
 }
 
 impl Global for SilexTheme {}
 
 impl SilexTheme {
     /// 构造指定模式与强调色的主题状态。
-    pub(crate) fn new(mode: SilexThemeMode, accent: AccentId) -> Self {
+    pub fn new(mode: SilexThemeMode, accent: AccentId) -> Self {
         Self::with_backdrop(
             mode,
             accent,

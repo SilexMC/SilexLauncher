@@ -10,11 +10,11 @@ pub(crate) const CURATED_MC_VERSIONS: &[&str] = &[
 
 /// 社区筛选标签选项（API 参数值 + 双语键名）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FilterOption {
+pub struct FilterOption {
     /// Modrinth API 传入的小写标识符。
     pub(crate) value: &'static str,
     /// 对应 `zh-CN.yml` / `en-US.yml` 的本地化键路径。
-    pub(crate) i18n_key: &'static str,
+    pub i18n_key: &'static str,
 }
 
 const MOD_LOADERS: &[FilterOption] = &[
@@ -172,7 +172,7 @@ const SHADER_CATEGORIES: &[FilterOption] = &[
 ];
 
 /// 按项目类型返回可用的加载器筛选项（仅模组与整合包需要加载器筛选）。
-pub(crate) const fn loader_options_for(project_type: ProjectType) -> &'static [FilterOption] {
+pub const fn loader_options_for(project_type: ProjectType) -> &'static [FilterOption] {
     match project_type {
         ProjectType::Mod | ProjectType::Modpack => MOD_LOADERS,
         ProjectType::DataPack
@@ -183,7 +183,7 @@ pub(crate) const fn loader_options_for(project_type: ProjectType) -> &'static [F
 }
 
 /// 按项目类型返回可用的分类标签筛选项。
-pub(crate) const fn category_options_for(project_type: ProjectType) -> &'static [FilterOption] {
+pub const fn category_options_for(project_type: ProjectType) -> &'static [FilterOption] {
     match project_type {
         ProjectType::Mod => MOD_CATEGORIES,
         ProjectType::Modpack => MODPACK_CATEGORIES,

@@ -22,7 +22,7 @@ use crate::infra::runtime::TokioRuntime;
 /// 根据目标实例的游戏版本与加载器，从项目版本列表中挑选最优兼容版本。
 ///
 /// 优先级：通道 `Release > Beta > Alpha > Unknown`，同通道按 `date_published` 降序（最新优先）。
-pub(crate) fn pick_best_compatible_version<'a>(
+pub fn pick_best_compatible_version<'a>(
     versions: &'a [ProjectVersion],
     project_type: ProjectType,
     target_mc: &str,

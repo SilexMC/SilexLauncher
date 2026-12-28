@@ -21,7 +21,7 @@ use crate::ui::widgets::motion::mount_entrance;
 use crate::ui::widgets::{InlineHint, Tone};
 
 /// 将标准 36 位 UUID 缩短为 `8f3a...aa22` 紧凑展示形式。
-pub(crate) fn format_short_uuid(uuid: &str) -> String {
+pub fn format_short_uuid(uuid: &str) -> String {
     if uuid.len() <= 14 {
         return uuid.to_owned();
     }

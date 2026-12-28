@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{Image, ImageFormat};
-
-use super::*;
+use silex_app::test_support::features::community::{CachedIcon, IconLruCache};
 
 fn dummy_image(seed: u8) -> CachedIcon {
     CachedIcon::new(

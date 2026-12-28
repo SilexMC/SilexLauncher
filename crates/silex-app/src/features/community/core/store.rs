@@ -36,7 +36,7 @@ pub(crate) enum DetailVersionFilter {
 }
 
 /// 将下载中心左侧分类映射为 Modrinth 项目类型。
-pub(crate) const fn category_to_project_type(category: DownloadCategory) -> Option<ProjectType> {
+pub const fn category_to_project_type(category: DownloadCategory) -> Option<ProjectType> {
     match category {
         DownloadCategory::Mods => Some(ProjectType::Mod),
         DownloadCategory::Modpacks => Some(ProjectType::Modpack),
@@ -48,23 +48,32 @@ pub(crate) const fn category_to_project_type(category: DownloadCategory) -> Opti
 }
 
 /// Modrinth 社区生态状态实体。
-pub(crate) struct CommunityStoreState {
-    pub(crate) project_type: ProjectType,
+pub struct CommunityStoreState {
+    /// 当前社区项目类型。
+    pub project_type: ProjectType,
     pub(crate) loaded_project_type: Option<ProjectType>,
-    pub(crate) query: String,
-    pub(crate) game_version: Option<String>,
-    pub(crate) loader: Option<String>,
-    pub(crate) categories: Vec<String>,
+    /// 搜索关键词。
+    pub query: String,
+    /// 目标 Minecraft 版本筛选。
+    pub game_version: Option<String>,
+    /// 目标加载器筛选。
+    pub loader: Option<String>,
+    /// 分类标签筛选列表。
+    pub categories: Vec<String>,
     pub(crate) sort: SearchSort,
-    pub(crate) offset: u32,
-    pub(crate) limit: u32,
+    /// 分页偏移量。
+    pub offset: u32,
+    /// 单页条目上限。
+    pub limit: u32,
     pub(crate) total_hits: u32,
-    pub(crate) hits: Vec<SearchHit>,
+    /// 当前页搜索结果列表。
+    pub hits: Vec<SearchHit>,
     pub(crate) searching: bool,
     pub(crate) selected_project: Option<Arc<ProjectDetail>>,
     pub(crate) selected_versions: Arc<[ProjectVersion]>,
     pub(crate) cached_detail_groups: Option<Arc<CachedDetailGroups>>,
-    pub(crate) dependency_projects: HashMap<String, Arc<ProjectDetail>>,
+    /// 已缓存的前置依赖项目详情映射。
+    pub dependency_projects: HashMap<String, Arc<ProjectDetail>>,
     pub(crate) dep_in_flight: HashSet<String>,
     pub(crate) expanded_version_groups: HashSet<String>,
     pub(crate) dep_section_overrides: HashMap<String, bool>,
@@ -101,12 +110,12 @@ pub(crate) struct CommunityStoreState {
 impl CommunityStoreState {
     /// 构造默认 Modrinth 状态实体。
     #[allow(dead_code)]
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::with_limit(20)
     }
 
     /// 构造指定单页条数（自动钳制在 `1..=100`）的 Modrinth 状态实体。
-    pub(crate) fn with_limit(limit: u32) -> Self {
+    pub fn with_limit(limit: u32) -> Self {
         Self {
             project_type: ProjectType::Mod,
             loaded_project_type: None,
@@ -251,7 +260,7 @@ impl CommunityStoreState {
     }
 
     /// 根据当前筛选状态构建强类型 [`SearchQuery`]。
-    pub(crate) fn build_search_query(&self) -> SearchQuery {
+    pub fn build_search_query(&self) -> SearchQuery {
         let trimmed = self.query.trim();
         let query = if trimmed.is_empty() {
             None
@@ -387,5 +396,11 @@ impl CommunityStoreState {
             || self.loader.is_some()
             || !self.categories.is_empty()
             || self.sort != SearchSort::Relevance
+    }
+}
+
+impl Default for CommunityStoreState {
+    fn default() -> Self {
+        Self::new()
     }
 }

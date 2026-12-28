@@ -2,7 +2,7 @@
 
 /// 启动器支持的界面语言。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AppLocale {
+pub enum AppLocale {
     /// 简体中文（默认语言）。
     ZhCn,
     /// 繁体中文。
@@ -21,7 +21,7 @@ pub(crate) enum AppLocale {
 
 impl AppLocale {
     /// 返回全部支持的界面语言（按设置页下拉顺序排列）。
-    pub(crate) const fn all() -> &'static [Self] {
+    pub const fn all() -> &'static [Self] {
         &[
             Self::ZhCn,
             Self::ZhTw,
@@ -34,7 +34,7 @@ impl AppLocale {
     }
 
     /// 返回与 `locales/*.yml` 文件名对应的语言代码。
-    pub(crate) const fn code(self) -> &'static str {
+    pub const fn code(self) -> &'static str {
         match self {
             Self::ZhCn => "zh-CN",
             Self::ZhTw => "zh-TW",
@@ -47,7 +47,7 @@ impl AppLocale {
     }
 
     /// 按持久化语言代码解析对应枚举，未知值返回 `None`。
-    pub(crate) fn from_code(raw: &str) -> Option<Self> {
+    pub fn from_code(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "zh-cn" | "zh_cn" => Some(Self::ZhCn),
             "zh-tw" | "zh_tw" => Some(Self::ZhTw),
@@ -88,7 +88,7 @@ impl AppLocale {
 
     /// 在简体中文与英文之间切换（其他语言回退切换至英文）。
     #[allow(dead_code)]
-    pub(crate) const fn toggled(self) -> Self {
+    pub const fn toggled(self) -> Self {
         match self {
             Self::ZhCn => Self::EnUs,
             _ => Self::ZhCn,

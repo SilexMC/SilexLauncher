@@ -33,7 +33,7 @@ pub(crate) const fn loader_display_name(kind: LoaderKind) -> &'static str {
 
 /// Loader 兼容性提示。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoaderCompatNote {
+pub enum LoaderCompatNote {
     /// 与已选 Fabric 互斥（选中后将自动清除 Fabric）。
     IncompatibleWithFabric,
     /// 与已选 NeoForge 互斥（选中后将自动清除 NeoForge）。
@@ -60,7 +60,7 @@ pub(crate) enum LoaderListSlot {
 
 /// 安装配置页当前的 Mod Loader 组合选择（支持 Forge + OptiFine 共存）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct LoaderInstallSelection {
+pub struct LoaderInstallSelection {
     /// 主加载器（仅限 `Fabric` / `NeoForge` / `Forge`）。
     pub(crate) primary: Option<(LoaderKind, String)>,
     /// 可选 OptiFine 版本（`<type>_<patch>`，如 `HD_U_I7`）。
@@ -73,7 +73,7 @@ impl LoaderInstallSelection {
     /// - 选 `Fabric` / `NeoForge`：替换主加载器并清空 OptiFine；
     /// - 选 `Forge`：替换主加载器并保留 OptiFine（共存）；
     /// - 选 `OptiFine`：设置 OptiFine；若主加载器为 Fabric/NeoForge 则清空，若为 Forge 则保留。
-    pub(crate) fn select_loader(&mut self, kind: LoaderKind, version: String) {
+    pub fn select_loader(&mut self, kind: LoaderKind, version: String) {
         match kind {
             LoaderKind::Vanilla => {
                 self.primary = None;
@@ -98,7 +98,7 @@ impl LoaderInstallSelection {
     }
 
     /// 清除指定类型的 Loader 选择。
-    pub(crate) fn clear_loader(&mut self, kind: LoaderKind) {
+    pub fn clear_loader(&mut self, kind: LoaderKind) {
         match kind {
             LoaderKind::Vanilla => {
                 self.primary = None;
@@ -116,7 +116,7 @@ impl LoaderInstallSelection {
     }
 
     /// 返回指定类型当前选中的版本号。
-    pub(crate) fn selected_version(&self, kind: LoaderKind) -> Option<&str> {
+    pub fn selected_version(&self, kind: LoaderKind) -> Option<&str> {
         match kind {
             LoaderKind::OptiFine => self.optifine.as_deref(),
             other => self
@@ -128,7 +128,7 @@ impl LoaderInstallSelection {
     }
 
     /// 返回针对某一行 Loader 的兼容性提示（仅在该行未选中且与当前组合产生关系时返回）。
-    pub(crate) fn compat_note(&self, kind: LoaderKind) -> Option<LoaderCompatNote> {
+    pub fn compat_note(&self, kind: LoaderKind) -> Option<LoaderCompatNote> {
         if self.selected_version(kind).is_some() {
             return None;
         }
@@ -158,7 +158,7 @@ impl LoaderInstallSelection {
     }
 
     /// 生成可读的已选组合摘要（如 `"Forge 47.3.0 + OptiFine HD_U_I7"`）；纯原版返回 `None`。
-    pub(crate) fn summary_label(&self) -> Option<String> {
+    pub fn summary_label(&self) -> Option<String> {
         match (&self.primary, &self.optifine) {
             (Some((kind, ver)), Some(of)) => Some(format!(
                 "{} {ver} + OptiFine {of}",
@@ -173,7 +173,7 @@ impl LoaderInstallSelection {
 
 /// 联合安装（原版 + Loader + Processor + OptiFine）经 60 ms 节流通道聚合的事件。
 #[derive(Debug, Clone)]
-pub(crate) enum InstallTaskEvent {
+pub enum InstallTaskEvent {
     /// 原版安装阶段事件透传。
     Vanilla(InstallEvent),
     /// 切换安装阶段及可选次级详情文案（如 `"Fabric 0.16.10"`）。

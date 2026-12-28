@@ -8,7 +8,7 @@ use silex_core::instance::InstanceRecord;
 use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
 /// 解析实例清单中的图标路径（相对路径相对于实例目录，不执行磁盘 stat）。
-pub(crate) fn resolve_instance_icon_path(
+pub fn resolve_instance_icon_path(
     instance_dir: &Path,
     icon_path: Option<&Path>,
 ) -> Option<PathBuf> {

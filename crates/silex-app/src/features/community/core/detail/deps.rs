@@ -22,7 +22,7 @@ use crate::features::community::core::store::l1_cache::CommunityL1Cache;
 use crate::infra::runtime::TokioRuntime;
 
 /// 仅收集当前已展开版本分组中的必要/可选前置依赖项目 ID（去重且零重算）。
-pub(super) fn collect_expanded_dependency_ids(
+pub fn collect_expanded_dependency_ids(
     groups: &[VersionMcGroup],
     expanded_groups: &HashSet<String>,
 ) -> Vec<String> {

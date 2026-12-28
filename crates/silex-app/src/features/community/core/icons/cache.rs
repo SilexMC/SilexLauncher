@@ -9,13 +9,16 @@ use gpui_kit::{App, Image};
 
 /// 已解码的社区/资源图标句柄及是否需要纯白底色衬托。
 #[derive(Clone)]
-pub(crate) struct CachedIcon {
-    pub(crate) image: Arc<Image>,
-    pub(crate) light_backdrop: bool,
+pub struct CachedIcon {
+    /// 已解码图片句柄。
+    pub image: Arc<Image>,
+    /// 是否需要浅色底衬。
+    pub light_backdrop: bool,
 }
 
 impl CachedIcon {
-    pub(crate) fn new(image: Arc<Image>, light_backdrop: bool) -> Self {
+    /// 构造图标缓存条目。
+    pub fn new(image: Arc<Image>, light_backdrop: bool) -> Self {
         Self {
             image,
             light_backdrop,
@@ -35,7 +38,7 @@ struct LruEntry {
 }
 
 /// 绑定容量上限的 L1 内存图标 LRU 缓存（支持在只读视图渲染期间无锁更新访问序号）。
-pub(crate) struct IconLruCache {
+pub struct IconLruCache {
     capacity: usize,
     clock: AtomicU64,
     entries: HashMap<String, LruEntry>,
@@ -43,7 +46,7 @@ pub(crate) struct IconLruCache {
 
 impl IconLruCache {
     /// 构造指定容量上限的 L1 图标 LRU 缓存（容量最小钳制为 1）。
-    pub(crate) fn new(capacity: usize) -> Self {
+    pub fn new(capacity: usize) -> Self {
         Self {
             capacity: capacity.max(1),
             clock: AtomicU64::new(1),
@@ -56,19 +59,19 @@ impl IconLruCache {
     }
 
     /// 读取已缓存的图标句柄并刷新其最近使用序号。
-    pub(crate) fn get(&self, url: &str) -> Option<CachedIcon> {
+    pub fn get(&self, url: &str) -> Option<CachedIcon> {
         let entry = self.entries.get(url)?;
         entry.last_used.store(self.next_tick(), Ordering::Relaxed);
         Some(entry.icon.clone())
     }
 
     /// 检查指定 URL 是否已在 L1 缓存中。
-    pub(crate) fn contains(&self, url: &str) -> bool {
+    pub fn contains(&self, url: &str) -> bool {
         self.entries.contains_key(url)
     }
 
     /// 写入或刷新图标缓存条目；若替换同键旧值或满容淘汰最久未使用条目，返回被移出的旧条目。
-    pub(crate) fn insert(&mut self, url: String, icon: CachedIcon) -> Option<CachedIcon> {
+    pub fn insert(&mut self, url: String, icon: CachedIcon) -> Option<CachedIcon> {
         let tick = self.next_tick();
         if let Some(existing) = self.entries.get_mut(&url) {
             let replaced = std::mem::replace(&mut existing.icon, icon);
@@ -106,7 +109,7 @@ impl IconLruCache {
     }
 
     /// 清空全部 L1 缓存条目并返回被移除的条目列表。
-    pub(crate) fn clear(&mut self) -> Vec<CachedIcon> {
+    pub fn clear(&mut self) -> Vec<CachedIcon> {
         self.entries.drain().map(|(_, entry)| entry.icon).collect()
     }
 
@@ -118,8 +121,13 @@ impl IconLruCache {
     }
 
     /// 返回当前已缓存的条目数。
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// 返回 L1 缓存是否为空。
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 }

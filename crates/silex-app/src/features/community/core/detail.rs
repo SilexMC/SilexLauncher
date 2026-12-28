@@ -1,12 +1,9 @@
 //! Modrinth 项目详情、版本列表与前置依赖元数据异步拉取动作入口。
 
-mod apply;
-mod deps;
-mod fetch;
+pub(crate) mod apply;
+pub(crate) mod deps;
+pub(crate) mod fetch;
 mod singleflight;
-#[cfg(test)]
-#[path = "../../../../tests/unit/community/detail.rs"]
-mod tests;
 
 use std::sync::Arc;
 
@@ -24,9 +21,9 @@ use crate::features::community::core::store::cache::{
 use crate::features::community::core::store::l1_cache::L1Entry;
 use crate::infra::runtime::TokioRuntime;
 
-use apply::{apply_project_detail_to_store, find_optimistic_detail};
+pub(crate) use apply::{apply_project_detail_to_store, find_optimistic_detail};
 pub(crate) use deps::ensure_expanded_dependencies_loaded;
-pub(super) use fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
+pub(crate) use fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
 use singleflight::{
     DetailRefreshContext, spawn_network_detail_refresh, spawn_persist_bundle_async,
 };

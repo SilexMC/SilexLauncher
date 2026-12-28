@@ -13,8 +13,6 @@ pub(crate) use self::core::{
     format_file_size, icons, install, instance_loader_slug, is_release_mc_version,
     loader_options_for, mc_version_major_series, required_dependency_count, resolve_install_target,
 };
-#[cfg(test)]
-pub(crate) use self::core::{build_install_target, group_versions_by_mc};
 
 /// 注册在 GPUI `Global` 中的社区资源状态实体句柄。
 pub(crate) struct CommunityStoreGlobal {

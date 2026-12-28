@@ -36,7 +36,7 @@ pub(crate) struct VersionSwitchModalState {
 
 /// 内容标签页筛选分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum ResourceFilterKind {
+pub enum ResourceFilterKind {
     /// 全部类型。
     #[default]
     All,
@@ -61,11 +61,11 @@ impl ResourceFilterKind {
 }
 
 /// 实例资源与全局 CAS 资源库状态实体。
-pub(crate) struct ResourcesStoreState {
+pub struct ResourcesStoreState {
     /// 当前正在查看/同步的实例稳定 ID。
     pub(crate) active_instance_id: Option<String>,
     /// 当前实例已纳管的资源视图列表。
-    pub(crate) items: Vec<InstanceResourceView>,
+    pub items: Vec<InstanceResourceView>,
     /// 全局资源库搜索结果（供一键复用抽屉展示）。
     pub(crate) global_blobs: Vec<IndexedBlob>,
     /// 归档内嵌图标有界 L1 LRU 缓存（键为 `sha256`，自动维护 GPUI 图片资产引用计数）。
@@ -81,9 +81,9 @@ pub(crate) struct ResourcesStoreState {
     /// 是否正在执行实例快照回滚。
     pub(crate) rolling_back: bool,
     /// 内容分类筛选。
-    pub(crate) filter: ResourceFilterKind,
+    pub filter: ResourceFilterKind,
     /// 内容关键词搜索。
-    pub(crate) search_query: String,
+    pub search_query: String,
     /// 是否展开全局资源库一键复用抽屉。
     pub(crate) library_drawer_open: bool,
     /// 全局资源库抽屉关键词搜索。
@@ -116,7 +116,7 @@ pub(crate) struct ResourcesStoreState {
 
 impl ResourcesStoreState {
     /// 构造默认资源库状态。
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             active_instance_id: None,
             items: Vec::new(),
@@ -168,7 +168,7 @@ impl ResourcesStoreState {
     }
 
     /// 返回按分类与关键词过滤后的实例资源视图列表。
-    pub(crate) fn filtered_items(&self) -> Vec<&InstanceResourceView> {
+    pub fn filtered_items(&self) -> Vec<&InstanceResourceView> {
         let kw = self.search_query.trim().to_ascii_lowercase();
         self.items
             .iter()
@@ -254,5 +254,11 @@ impl ResourcesStoreState {
             self.library_search_query = next;
             cx.notify();
         }
+    }
+}
+
+impl Default for ResourcesStoreState {
+    fn default() -> Self {
+        Self::new()
     }
 }

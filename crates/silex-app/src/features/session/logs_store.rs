@@ -19,32 +19,32 @@ use crate::infra::runtime::throttle::{
 };
 
 /// 环形日志缓冲区默认最大保留行数。
-pub(crate) const MAX_LOG_LINES: usize = 5_000;
+pub const MAX_LOG_LINES: usize = 5_000;
 
 /// 单条已脱敏日志展示记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
-pub(crate) struct LogEntry {
+pub struct LogEntry {
     /// 递增序号（从 1 开始）。
-    pub(crate) id: u64,
+    pub id: u64,
     /// 日志严重级别。
-    pub(crate) level: GameLogLevel,
+    pub level: GameLogLevel,
     /// 来源输出流（stdout / stderr）。
-    pub(crate) stream: LogStream,
+    pub stream: LogStream,
     /// 已脱敏的日志正文。
-    pub(crate) message: String,
+    pub message: String,
 }
 
 /// 日志视图过滤与滚底设置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(dead_code)]
-pub(crate) struct LogFilter {
+pub struct LogFilter {
     /// 仅展示指定级别（`None` 表示展示全部）。
-    pub(crate) level: Option<GameLogLevel>,
+    pub level: Option<GameLogLevel>,
     /// 大小写不敏感关键词过滤。
-    pub(crate) keyword: String,
+    pub keyword: String,
     /// 是否启用新日志自动滚底。
-    pub(crate) auto_scroll: bool,
+    pub auto_scroll: bool,
 }
 
 impl Default for LogFilter {
@@ -79,7 +79,7 @@ impl LogFilter {
 /// 固定容量上限的环形日志缓冲区（默认 5,000 行）。
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-pub(crate) struct LogRingBuffer {
+pub struct LogRingBuffer {
     entries: VecDeque<LogEntry>,
     capacity: usize,
     next_id: u64,
@@ -89,7 +89,7 @@ pub(crate) struct LogRingBuffer {
 #[allow(dead_code)]
 impl LogRingBuffer {
     /// 创建指定容量的环形日志缓冲区（容量至少为 1）。
-    pub(crate) fn with_capacity(capacity: usize) -> Self {
+    pub fn with_capacity(capacity: usize) -> Self {
         let cap = capacity.max(1);
         Self {
             entries: VecDeque::with_capacity(cap.min(256)),
@@ -100,7 +100,7 @@ impl LogRingBuffer {
     }
 
     /// 追加单条已脱敏事件，超出容量时自动淘汰最旧记录。
-    pub(crate) fn push(&mut self, event: GameLogEvent) {
+    pub fn push(&mut self, event: GameLogEvent) {
         if self.entries.len() >= self.capacity {
             self.entries.pop_front();
             self.dropped_count = self.dropped_count.saturating_add(1);
@@ -129,27 +129,27 @@ impl LogRingBuffer {
     }
 
     /// 当前保留的日志条数。
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// 缓冲区是否为空。
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// 缓冲区最大容量上限。
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.capacity
     }
 
     /// 因超出容量而被淘汰的历史日志条数。
-    pub(crate) fn dropped_count(&self) -> u64 {
+    pub fn dropped_count(&self) -> u64 {
         self.dropped_count
     }
 
     /// 按过滤条件收集匹配条目的切片引用列表。
-    pub(crate) fn filtered(&self, filter: &LogFilter) -> Vec<&LogEntry> {
+    pub fn filtered(&self, filter: &LogFilter) -> Vec<&LogEntry> {
         self.entries
             .iter()
             .filter(|entry| filter.matches(entry))
@@ -157,7 +157,7 @@ impl LogRingBuffer {
     }
 
     /// 导出全部已脱敏日志为纯文本（供一键复制与导出文件）。
-    pub(crate) fn export_plain_text(&self) -> String {
+    pub fn export_plain_text(&self) -> String {
         let mut out = String::with_capacity(self.entries.len().saturating_mul(64));
         for entry in &self.entries {
             let level = match entry.level {

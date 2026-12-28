@@ -1,16 +1,15 @@
 //! Modrinth 社区资源 UI 辅助纯函数单元测试。
 
+use silex_app::test_support::features::community::{
+    available_mc_versions, build_install_target, category_options_for, collapse_single_line,
+    compute_pagination, format_compact_count, format_file_size, group_versions_by_mc,
+    loader_options_for, required_dependency_count,
+};
 use silex_content::modrinth::{
     DependencyType, InstallTarget, ProjectType, ProjectVersion, VersionDependency,
 };
 use silex_content::store::ResourceKind;
 use silex_core::minecraft::{LatestVersions, VersionEntry, VersionManifest, VersionType};
-
-use crate::features::community::{
-    available_mc_versions, build_install_target, category_options_for, collapse_single_line,
-    compute_pagination, format_compact_count, format_file_size, group_versions_by_mc,
-    loader_options_for, required_dependency_count,
-};
 
 fn sample_version(id: &str, mc_versions: &[&str], deps: Vec<DependencyType>) -> ProjectVersion {
     ProjectVersion {
@@ -215,8 +214,8 @@ fn available_mc_versions_deduplicates_manifest_releases() {
 
 #[test]
 fn filter_option_i18n_keys_exist_in_zh_cn_locale() {
-    let zh_yaml = include_str!("../../locales/zh-CN.yml");
-    let (zh_keys, _) = super::parse_locale_leaf_keys(zh_yaml);
+    let zh_yaml = include_str!("../../../../locales/zh-CN.yml");
+    let (zh_keys, _) = crate::infra::i18n::parse_locale_leaf_keys(zh_yaml);
     let types = [
         ProjectType::Mod,
         ProjectType::Modpack,

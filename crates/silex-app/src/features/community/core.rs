@@ -16,8 +16,6 @@ pub(crate) use self::model::{
     instance_loader_slug, is_release_mc_version, loader_options_for, mc_version_major_series,
     required_dependency_count, resolve_install_target,
 };
-#[cfg(test)]
-pub(crate) use self::model::{build_install_target, group_versions_by_mc};
 pub(crate) use self::store::{CommunityStoreState, DetailVersionFilter, category_to_project_type};
 
 /// 社区异步动作聚合导出（保持调用方 `actions::*` 语义兼容）。

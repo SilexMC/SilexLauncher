@@ -17,7 +17,7 @@ use crate::features::community::core::store::cache::{
 };
 
 /// 本地缓存槽位状态，用于驱动条件校验（ETag / Last-Modified）与短路复用。
-pub(in crate::features::community::core) enum CachedSlot<T> {
+pub enum CachedSlot<T> {
     /// 缓存命中且仍在软 TTL 内，可直接复用。
     Fresh(CachedJson<T>),
     /// 缓存已超过软 TTL，需携带校验头发起条件请求。
@@ -37,27 +37,41 @@ impl<T> From<CacheLookup<CachedJson<T>>> for CachedSlot<T> {
 }
 
 /// 并发拉取项目详情与版本列表的请求参数包。
-pub(in crate::features::community::core) struct ProjectBundleRequest {
-    pub(in crate::features::community::core) http_client: reqwest::Client,
-    pub(in crate::features::community::core) mirror: Arc<dyn MirrorProvider>,
-    pub(in crate::features::community::core) remote_cache: Option<Arc<RemoteCache>>,
-    pub(in crate::features::community::core) project_id: String,
-    pub(in crate::features::community::core) proj_key: String,
-    pub(in crate::features::community::core) vers_key: String,
-    pub(in crate::features::community::core) proj_slot: CachedSlot<ProjectDetail>,
-    pub(in crate::features::community::core) vers_slot: CachedSlot<Vec<ProjectVersion>>,
+pub struct ProjectBundleRequest {
+    /// HTTP 客户端。
+    pub http_client: reqwest::Client,
+    /// 镜像提供器。
+    pub mirror: Arc<dyn MirrorProvider>,
+    /// 远端缓存句柄。
+    pub remote_cache: Option<Arc<RemoteCache>>,
+    /// 项目 ID。
+    pub project_id: String,
+    /// 项目详情缓存键。
+    pub proj_key: String,
+    /// 版本列表缓存键。
+    pub vers_key: String,
+    /// 项目详情缓存槽位。
+    pub proj_slot: CachedSlot<ProjectDetail>,
+    /// 版本列表缓存槽位。
+    pub vers_slot: CachedSlot<Vec<ProjectVersion>>,
     /// 是否允许将拉取结果或 304 校验刷新持久化到 SQLite（悬停预取必须为 `false`）。
-    pub(in crate::features::community::core) persist_to_disk: bool,
-    pub(in crate::features::community::core) cancel: CancellationToken,
+    pub persist_to_disk: bool,
+    /// 取消令牌。
+    pub cancel: CancellationToken,
 }
 
 /// 并发拉取项目详情与版本列表后的汇总结果。
-pub(in crate::features::community::core) struct ProjectBundleResult {
-    pub(in crate::features::community::core) detail: ProjectDetail,
-    pub(in crate::features::community::core) versions: Vec<ProjectVersion>,
-    pub(in crate::features::community::core) proj_validators: CacheValidators,
-    pub(in crate::features::community::core) vers_validators: CacheValidators,
-    pub(in crate::features::community::core) any_changed: bool,
+pub struct ProjectBundleResult {
+    /// 拉取到的项目详情。
+    pub detail: ProjectDetail,
+    /// 拉取到的版本列表。
+    pub versions: Vec<ProjectVersion>,
+    /// 项目详情验证器。
+    pub proj_validators: CacheValidators,
+    /// 版本列表验证器。
+    pub vers_validators: CacheValidators,
+    /// 是否有实际变更。
+    pub any_changed: bool,
 }
 
 enum FetchOutcome<T> {
@@ -274,7 +288,7 @@ async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
 }
 
 /// 并发拉取项目详情与全量版本列表（按需走条件校验、Stale-If-Error 降级与可选单事务落盘）。
-pub(in crate::features::community::core) async fn fetch_project_bundle(
+pub async fn fetch_project_bundle(
     req: ProjectBundleRequest,
 ) -> silex_content::Result<ProjectBundleResult> {
     let ProjectBundleRequest {

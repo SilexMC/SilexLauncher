@@ -15,20 +15,20 @@ pub(crate) const HOVER_HOT_SLOT_CAPACITY: usize = 8;
 
 /// 悬停预取后暂存在内存热槽中的项目详情与版本列表快照。
 #[derive(Debug, Clone)]
-pub(crate) struct HoverHotBundle {
+pub struct HoverHotBundle {
     /// 拉取到的项目详情。
-    pub(crate) detail: Arc<ProjectDetail>,
+    pub detail: Arc<ProjectDetail>,
     /// 拉取到的项目版本列表（已清空 `changelog`）。
-    pub(crate) versions: Arc<Vec<ProjectVersion>>,
+    pub versions: Arc<Vec<ProjectVersion>>,
     /// 项目详情对应的 HTTP 验证器。
-    pub(crate) proj_validators: CacheValidators,
+    pub proj_validators: CacheValidators,
     /// 版本列表对应的 HTTP 验证器。
-    pub(crate) vers_validators: CacheValidators,
+    pub vers_validators: CacheValidators,
 }
 
 /// 在途预取或详情拉取完成后通过 `watch` 通道广播的结果快照。
 #[derive(Debug, Clone)]
-pub(crate) enum PrefetchBundleOutcome {
+pub enum PrefetchBundleOutcome {
     /// 拉取成功，携带最新项目详情、版本列表与变更标记。
     Ready {
         /// 最新的项目详情。
@@ -43,7 +43,7 @@ pub(crate) enum PrefetchBundleOutcome {
 }
 
 /// 元数据单飞（Singleflight）认领结果：决定当前调用方作为发起者执行还是订阅复用已有在途请求。
-pub(in crate::features::community::core) enum SingleflightSlot {
+pub enum SingleflightSlot {
     /// 当前调用方成为该 `project_id` 的唯一网络请求发起者。
     Leader(InFlightGuard),
     /// 该 `project_id` 已有在途请求，当前调用方直接订阅复用其结果。
@@ -67,12 +67,12 @@ struct PrefetchRegistryInner {
 
 /// 跨任务共享的在途元数据单飞注册表与有界悬停内存热槽（支持去重、并发淘汰与详情页订阅复用）。
 #[derive(Default)]
-pub(crate) struct PrefetchRegistry {
+pub struct PrefetchRegistry {
     inner: Mutex<PrefetchRegistryInner>,
 }
 
 /// 在途拉取任务的 RAII 守卫；无论正常完成还是提前 Drop，都会广播结果并清理注册表条目。
-pub(in crate::features::community::core) struct InFlightGuard {
+pub struct InFlightGuard {
     registry: Arc<PrefetchRegistry>,
     project_id: String,
     order: u64,
@@ -82,12 +82,12 @@ pub(in crate::features::community::core) struct InFlightGuard {
 
 impl InFlightGuard {
     /// 获取该在途任务的取消令牌。
-    pub(in crate::features::community::core) fn cancel_token(&self) -> CancellationToken {
+    pub fn cancel_token(&self) -> CancellationToken {
         self.cancel.clone()
     }
 
     /// 广播拉取结果并从注册表中移除当前条目。
-    pub(in crate::features::community::core) fn complete(mut self, outcome: PrefetchBundleOutcome) {
+    pub fn complete(mut self, outcome: PrefetchBundleOutcome) {
         self.finish_with(outcome);
     }
 
@@ -109,15 +109,12 @@ impl Drop for InFlightGuard {
 
 impl PrefetchRegistry {
     /// 构造空的在途单飞注册表与悬停内存热槽。
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
     /// 登记一个新的悬停预取任务（若已在途则直接跳过；若达到并发上限则淘汰最早的未认领预取）。
-    pub(super) fn register_hover_prefetch(
-        self: &Arc<Self>,
-        project_id: &str,
-    ) -> Option<InFlightGuard> {
+    pub fn register_hover_prefetch(self: &Arc<Self>, project_id: &str) -> Option<InFlightGuard> {
         self.register_hover_prefetch_with_limit(project_id, MAX_CONCURRENT_HOVER_PREFETCH)
     }
 
@@ -146,10 +143,7 @@ impl PrefetchRegistry {
     }
 
     /// 泛化单飞入口：若指定 `project_id` 已有在途请求则标记已认领并订阅复用，否则登记新的发起者守卫。
-    pub(in crate::features::community::core) fn acquire_or_subscribe(
-        self: &Arc<Self>,
-        project_id: &str,
-    ) -> Option<SingleflightSlot> {
+    pub fn acquire_or_subscribe(self: &Arc<Self>, project_id: &str) -> Option<SingleflightSlot> {
         let mut inner = self.inner.lock().ok()?;
         if let Some(entry) = inner.entries.get_mut(project_id) {
             entry.claimed = true;
@@ -162,7 +156,7 @@ impl PrefetchRegistry {
 
     /// 订阅指定 `project_id` 的在途预取并标记为已认领（防止被后续悬停并发上限淘汰）。
     #[allow(dead_code)]
-    pub(crate) fn subscribe(
+    pub fn subscribe(
         &self,
         project_id: &str,
     ) -> Option<watch::Receiver<Option<PrefetchBundleOutcome>>> {
@@ -173,7 +167,7 @@ impl PrefetchRegistry {
     }
 
     /// 将悬停预取结果写入有界 LRU 内存热槽（容量 [`HOVER_HOT_SLOT_CAPACITY`]，绝不写盘）。
-    pub(crate) fn put_hover_hot_slot(&self, project_id: &str, bundle: HoverHotBundle) {
+    pub fn put_hover_hot_slot(&self, project_id: &str, bundle: HoverHotBundle) {
         self.put_hover_hot_slot_with_capacity(project_id, bundle, HOVER_HOT_SLOT_CAPACITY);
     }
 
@@ -209,13 +203,13 @@ impl PrefetchRegistry {
     }
 
     /// 消费并取出指定 `project_id` 的悬停内存热槽快照（点击打开详情时调用）。
-    pub(crate) fn take_hover_hot_slot(&self, project_id: &str) -> Option<HoverHotBundle> {
+    pub fn take_hover_hot_slot(&self, project_id: &str) -> Option<HoverHotBundle> {
         let mut inner = self.inner.lock().ok()?;
         inner.hot_slots.remove(project_id).map(|(_, bundle)| bundle)
     }
 
     /// 检查指定 `project_id` 是否已命中悬停内存热槽（命中时刷新其 LRU 访问顺序）。
-    pub(crate) fn has_hover_hot_slot(&self, project_id: &str) -> bool {
+    pub fn has_hover_hot_slot(&self, project_id: &str) -> bool {
         let Ok(mut inner) = self.inner.lock() else {
             return false;
         };
@@ -230,7 +224,7 @@ impl PrefetchRegistry {
     }
 
     /// 清空悬停内存热槽并归还内存（离页路由 GC 与清空缓存时调用）。
-    pub(crate) fn clear_hover_hot_slots(&self) {
+    pub fn clear_hover_hot_slots(&self) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.hot_slots.clear();
             inner.hot_slots.shrink_to_fit();
@@ -278,7 +272,7 @@ impl PrefetchRegistry {
 }
 
 /// 等待在途单飞拉取完成，支持由外部 [`CancellationToken`] 随时中断。
-pub(in crate::features::community::core) async fn wait_for_prefetch(
+pub async fn wait_for_prefetch(
     mut rx: watch::Receiver<Option<PrefetchBundleOutcome>>,
     cancel: &CancellationToken,
 ) -> Option<PrefetchBundleOutcome> {

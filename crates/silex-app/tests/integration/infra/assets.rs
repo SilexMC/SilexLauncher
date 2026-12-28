@@ -1,7 +1,8 @@
+//! 应用运行时图标与自定义矢量资产源加载测试。
+
 use gpui_kit::AssetSource as _;
 use gpui_kit::assets::IconName;
-
-use super::{CUSTOM_ASSETS, SilexAssets};
+use silex_app::test_support::infra::{CUSTOM_ASSETS, SilexAssets};
 
 #[test]
 fn loads_all_custom_and_selected_lucide_icons() {

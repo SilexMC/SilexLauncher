@@ -1,22 +1,25 @@
+//! Modrinth 批量预热、单飞注册表与悬停内存热槽集成测试。
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use silex_content::cache::{CacheLookup, DEFAULT_MAX_CACHE_BYTES};
-use silex_content::modrinth::{CacheValidators, SearchResult};
+use silex_app::test_support::features::community::{
+    BATCH_PREFETCH_LIMIT, CachedSlot, CommunityL1Cache, HoverHotBundle, PROJECT_CACHE_CATEGORY,
+    PROJECT_SOFT_TTL, PrefetchBundleOutcome, PrefetchRegistry, ProjectBundleRequest,
+    SingleflightSlot, VERSIONS_SOFT_TTL, cache_get_json_stale_fallback, cache_get_json_with_meta,
+    cache_peek_metadata, cache_put_json, cache_put_project_bundle, cache_put_projects_batch,
+    fetch_project_bundle, filter_batch_prefetch_ids_with_ttl, project_cache_key,
+    versions_cache_key, wait_for_prefetch,
+};
+use silex_content::cache::{CacheLookup, DEFAULT_MAX_CACHE_BYTES, RemoteCache};
+use silex_content::modrinth::{CacheValidators, ProjectDetail, ProjectVersion, SearchResult};
 use silex_core::net::{MirrorProvider, ResourceKind};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-
-use crate::features::community::core::store::cache::{
-    PROJECT_CACHE_CATEGORY, cache_get_json_stale_fallback, cache_put_json,
-    cache_put_project_bundle, cache_put_projects_batch,
-};
-use crate::features::community::core::store::l1_cache::CommunityL1Cache;
-
-use super::*;
 
 struct LocalMockMirror {
     base_url: String,

@@ -10,7 +10,7 @@ use silex_content::modrinth::{
 
 /// 携带 HTTP 验证器元信息的反序列化缓存条目。
 #[derive(Debug, Clone)]
-pub(crate) struct CachedJson<T> {
+pub struct CachedJson<T> {
     /// 反序列化后的缓存数据。
     pub value: T,
     /// 关联的 HTTP `ETag` / `Last-Modified` 验证器。
@@ -18,14 +18,16 @@ pub(crate) struct CachedJson<T> {
 }
 
 pub(in crate::features::community::core) const SEARCH_CACHE_CATEGORY: &str = "modrinth:search";
-pub(in crate::features::community::core) const PROJECT_CACHE_CATEGORY: &str = "modrinth:project";
+/// Modrinth 项目详情缓存分类键。
+pub const PROJECT_CACHE_CATEGORY: &str = "modrinth:project";
 pub(crate) const VERSIONS_CACHE_CATEGORY: &str = "modrinth:versions";
 
 pub(in crate::features::community::core) const SEARCH_SOFT_TTL: Duration =
     Duration::from_secs(10 * 60);
-pub(in crate::features::community::core) const PROJECT_SOFT_TTL: Duration =
-    Duration::from_secs(60 * 60);
-pub(crate) const VERSIONS_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
+/// Modrinth 项目详情缓存软 TTL。
+pub const PROJECT_SOFT_TTL: Duration = Duration::from_secs(60 * 60);
+/// Modrinth 版本列表缓存软 TTL。
+pub const VERSIONS_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
 
 /// 构建确定性规范化 Modrinth 搜索缓存键：`modrinth:search:<sha256>`。
 pub(in crate::features::community::core) fn canonical_search_cache_key(
@@ -92,17 +94,17 @@ pub(in crate::features::community::core) fn canonical_search_cache_key(
 }
 
 /// 构造 Modrinth 项目详情缓存键。
-pub(crate) fn project_cache_key(project_id: &str) -> String {
+pub fn project_cache_key(project_id: &str) -> String {
     format!("modrinth:project:{project_id}")
 }
 
 /// 构造 Modrinth 项目版本列表缓存键。
-pub(crate) fn versions_cache_key(project_id: &str) -> String {
+pub fn versions_cache_key(project_id: &str) -> String {
     format!("modrinth:versions:{project_id}")
 }
 
 /// 将可序列化值写入本地元数据缓存。
-pub(crate) fn cache_put_json<T: serde::Serialize>(
+pub fn cache_put_json<T: serde::Serialize>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     category: &str,
@@ -161,7 +163,7 @@ pub(crate) fn cache_get_json<T: serde::de::DeserializeOwned>(
 }
 
 /// 使用 `RemoteCache::peek_metadata_meta` 做零反序列化、零解压新鲜度预检。
-pub(crate) fn cache_peek_metadata(
+pub fn cache_peek_metadata(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     soft_ttl: Duration,
@@ -175,10 +177,7 @@ pub(crate) fn cache_peek_metadata(
 }
 
 /// 单事务批量将多条项目详情写入本地元数据缓存（`RemoteCache::put_metadata_batch`）。
-pub(crate) fn cache_put_projects_batch(
-    cache: &Option<Arc<RemoteCache>>,
-    projects: &[ProjectDetail],
-) {
+pub fn cache_put_projects_batch(cache: &Option<Arc<RemoteCache>>, projects: &[ProjectDetail]) {
     let Some(cache) = cache else {
         return;
     };
@@ -214,7 +213,7 @@ pub(crate) fn cache_put_projects_batch(
 }
 
 /// 单事务将项目详情与版本列表一并落盘到 `RemoteCache`（落盘前防御性清空版本 `changelog`）。
-pub(crate) fn cache_put_project_bundle(
+pub fn cache_put_project_bundle(
     cache: &Option<Arc<RemoteCache>>,
     project_id: &str,
     detail: &ProjectDetail,
@@ -275,7 +274,7 @@ pub(crate) fn cache_put_project_bundle(
 }
 
 /// 离线或全镜像失败时忽略软 TTL，兜底读取本地已有缓存（Stale-If-Error）。
-pub(crate) fn cache_get_json_stale_fallback<T: serde::de::DeserializeOwned>(
+pub fn cache_get_json_stale_fallback<T: serde::de::DeserializeOwned>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
 ) -> Option<T> {
@@ -285,7 +284,7 @@ pub(crate) fn cache_get_json_stale_fallback<T: serde::de::DeserializeOwned>(
 }
 
 /// 从本地元数据缓存读取并反序列化 JSON 值，同时返回其 `ETag` / `Last-Modified` 验证器。
-pub(crate) fn cache_get_json_with_meta<T: serde::de::DeserializeOwned>(
+pub fn cache_get_json_with_meta<T: serde::de::DeserializeOwned>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     soft_ttl: Duration,

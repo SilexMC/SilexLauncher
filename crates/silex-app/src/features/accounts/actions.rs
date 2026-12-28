@@ -283,7 +283,7 @@ pub(crate) fn open_url(cx: &mut App, url: &str) {
 }
 
 /// 将认证相关的 [`CoreError`]（含 `XstsErrorCode` 与 `KeyringUnavailable`）映射为友好本地化文案。
-pub(crate) fn localize_auth_error(err: &CoreError) -> String {
+pub fn localize_auth_error(err: &CoreError) -> String {
     match err {
         CoreError::KeyringUnavailable { .. } => t!("errors.keyring_unavailable").to_string(),
         CoreError::Auth(auth_err) => match auth_err {

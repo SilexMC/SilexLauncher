@@ -80,13 +80,13 @@ impl LayoutTokens {
 /// 运行时解析后的全量语义化色彩 Token。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[allow(dead_code)]
-pub(crate) struct ThemeTokens {
+pub struct ThemeTokens {
     /// 当前明暗模式（用于暗/亮双模投影与对比度计算）。
     pub(crate) mode: SilexThemeMode,
     /// 桌面外围基底色。
     pub(crate) bg_desktop: Hsla,
     /// 主窗口基底色。
-    pub(crate) bg_window: Hsla,
+    pub bg_window: Hsla,
     /// 内容区画布底色。
     pub(crate) bg_canvas: Hsla,
     /// 顶部一体化导航栏底色。
@@ -95,7 +95,7 @@ pub(crate) struct ThemeTokens {
     pub(crate) bg_base: Hsla,
 
     /// 通用卡片背景色。
-    pub(crate) surface_card: Hsla,
+    pub surface_card: Hsla,
     /// 抬升卡片/浮层表面色。
     pub(crate) surface_card_elevated: Hsla,
     /// 卡片悬停表面色。
@@ -132,7 +132,7 @@ pub(crate) struct ThemeTokens {
     pub(crate) border_window: Hsla,
 
     /// 标题与最高对比度文字。
-    pub(crate) text_strong: Hsla,
+    pub text_strong: Hsla,
     /// 正文主文字。
     pub(crate) text_primary: Hsla,
     /// 副标题与辅助说明文字。
@@ -143,15 +143,15 @@ pub(crate) struct ThemeTokens {
     pub(crate) text_subtle: Hsla,
 
     /// 成功状态前景色。
-    pub(crate) status_success: Hsla,
+    pub status_success: Hsla,
     /// 成功状态浅底色。
     pub(crate) status_success_bg: Hsla,
     /// 警告状态前景色。
-    pub(crate) status_warning: Hsla,
+    pub status_warning: Hsla,
     /// 警告状态浅底色。
     pub(crate) status_warning_bg: Hsla,
     /// 危险状态前景色。
-    pub(crate) status_danger: Hsla,
+    pub status_danger: Hsla,
     /// 危险实心按钮底色。
     pub(crate) status_danger_solid: Hsla,
     /// 危险状态浅底色。
@@ -162,7 +162,7 @@ pub(crate) struct ThemeTokens {
     pub(crate) status_info_bg: Hsla,
 
     /// 当前强调色主色。
-    pub(crate) accent: Hsla,
+    pub accent: Hsla,
     /// 当前强调色悬停色。
     pub(crate) accent_hover: Hsla,
     /// 当前强调色按压色。
@@ -177,7 +177,7 @@ pub(crate) struct ThemeTokens {
 
 impl ThemeTokens {
     /// 根据明暗模式与强调色板生成完整 Token 集。
-    pub(crate) fn build(mode: SilexThemeMode, palette: AccentPalette) -> Self {
+    pub fn build(mode: SilexThemeMode, palette: AccentPalette) -> Self {
         match mode {
             SilexThemeMode::Dark => Self::dark(palette),
             SilexThemeMode::Light => Self::light(palette),

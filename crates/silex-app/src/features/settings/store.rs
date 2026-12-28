@@ -15,9 +15,9 @@ use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
 
 /// 最小允许并发下载数。
-pub(crate) const MIN_CONCURRENCY: usize = 1;
+pub const MIN_CONCURRENCY: usize = 1;
 /// 最大允许并发下载数。
-pub(crate) const MAX_CONCURRENCY: usize = 128;
+pub const MAX_CONCURRENCY: usize = 128;
 /// 社区资源单页展示条数可选预设（Modrinth API 上限 100）。
 pub(crate) const COMMUNITY_PAGE_SIZE_OPTIONS: &[u32] = &[10, 20, 30, 50, 100];
 /// 社区资源单页最小展示条数。
@@ -37,7 +37,7 @@ pub(crate) const fn clamp_community_page_size(value: u32) -> u32 {
 }
 
 /// 将用户调整的并发数钳制在合法区间 `[1, 128]`。
-pub(crate) const fn clamp_concurrency(value: usize) -> usize {
+pub const fn clamp_concurrency(value: usize) -> usize {
     if value < MIN_CONCURRENCY {
         MIN_CONCURRENCY
     } else if value > MAX_CONCURRENCY {
@@ -48,7 +48,7 @@ pub(crate) const fn clamp_concurrency(value: usize) -> usize {
 }
 
 /// 校验自定义镜像基址 URL（要求 `http://` 或 `https://` 且包含非空主机名），并去除尾随斜杠。
-pub(crate) fn validate_mirror_base_url(raw: &str) -> Result<String, String> {
+pub fn validate_mirror_base_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     let rest = trimmed
         .strip_prefix("https://")

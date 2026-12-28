@@ -62,7 +62,7 @@ pub(crate) fn loader_kind_label(kind: LoaderKind) -> Option<&'static str> {
 }
 
 /// 将 [`LoaderSpec`] 格式化为简短徽标文案（原版返回 `None`）。
-pub(crate) fn loader_badge_label(spec: &LoaderSpec) -> Option<String> {
+pub fn loader_badge_label(spec: &LoaderSpec) -> Option<String> {
     let prefix = loader_kind_label(spec.kind)?;
     match spec
         .version
@@ -76,7 +76,7 @@ pub(crate) fn loader_badge_label(spec: &LoaderSpec) -> Option<String> {
 }
 
 /// 将累计游玩秒数格式化为简短可读时长（`0` 秒返回空字符串）。
-pub(crate) fn format_play_time_minutes(secs: u64) -> String {
+pub fn format_play_time_minutes(secs: u64) -> String {
     if secs == 0 {
         return String::new();
     }

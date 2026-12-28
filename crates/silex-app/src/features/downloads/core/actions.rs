@@ -17,7 +17,7 @@ const MANIFEST_CACHE_CATEGORY: &str = "mc:manifest";
 const MANIFEST_SOFT_TTL: Duration = Duration::from_secs(30 * 60);
 
 /// 格式化下载速率（字节/秒）为人类可读文本。
-pub(crate) fn format_speed(bytes_per_sec: u64) -> String {
+pub fn format_speed(bytes_per_sec: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
     let bps = bytes_per_sec as f64;

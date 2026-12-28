@@ -15,7 +15,7 @@ pub(crate) const L1_SEARCH_RESULT_CAPACITY: usize = 8;
 
 /// L1 缓存单条记录，附带写入时间与 HTTP 条件验证器以支持软 TTL 与条件刷新。
 #[derive(Debug)]
-pub(crate) struct L1Entry<T> {
+pub struct L1Entry<T> {
     /// 共享只读数据快照。
     pub(crate) value: Arc<T>,
     /// 关联的 HTTP `ETag` / `Last-Modified` 验证器。
@@ -96,7 +96,7 @@ struct CommunityL1CacheInner {
 }
 
 /// 跨线程共享的社区模块 L1 内存热缓存（离页路由 GC 与清空缓存时主动释放）。
-pub(crate) struct CommunityL1Cache {
+pub struct CommunityL1Cache {
     inner: Mutex<CommunityL1CacheInner>,
 }
 
@@ -108,12 +108,12 @@ impl Default for CommunityL1Cache {
 
 impl CommunityL1Cache {
     /// 构造默认容量的社区 L1 内存热缓存。
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::with_capacities(L1_PROJECT_DETAIL_CAPACITY, L1_SEARCH_RESULT_CAPACITY)
     }
 
     /// 构造指定容量的社区 L1 内存热缓存（供测试或自定义配额使用）。
-    pub(crate) fn with_capacities(project_capacity: usize, search_capacity: usize) -> Self {
+    pub fn with_capacities(project_capacity: usize, search_capacity: usize) -> Self {
         Self {
             inner: Mutex::new(CommunityL1CacheInner {
                 projects: BoundedLru::new(project_capacity),
@@ -124,7 +124,7 @@ impl CommunityL1Cache {
     }
 
     /// 查询项目详情 L1 缓存并按 `soft_ttl` 判断新鲜度。
-    pub(crate) fn get_project(
+    pub fn get_project(
         &self,
         project_id: &str,
         soft_ttl: Duration,
@@ -136,7 +136,7 @@ impl CommunityL1Cache {
     }
 
     /// 写入或更新项目详情 L1 缓存。
-    pub(crate) fn put_project(
+    pub fn put_project(
         &self,
         project_id: String,
         value: Arc<ProjectDetail>,
@@ -155,7 +155,7 @@ impl CommunityL1Cache {
     }
 
     /// 查询项目版本列表 L1 缓存并按 `soft_ttl` 判断新鲜度。
-    pub(crate) fn get_versions(
+    pub fn get_versions(
         &self,
         project_id: &str,
         soft_ttl: Duration,
@@ -167,7 +167,7 @@ impl CommunityL1Cache {
     }
 
     /// 写入或更新项目版本列表 L1 缓存。
-    pub(crate) fn put_versions(
+    pub fn put_versions(
         &self,
         project_id: String,
         value: Arc<Vec<ProjectVersion>>,
@@ -186,7 +186,7 @@ impl CommunityL1Cache {
     }
 
     /// 查询搜索结果分页 L1 缓存并按 `soft_ttl` 判断新鲜度。
-    pub(crate) fn get_search(
+    pub fn get_search(
         &self,
         cache_key: &str,
         soft_ttl: Duration,
@@ -198,7 +198,7 @@ impl CommunityL1Cache {
     }
 
     /// 写入或更新搜索结果分页 L1 缓存。
-    pub(crate) fn put_search(
+    pub fn put_search(
         &self,
         cache_key: String,
         value: Arc<SearchResult>,
@@ -231,7 +231,7 @@ impl CommunityL1Cache {
     }
 
     /// 清空全部社区 L1 内存热缓存并归还哈希表容量。
-    pub(crate) fn clear(&self) {
+    pub fn clear(&self) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.projects.clear();
             inner.versions.clear();

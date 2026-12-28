@@ -5,6 +5,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use silex_app::test_support::features::community::{
+    CachedJson, CachedSlot, CommunityStoreState, ProjectBundleRequest, build_cached_detail_groups,
+    cache_put_project_bundle, collect_expanded_dependency_ids, fetch_project_bundle,
+    find_optimistic_detail, project_cache_key, versions_cache_key,
+};
 use silex_content::cache::{DEFAULT_MAX_CACHE_BYTES, RemoteCache};
 use silex_content::modrinth::{
     CacheValidators, DependencyType, ProjectDetail, ProjectType, ProjectVersion, SearchHit,
@@ -15,16 +20,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-
-use crate::features::community::CommunityStoreState;
-use crate::features::community::core::model::version_grouping::build_cached_detail_groups;
-use crate::features::community::core::store::cache::{
-    CachedJson, cache_put_project_bundle, project_cache_key, versions_cache_key,
-};
-
-use super::apply::find_optimistic_detail;
-use super::deps::collect_expanded_dependency_ids;
-use super::fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
 
 fn make_dep(project_id: Option<&str>, dependency_type: DependencyType) -> VersionDependency {
     VersionDependency {

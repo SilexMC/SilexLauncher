@@ -1,11 +1,12 @@
-//! 多语言国际化字典（`crates/silex-app/locales/*.yml`）键集对称性与非空单元测试。
+//! 多语言国际化字典（`crates/silex-app/locales/*.yml`）键集对称性与语言切换测试。
 
 use std::collections::BTreeSet;
 
-use crate::ui::theme::AccentId;
+use silex_app::test_support::infra::AppLocale;
+use silex_app::test_support::ui::AccentId;
 
 /// 解析 2 空格缩进的嵌套 YAML 语言包，提取全部叶子键路径（排除 `_version` 元键）。
-pub(super) fn parse_locale_leaf_keys(yaml: &str) -> (BTreeSet<String>, Vec<String>) {
+pub(crate) fn parse_locale_leaf_keys(yaml: &str) -> (BTreeSet<String>, Vec<String>) {
     let mut keys = BTreeSet::new();
     let mut empty_values = Vec::new();
     let mut stack: Vec<(usize, String)> = Vec::new();
@@ -54,15 +55,23 @@ pub(super) fn parse_locale_leaf_keys(yaml: &str) -> (BTreeSet<String>, Vec<Strin
 }
 
 #[test]
+fn locale_toggle_switches_between_zh_and_en() {
+    assert_eq!(AppLocale::ZhCn.code(), "zh-CN");
+    assert_eq!(AppLocale::EnUs.code(), "en-US");
+    assert_eq!(AppLocale::ZhCn.toggled(), AppLocale::EnUs);
+    assert_eq!(AppLocale::EnUs.toggled(), AppLocale::ZhCn);
+}
+
+#[test]
 fn zh_cn_and_en_us_locales_have_identical_keys_and_non_empty_values() {
     let locales: &[(&str, &str)] = &[
-        ("zh-CN", include_str!("../../locales/zh-CN.yml")),
-        ("zh-TW", include_str!("../../locales/zh-TW.yml")),
-        ("en-US", include_str!("../../locales/en-US.yml")),
-        ("ja-JP", include_str!("../../locales/ja-JP.yml")),
-        ("ru-RU", include_str!("../../locales/ru-RU.yml")),
-        ("es-ES", include_str!("../../locales/es-ES.yml")),
-        ("pt-BR", include_str!("../../locales/pt-BR.yml")),
+        ("zh-CN", include_str!("../../../locales/zh-CN.yml")),
+        ("zh-TW", include_str!("../../../locales/zh-TW.yml")),
+        ("en-US", include_str!("../../../locales/en-US.yml")),
+        ("ja-JP", include_str!("../../../locales/ja-JP.yml")),
+        ("ru-RU", include_str!("../../../locales/ru-RU.yml")),
+        ("es-ES", include_str!("../../../locales/es-ES.yml")),
+        ("pt-BR", include_str!("../../../locales/pt-BR.yml")),
     ];
 
     let (base_keys, base_empty) = parse_locale_leaf_keys(locales[0].1);

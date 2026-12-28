@@ -15,7 +15,7 @@ use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 /// 统一语义色调枚举。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[allow(dead_code)]
-pub(crate) enum Tone {
+pub enum Tone {
     /// 中性灰。
     #[default]
     Neutral,
@@ -34,7 +34,7 @@ pub(crate) enum Tone {
 #[allow(dead_code)]
 impl Tone {
     /// 解析该色调在当前主题下的前景色与浅底色。
-    pub(crate) fn colors(self, tokens: &ThemeTokens) -> (Hsla, Hsla) {
+    pub fn colors(self, tokens: &ThemeTokens) -> (Hsla, Hsla) {
         match self {
             Self::Neutral => (tokens.text_secondary, tokens.surface_item_hover),
             Self::Accent => (tokens.accent, tokens.accent_soft),

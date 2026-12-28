@@ -55,7 +55,7 @@ pub(super) fn apply_windows_gpu_preference(java_exe: &std::path::Path, high_perf
 pub(super) fn apply_windows_gpu_preference(_java_exe: &std::path::Path, _high_perf: bool) {}
 
 /// 按同步策略将启动器语言写入实例 `options.txt` 中的 `lang:` 字段。
-pub(super) fn apply_game_language(
+pub fn apply_game_language(
     instance_dir: &std::path::Path,
     mc_lang: &str,
     mode: GameLanguageSyncMode,
@@ -194,7 +194,3 @@ pub(crate) fn localize_core_error(err: &CoreError) -> String {
         _ => format!("{}: {}", t!("home.launch_failed"), err),
     }
 }
-
-#[cfg(test)]
-#[path = "../../../tests/unit/session_prepare.rs"]
-mod tests;

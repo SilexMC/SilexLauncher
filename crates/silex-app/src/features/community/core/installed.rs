@@ -1,9 +1,5 @@
 //! 目标实例已安装社区资源快照查询（用于列表页与详情页「已安装」状态检测）。
 
-#[cfg(test)]
-#[path = "../../../../tests/unit/community/installed.rs"]
-mod tests;
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -17,29 +13,29 @@ use crate::infra::runtime::TokioRuntime;
 
 /// 目标实例当前已安装社区资源的轻量索引快照。
 #[derive(Debug, Clone, Default)]
-pub(crate) struct InstalledResourcesSnapshot {
+pub struct InstalledResourcesSnapshot {
     /// 快照对应的实例 ID。
     pub(crate) instance_id: Option<String>,
     /// 已安装的 Modrinth 项目 ID 集合。
-    pub(crate) project_ids: HashSet<String>,
+    pub project_ids: HashSet<String>,
     /// 已安装的 Modrinth 版本 ID 集合。
-    pub(crate) version_ids: HashSet<String>,
+    pub version_ids: HashSet<String>,
     /// 已安装文件的 SHA-256 哈希集合（小写）。
     pub(crate) sha256s: HashSet<String>,
     /// 已安装文件的 SHA-1 哈希集合（小写）。
-    pub(crate) sha1s: HashSet<String>,
+    pub sha1s: HashSet<String>,
     /// 已安装文件的 SHA-512 哈希集合（小写）。
-    pub(crate) sha512s: HashSet<String>,
+    pub sha512s: HashSet<String>,
 }
 
 impl InstalledResourcesSnapshot {
     /// 判断指定 Modrinth 项目 ID 是否已安装于当前目标实例。
-    pub(crate) fn is_project_installed(&self, project_id: &str) -> bool {
+    pub fn is_project_installed(&self, project_id: &str) -> bool {
         !project_id.is_empty() && self.project_ids.contains(project_id)
     }
 
     /// 判断指定 Modrinth 版本是否已安装于当前目标实例（优先比对版本 ID，回退比对主文件哈希）。
-    pub(crate) fn is_version_installed(&self, version: &ProjectVersion) -> bool {
+    pub fn is_version_installed(&self, version: &ProjectVersion) -> bool {
         if !version.id.is_empty() && self.version_ids.contains(&version.id) {
             return true;
         }

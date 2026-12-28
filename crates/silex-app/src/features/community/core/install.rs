@@ -2,14 +2,8 @@
 
 mod exec;
 mod modpack;
-mod plan;
+pub(crate) mod plan;
 
 pub(crate) use self::exec::install_project_version;
 pub(crate) use self::modpack::{import_mrpack_file, install_modpack_version};
-#[cfg(test)]
-pub(crate) use self::plan::pick_best_compatible_version;
 pub(crate) use self::plan::quick_install_project;
-
-#[cfg(test)]
-#[path = "../../../../tests/unit/community/install.rs"]
-mod tests;

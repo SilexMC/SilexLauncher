@@ -37,7 +37,7 @@ fn resolve_detail_target(
 
 /// 将项目详情与版本列表写入状态实体，一次性构建分组缓存并自动展开首个推荐分组。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn apply_project_detail_to_store(
+pub(crate) fn apply_project_detail_to_store(
     s: &mut CommunityStoreState,
     instances: &Entity<InstanceStoreState>,
     project_type: ProjectType,
@@ -96,7 +96,7 @@ fn optimistic_detail_from_hit(hit: &SearchHit) -> ProjectDetail {
 }
 
 /// 从当前搜索结果或已缓存的前置依赖中查找可用于乐观首屏的项目摘要。
-pub(super) fn find_optimistic_detail(
+pub fn find_optimistic_detail(
     s: &CommunityStoreState,
     project_id: &str,
 ) -> Option<Arc<ProjectDetail>> {

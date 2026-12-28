@@ -93,7 +93,7 @@ pub(crate) fn quick_play_world(cx: &mut App, instance_id: String, world_folder: 
 }
 
 /// 返回游戏模式对应的双语词条键。
-pub(crate) fn world_game_mode_i18n_key(mode: WorldGameMode) -> &'static str {
+pub fn world_game_mode_i18n_key(mode: WorldGameMode) -> &'static str {
     match mode {
         WorldGameMode::Survival => "versions.world_mode_survival",
         WorldGameMode::Creative => "versions.world_mode_creative",
@@ -104,7 +104,7 @@ pub(crate) fn world_game_mode_i18n_key(mode: WorldGameMode) -> &'static str {
 }
 
 /// 使用 Howard Hinnant `civil_from_days` 纯整数算法将 Unix 秒转为 UTC `YYYY-MM-DD`。
-pub(crate) fn format_unix_date_utc(epoch_secs: i64) -> String {
+pub fn format_unix_date_utc(epoch_secs: i64) -> String {
     let days = epoch_secs.div_euclid(86_400);
     let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
@@ -122,10 +122,7 @@ pub(crate) fn format_unix_date_utc(epoch_secs: i64) -> String {
 }
 
 /// 将最后游玩时间戳（Unix 毫秒）格式化为本地化相对时间或 UTC 日期。
-pub(crate) fn format_last_played_relative(
-    last_played_ms: Option<i64>,
-    now_ms: i64,
-) -> Option<String> {
+pub fn format_last_played_relative(last_played_ms: Option<i64>, now_ms: i64) -> Option<String> {
     let ts_ms = last_played_ms.filter(|v| *v > 0)?;
     let diff_secs = now_ms.saturating_sub(ts_ms) / 1_000;
     if diff_secs < 60 {

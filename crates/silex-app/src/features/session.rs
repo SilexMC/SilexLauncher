@@ -5,7 +5,7 @@ mod log_toolbar;
 pub(crate) mod log_window;
 pub(crate) mod logs_store;
 mod prepare;
-mod prepare_runtime;
+pub(crate) mod prepare_runtime;
 
 use gpui_kit::{App, AppContext, Entity, Global};
 

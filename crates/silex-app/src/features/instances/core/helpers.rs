@@ -10,7 +10,7 @@ use silex_core::instance::{LoaderKind, LoaderSpec};
 pub(crate) const SUPPORTED_ICON_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
 /// 校验用户选择的自定义图标扩展名并返回规范小写扩展名；失败返回 i18n 键。
-pub(crate) fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'static str> {
+pub fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'static str> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -23,18 +23,15 @@ pub(crate) fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'s
         .ok_or("versions.icon_invalid_format")
 }
 
-#[cfg(test)]
-pub(crate) use crate::app::widgets::resolve_instance_icon_path;
-
 /// 根据实例 ID 与导出版本号生成安全的 `.mrpack` 文件名预览。
-pub(crate) fn build_export_filename(instance_id: &str, version_raw: &str) -> String {
+pub fn build_export_filename(instance_id: &str, version_raw: &str) -> String {
     let id = sanitize_filename_segment(instance_id, "instance");
     let ver = sanitize_filename_segment(version_raw, "1.0.0");
     format!("{id}-{ver}.mrpack")
 }
 
 /// 校验实例改名输入；返回去首尾空白后的新名称或 i18n 错误键。
-pub(crate) fn validate_rename_name(
+pub fn validate_rename_name(
     current_name: &str,
     raw_new_name: &str,
 ) -> Result<String, &'static str> {
@@ -49,7 +46,7 @@ pub(crate) fn validate_rename_name(
 }
 
 /// 校验硬链接复制实例的目标显示名称；返回去首尾空白后的名称或 i18n 错误键。
-pub(crate) fn validate_duplicate_name(raw_name: &str) -> Result<String, &'static str> {
+pub fn validate_duplicate_name(raw_name: &str) -> Result<String, &'static str> {
     let trimmed = raw_name.trim();
     if trimmed.is_empty() {
         return Err("versions.duplicate_empty_error");
@@ -58,7 +55,7 @@ pub(crate) fn validate_duplicate_name(raw_name: &str) -> Result<String, &'static
 }
 
 /// 从外部目录路径推断默认实例显示名称。
-pub(crate) fn infer_dir_display_name(dir: &Path) -> String {
+pub fn infer_dir_display_name(dir: &Path) -> String {
     dir.file_name()
         .and_then(|n| n.to_str())
         .map(str::trim)
@@ -68,7 +65,7 @@ pub(crate) fn infer_dir_display_name(dir: &Path) -> String {
 }
 
 /// 校验外部 `.minecraft` / PCL / HMCL 目录导入表单并构造 [`ImportExternalRequest`]。
-pub(crate) fn validate_external_import_form(
+pub fn validate_external_import_form(
     source_dir: Option<&Path>,
     raw_name: &str,
     raw_mc_version: &str,

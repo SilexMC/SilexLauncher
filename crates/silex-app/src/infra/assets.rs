@@ -90,7 +90,8 @@ pub(crate) const AVATAR_ALEX_PATH: &str = "icons/avatar-alex.svg";
 /// 玩家像素头像资源路径（Yggdrasil）。
 pub(crate) const AVATAR_YGG_PATH: &str = "icons/avatar-ygg.svg";
 
-const CUSTOM_ASSETS: &[(&str, &[u8])] = &[
+/// 启动器内置自定义 SVG 资产映射表（路径 -> 原始字节）。
+pub const CUSTOM_ASSETS: &[(&str, &[u8])] = &[
     (
         SILEX_LOGO_PATH,
         include_bytes!("../../assets/icons/silex-logo.svg"),
@@ -151,7 +152,7 @@ const CUSTOM_ASSETS: &[(&str, &[u8])] = &[
 
 /// SilexLauncher 统一资产源。
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct SilexAssets;
+pub struct SilexAssets;
 
 impl AssetSource for SilexAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
@@ -177,7 +178,3 @@ impl AssetSource for SilexAssets {
         Ok(entries)
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/assets.rs"]
-mod tests;

@@ -19,7 +19,7 @@ pub(crate) const fn instance_loader_slug(kind: LoaderKind) -> Option<&'static st
 }
 
 /// 根据项目类型与选定实例/存档构造 [`InstallTarget`]。
-pub(crate) fn build_install_target(
+pub fn build_install_target(
     project_type: ProjectType,
     instance_id: &str,
     world_folder: Option<&str>,

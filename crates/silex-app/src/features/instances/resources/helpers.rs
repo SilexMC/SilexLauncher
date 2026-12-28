@@ -7,7 +7,7 @@ use crate::features::instances::resources::ResourceFilterKind;
 
 /// 识别图标字节流的图片格式（优先魔数，缺失时回退至路径扩展名）。
 #[allow(dead_code)]
-pub(crate) fn detect_image_format(path: &str, bytes: &[u8]) -> Option<ImageFormat> {
+pub fn detect_image_format(path: &str, bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(ImageFormat::Png);
     }
@@ -35,7 +35,7 @@ pub(crate) fn detect_image_format(path: &str, bytes: &[u8]) -> Option<ImageForma
 }
 
 /// 推断本地导入文件应挂载的资源类别。
-pub(crate) fn infer_import_kind(
+pub fn infer_import_kind(
     detected: ResourceKind,
     file_name: &str,
     active_filter: ResourceFilterKind,
@@ -61,7 +61,7 @@ pub(crate) fn infer_import_kind(
 }
 
 /// 为全局资源库中的 blob 生成安全且可读的挂载文件名。
-pub(crate) fn suggest_blob_filename(blob: &IndexedBlob) -> String {
+pub fn suggest_blob_filename(blob: &IndexedBlob) -> String {
     let base = blob
         .metadata
         .id
@@ -115,7 +115,7 @@ pub(crate) fn suggest_blob_filename(blob: &IndexedBlob) -> String {
 }
 
 /// 过滤可复用至实例根目录的全局资源库条目。
-pub(crate) fn reusable_global_blobs<'a>(
+pub fn reusable_global_blobs<'a>(
     blobs: &'a [IndexedBlob],
     filter: ResourceFilterKind,
     query: &str,
@@ -151,7 +151,7 @@ pub(crate) fn reusable_global_blobs<'a>(
 }
 
 /// 将作者列表压缩为适合单行副标题展示的摘要文本。
-pub(crate) fn format_authors_summary(authors: &[String]) -> Option<String> {
+pub fn format_authors_summary(authors: &[String]) -> Option<String> {
     let valid: Vec<&str> = authors
         .iter()
         .map(String::as_str)
@@ -169,7 +169,7 @@ pub(crate) fn format_authors_summary(authors: &[String]) -> Option<String> {
 }
 
 /// 从规范相对路径提取纯文件名。
-pub(crate) fn resource_file_name(relative_path: &str) -> String {
+pub fn resource_file_name(relative_path: &str) -> String {
     relative_path
         .rsplit('/')
         .next()
@@ -178,7 +178,7 @@ pub(crate) fn resource_file_name(relative_path: &str) -> String {
 }
 
 /// 计算资源行展示名称（优先非空元数据名称，否则回退剥离 `.disabled` 的文件名）。
-pub(crate) fn resource_display_name(view: &InstanceResourceView) -> String {
+pub fn resource_display_name(view: &InstanceResourceView) -> String {
     view.blob
         .as_ref()
         .map(|b| b.metadata.name.trim().to_owned())
@@ -193,7 +193,7 @@ pub(crate) fn resource_display_name(view: &InstanceResourceView) -> String {
 }
 
 /// 统计指定筛选分类下的资源条目数。
-pub(crate) fn count_by_filter(items: &[InstanceResourceView], filter: ResourceFilterKind) -> usize {
+pub fn count_by_filter(items: &[InstanceResourceView], filter: ResourceFilterKind) -> usize {
     items
         .iter()
         .filter(|view| filter.matches(view.reference.kind))

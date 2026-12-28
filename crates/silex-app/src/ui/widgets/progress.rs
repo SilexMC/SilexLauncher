@@ -96,19 +96,19 @@ impl RenderOnce for ProgressBar {
 /// 三段式内存条各分段归一化占比。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[allow(dead_code)]
-pub(crate) struct MemorySegments {
+pub struct MemorySegments {
     /// 系统已用内存占比（0.0–1.0）。
-    pub(crate) system_ratio: f32,
+    pub system_ratio: f32,
     /// 游戏拟分配内存占比（0.0–1.0）。
-    pub(crate) game_ratio: f32,
+    pub game_ratio: f32,
     /// 剩余可用内存占比（0.0–1.0）。
-    pub(crate) free_ratio: f32,
+    pub free_ratio: f32,
 }
 
 #[allow(dead_code)]
 impl MemorySegments {
     /// 根据总内存、系统已用与游戏拟分配（单位 MB）计算三段安全占比。
-    pub(crate) fn from_mb(total_mb: u64, system_used_mb: u64, game_allocated_mb: u64) -> Self {
+    pub fn from_mb(total_mb: u64, system_used_mb: u64, game_allocated_mb: u64) -> Self {
         if total_mb == 0 {
             return Self {
                 system_ratio: 0.0,

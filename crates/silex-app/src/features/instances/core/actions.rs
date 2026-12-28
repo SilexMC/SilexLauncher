@@ -15,7 +15,7 @@ use crate::infra::runtime::TokioRuntime;
 ///
 /// 空白字符串代表“未覆写（跟随全局或默认）”；非空数字字段须为正整数且满足 `min <= max`。
 #[allow(dead_code)]
-pub(crate) fn parse_instance_config_form(
+pub fn parse_instance_config_form(
     isolation: InstanceIsolationOverride,
     java_path: Option<PathBuf>,
     min_mem_raw: &str,

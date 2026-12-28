@@ -5,7 +5,7 @@ use silex_core::config::{ThemeModeConfig, WindowBackdropConfig};
 
 /// 启动器界面明暗模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum SilexThemeMode {
+pub enum SilexThemeMode {
     /// 深黑曜石板岩暗色模式（默认）。
     #[default]
     Dark,
@@ -16,13 +16,13 @@ pub(crate) enum SilexThemeMode {
 impl SilexThemeMode {
     /// 是否为暗色模式。
     #[allow(dead_code)]
-    pub(crate) const fn is_dark(self) -> bool {
+    pub const fn is_dark(self) -> bool {
         matches!(self, Self::Dark)
     }
 
     /// 切换明暗模式。
     #[allow(dead_code)]
-    pub(crate) const fn toggled(self) -> Self {
+    pub const fn toggled(self) -> Self {
         match self {
             Self::Dark => Self::Light,
             Self::Light => Self::Dark,
@@ -38,7 +38,7 @@ impl SilexThemeMode {
     }
 
     /// 从持久化配置模型转换。
-    pub(crate) const fn from_config(cfg: ThemeModeConfig) -> Self {
+    pub const fn from_config(cfg: ThemeModeConfig) -> Self {
         match cfg {
             ThemeModeConfig::Dark => Self::Dark,
             ThemeModeConfig::Light => Self::Light,
@@ -46,7 +46,7 @@ impl SilexThemeMode {
     }
 
     /// 转换为持久化配置模型。
-    pub(crate) const fn to_config(self) -> ThemeModeConfig {
+    pub const fn to_config(self) -> ThemeModeConfig {
         match self {
             Self::Dark => ThemeModeConfig::Dark,
             Self::Light => ThemeModeConfig::Light,
@@ -54,7 +54,7 @@ impl SilexThemeMode {
     }
 
     /// 从操作系统窗口外观解析明暗模式。
-    pub(crate) const fn from_window_appearance(appearance: WindowAppearance) -> Self {
+    pub const fn from_window_appearance(appearance: WindowAppearance) -> Self {
         match appearance {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::Dark,
             WindowAppearance::Light | WindowAppearance::VibrantLight => Self::Light,
@@ -64,7 +64,7 @@ impl SilexThemeMode {
 
 /// 窗口级系统毛玻璃材质模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum WindowBackdropMode {
+pub enum WindowBackdropMode {
     /// 关闭（纯色不透明窗口）。
     #[default]
     Opaque,
@@ -86,7 +86,7 @@ pub(crate) const ALL_BACKDROPS: [WindowBackdropMode; 4] = [
 
 impl WindowBackdropMode {
     /// 返回全部可选材质列表。
-    pub(crate) const fn all() -> &'static [Self] {
+    pub const fn all() -> &'static [Self] {
         &ALL_BACKDROPS
     }
 
@@ -106,7 +106,7 @@ impl WindowBackdropMode {
     }
 
     /// 从持久化配置模型转换。
-    pub(crate) const fn from_config(cfg: WindowBackdropConfig) -> Self {
+    pub const fn from_config(cfg: WindowBackdropConfig) -> Self {
         match cfg {
             WindowBackdropConfig::Opaque => Self::Opaque,
             WindowBackdropConfig::Blurred => Self::Blurred,
@@ -116,7 +116,7 @@ impl WindowBackdropMode {
     }
 
     /// 转换为持久化配置模型。
-    pub(crate) const fn to_config(self) -> WindowBackdropConfig {
+    pub const fn to_config(self) -> WindowBackdropConfig {
         match self {
             Self::Opaque => WindowBackdropConfig::Opaque,
             Self::Blurred => WindowBackdropConfig::Blurred,
@@ -126,7 +126,7 @@ impl WindowBackdropMode {
     }
 
     /// 返回对应 `locales/*.yml` 字典键名。
-    pub(crate) const fn i18n_key(self) -> &'static str {
+    pub const fn i18n_key(self) -> &'static str {
         match self {
             Self::Opaque => "settings.theme_backdrop_opaque",
             Self::Blurred => "settings.theme_backdrop_blurred",
@@ -138,7 +138,7 @@ impl WindowBackdropMode {
 
 /// 8 种内置强调色预设标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum AccentId {
+pub enum AccentId {
     /// 燧石青碧。
     Teal,
     /// 矿石天蓝（默认招牌强调色）。
@@ -173,13 +173,13 @@ pub(crate) const ALL_ACCENTS: [AccentId; 8] = [
 impl AccentId {
     /// 返回全部预设列表。
     #[allow(dead_code)]
-    pub(crate) const fn all() -> &'static [Self] {
+    pub const fn all() -> &'static [Self] {
         &ALL_ACCENTS
     }
 
     /// 返回持久化与配置使用的短标识符。
     #[allow(dead_code)]
-    pub(crate) const fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
             Self::Teal => "teal",
             Self::Sky => "sky",
@@ -194,7 +194,7 @@ impl AccentId {
 
     /// 按短标识符解析强调色，未知值回落至默认 [`AccentId::Sky`]。
     #[allow(dead_code)]
-    pub(crate) fn from_id(raw: &str) -> Self {
+    pub fn from_id(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "teal" => Self::Teal,
             "sky" => Self::Sky,
@@ -210,7 +210,7 @@ impl AccentId {
 
     /// 返回对应 `locales/*.yml` 字典键名。
     #[allow(dead_code)]
-    pub(crate) const fn i18n_key(self) -> &'static str {
+    pub const fn i18n_key(self) -> &'static str {
         match self {
             Self::Teal => "theme.accent.teal",
             Self::Sky => "theme.accent.sky",
@@ -224,7 +224,7 @@ impl AccentId {
     }
 
     /// 生成完整的强调色色板。
-    pub(crate) fn palette(self) -> AccentPalette {
+    pub fn palette(self) -> AccentPalette {
         match self {
             Self::Teal => AccentPalette {
                 id: self,
@@ -305,11 +305,11 @@ impl AccentId {
 /// 单个强调色预设解析后的 GPUI 色彩组。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[allow(dead_code)]
-pub(crate) struct AccentPalette {
+pub struct AccentPalette {
     /// 预设标识。
-    pub(crate) id: AccentId,
+    pub id: AccentId,
     /// 主强调色。
-    pub(crate) main: Hsla,
+    pub main: Hsla,
     /// 悬停态强调色。
     pub(crate) hover: Hsla,
     /// 按压态强调色。

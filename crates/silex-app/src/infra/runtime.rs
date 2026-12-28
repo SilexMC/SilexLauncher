@@ -21,16 +21,17 @@ use tokio::task::{JoinError, JoinHandle};
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 托管在 GPUI 全局上下文中的多线程 Tokio 运行时。
-pub(crate) struct TokioRuntime {
+pub struct TokioRuntime {
     runtime: Option<Runtime>,
-    pub(crate) handle: Handle,
+    /// Tokio 运行时句柄。
+    pub handle: Handle,
 }
 
 impl Global for TokioRuntime {}
 
 impl TokioRuntime {
     /// 创建独立的多线程 Tokio 运行时实例（收敛工作线程与阻塞线程池上限，避免翻页拉起大量闲置线程）。
-    pub(crate) fn new() -> std::io::Result<Self> {
+    pub fn new() -> std::io::Result<Self> {
         let worker_threads = std::thread::available_parallelism()
             .map(|n| n.get().clamp(2, 4))
             .unwrap_or(4);
@@ -88,13 +89,13 @@ impl Drop for TokioRuntime {
 }
 
 /// 包装 [`JoinHandle`]：若上层 Future 在完成前被丢弃，则自动取消对应的 Tokio 任务。
-pub(crate) struct AbortOnDrop<T> {
+pub struct AbortOnDrop<T> {
     handle: Option<JoinHandle<T>>,
 }
 
 impl<T> AbortOnDrop<T> {
     /// 构造受 Drop 自动取消保护的 Tokio 任务句柄包装器。
-    pub(crate) fn new(handle: JoinHandle<T>) -> Self {
+    pub fn new(handle: JoinHandle<T>) -> Self {
         Self {
             handle: Some(handle),
         }
