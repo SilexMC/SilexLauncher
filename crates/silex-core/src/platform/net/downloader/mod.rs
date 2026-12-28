@@ -109,6 +109,7 @@ impl Downloader {
 
         download_with_fallback(
             &self.client,
+            self.mirror.as_ref(),
             &self.config,
             task,
             &candidates,

@@ -147,6 +147,21 @@ impl AttemptError {
         }
     }
 
+    /// 返回该错误是否应上报给镜像健康追踪器，以及是否命中 HTTP 429 限流。
+    ///
+    /// - 取消与本地 I/O 失败与远端源无关，不上报；
+    /// - HTTP 404 仅表示单个文件尚未同步，仍会回退至下一候选源，但不触发整主机熔断。
+    pub(super) fn mirror_failure_report(&self) -> Option<bool> {
+        match self {
+            Self::Cancelled | Self::Io { .. } => None,
+            Self::HttpStatus { status, .. } if *status == StatusCode::NOT_FOUND => None,
+            Self::HttpStatus { status, .. } => Some(*status == StatusCode::TOO_MANY_REQUESTS),
+            Self::Transport(_) | Self::SizeMismatch { .. } | Self::HashMismatch { .. } => {
+                Some(false)
+            }
+        }
+    }
+
     pub(super) fn summary(&self) -> String {
         match self {
             Self::Cancelled => "cancelled".to_owned(),

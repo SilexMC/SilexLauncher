@@ -16,10 +16,12 @@ use crate::platform::net::downloader::types::{
     is_retryable_status, part_file_path,
 };
 use crate::platform::net::hash::StreamingHasher;
+use crate::platform::net::mirror::MirrorProvider;
 
-/// 按候选源顺序与指数退避重试策略执行单文件下载。
+/// 按候选源顺序与指数退避重试策略执行单文件下载，并向镜像路由器回传健康状态。
 pub(super) async fn download_with_fallback(
     client: &reqwest::Client,
+    mirror: &dyn MirrorProvider,
     config: &DownloaderConfig,
     task: &DownloadTask,
     candidates: &[String],
@@ -48,7 +50,10 @@ pub(super) async fn download_with_fallback(
             )
             .await
             {
-                Ok(outcome) => return Ok(outcome),
+                Ok((outcome, latency)) => {
+                    mirror.report_success(candidate_url, latency);
+                    return Ok(outcome);
+                }
                 Err(AttemptError::Cancelled) => return Err(CoreError::Cancelled),
                 Err(AttemptError::Io { path, source }) => {
                     warn!(
@@ -62,6 +67,9 @@ pub(super) async fn download_with_fallback(
                     return Err(CoreError::Io { path, source });
                 }
                 Err(err) => {
+                    if let Some(is_rate_limited) = err.mirror_failure_report() {
+                        mirror.report_failure(candidate_url, is_rate_limited);
+                    }
                     let retryable = err.is_retryable();
                     any_retryable |= retryable;
                     let reason = err.summary();
@@ -120,6 +128,8 @@ pub(super) async fn download_with_fallback(
 }
 
 /// 针对单个候选 URL 发起 HTTP 请求、流式写入 `.part`、校验摘要并原子替换目标文件。
+///
+/// 成功时同时返回响应首字节延迟（TTFB），用于向镜像健康追踪器上报与文件大小无关的网络延迟。
 async fn attempt_single_url(
     client: &reqwest::Client,
     progress_min_interval: Duration,
@@ -127,7 +137,8 @@ async fn attempt_single_url(
     url: &str,
     cancel: &CancellationToken,
     progress: Option<&ProgressCallback>,
-) -> std::result::Result<DownloadOutcome, AttemptError> {
+) -> std::result::Result<(DownloadOutcome, Duration), AttemptError> {
+    let started = Instant::now();
     let response = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(AttemptError::Cancelled),
@@ -135,6 +146,7 @@ async fn attempt_single_url(
             res.map_err(|err| AttemptError::Transport(err.to_string()))?
         }
     };
+    let ttfb = started.elapsed();
 
     let status = response.status();
     if !status.is_success() {
@@ -206,12 +218,15 @@ async fn attempt_single_url(
             source_url: url.to_owned(),
         },
     );
-    Ok(DownloadOutcome {
-        destination: task.destination.clone(),
-        bytes,
-        skipped: false,
-        source_url: Some(url.to_owned()),
-    })
+    Ok((
+        DownloadOutcome {
+            destination: task.destination.clone(),
+            bytes,
+            skipped: false,
+            source_url: Some(url.to_owned()),
+        },
+        ttfb,
+    ))
 }
 
 /// 将 HTTP 响应流式写入 `.part` 临时文件并同步计算摘要与节流进度。
