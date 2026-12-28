@@ -10,9 +10,9 @@ use crate::features::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
 };
+use crate::features::instances::core::LaunchPhase;
 use crate::features::session::{LogStoreGlobal, focus_log_window_or_toast};
 use crate::features::settings::SettingsSection;
-use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::keyed_entrance;
@@ -82,7 +82,7 @@ fn collect_activity_slides(cx: &mut App) -> Vec<ActivitySlide> {
     let downloads_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
     let sys_memory = AppState::cached_system_memory(cx);
     let app = cx.global::<AppState>();
-    let versions = app.instances.read(cx);
+    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
     let downloads = downloads_entity.read(cx);
     let logs = logs_entity.read(cx);
 

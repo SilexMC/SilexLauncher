@@ -10,8 +10,10 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::widgets::render_instance_avatar;
+use crate::features::instances::core::{
+    LaunchPhase, format_play_time_localized, loader_badge_label,
+};
 use crate::features::session::{focus_log_window_or_toast, start_launch};
-use crate::state::instances::{LaunchPhase, format_play_time_localized, loader_badge_label};
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::keyed_entrance;
@@ -20,7 +22,7 @@ use crate::ui::widgets::{StatusBadge, Tone};
 /// 渲染左侧 62% 纯净启动舞台大卡。
 pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = cx.global::<AppState>().instances.read(cx);
+    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
     let active_instance = versions.active_instance().cloned();
     let launch_phase = versions.launch_phase;
 
@@ -207,7 +209,10 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
                         .border_color(tokens.border_strong)
                 })
                 .on_click(move |_, _, cx| {
-                    crate::state::instances::actions::open_instance_detail(cx, inst_id.clone());
+                    crate::features::instances::core::actions::open_instance_detail(
+                        cx,
+                        inst_id.clone(),
+                    );
                     AppState::set_route(cx, NavRoute::Instances);
                 })
                 .child(

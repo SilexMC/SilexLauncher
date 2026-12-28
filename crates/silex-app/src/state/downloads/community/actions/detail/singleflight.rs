@@ -8,6 +8,7 @@ use silex_content::modrinth::{CacheValidators, ProjectDetail, ProjectType, Proje
 use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
+use crate::features::instances::core::InstanceStoreState;
 use crate::infra::runtime::TokioRuntime;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::downloads::community::actions::cache::{
@@ -24,7 +25,6 @@ use crate::state::downloads::community::actions::prefetch::{
 };
 use crate::state::downloads::community::icons;
 use crate::state::downloads::community::store::l1_cache::CommunityL1Cache;
-use crate::state::instances::InstanceStoreState;
 
 /// 后台网络刷新详情页所需的上下文快照。
 pub(super) struct DetailRefreshContext {

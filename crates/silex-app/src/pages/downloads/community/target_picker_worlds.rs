@@ -8,8 +8,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::instances::core::worlds as worlds_actions;
 use crate::state::AppState;
-use crate::state::instances::worlds as worlds_actions;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
 

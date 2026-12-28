@@ -58,7 +58,7 @@ pub(super) fn render_result_list(
     ) = {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
-        let ver = app.instances.read(cx);
+        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         (
             mr.hits.len(),
             mr.total_hits,

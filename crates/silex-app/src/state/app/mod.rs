@@ -18,12 +18,10 @@ pub(crate) use crate::app::toast::{ToastItem, ToastKind};
 use crate::app::{maintenance, navigation::LogWindowOpener, services};
 use crate::features::accounts::actions as account_actions;
 use crate::features::downloads::DownloadStoreGlobal;
+use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal};
 use crate::infra::i18n::{self, AppLocale};
 use crate::infra::runtime::TokioRuntime;
 use crate::state::downloads::community::CommunityStoreState;
-use crate::state::instances::InstanceStoreState;
-use crate::state::instances::resources::ResourcesStoreState;
-use crate::state::instances::worlds::WorldsStoreState;
 use crate::ui::theme::SilexTheme;
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
@@ -55,14 +53,8 @@ pub(crate) struct AppState {
     /// 离页延迟堆回收防抖序号。
     route_gc_seq: u64,
 
-    /// 实例与启动状态实体。
-    pub(crate) instances: Entity<InstanceStoreState>,
-    /// 实例内容与全局资源库状态实体。
-    pub(crate) resources: Entity<ResourcesStoreState>,
     /// Modrinth 社区资源检索与安装状态实体。
     pub(crate) community: Entity<CommunityStoreState>,
-    /// 单人世界存档 NBT 状态实体。
-    pub(crate) worlds: Entity<WorldsStoreState>,
     /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
     pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
     /// 全局共享 HTTP 客户端（复用连接池、User-Agent、超时与代理策略）。
@@ -89,10 +81,8 @@ impl AppState {
         i18n::apply_locale(effective_locale);
         SilexTheme::init_from_config(cx, &config.theme);
 
-        let versions = cx.new(|_| InstanceStoreState::new());
-        let resources = cx.new(|_| ResourcesStoreState::new());
+        let versions = InstanceStoreGlobal::entity(cx);
         let modrinth = cx.new(|_| CommunityStoreState::with_limit(config.community_page_size));
-        let worlds = cx.new(|_| WorldsStoreState::new());
 
         let initial_layout = config.storage_layout();
         let account_service = services::build_account_service(paths.as_ref());
@@ -114,10 +104,7 @@ impl AppState {
             toasts: Vec::new(),
             next_toast_id: 1,
             route_gc_seq: 0,
-            instances: versions.clone(),
-            resources,
             community: modrinth,
-            worlds,
             account_service,
             http_client: network.http_client,
             mirror_provider: network.mirror_provider,
@@ -194,14 +181,15 @@ impl AppState {
         pending_settings: Option<SettingsSection>,
     ) {
         let downloads = DownloadStoreGlobal::entity(cx);
-        let (prev_route, community, resources) = {
+        let resources = ResourcesStoreGlobal::entity(cx);
+        let (prev_route, community) = {
             let state = cx.global_mut::<Self>();
             let prev = state.route;
             if let Some(section) = pending_settings {
                 state.pending_settings_section = Some(section);
             }
             state.route = next_route;
-            (prev, state.community.clone(), state.resources.clone())
+            (prev, state.community.clone())
         };
 
         if prev_route != next_route {
@@ -233,7 +221,7 @@ impl AppState {
                     }
                 }
                 NavRoute::Instances => {
-                    crate::state::instances::resources::actions::reload_active_icons(cx);
+                    crate::features::instances::resources::actions::reload_active_icons(cx);
                 }
                 NavRoute::Home | NavRoute::Wardrobe | NavRoute::Settings => {}
             }

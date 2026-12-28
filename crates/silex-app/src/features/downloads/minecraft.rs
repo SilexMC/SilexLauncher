@@ -21,7 +21,6 @@ use crate::features::downloads::install_confirm::render_install_confirm;
 use crate::features::downloads::manifest_groups::{
     ManifestGroup, classify_version, partition_versions, render_version_row,
 };
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::accordion_progress;
 use crate::ui::widgets::{EmptyState, InlineHint, PixelBlockKind, Tone};
@@ -43,14 +42,13 @@ pub(crate) fn render_minecraft_view(
     }
 
     let tokens = SilexTheme::tokens(cx);
-    let installed_ids: HashSet<String> = cx
-        .global::<AppState>()
-        .instances
-        .read(cx)
-        .instances
-        .iter()
-        .map(|i| i.manifest.mc_version.clone())
-        .collect();
+    let installed_ids: HashSet<String> =
+        crate::features::instances::InstanceStoreGlobal::entity(cx)
+            .read(cx)
+            .instances
+            .iter()
+            .map(|i| i.manifest.mc_version.clone())
+            .collect();
     let (loading, last_error, search_kw, manifest) = {
         let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
         let dl = dl_entity.read(cx);

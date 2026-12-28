@@ -15,9 +15,9 @@ use crate::features::downloads::{
     DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, InstallTaskEvent,
     LoaderInstallSelection,
 };
+use crate::features::instances::core::{format_play_time_minutes, loader_badge_label};
+use crate::features::instances::resources::{ResourceFilterKind, ResourcesStoreState};
 use crate::state::downloads::community::{CommunityStoreState, category_to_project_type};
-use crate::state::instances::resources::{ResourceFilterKind, ResourcesStoreState};
-use crate::state::instances::{format_play_time_minutes, loader_badge_label};
 
 #[test]
 fn loader_badge_label_formats_all_loader_kinds() {

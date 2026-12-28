@@ -21,11 +21,11 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::state::AppState;
 use crate::state::downloads::community::format_file_size;
-use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染 `resources/blobs/` 占用统计与一键清理孤儿资源卡片。
@@ -35,7 +35,7 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
     let (blobs_dir, stats, loading, gc_running) = {
         let app = cx.global::<AppState>();
         let blobs_dir = app.config.storage_layout().resources_blobs_dir();
-        let res = app.resources.read(cx);
+        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
         (
             blobs_dir,
             res.library_stats.clone(),

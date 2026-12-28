@@ -18,15 +18,13 @@ use super::logs_store::LogStore;
 use super::prepare::{prepare_and_spawn, prepare_auth};
 use super::prepare_runtime::localize_core_error;
 use crate::features::accounts::{AccountStoreGlobal, AddAccountTab};
+use crate::features::instances::core::{InstanceStoreState, LaunchPhase};
 use crate::infra::runtime::TokioRuntime;
 use crate::state::app::{AppState, ToastKind};
-use crate::state::instances::{InstanceStoreState, LaunchPhase};
 
 /// 触发当前活跃实例的一键启动流程。
 pub(crate) fn start_launch(cx: &mut App) {
-    let active = cx
-        .global::<AppState>()
-        .instances
+    let active = crate::features::instances::InstanceStoreGlobal::entity(cx)
         .read(cx)
         .active_instance()
         .cloned();
@@ -39,9 +37,7 @@ pub(crate) fn start_launch(cx: &mut App) {
 
 /// 通过 1.20+ QuickPlay 参数快捷启动指定实例的单人世界存档。
 pub(crate) fn start_launch_world(cx: &mut App, instance_id: String, world_folder: String) {
-    let found = cx
-        .global::<AppState>()
-        .instances
+    let found = crate::features::instances::InstanceStoreGlobal::entity(cx)
         .read(cx)
         .instances
         .iter()
@@ -58,7 +54,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
     let (versions, logs, accounts, config, paths, account_service) = {
         let app = cx.global::<AppState>();
         (
-            app.instances.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
             LogStoreGlobal::entity(cx),
             AccountStoreGlobal::entity(cx),
             app.config.clone(),
@@ -118,7 +114,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
 /// 取消正在准备中的启动流程，或强杀正在运行的游戏进程。
 pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
     let (versions, logs) = (
-        cx.global::<AppState>().instances.clone(),
+        crate::features::instances::InstanceStoreGlobal::entity(cx).clone(),
         LogStoreGlobal::entity(cx),
     );
 

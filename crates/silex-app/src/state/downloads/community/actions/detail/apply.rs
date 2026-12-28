@@ -5,9 +5,9 @@ use std::sync::Arc;
 use gpui_kit::{Context, Entity};
 use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion, SearchHit};
 
+use crate::features::instances::core::InstanceStoreState;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::downloads::community::target::instance_loader_slug;
-use crate::state::instances::InstanceStoreState;
 
 fn resolve_detail_target(
     s: &CommunityStoreState,

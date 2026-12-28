@@ -235,7 +235,7 @@ pub(crate) fn quick_install_project(
         downloads,
     ) = {
         let app = cx.global::<AppState>();
-        let ver = app.instances.read(cx);
+        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         let inst = ver
             .instances
             .iter()
@@ -530,7 +530,7 @@ fn run_install_project_version_with_task(
                 Ok(Ok(report)) => {
                     modrinth.update(cx, |s, cx| s.clear_dependency_plan(cx));
                     downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
-                    crate::state::instances::resources::actions::sync_and_load_instance(
+                    crate::features::instances::resources::actions::sync_and_load_instance(
                         cx,
                         instance_id.clone(),
                     );
@@ -653,7 +653,7 @@ pub(crate) fn install_modpack_version(
             app.config.clone(),
             app.community.clone(),
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.instances.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
     let normalized_name = instance_name
@@ -774,7 +774,7 @@ pub(crate) fn import_mrpack_file(
         (
             app.config.clone(),
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.instances.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
     let layout = config.storage_layout();

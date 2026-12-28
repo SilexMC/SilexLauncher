@@ -16,8 +16,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::instances::core::LaunchPhase;
 use crate::shell_legacy::window_controls::render_window_controls;
-use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::top_nav::{PillNavItem, TopNavTrack};
@@ -45,7 +45,9 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
     let active_route = app_state.route;
     let log_open = app_state.log_window.is_some();
     let game_running = matches!(
-        app_state.instances.read(cx).launch_phase,
+        crate::features::instances::InstanceStoreGlobal::entity(cx)
+            .read(cx)
+            .launch_phase,
         LaunchPhase::Running
     );
     let account_entity = crate::features::accounts::AccountStoreGlobal::entity(cx);
@@ -102,7 +104,7 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         .gap(px(8.0))
         .cursor_pointer()
         .on_click(|_, _, cx| {
-            let versions = cx.global::<AppState>().instances.clone();
+            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
             versions.update(cx, |state, cx| state.close_detail(cx));
             AppState::set_route(cx, NavRoute::Home);
         })
@@ -158,7 +160,8 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
                 .active(active_route == route)
                 .on_click(move |_, _, cx| {
                     if route != NavRoute::Instances {
-                        let versions = cx.global::<AppState>().instances.clone();
+                        let versions =
+                            crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
                         versions.update(cx, |state, cx| state.close_detail(cx));
                     }
                     AppState::set_route(cx, route);

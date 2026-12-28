@@ -143,7 +143,7 @@ fn localize_auth_error_maps_xsts_and_keyring_variants() {
 fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(), String> {
     use silex_core::config::InstanceIsolationOverride;
 
-    use crate::state::instances::actions::parse_instance_config_form;
+    use crate::features::instances::core::actions::parse_instance_config_form;
 
     let cfg = parse_instance_config_form(
         InstanceIsolationOverride::ForceIsolated,

@@ -152,7 +152,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
                         cx.notify();
                     }
                 });
-                let instances = cx.global::<AppState>().instances.clone();
+                let instances = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
                 instances.update(cx, |s, cx| s.refresh_javas(cx));
                 AppState::push_toast(
                     cx,
@@ -215,7 +215,7 @@ pub(super) fn trigger_remove_managed_java(executable: PathBuf, major_version: u3
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(true))) => {
-                let instances = cx.global::<AppState>().instances.clone();
+                let instances = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
                 instances.update(cx, |s, cx| s.refresh_javas(cx));
                 AppState::push_toast(
                     cx,

@@ -60,7 +60,7 @@ pub(crate) fn resolve_install_target(
     let (inst_id, world_folder) = {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
-        let ver = app.instances.read(cx);
+        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         let id = mr
             .target_instance_id
             .clone()

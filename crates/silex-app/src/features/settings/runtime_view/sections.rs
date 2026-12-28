@@ -116,7 +116,10 @@ pub(crate) fn render_java_section(
     let (javas, runtimes_dir) = {
         let app = cx.global::<AppState>();
         (
-            app.instances.read(cx).javas.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx)
+                .read(cx)
+                .javas
+                .clone(),
             app.config.storage_layout().shared_runtimes_dir(),
         )
     };
@@ -177,7 +180,8 @@ fn render_java_header_actions() -> impl IntoElement {
             Button::new("set-java-rescan")
                 .label(t!("settings.java_rescan").to_string())
                 .on_click(|_, _, cx| {
-                    let versions = cx.global::<AppState>().instances.clone();
+                    let versions =
+                        crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
                     versions.update(cx, |s, cx| s.refresh_javas(cx));
                     AppState::push_toast(
                         cx,

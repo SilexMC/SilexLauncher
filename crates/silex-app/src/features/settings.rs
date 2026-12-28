@@ -30,9 +30,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
-use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::ui::theme::LayoutTokens;
 use crate::ui::widgets::motion::keyed_entrance;
 use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};

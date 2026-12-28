@@ -140,7 +140,7 @@ pub(super) fn render_detail_view(
     } else {
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
-        let ver = app.instances.read(cx);
+        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         let target_inst = mr
             .target_instance_id
             .as_deref()

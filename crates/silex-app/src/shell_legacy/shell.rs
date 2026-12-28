@@ -12,10 +12,10 @@ use crate::app::toast::render_toast_stack;
 use crate::features::accounts::{AccountStoreGlobal, AddAccountModal, render_account_popover};
 use crate::features::downloads::DownloadsPage;
 use crate::features::home::render_home_page;
+use crate::features::instances::InstancesPage;
 use crate::features::session::LogStoreGlobal;
 use crate::features::settings::SettingsPage;
 use crate::features::wardrobe::WardrobePage;
-use crate::pages::instances::InstancesPage;
 use crate::shell_legacy::header::render_top_header;
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{SilexTheme, WindowBackdropMode};
@@ -40,15 +40,12 @@ impl LauncherShell {
         AppState::sync_system_theme_if_following(cx, window.appearance());
         let initial_backdrop = SilexTheme::current(cx).backdrop;
         window.set_background_appearance(initial_backdrop.to_gpui());
-        let (accounts, versions, downloads, logs) = {
-            let app = cx.global::<AppState>();
-            (
-                AccountStoreGlobal::entity(cx),
-                app.instances.clone(),
-                crate::features::downloads::DownloadStoreGlobal::entity(cx),
-                LogStoreGlobal::entity(cx),
-            )
-        };
+        let (accounts, versions, downloads, logs) = (
+            AccountStoreGlobal::entity(cx),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
+            LogStoreGlobal::entity(cx),
+        );
 
         let add_account_modal = cx.new(|cx| AddAccountModal::new(window, cx));
         let versions_page = cx.new(|cx| InstancesPage::new(window, cx));

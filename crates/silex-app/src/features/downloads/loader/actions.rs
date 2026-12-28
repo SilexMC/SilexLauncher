@@ -163,7 +163,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
 fn settle_combined_install(
     cx: &mut App,
     downloads: &gpui_kit::Entity<super::super::DownloadStoreState>,
-    versions: &gpui_kit::Entity<crate::state::instances::InstanceStoreState>,
+    versions: &gpui_kit::Entity<crate::features::instances::core::InstanceStoreState>,
     layout: silex_core::config::StorageLayout,
     task_id: &str,
     final_name: &str,
@@ -219,7 +219,7 @@ pub(crate) fn start_combined_install(
         let app = cx.global::<AppState>();
         (
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.instances.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
             app.config.clone(),
             app.paths.clone(),
         )

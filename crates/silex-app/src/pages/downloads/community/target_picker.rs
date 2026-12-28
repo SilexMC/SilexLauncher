@@ -11,6 +11,8 @@ use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
 use crate::features::downloads::DownloadsPage;
+use crate::features::instances::core::loader_badge_label;
+use crate::features::instances::core::worlds as worlds_actions;
 use crate::pages::downloads::community::target_picker_worlds::{
     render_target_chip, render_world_row,
 };
@@ -18,8 +20,6 @@ use crate::state::AppState;
 use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::downloads::community::installed::refresh_installed_snapshot;
 use crate::state::downloads::community::instance_loader_slug;
-use crate::state::instances::loader_badge_label;
-use crate::state::instances::worlds as worlds_actions;
 use crate::ui::theme::ThemeTokens;
 use crate::ui::widgets::motion::accordion_progress;
 use crate::ui::widgets::{InlineHint, StatusBadge, Tone};
@@ -44,8 +44,8 @@ struct TargetPickerSnapshot {
 fn read_target_picker_snapshot(cx: &App) -> TargetPickerSnapshot {
     let app = cx.global::<AppState>();
     let mr = app.community.read(cx);
-    let ver = app.instances.read(cx);
-    let ws = app.worlds.read(cx);
+    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+    let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
     let home_active_id = ver.active_instance().map(|i| i.manifest.id.clone());
     let selected_instance_id = mr
         .target_instance_id

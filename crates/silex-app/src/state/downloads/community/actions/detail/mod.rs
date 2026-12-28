@@ -54,7 +54,7 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
             app.mirror_provider(),
             app.remote_cache(),
             app.community.clone(),
-            app.instances.clone(),
+            crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
 

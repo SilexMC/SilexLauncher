@@ -8,14 +8,14 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::widgets::render_instance_avatar;
-use crate::state::instances::loader_badge_label;
+use crate::features::instances::core::loader_badge_label;
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右侧上部最近实例快捷切卡面板。
 pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = cx.global::<AppState>().instances.read(cx);
+    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
     let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
     let instances: Vec<InstanceRecord> = versions.instances.clone();
 
@@ -155,7 +155,7 @@ fn render_instance_row(
             })
         })
         .on_click(move |_, _, cx| {
-            let versions = cx.global::<AppState>().instances.clone();
+            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
             versions.update(cx, |state, cx| {
                 state.select_instance(select_id.clone(), cx);
             });

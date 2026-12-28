@@ -6,10 +6,10 @@ use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
 use crate::features::downloads::{DownloadsPage, ManifestAccordions};
+use crate::features::instances::core::worlds as worlds_actions;
 use crate::state::AppState;
 use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::downloads::community::installed::refresh_installed_snapshot;
-use crate::state::instances::worlds as worlds_actions;
 
 impl DownloadsPage {
     /// 构造下载中心视图实体并订阅下载、实例、Modrinth 与世界存档状态更新。
@@ -35,10 +35,10 @@ impl DownloadsPage {
             let app = cx.global::<AppState>();
             (
                 crate::features::downloads::DownloadStoreGlobal::entity(cx),
-                app.instances.clone(),
+                crate::features::instances::InstanceStoreGlobal::entity(cx),
                 app.community.clone(),
-                app.worlds.clone(),
-                app.resources.clone(),
+                crate::features::instances::WorldsStoreGlobal::entity(cx),
+                crate::features::instances::ResourcesStoreGlobal::entity(cx),
             )
         };
         let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
@@ -194,8 +194,8 @@ impl DownloadsPage {
         ) = {
             let app = cx.global::<AppState>();
             let mr = app.community.read(cx);
-            let ver = app.instances.read(cx);
-            let ws = app.worlds.read(cx);
+            let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+            let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
 
             let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;
             let modpack_info = if project_type == ProjectType::Modpack {

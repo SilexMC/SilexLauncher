@@ -16,7 +16,7 @@ use super::LogStoreGlobal;
 use super::launch::cancel_or_kill_launch;
 use super::log_window::LogWindow;
 use super::logs_store::export_sanitized_logs_to_path;
-use crate::state::instances::LaunchPhase;
+use crate::features::instances::core::LaunchPhase;
 use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -26,7 +26,9 @@ pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -
     let (active_level, is_running) = {
         let logs = LogStoreGlobal::entity(cx);
         let store = logs.read(cx);
-        let phase = cx.global::<AppState>().instances.read(cx).launch_phase;
+        let phase = crate::features::instances::InstanceStoreGlobal::entity(cx)
+            .read(cx)
+            .launch_phase;
         (
             store.filter.level,
             store.is_process_running() || phase == LaunchPhase::Running,

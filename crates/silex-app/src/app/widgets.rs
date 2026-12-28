@@ -3,7 +3,7 @@
 use gpui_kit::{AnyElement, IntoElement, ObjectFit, Styled, StyledImage as _, img, px};
 use silex_core::instance::InstanceRecord;
 
-use crate::state::instances::helpers::resolve_instance_icon_path;
+use crate::features::instances::core::helpers::resolve_instance_icon_path;
 use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
 /// 渲染实例头像（优先显示自定义图标，否则回退像素方块）。
