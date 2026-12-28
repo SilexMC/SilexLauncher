@@ -101,8 +101,26 @@ impl ResourceIndex {
         Ok(count.max(0) as usize)
     }
 
-    /// 返回当前所有仍在被至少一个实例引用的 blob SHA-256 集合（供 GC 保护使用）。
+    /// 返回当前所有仍在被至少一个实例或活跃快照引用的 blob SHA-256 集合（供 GC 保护使用）。
     pub fn list_referenced_sha256(&self) -> Result<HashSet<String>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT blob_sha256 FROM instance_resources
+            UNION
+            SELECT blob_sha256 FROM instance_snapshot_entries
+            "#,
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut set = HashSet::new();
+        for row in rows {
+            set.insert(row?);
+        }
+        Ok(set)
+    }
+
+    /// 返回当前仅被活跃实例直接引用的 blob SHA-256 集合（不含快照引用）。
+    pub fn list_active_instance_sha256(&self) -> Result<HashSet<String>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare("SELECT DISTINCT blob_sha256 FROM instance_resources")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -113,7 +131,20 @@ impl ResourceIndex {
         Ok(set)
     }
 
-    /// 查询所有未被任何实例引用的孤儿 blob 记录。
+    /// 返回当前被任意实例快照引用的 blob SHA-256 集合。
+    pub fn list_snapshot_referenced_sha256(&self) -> Result<HashSet<String>> {
+        let conn = self.lock_conn()?;
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT blob_sha256 FROM instance_snapshot_entries")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut set = HashSet::new();
+        for row in rows {
+            set.insert(row?);
+        }
+        Ok(set)
+    }
+
+    /// 查询所有未被任何实例或活跃快照引用的孤儿 blob 记录。
     pub fn list_orphan_blobs(&self) -> Result<Vec<IndexedBlob>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
@@ -123,8 +154,12 @@ impl ResourceIndex {
                    b.pack_format, b.modrinth_project_id, b.modrinth_version_id,
                    b.created_at, b.updated_at
             FROM blobs b
-            LEFT JOIN instance_resources r ON r.blob_sha256 = b.sha256
-            WHERE r.blob_sha256 IS NULL
+            WHERE NOT EXISTS (
+                SELECT 1 FROM instance_resources r WHERE r.blob_sha256 = b.sha256
+            )
+              AND NOT EXISTS (
+                SELECT 1 FROM instance_snapshot_entries se WHERE se.blob_sha256 = b.sha256
+            )
             ORDER BY b.updated_at ASC
             "#,
         )?;

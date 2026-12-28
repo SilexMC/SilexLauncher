@@ -24,9 +24,15 @@ impl ResourceManager {
             return Ok(stats);
         }
 
-        let referenced: HashSet<String> = self
+        let active_referenced: HashSet<String> = self
             .index
-            .list_referenced_sha256()?
+            .list_active_instance_sha256()?
+            .into_iter()
+            .map(|sha| sha.trim().to_ascii_lowercase())
+            .collect();
+        let snapshot_referenced: HashSet<String> = self
+            .index
+            .list_snapshot_referenced_sha256()?
             .into_iter()
             .map(|sha| sha.trim().to_ascii_lowercase())
             .collect();
@@ -66,8 +72,12 @@ impl ResourceManager {
                 let key = sha256.to_ascii_lowercase();
                 stats.total_blobs += 1;
                 stats.total_bytes = stats.total_bytes.saturating_add(size);
-                if referenced.contains(&key) {
+                if active_referenced.contains(&key) {
                     stats.referenced_blobs += 1;
+                } else if snapshot_referenced.contains(&key) {
+                    stats.referenced_blobs += 1;
+                    stats.snapshot_only_blobs += 1;
+                    stats.snapshot_only_bytes = stats.snapshot_only_bytes.saturating_add(size);
                 } else {
                     stats.orphan_blobs += 1;
                     stats.orphan_bytes = stats.orphan_bytes.saturating_add(size);

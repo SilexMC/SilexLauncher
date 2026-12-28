@@ -24,7 +24,8 @@ use crate::store::model::{IndexedBlob, ResourceKind};
 pub use types::{
     BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
     ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport,
-    ResourceUpdateCandidate, UpdatedResourceItem,
+    ResourceUpdateCandidate, UpdateDependencyPlan, UpdateDependencyRequirement,
+    UpdatedResourceItem,
 };
 
 /// 单个内容下载临时目录名（位于 `resources/blobs/.tmp` 下）。
@@ -262,7 +263,7 @@ impl ModrinthInstaller {
         Ok((indexed, stored.deduplicated))
     }
 
-    async fn install_single_version<F>(
+    pub(super) async fn install_single_version<F>(
         &self,
         version: &ProjectVersion,
         target: &InstallTarget,
@@ -348,9 +349,26 @@ impl ModrinthInstaller {
             InstallTarget::InstanceDir { kind, .. } => Some(*kind),
             InstallTarget::WorldDataPack { .. } => Some(ResourceKind::DataPack),
         };
+        self.collect_existing_project_ids_for_instance(
+            target.instance_id(),
+            kind_filter,
+            options.lookup_existing_hashes_online,
+            cancel,
+        )
+        .await
+    }
+
+    /// 收集指定实例（可选按类别过滤）已安装的 Modrinth 项目 ID 集合。
+    pub(super) async fn collect_existing_project_ids_for_instance(
+        &self,
+        instance_id: &str,
+        kind_filter: Option<ResourceKind>,
+        lookup_existing_hashes_online: bool,
+        cancel: &CancellationToken,
+    ) -> Result<HashSet<String>> {
         let views = self
             .resources
-            .list_instance_resources(target.instance_id(), kind_filter)?;
+            .list_instance_resources(instance_id, kind_filter)?;
         let mut projects = HashSet::new();
         let mut unknown_hashes = Vec::new();
         let mut hash_to_sha256 = HashMap::new();
@@ -363,14 +381,14 @@ impl ModrinthInstaller {
                     .filter(|s| !s.is_empty())
                 {
                     projects.insert(pid.to_owned());
-                } else if options.lookup_existing_hashes_online && !blob.hashes.sha512.is_empty() {
+                } else if lookup_existing_hashes_online && !blob.hashes.sha512.is_empty() {
                     unknown_hashes.push(blob.hashes.sha512.clone());
                     hash_to_sha256.insert(blob.hashes.sha512, blob.hashes.sha256);
                 }
             }
         }
 
-        if options.lookup_existing_hashes_online && !unknown_hashes.is_empty() {
+        if lookup_existing_hashes_online && !unknown_hashes.is_empty() {
             let found = self
                 .client
                 .get_versions_by_hashes(&unknown_hashes, HashAlgorithmKind::Sha512, cancel.clone())

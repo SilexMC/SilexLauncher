@@ -194,6 +194,26 @@ pub struct UpdatedResourceItem {
     pub deduplicated: bool,
 }
 
+/// 更新前预检发现的单条新增 `required` 前置依赖。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateDependencyRequirement {
+    /// 需要新增下载并安装的 Modrinth 前置依赖版本。
+    pub version: ProjectVersion,
+    /// 触发该前置依赖的待更新 Modrinth 项目 ID 列表（去重）。
+    pub required_by_projects: Vec<String>,
+    /// 目标资源类别（用于确定挂载子目录，如 `mods/`）。
+    pub kind: ResourceKind,
+}
+
+/// 批量更新前的必需前置依赖预检计划。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpdateDependencyPlan {
+    /// 本次更新需要新增下载并安装的 `required` 前置依赖（按安装顺序去重）。
+    pub missing_dependencies: Vec<UpdateDependencyRequirement>,
+    /// 因实例已安装而跳过的依赖项目 ID 列表（去重）。
+    pub skipped_existing_projects: Vec<String>,
+}
+
 /// 批量检查并更新实例资源的统计报告。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchUpdateReport {
@@ -201,6 +221,8 @@ pub struct BatchUpdateReport {
     pub checked: usize,
     /// 实际完成更新的资源列表。
     pub updated: Vec<UpdatedResourceItem>,
+    /// 更新期间自动补装的新增 `required` 前置依赖列表。
+    pub installed_dependencies: Vec<InstalledModrinthItem>,
     /// 已是最新无需更新的资源数。
     pub up_to_date: usize,
 }

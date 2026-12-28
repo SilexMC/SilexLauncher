@@ -18,13 +18,14 @@ pub use link::{
 pub use manager::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
     ImportExternalRequest, InstanceResourceView, LibraryStorageStats, ResourceManager,
-    SyncInstanceReport,
+    RollbackReport, SyncInstanceReport,
 };
 pub use metadata::{
     fallback_display_name, parse_metadata_from_bytes, parse_metadata_from_path,
     parse_metadata_from_path_with_name, parse_metadata_from_reader,
 };
 pub use model::{
-    BlobHashes, BlobSearchQuery, GcReport, IndexedBlob, InstanceResourceRef, LinkMode,
-    ResourceKind, ResourceMetadata, StoredBlob,
+    BlobHashes, BlobSearchQuery, DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE, GcReport, IndexedBlob,
+    InstanceResourceRef, InstanceSnapshot, InstanceSnapshotEntry, LinkMode, ResourceKind,
+    ResourceMetadata, SnapshotReason, StoredBlob,
 };

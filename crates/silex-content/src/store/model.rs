@@ -218,3 +218,76 @@ pub struct BlobSearchQuery {
     /// 可选最大返回条数限制。
     pub limit: Option<usize>,
 }
+
+/// 每个实例默认滚动保留的最大快照数量。
+pub const DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE: usize = 3;
+
+/// 创建实例资源快照的触发原因。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapshotReason {
+    /// 批量更新 Modrinth 资源前自动创建。
+    BatchUpdate,
+    /// 切换资源版本前自动创建。
+    VersionSwitch,
+    /// 用户手动创建的恢复点。
+    Manual,
+    /// 其他自定义原因标识（兼容扩展）。
+    Custom(String),
+}
+
+impl SnapshotReason {
+    /// 返回用于数据库持久化与日志记录的稳定枚举字符串。
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::BatchUpdate => "batch_update",
+            Self::VersionSwitch => "version_switch",
+            Self::Manual => "manual",
+            Self::Custom(raw) => raw.as_str(),
+        }
+    }
+
+    /// 从持久化字符串解析快照原因。
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw {
+            "batch_update" => Self::BatchUpdate,
+            "version_switch" => Self::VersionSwitch,
+            "manual" => Self::Manual,
+            other => Self::Custom(other.to_owned()),
+        }
+    }
+}
+
+impl fmt::Display for SnapshotReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// 实例资源快照的元数据摘要。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceSnapshot {
+    /// 快照唯一 ID（UUID v4）。
+    pub id: String,
+    /// 所属独立实例稳定 ID。
+    pub instance_id: String,
+    /// 创建原因。
+    pub reason: SnapshotReason,
+    /// 创建时间戳（Unix 秒）。
+    pub created_at: i64,
+    /// 该快照记录的受管资源条目总数。
+    pub resource_count: usize,
+}
+
+/// 实例资源快照中单条受管资源记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceSnapshotEntry {
+    /// 相对于实例根目录的规范路径（含 `.disabled` 后缀状态）。
+    pub relative_path: String,
+    /// 指向 `blobs.sha256` 的小写 64 位十六进制摘要。
+    pub blob_sha256: String,
+    /// 资源类别。
+    pub kind: ResourceKind,
+    /// 快照时刻是否处于启用状态。
+    pub enabled: bool,
+}

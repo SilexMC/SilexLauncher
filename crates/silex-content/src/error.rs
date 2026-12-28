@@ -80,6 +80,13 @@ pub enum ContentError {
         /// 失败原因摘要。
         detail: String,
     },
+
+    /// 实例快照创建或回滚失败（如快照不存在或依赖的 CAS blob 缺失）。
+    #[error("instance snapshot rollback failed: {detail}")]
+    SnapshotRollback {
+        /// 失败原因摘要。
+        detail: String,
+    },
 }
 
 impl ContentError {

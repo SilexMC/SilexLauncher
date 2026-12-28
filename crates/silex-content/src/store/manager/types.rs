@@ -167,10 +167,27 @@ pub struct LibraryStorageStats {
     pub total_blobs: usize,
     /// 磁盘上所有 blob 累计字节数。
     pub total_bytes: u64,
-    /// 当前被至少一个实例引用的 blob 数量。
+    /// 当前被至少一个实例或活跃快照引用的 blob 数量。
     pub referenced_blobs: usize,
-    /// 未被任何实例引用的孤儿 blob 数量。
+    /// 仅被活跃回滚快照保护（当前无活跃实例直接引用）的 blob 数量。
+    pub snapshot_only_blobs: usize,
+    /// 仅被活跃回滚快照保护的 blob 累计字节数。
+    pub snapshot_only_bytes: u64,
+    /// 未被任何实例或活跃快照引用的孤儿 blob 数量。
     pub orphan_blobs: usize,
     /// 孤儿 blob 可回收字节数。
     pub orphan_bytes: u64,
+}
+
+/// 实例级一键回滚执行报告。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RollbackReport {
+    /// 执行回滚的目标快照 ID。
+    pub snapshot_id: String,
+    /// 从 CAS 重新硬链接恢复的资源条目数。
+    pub restored: usize,
+    /// 回滚过程中移除的更新后新增/变更条目数。
+    pub removed: usize,
+    /// 已与快照一致无需重复链接的条目数。
+    pub unchanged: usize,
 }

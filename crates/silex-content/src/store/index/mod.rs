@@ -2,6 +2,7 @@
 
 mod refs;
 mod schema;
+mod snapshots;
 
 use std::fs;
 use std::path::Path;

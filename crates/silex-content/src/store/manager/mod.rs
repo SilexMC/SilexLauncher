@@ -1,6 +1,7 @@
 //! 实例资源编排、XMCL 式自动纳管、启停/移除、全局复用与 GC 闭环。
 
 mod inspect;
+mod snapshot;
 mod sync;
 mod transfer;
 mod types;
@@ -23,7 +24,8 @@ use crate::store::model::{
 
 pub use types::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, SyncInstanceReport,
+    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, RollbackReport,
+    SyncInstanceReport,
 };
 
 /// 参与自动纳管与同步的实例资源目录及对应默认类别。
@@ -226,6 +228,7 @@ impl ResourceManager {
             let _ = unlink_resource(&abs_path, blob_path.as_deref());
         }
         self.index.remove_all_instance_resources(instance_id)?;
+        self.index.delete_all_instance_snapshots(instance_id)?;
         clear_readonly_recursive(&record.instance_dir)?;
         self.instances.remove(instance_id)?;
         Ok(())

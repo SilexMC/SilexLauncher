@@ -10,7 +10,7 @@ use crate::store::model::{
 };
 
 /// 当前资源索引数据库 Schema 版本号。
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// v1 初始建表与索引 SQL。
 const MIGRATION_V1_SQL: &str = r#"
@@ -55,12 +55,45 @@ CREATE INDEX IF NOT EXISTS idx_inst_res_blob ON instance_resources(blob_sha256);
 CREATE INDEX IF NOT EXISTS idx_inst_res_instance_kind ON instance_resources(instance_id, kind);
 "#;
 
+/// v2 实例快照表与快照条目表建表 SQL。
+const MIGRATION_V2_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS instance_snapshots (
+    id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_inst_snapshots_instance_created
+    ON instance_snapshots(instance_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS instance_snapshot_entries (
+    snapshot_id TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    blob_sha256 TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (snapshot_id, relative_path),
+    FOREIGN KEY (snapshot_id) REFERENCES instance_snapshots(id) ON DELETE CASCADE,
+    FOREIGN KEY (blob_sha256) REFERENCES blobs(sha256) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_inst_snap_entries_blob
+    ON instance_snapshot_entries(blob_sha256);
+"#;
+
 /// 按 `PRAGMA user_version` 幂等执行版本化 Schema 迁移。
 pub(super) fn run_migrations(conn: &mut Connection) -> Result<()> {
     let current_version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if current_version < 1 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V1_SQL)?;
+        tx.pragma_update(None, "user_version", 1u32)?;
+        tx.commit()?;
+    }
+    if current_version < 2 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V2_SQL)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
     }

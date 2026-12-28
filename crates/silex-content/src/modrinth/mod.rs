@@ -11,7 +11,8 @@ pub use client::{
 pub use installer::{
     BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
     ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport, ModrinthInstaller,
-    ResourceUpdateCandidate, UpdatedResourceItem,
+    ResourceUpdateCandidate, UpdateDependencyPlan, UpdateDependencyRequirement,
+    UpdatedResourceItem,
 };
 pub use model::{
     DependencyType, FileHashes, HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery,
