@@ -327,12 +327,21 @@ impl AppState {
                 NavRoute::Home | NavRoute::Settings => {}
             }
 
-            if next_route == NavRoute::Downloads {
-                let category = downloads.read(cx).category;
-                if crate::state::downloads::community::category_to_project_type(category).is_some()
-                {
-                    crate::state::downloads::community::icons::prefetch_current_community_icons(cx);
+            match next_route {
+                NavRoute::Downloads => {
+                    let category = downloads.read(cx).category;
+                    if crate::state::downloads::community::category_to_project_type(category)
+                        .is_some()
+                    {
+                        crate::state::downloads::community::icons::prefetch_current_community_icons(
+                            cx,
+                        );
+                    }
                 }
+                NavRoute::Instances => {
+                    crate::state::instances::resources::actions::reload_active_icons(cx);
+                }
+                NavRoute::Home | NavRoute::Wardrobe | NavRoute::Settings => {}
             }
 
             cx.refresh_windows();

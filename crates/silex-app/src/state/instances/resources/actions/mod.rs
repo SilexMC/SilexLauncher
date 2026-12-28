@@ -118,6 +118,77 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     .detach();
 }
 
+/// 切回实例详情页时按当前已加载的 `items`（及展开时的全局资源库列表）异步恢复图标缓存，避免重复扫描磁盘目录。
+pub(crate) fn reload_active_icons(cx: &mut App) {
+    let (layout, resources, remote_cache, image_cache, expected_instance_id, blobs) = {
+        let app = cx.global::<AppState>();
+        let Some(editing_id) = app
+            .instances
+            .read(cx)
+            .editing_instance()
+            .map(|i| i.manifest.id.clone())
+        else {
+            return;
+        };
+        let res = app.resources.read(cx);
+        if res.syncing || res.active_instance_id.as_deref() != Some(editing_id.as_str()) {
+            return;
+        }
+        let mut blobs: Vec<IndexedBlob> = res.items.iter().filter_map(|v| v.blob.clone()).collect();
+        if res.library_drawer_open {
+            blobs.extend(res.global_blobs.iter().cloned());
+        }
+        if blobs.is_empty() {
+            return;
+        }
+        (
+            app.config.storage_layout(),
+            app.resources.clone(),
+            app.remote_cache(),
+            app.image_cache(),
+            editing_id,
+            blobs,
+        )
+    };
+
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+            let mgr = ResourceManager::open(layout)?;
+            let refs: Vec<&IndexedBlob> = blobs.iter().collect();
+            Ok(load_icons_for_blobs(
+                &mgr,
+                &refs,
+                remote_cache.as_deref(),
+                image_cache.as_deref(),
+            ))
+        })
+        .await
+    }) else {
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = task.await;
+        cx.update(|cx| {
+            if cx.global::<AppState>().route != crate::state::NavRoute::Instances {
+                return;
+            }
+            if let Ok(Ok(Ok(icons))) = outcome {
+                resources.update(cx, |s, cx| {
+                    if s.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
+                        return;
+                    }
+                    for (sha, icon) in icons {
+                        s.icon_cache.insert_with_cx(sha, icon, cx);
+                    }
+                    cx.notify();
+                });
+            }
+        });
+    })
+    .detach();
+}
+
 /// 检索全局 CAS 资源库供一键复用抽屉展示，并缓存图标（优先已缓存 Modrinth 项目图标，缺失回退归档内嵌图）。
 pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
     let (layout, resources, remote_cache, image_cache) = {
