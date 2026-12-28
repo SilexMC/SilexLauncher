@@ -88,3 +88,15 @@ pub(crate) fn format_file_size(bytes: u64) -> String {
         format!("{bytes} B")
     }
 }
+
+/// 将可能包含换行符或连续空白的文本折叠为单行摘要，避免破坏固定行高列表排版。
+pub(crate) fn collapse_single_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}

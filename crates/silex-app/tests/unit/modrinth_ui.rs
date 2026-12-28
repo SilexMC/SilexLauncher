@@ -7,9 +7,9 @@ use silex_content::store::ResourceKind;
 use silex_core::minecraft::{LatestVersions, VersionEntry, VersionManifest, VersionType};
 
 use crate::state::downloads::community::{
-    available_mc_versions, build_install_target, category_options_for, compute_pagination,
-    format_compact_count, format_file_size, group_versions_by_mc, loader_options_for,
-    required_dependency_count,
+    available_mc_versions, build_install_target, category_options_for, collapse_single_line,
+    compute_pagination, format_compact_count, format_file_size, group_versions_by_mc,
+    loader_options_for, required_dependency_count,
 };
 
 fn sample_version(id: &str, mc_versions: &[&str], deps: Vec<DependencyType>) -> ProjectVersion {
@@ -113,6 +113,18 @@ fn compact_count_and_file_size_format_thresholds() {
     assert_eq!(format_file_size(2048), "2 KB");
     assert_eq!(format_file_size(5 * 1024 * 1024), "5.0 MB");
     assert_eq!(format_file_size(2 * 1024 * 1024 * 1024), "2.00 GB");
+}
+
+#[test]
+fn collapse_single_line_normalizes_newlines_and_whitespace() {
+    assert_eq!(
+        collapse_single_line(
+            "A shader aimed at maximum speed while maintaining good visuals.\r\n\nScalable from low to high end computers."
+        ),
+        "A shader aimed at maximum speed while maintaining good visuals. Scalable from low to high end computers."
+    );
+    assert_eq!(collapse_single_line("  foo\t\tbar\nbaz  "), "foo bar baz");
+    assert_eq!(collapse_single_line(" \r\n\t "), "");
 }
 
 #[test]

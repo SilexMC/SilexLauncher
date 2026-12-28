@@ -19,7 +19,8 @@ use crate::state::AppState;
 use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
-    actions as modrinth_actions, format_compact_count, install as modrinth_install,
+    actions as modrinth_actions, collapse_single_line, format_compact_count,
+    install as modrinth_install,
 };
 use crate::theme::{LayoutTokens, ThemeTokens};
 
@@ -65,6 +66,7 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
         .relative()
         .w_full()
         .h(px(HIT_ROW_HEIGHT))
+        .overflow_hidden()
         .px(px(12.0))
         .rounded(LayoutTokens::radius_sm())
         .flex()
@@ -225,16 +227,19 @@ fn render_hit_body(
     } else {
         hit.display_categories.iter().take(4).cloned().collect()
     };
-    let has_author = !hit.author.trim().is_empty();
-    let author_label = if has_author {
-        Some(t!("downloads.community_by_author", author = hit.author).to_string())
-    } else {
+    let author = collapse_single_line(&hit.author);
+    let author_label = if author.is_empty() {
         None
+    } else {
+        Some(t!("downloads.community_by_author", author = author).to_string())
     };
+    let title = collapse_single_line(&hit.title);
+    let description = collapse_single_line(&hit.description);
 
     div()
         .flex_1()
         .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_col()
         .gap(px(4.0))
@@ -251,8 +256,9 @@ fn render_hit_body(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_strong)
                         .group_hover(row_group, move |s| s.text_color(tokens.accent))
+                        .whitespace_nowrap()
                         .truncate()
-                        .child(hit.title.clone()),
+                        .child(title),
                 )
                 .when_some(author_label, |row, label| {
                     row.child(
@@ -260,16 +266,21 @@ fn render_hit_body(
                             .text_size(px(12.0))
                             .text_color(tokens.text_muted)
                             .flex_shrink_0()
+                            .whitespace_nowrap()
                             .child(label),
                     )
                 }),
         )
         .child(
             div()
+                .w_full()
+                .min_w_0()
                 .text_size(px(12.5))
                 .text_color(tokens.text_secondary)
+                .whitespace_nowrap()
+                .overflow_hidden()
                 .truncate()
-                .child(hit.description.clone()),
+                .child(description),
         )
         .when(!tags.is_empty(), |col| {
             col.child(
