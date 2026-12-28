@@ -1,6 +1,7 @@
 //! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
 
 mod actions;
+mod maintenance;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -224,48 +225,7 @@ impl AppState {
         });
 
         if let Some(cache) = remote_cache_for_cleanup {
-            let _ = TokioRuntime::spawn(cx, async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    match cache.cleanup_orphan_image_files() {
-                        Ok(removed) if removed > 0 => {
-                            tracing::info!(
-                                removed,
-                                "cleaned up orphan cached image files on startup"
-                            );
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            tracing::warn!(%err, "failed to cleanup orphan cached image files");
-                        }
-                    }
-                    match cache.prune_expired_metadata() {
-                        Ok(pruned) if pruned > 0 => {
-                            tracing::info!(
-                                pruned,
-                                "pruned expired remote metadata cache entries on startup"
-                            );
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            tracing::warn!(%err, "failed to prune expired remote metadata cache");
-                        }
-                    }
-                    match cache.evict_to_budget() {
-                        Ok(report) if report.evicted_metadata > 0 || report.evicted_images > 0 => {
-                            tracing::info!(
-                                evicted_metadata = report.evicted_metadata,
-                                evicted_images = report.evicted_images,
-                                "evicted oversized remote cache entries to budget on startup"
-                            );
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            tracing::warn!(%err, "failed to evict remote cache to budget");
-                        }
-                    }
-                })
-                .await;
-            });
+            maintenance::spawn_startup_cache_maintenance(cx, cache);
         }
 
         account_actions::load_accounts(cx);

@@ -4,7 +4,7 @@ use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::modrinth::{
     HashAlgorithmKind, ListVersionsQuery, ModrinthClient, ModrinthInstaller, ProjectType,
-    ProjectVersion, ResourceUpdateCandidate,
+    ProjectVersion, ResourceUpdateCandidate, strip_versions_changelog,
 };
 use silex_content::store::{InstanceResourceView, ResourceKind, ResourceManager};
 use silex_core::instance::LoaderKind;
@@ -27,9 +27,14 @@ pub(crate) fn open_version_switch_modal(
     loader_kind: LoaderKind,
     view: InstanceResourceView,
 ) {
-    let (config, resources) = {
+    let (http_client, mirror, remote_cache, resources) = {
         let app = cx.global::<AppState>();
-        (app.config.clone(), app.resources.clone())
+        (
+            app.http_client(),
+            app.mirror_provider(),
+            app.remote_cache(),
+            app.resources.clone(),
+        )
     };
     let display_name = resource_display_name(&view);
     let initial_version_id = view
@@ -60,23 +65,47 @@ pub(crate) fn open_version_switch_modal(
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let api = ModrinthClient::new(client);
+        let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
         let cancel = CancellationToken::new();
 
         let mut project_id = initial_project_id;
         let mut current_ver_id = initial_version_id;
         if (project_id.is_none() || current_ver_id.is_none())
             && let Some(hash) = sha512.as_deref()
-            && let Some(matched) = api
-                .get_version_by_hash(hash, HashAlgorithmKind::Sha512, cancel.clone())
-                .await?
         {
-            if project_id.is_none() {
-                project_id = Some(matched.project_id);
-            }
-            if current_ver_id.is_none() {
-                current_ver_id = Some(matched.id);
+            let known_miss = if let Some(cache) = remote_cache.clone() {
+                let h = hash.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    cache.is_hash_miss("sha512", &h).unwrap_or(false)
+                })
+                .await
+                .unwrap_or(false)
+            } else {
+                false
+            };
+            if !known_miss {
+                match api
+                    .get_version_by_hash(hash, HashAlgorithmKind::Sha512, cancel.clone())
+                    .await?
+                {
+                    Some(matched) => {
+                        if project_id.is_none() {
+                            project_id = Some(matched.project_id);
+                        }
+                        if current_ver_id.is_none() {
+                            current_ver_id = Some(matched.id);
+                        }
+                    }
+                    None => {
+                        if let Some(cache) = remote_cache.clone() {
+                            let h = hash.to_owned();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                let _ = cache.put_hash_misses_batch("sha512", &[h]);
+                            })
+                            .await;
+                        }
+                    }
+                }
             }
         }
 
@@ -100,8 +129,10 @@ pub(crate) fn open_version_switch_modal(
             loaders,
             game_versions: vec![mc_version],
             featured: None,
+            include_changelog: Some(false),
         };
-        let versions = api.list_project_versions(&pid, &query, cancel).await?;
+        let mut versions = api.list_project_versions(&pid, &query, cancel).await?;
+        strip_versions_changelog(&mut versions);
         Ok((current_ver_id, versions))
     }) else {
         return;
@@ -286,12 +317,36 @@ pub(crate) fn open_resource_in_downloads(cx: &mut App, view: InstanceResourceVie
         return;
     };
 
-    let config = cx.global::<AppState>().config.clone();
+    let (http_client, mirror, remote_cache) = {
+        let app = cx.global::<AppState>();
+        (app.http_client(), app.mirror_provider(), app.remote_cache())
+    };
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        ModrinthClient::new(client)
-            .get_version_by_hash(&sha512, HashAlgorithmKind::Sha512, CancellationToken::new())
+        if let Some(cache) = remote_cache.clone() {
+            let h = sha512.clone();
+            let known_miss = tokio::task::spawn_blocking(move || {
+                cache.is_hash_miss("sha512", &h).unwrap_or(false)
+            })
             .await
+            .unwrap_or(false);
+            if known_miss {
+                return Ok::<Option<ProjectVersion>, silex_content::ContentError>(None);
+            }
+        }
+
+        let res = ModrinthClient::new(http_client)
+            .with_mirror_provider(mirror)
+            .get_version_by_hash(&sha512, HashAlgorithmKind::Sha512, CancellationToken::new())
+            .await?;
+        if res.is_none()
+            && let Some(cache) = remote_cache
+        {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = cache.put_hash_misses_batch("sha512", &[sha512]);
+            })
+            .await;
+        }
+        Ok(res)
     }) else {
         return;
     };

@@ -92,6 +92,7 @@ pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
                     let community = cx.global::<AppState>().community.clone();
                     community.update(cx, |s, cx| {
                         s.clear_icon_cache(cx);
+                        s.clear_memory_caches();
                         cx.notify();
                     });
                     refresh_remote_cache_stats(page.clone(), cx);

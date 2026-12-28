@@ -427,6 +427,7 @@ settings:
   remote_cache_budget: "Лимит: %{limit}"
   remote_cache_metadata: "Индекс метаданных"
   remote_cache_metadata_count: "%{count} записей"
+  remote_cache_metadata_count_raw: "%{count} записей · %{raw} исх."
   remote_cache_images: "Кэш иконок"
   remote_cache_images_count: "%{count} иконок"
   remote_cache_unavailable: "Кэш недоступен"

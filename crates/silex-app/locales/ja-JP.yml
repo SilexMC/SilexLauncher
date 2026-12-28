@@ -427,6 +427,7 @@ settings:
   remote_cache_budget: "上限: %{limit}"
   remote_cache_metadata: "メタデータインデックス"
   remote_cache_metadata_count: "%{count} 件"
+  remote_cache_metadata_count_raw: "%{count} 件 · 元サイズ %{raw}"
   remote_cache_images: "アイコンキャッシュ"
   remote_cache_images_count: "%{count} 件"
   remote_cache_unavailable: "キャッシュ利用不可"

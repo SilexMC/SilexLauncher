@@ -427,6 +427,7 @@ settings:
   remote_cache_budget: "Cota: %{limit}"
   remote_cache_metadata: "Índice de metadados"
   remote_cache_metadata_count: "%{count} entrada(s)"
+  remote_cache_metadata_count_raw: "%{count} entrada(s) · %{raw} orig."
   remote_cache_images: "Cache de ícones"
   remote_cache_images_count: "%{count} ícone(s)"
   remote_cache_unavailable: "Cache indisponível"
