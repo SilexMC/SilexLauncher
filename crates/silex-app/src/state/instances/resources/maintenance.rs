@@ -2,8 +2,10 @@
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
-use silex_content::modrinth::{ModrinthClient, ModrinthInstaller, ResourceUpdateCandidate};
-use silex_content::store::{BlobSearchQuery, ResourceManager};
+use silex_content::modrinth::{
+    ModrinthClient, ModrinthInstaller, ResourceUpdateCandidate, UpdateDependencyPlan,
+};
+use silex_content::store::{BlobSearchQuery, ResourceManager, SnapshotReason};
 use silex_core::instance::{InstanceManager, LoaderKind};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
@@ -40,7 +42,7 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
         let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
-        installer
+        let candidates = installer
             .check_instance_updates(
                 &instance_id,
                 None,
@@ -48,7 +50,31 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
                 loader_str,
                 CancellationToken::new(),
             )
-            .await
+            .await?;
+        let dep_plan = if candidates.is_empty() {
+            None
+        } else {
+            match installer
+                .plan_update_dependencies(
+                    &instance_id,
+                    &candidates,
+                    &record.manifest.mc_version,
+                    loader_str,
+                    CancellationToken::new(),
+                )
+                .await
+            {
+                Ok(plan) => Some(plan),
+                Err(err) => {
+                    tracing::warn!(%err, %instance_id, "pre-update dependency precheck failed");
+                    None
+                }
+            }
+        };
+        Ok::<
+            (Vec<ResourceUpdateCandidate>, Option<UpdateDependencyPlan>),
+            silex_content::ContentError,
+        >((candidates, dep_plan))
     }) else {
         return;
     };
@@ -60,9 +86,10 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
             resources.update(cx, |s, cx| {
                 s.checking_updates = false;
                 match outcome {
-                    Ok(Ok(candidates)) => {
+                    Ok(Ok((candidates, dep_plan))) => {
                         found_count = Some(candidates.len());
                         s.updates = candidates;
+                        s.update_dep_plan = dep_plan;
                     }
                     Ok(Err(err)) => s.last_error = Some(err.to_string()),
                     Err(err) => s.last_error = Some(err.to_string()),
@@ -158,15 +185,20 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
         let app = cx.global::<AppState>();
         (app.config.clone(), app.resources.clone())
     };
-    let candidates = {
+    let (candidates, dep_plan) = {
         let st = resources.read(cx);
-        if st.updating || st.updating_single_path.is_some() || st.updates.is_empty() {
+        if st.updating
+            || st.updating_single_path.is_some()
+            || st.rolling_back
+            || st.updates.is_empty()
+        {
             return;
         }
-        st.updates.clone()
+        (st.updates.clone(), st.update_dep_plan.clone())
     };
 
     let layout = config.storage_layout();
+    let inst_id_for_task = instance_id.clone();
     resources.update(cx, |s, cx| {
         s.updating = true;
         s.last_error = None;
@@ -177,7 +209,23 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
+        // 批量更新前自动创建实例快照，保障可一键无损回滚
+        mgr.create_instance_snapshot(&inst_id_for_task, SnapshotReason::BatchUpdate)?;
         let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+
+        let mut installed_deps = 0usize;
+        if let Some(plan) = dep_plan.as_ref()
+            && !plan.missing_dependencies.is_empty()
+        {
+            let deps = installer
+                .install_update_dependencies(&inst_id_for_task, plan, CancellationToken::new())
+                .await?;
+            installed_deps = deps.len();
+            for item in &deps {
+                let _ = tx.try_send(item.file_name.clone());
+            }
+        }
+
         let mut updated = 0usize;
         for cand in &candidates {
             let _ = installer
@@ -186,7 +234,7 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
             updated += 1;
             let _ = tx.try_send(cand.latest_file.filename.clone());
         }
-        Ok::<usize, silex_content::ContentError>(updated)
+        Ok::<(usize, usize), silex_content::ContentError>((updated, installed_deps))
     }) else {
         return;
     };
@@ -212,19 +260,26 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
                 s.updating = false;
                 if matches!(outcome, Ok(Ok(_))) {
                     s.updates.clear();
+                    s.update_dep_plan = None;
                 } else if let Ok(Err(err)) = &outcome {
                     s.last_error = Some(err.to_string());
                 }
                 cx.notify();
             });
             match outcome {
-                Ok(Ok(count)) => {
+                Ok(Ok((count, deps_count))) => {
                     sync_and_load_instance(cx, instance_id);
-                    AppState::push_toast(
-                        cx,
-                        ToastKind::Success,
-                        t!("versions.updates_applied_toast", count = count).to_string(),
-                    );
+                    let msg = if deps_count > 0 {
+                        t!(
+                            "versions.updates_applied_with_deps_toast",
+                            count = count,
+                            deps = deps_count
+                        )
+                        .to_string()
+                    } else {
+                        t!("versions.updates_applied_toast", count = count).to_string()
+                    };
+                    AppState::push_toast(cx, ToastKind::Success, msg);
                 }
                 Ok(Err(err)) => {
                     AppState::push_toast(cx, ToastKind::Error, err.to_string());
@@ -336,6 +391,131 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
                 }
                 _ => {}
             }
+        });
+    })
+    .detach();
+}
+
+/// 将指定实例的受管资源一键回滚到选定的历史快照。
+pub(crate) fn rollback_instance_snapshot(cx: &mut App, instance_id: String, snapshot_id: String) {
+    let (layout, resources) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.resources.clone())
+    };
+    {
+        let st = resources.read(cx);
+        if st.updating || st.updating_single_path.is_some() || st.rolling_back {
+            return;
+        }
+    }
+
+    resources.update(cx, |s, cx| {
+        s.rolling_back = true;
+        s.last_error = None;
+        cx.notify();
+    });
+
+    let inst_id_for_task = instance_id.clone();
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+            let mgr = ResourceManager::open(layout)?;
+            mgr.rollback_instance_snapshot(&inst_id_for_task, &snapshot_id)
+        })
+        .await
+    }) else {
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = task.await;
+        cx.update(|cx| {
+            resources.update(cx, |s, cx| {
+                s.rolling_back = false;
+                match &outcome {
+                    Ok(Ok(Ok(_))) => {
+                        s.updates.clear();
+                        s.update_dep_plan = None;
+                    }
+                    Ok(Ok(Err(err))) => s.last_error = Some(err.to_string()),
+                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
+                    Err(err) => s.last_error = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+            match outcome {
+                Ok(Ok(Ok(report))) => {
+                    sync_and_load_instance(cx, instance_id);
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Success,
+                        t!(
+                            "versions.snapshot_rollback_done_toast",
+                            restored = report.restored,
+                            removed = report.removed
+                        )
+                        .to_string(),
+                    );
+                }
+                Ok(Ok(Err(err))) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Ok(Err(err)) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Err(err) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// 删除单条实例快照并刷新当前实例快照列表。
+pub(crate) fn delete_instance_snapshot(cx: &mut App, instance_id: String, snapshot_id: String) {
+    let (layout, resources) = {
+        let app = cx.global::<AppState>();
+        (app.config.storage_layout(), app.resources.clone())
+    };
+    let expected_instance_id = instance_id.clone();
+
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+            let mgr = ResourceManager::open(layout)?;
+            let deleted = mgr.delete_instance_snapshot(&snapshot_id)?;
+            let snapshots = mgr.list_instance_snapshots(&instance_id)?;
+            Ok((deleted, snapshots))
+        })
+        .await
+    }) else {
+        return;
+    };
+
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let outcome = task.await;
+        cx.update(|cx| match outcome {
+            Ok(Ok(Ok((deleted, snapshots)))) => {
+                resources.update(cx, |s, cx| {
+                    if s.active_instance_id.as_deref() == Some(expected_instance_id.as_str()) {
+                        s.snapshots = snapshots;
+                        if s.snapshots.is_empty() {
+                            s.snapshots_drawer_open = false;
+                        }
+                        cx.notify();
+                    }
+                });
+                if deleted {
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Info,
+                        t!("versions.snapshot_deleted_toast").to_string(),
+                    );
+                }
+            }
+            Ok(Ok(Err(err))) => {
+                AppState::push_toast(cx, ToastKind::Error, err.to_string());
+            }
+            _ => {}
         });
     })
     .detach();

@@ -32,7 +32,10 @@ pub(super) struct ToolbarSnapshot {
     pub(super) syncing: bool,
     pub(super) checking_updates: bool,
     pub(super) updating: bool,
+    pub(super) rolling_back: bool,
     pub(super) library_drawer_open: bool,
+    pub(super) snapshots_drawer_open: bool,
+    pub(super) snapshots_count: usize,
     pub(super) instance_id: String,
 }
 
@@ -172,66 +175,80 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
     let browse_id = snap.instance_id.clone();
     let browse_filter = snap.filter;
 
-    div()
+    let mut row = div()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .child(render_more_actions_popover(snap, tokens))
-        .child(
-            Button::new("inst-content-refresh")
-                .icon(IconName::RefreshCw)
-                .label(t!("common.refresh").to_string())
-                .disabled(snap.syncing)
-                .on_click(move |_, _, cx| {
-                    res_actions::sync_and_load_instance(cx, refresh_id.clone());
+        .child(render_more_actions_popover(snap, tokens));
+
+    if snap.snapshots_count > 0 {
+        row = row.child(
+            Button::new("inst-content-rollback-btn")
+                .icon(IconName::WindowRestore)
+                .label(t!("versions.content_rollback_btn").to_string())
+                .disabled(snap.rolling_back)
+                .on_click(|_, _, cx| {
+                    let resources = cx.global::<AppState>().resources.clone();
+                    resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                 }),
-        )
-        .child(
-            Button::new("inst-content-browse")
-                .primary()
-                .icon(IconName::Globe)
-                .label(t!("versions.browse_content").to_string())
-                .on_click(move |_, _, cx| {
-                    let target_cat = match browse_filter {
-                        ResourceFilterKind::ResourcePack => DownloadCategory::Resourcepacks,
-                        ResourceFilterKind::ShaderPack => DownloadCategory::Shaders,
-                        ResourceFilterKind::All | ResourceFilterKind::Mod => DownloadCategory::Mods,
-                    };
-                    let inst_info = {
-                        let ver = cx.global::<AppState>().instances.read(cx);
-                        ver.instances
-                            .iter()
-                            .find(|i| i.manifest.id == browse_id)
-                            .map(|i| {
-                                (
-                                    i.manifest.mc_version.clone(),
-                                    instance_loader_slug(i.manifest.loader.kind).map(str::to_owned),
-                                )
-                            })
-                    };
-                    let dl = cx.global::<AppState>().downloads.clone();
-                    dl.update(cx, |s, cx| {
-                        s.set_category(target_cat, cx);
-                    });
-                    if let Some(pt) = category_to_project_type(target_cat) {
-                        if let Some((mc_ver, loader)) = inst_info {
-                            let mr = cx.global::<AppState>().community.clone();
-                            mr.update(cx, |s, cx| {
-                                s.preset_for_instance(pt, browse_id.clone(), mc_ver, loader, cx);
-                            });
-                            // 先完成路由切换再发起新搜索，避免 transition_route 中的图标恢复逻辑干扰本次搜索批次
-                            AppState::set_route(cx, NavRoute::Downloads);
-                            community_actions::search_projects(cx, true);
-                        } else {
-                            AppState::set_route(cx, NavRoute::Downloads);
-                            community_actions::switch_project_type_and_search(cx, pt);
-                        }
+        );
+    }
+
+    row.child(
+        Button::new("inst-content-refresh")
+            .icon(IconName::RefreshCw)
+            .label(t!("common.refresh").to_string())
+            .disabled(snap.syncing)
+            .on_click(move |_, _, cx| {
+                res_actions::sync_and_load_instance(cx, refresh_id.clone());
+            }),
+    )
+    .child(
+        Button::new("inst-content-browse")
+            .primary()
+            .icon(IconName::Globe)
+            .label(t!("versions.browse_content").to_string())
+            .on_click(move |_, _, cx| {
+                let target_cat = match browse_filter {
+                    ResourceFilterKind::ResourcePack => DownloadCategory::Resourcepacks,
+                    ResourceFilterKind::ShaderPack => DownloadCategory::Shaders,
+                    ResourceFilterKind::All | ResourceFilterKind::Mod => DownloadCategory::Mods,
+                };
+                let inst_info = {
+                    let ver = cx.global::<AppState>().instances.read(cx);
+                    ver.instances
+                        .iter()
+                        .find(|i| i.manifest.id == browse_id)
+                        .map(|i| {
+                            (
+                                i.manifest.mc_version.clone(),
+                                instance_loader_slug(i.manifest.loader.kind).map(str::to_owned),
+                            )
+                        })
+                };
+                let dl = cx.global::<AppState>().downloads.clone();
+                dl.update(cx, |s, cx| {
+                    s.set_category(target_cat, cx);
+                });
+                if let Some(pt) = category_to_project_type(target_cat) {
+                    if let Some((mc_ver, loader)) = inst_info {
+                        let mr = cx.global::<AppState>().community.clone();
+                        mr.update(cx, |s, cx| {
+                            s.preset_for_instance(pt, browse_id.clone(), mc_ver, loader, cx);
+                        });
+                        // 先完成路由切换再发起新搜索，避免 transition_route 中的图标恢复逻辑干扰本次搜索批次
+                        AppState::set_route(cx, NavRoute::Downloads);
+                        community_actions::search_projects(cx, true);
                     } else {
                         AppState::set_route(cx, NavRoute::Downloads);
+                        community_actions::switch_project_type_and_search(cx, pt);
                     }
-                }),
-        )
+                } else {
+                    AppState::set_route(cx, NavRoute::Downloads);
+                }
+            }),
+    )
 }
 
 fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl IntoElement {
@@ -240,7 +257,10 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
     let check_id = snap.instance_id.clone();
     let checking_updates = snap.checking_updates;
     let updating = snap.updating;
+    let rolling_back = snap.rolling_back;
     let drawer_open = snap.library_drawer_open;
+    let snapshots_open = snap.snapshots_drawer_open;
+    let snapshots_count = snap.snapshots_count;
 
     Popover::new("inst-content-more-popover")
         .anchor(Anchor::TopRight)
@@ -314,10 +334,30 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                         t!("versions.content_check_updates").to_string()
                     },
                     false,
-                    checking_updates || updating,
+                    checking_updates || updating || rolling_back,
                     tokens,
                     move |cx| {
                         res_maintenance::check_instance_updates(cx, check_id.clone());
+                    },
+                ))
+                .child(render_menu_item(
+                    "inst-content-snapshots",
+                    IconName::WindowRestore,
+                    if snapshots_count > 0 {
+                        t!(
+                            "versions.content_rollback_snapshots_count",
+                            count = snapshots_count
+                        )
+                        .to_string()
+                    } else {
+                        t!("versions.content_rollback_snapshots").to_string()
+                    },
+                    snapshots_open,
+                    rolling_back,
+                    tokens,
+                    |cx| {
+                        let resources = cx.global::<AppState>().resources.clone();
+                        resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                     },
                 ))
         })

@@ -6,7 +6,7 @@ use silex_content::modrinth::{
     HashAlgorithmKind, ListVersionsQuery, ModrinthClient, ModrinthInstaller, ProjectType,
     ProjectVersion, ResourceUpdateCandidate, strip_versions_changelog,
 };
-use silex_content::store::{InstanceResourceView, ResourceKind, ResourceManager};
+use silex_content::store::{InstanceResourceView, ResourceKind, ResourceManager, SnapshotReason};
 use silex_core::instance::LoaderKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
@@ -234,9 +234,12 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
         cx.notify();
     });
 
+    let inst_id_for_task = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
+        // 切换版本前自动创建实例快照，保障可一键无损回滚
+        mgr.create_instance_snapshot(&inst_id_for_task, SnapshotReason::VersionSwitch)?;
         let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
         installer
             .apply_update(&candidate, CancellationToken::new())

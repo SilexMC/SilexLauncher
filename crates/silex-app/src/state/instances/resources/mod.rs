@@ -6,10 +6,10 @@ pub(crate) mod maintenance;
 pub(crate) mod version_switch;
 
 use gpui_kit::{App, Context};
-use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate};
+use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate, UpdateDependencyPlan};
 use silex_content::store::{
-    GcReport, IndexedBlob, InstanceResourceView, LibraryStorageStats, ResourceKind,
-    SyncInstanceReport,
+    GcReport, IndexedBlob, InstanceResourceView, InstanceSnapshot, LibraryStorageStats,
+    ResourceKind, SyncInstanceReport,
 };
 
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
@@ -77,6 +77,14 @@ pub(crate) struct ResourcesStoreState {
     pub(crate) icon_cache: IconLruCache,
     /// 当前实例检测到可更新的 Modrinth 资源候选。
     pub(crate) updates: Vec<ResourceUpdateCandidate>,
+    /// 当前批量更新候选的必需前置依赖预检计划。
+    pub(crate) update_dep_plan: Option<UpdateDependencyPlan>,
+    /// 当前实例可用的历史快照列表（最新在前，默认最多 3 份）。
+    pub(crate) snapshots: Vec<InstanceSnapshot>,
+    /// 是否展开实例快照回滚面板。
+    pub(crate) snapshots_drawer_open: bool,
+    /// 是否正在执行实例快照回滚。
+    pub(crate) rolling_back: bool,
     /// 内容分类筛选。
     pub(crate) filter: ResourceFilterKind,
     /// 内容关键词搜索。
@@ -120,6 +128,10 @@ impl ResourcesStoreState {
             global_blobs: Vec::new(),
             icon_cache: IconLruCache::new(ICON_LRU_CAPACITY),
             updates: Vec::new(),
+            update_dep_plan: None,
+            snapshots: Vec::new(),
+            snapshots_drawer_open: false,
+            rolling_back: false,
             filter: ResourceFilterKind::All,
             search_query: String::new(),
             library_drawer_open: false,
@@ -222,6 +234,20 @@ impl ResourcesStoreState {
     pub(crate) fn set_library_drawer(&mut self, open: bool, cx: &mut Context<Self>) {
         if self.library_drawer_open != open {
             self.library_drawer_open = open;
+            cx.notify();
+        }
+    }
+
+    /// 切换实例快照回滚面板展开状态。
+    pub(crate) fn toggle_snapshots_drawer(&mut self, cx: &mut Context<Self>) {
+        self.snapshots_drawer_open = !self.snapshots_drawer_open;
+        cx.notify();
+    }
+
+    /// 显式设置实例快照回滚面板展开状态。
+    pub(crate) fn set_snapshots_drawer(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.snapshots_drawer_open != open {
+            self.snapshots_drawer_open = open;
             cx.notify();
         }
     }

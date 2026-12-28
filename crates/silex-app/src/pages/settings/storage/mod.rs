@@ -45,11 +45,21 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
     };
     let open_blobs_dir = blobs_dir.clone();
 
-    let (total_val, total_sub, ref_val, orphan_val, orphan_sub) = match stats {
+    let (total_val, total_sub, ref_val, ref_sub, orphan_val, orphan_sub) = match stats {
         Some(st) => (
             format_file_size(st.total_bytes),
             t!("settings.storage_blobs_count", count = st.total_blobs).to_string(),
             st.referenced_blobs.to_string(),
+            if st.snapshot_only_blobs > 0 {
+                t!(
+                    "settings.storage_referenced_with_snapshots",
+                    count = st.snapshot_only_blobs,
+                    size = format_file_size(st.snapshot_only_bytes)
+                )
+                .to_string()
+            } else {
+                t!("settings.storage_referenced_hint").to_string()
+            },
             st.orphan_blobs.to_string(),
             t!(
                 "settings.storage_reclaimable",
@@ -61,6 +71,7 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
             "...".to_owned(),
             t!("settings.storage_scanning").to_string(),
             "...".to_owned(),
+            t!("settings.storage_referenced_hint").to_string(),
             "...".to_owned(),
             t!("settings.storage_scanning").to_string(),
         ),
@@ -68,6 +79,7 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
             "--".to_owned(),
             t!("settings.storage_not_loaded").to_string(),
             "--".to_owned(),
+            t!("settings.storage_referenced_hint").to_string(),
             "--".to_owned(),
             t!("settings.storage_not_loaded").to_string(),
         ),
@@ -96,7 +108,7 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
                 (
                     t!("settings.storage_referenced").to_string(),
                     ref_val,
-                    t!("settings.storage_referenced_hint").to_string(),
+                    ref_sub,
                 ),
                 (
                     t!("settings.storage_orphans").to_string(),

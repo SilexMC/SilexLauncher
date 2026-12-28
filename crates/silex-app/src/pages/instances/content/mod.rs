@@ -2,6 +2,7 @@
 
 mod library_drawer;
 mod row;
+mod snapshots_drawer;
 mod toolbar;
 pub(crate) mod version_switch_modal;
 
@@ -13,8 +14,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
-use silex_content::modrinth::ResourceUpdateCandidate;
-use silex_content::store::InstanceResourceView;
+use silex_content::modrinth::{ResourceUpdateCandidate, UpdateDependencyPlan};
+use silex_content::store::{InstanceResourceView, InstanceSnapshot};
 use silex_core::instance::InstanceRecord;
 
 use crate::components::{EmptyState, InlineHint, Tone};
@@ -29,6 +30,10 @@ struct ContentTabSnapshot {
     toolbar: toolbar::ToolbarSnapshot,
     filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
     updates: Vec<ResourceUpdateCandidate>,
+    update_dep_plan: Option<UpdateDependencyPlan>,
+    snapshots: Vec<InstanceSnapshot>,
+    snapshots_drawer_open: bool,
+    rolling_back: bool,
     updating_single_path: Option<String>,
     last_error: Option<String>,
     installed_hashes: HashSet<String>,
@@ -45,8 +50,10 @@ pub(crate) fn render_content_tab(
     let inst_id = inst.manifest.id.clone();
     let snap = read_content_snapshot(inst_id.clone(), cx);
 
-    let any_updating = snap.toolbar.updating || snap.updating_single_path.is_some();
+    let any_updating =
+        snap.toolbar.updating || snap.updating_single_path.is_some() || snap.rolling_back;
     let library_drawer_open = snap.toolbar.library_drawer_open;
+    let snapshots_drawer_open = snap.snapshots_drawer_open;
     let syncing = snap.toolbar.syncing;
     let total_count = snap.toolbar.total_count;
 
@@ -63,8 +70,19 @@ pub(crate) fn render_content_tab(
     if !snap.updates.is_empty() {
         container = container.child(render_updates_banner(
             snap.updates.len(),
+            snap.update_dep_plan.as_ref(),
             any_updating,
             inst_id.clone(),
+            tokens,
+        ));
+    }
+
+    if snapshots_drawer_open {
+        container = container.child(snapshots_drawer::render_snapshots_drawer(
+            inst_id.clone(),
+            &snap.snapshots,
+            any_updating,
+            snap.rolling_back,
             tokens,
         ));
     }
@@ -120,11 +138,18 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
             syncing: res.syncing,
             checking_updates: res.checking_updates,
             updating: res.updating,
+            rolling_back: res.rolling_back,
             library_drawer_open: res.library_drawer_open,
+            snapshots_drawer_open: res.snapshots_drawer_open,
+            snapshots_count: res.snapshots.len(),
             instance_id,
         },
         filtered_items,
         updates: res.updates.clone(),
+        update_dep_plan: res.update_dep_plan.clone(),
+        snapshots: res.snapshots.clone(),
+        snapshots_drawer_open: res.snapshots_drawer_open,
+        rolling_back: res.rolling_back,
         updating_single_path: res.updating_single_path.clone(),
         last_error: res.last_error.clone(),
         installed_hashes,
@@ -253,23 +278,47 @@ fn render_table_header(tokens: ThemeTokens) -> impl IntoElement {
 
 fn render_updates_banner(
     count: usize,
+    dep_plan: Option<&UpdateDependencyPlan>,
     busy: bool,
     instance_id: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    div()
-        .w_full()
-        .px(px(14.0))
-        .py(px(10.0))
-        .rounded(LayoutTokens::radius_card())
-        .bg(tokens.accent_soft)
-        .border_1()
-        .border_color(tokens.accent)
+    let missing_deps_summary = dep_plan
+        .filter(|plan| !plan.missing_dependencies.is_empty())
+        .map(|plan| {
+            let names: Vec<String> = plan
+                .missing_dependencies
+                .iter()
+                .take(3)
+                .map(|req| {
+                    let name = req.version.name.trim();
+                    if !name.is_empty() {
+                        name.to_owned()
+                    } else if let Some(file) = req.version.primary_file() {
+                        file.filename.clone()
+                    } else {
+                        req.version.project_id.clone()
+                    }
+                })
+                .collect();
+            let mut joined = names.join("、");
+            if plan.missing_dependencies.len() > 3 {
+                joined.push_str("...");
+            }
+            t!(
+                "versions.content_updates_new_deps",
+                count = plan.missing_dependencies.len(),
+                names = joined
+            )
+            .to_string()
+        });
+
+    let mut left = div()
+        .flex_1()
+        .min_w_0()
         .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(12.0))
+        .flex_col()
+        .gap(px(4.0))
         .child(
             div()
                 .flex()
@@ -288,7 +337,44 @@ fn render_updates_banner(
                         .text_color(tokens.text_strong)
                         .child(t!("versions.content_updates_banner", count = count).to_string()),
                 ),
-        )
+        );
+
+    if let Some(summary) = missing_deps_summary {
+        left = left.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .pl(px(23.0))
+                .child(
+                    Icon::new(IconName::Package)
+                        .size(px(13.0))
+                        .text_color(tokens.accent),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_secondary)
+                        .child(summary),
+                ),
+        );
+    }
+
+    div()
+        .w_full()
+        .px(px(14.0))
+        .py(px(10.0))
+        .rounded(LayoutTokens::radius_card())
+        .bg(tokens.accent_soft)
+        .border_1()
+        .border_color(tokens.accent)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(12.0))
+        .child(left)
         .child(
             Button::new("inst-content-update-all")
                 .primary()

@@ -48,6 +48,9 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     resources.update(cx, |s, cx| {
         if s.active_instance_id.as_deref() != Some(instance_id.as_str()) {
             s.updates.clear();
+            s.update_dep_plan = None;
+            s.snapshots.clear();
+            s.snapshots_drawer_open = false;
             s.updating_single_path = None;
             s.clear_icon_cache(cx);
             s.active_instance_id = Some(instance_id.clone());
@@ -62,6 +65,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             let mgr = ResourceManager::open(layout)?;
             let report = mgr.sync_instance(&instance_id)?;
             let items = mgr.list_instance_resources(&instance_id, None)?;
+            let snapshots = mgr.list_instance_snapshots(&instance_id)?;
             let blobs: Vec<&IndexedBlob> = items.iter().filter_map(|v| v.blob.as_ref()).collect();
             let icons = load_icons_for_blobs(
                 &mgr,
@@ -79,7 +83,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                     );
                 }
             }
-            Ok((report, items, icons))
+            Ok((report, items, icons, snapshots))
         })
         .await
     }) else {
@@ -95,9 +99,10 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                 }
                 s.syncing = false;
                 match outcome {
-                    Ok(Ok(Ok((report, items, icons)))) => {
+                    Ok(Ok(Ok((report, items, icons, snapshots)))) => {
                         s.last_sync_report = Some(report);
                         s.items = items;
+                        s.snapshots = snapshots;
                         for (sha, icon) in icons {
                             s.icon_cache.insert_with_cx(sha, icon, cx);
                         }
