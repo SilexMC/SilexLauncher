@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::config::{StorageLayout, validate_safe_id};
 use crate::error::{CoreError, Result};
 use crate::instance::id_alloc::allocate_and_create_dir;
 use crate::instance::lock::with_instance_lock;
@@ -13,7 +14,6 @@ use crate::instance::manifest::{
     INSTANCE_MANIFEST_FILE_NAME, InstanceManifest, InstanceRecord, LoaderSpec,
 };
 use crate::instance::model::{InstanceConfig, SkippedInstance};
-use crate::platform::config::{StorageLayout, validate_safe_id};
 
 /// 实例初始化时自动创建的标准隔离目录名列表。
 const INSTANCE_SUBDIRS: &[&str] = &[

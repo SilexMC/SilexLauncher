@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
 use crate::error::{CoreError, Result};
-use crate::game::minecraft::VersionType;
-use crate::platform::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
-use crate::platform::fs::write_text_atomic;
+use crate::minecraft::VersionType;
+use crate::sys::fs::write_text_atomic;
 
 /// 单版本覆写配置文件名（存放于 `<mc_root>/versions/<id>/` 目录下）。
 pub const INSTANCE_CONFIG_FILE_NAME: &str = "silex-instance.toml";

@@ -16,13 +16,15 @@ pub mod error;
 pub mod game;
 pub mod instance;
 pub mod java;
+pub mod loader;
+pub mod minecraft;
 pub mod net;
 pub mod platform;
 pub mod skin;
 pub mod sys;
 
 pub use error::{CoreError, Result};
+pub use game::launch;
 pub use game::launch::sanitizer;
-pub use game::{launch, loader, minecraft};
 pub use net::mirror;
 pub use platform::updater;
