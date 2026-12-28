@@ -274,7 +274,7 @@ pub(super) fn parse_releases_atom(
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
         let body = extract_xml_element(block, "content")
-            .map(|raw| html_to_plain_text(&decode_xml_entities(raw)))
+            .map(|raw| html_to_markdown(&decode_xml_entities(raw)))
             .unwrap_or_default();
         let html_url =
             href.unwrap_or_else(|| format!("{web_base}/{owner}/{repo}/releases/tag/{tag_name}"));
@@ -379,19 +379,30 @@ fn decode_xml_entities(input: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// 将 Atom `<content type="html">` 转换为简洁可读的纯文本更新日志。
-pub(super) fn html_to_plain_text(html: &str) -> String {
-    let normalized = html
+/// 将 Atom `<content type="html">` 转换为基础 Markdown，使降级通道与 API 返回保持一致的富文本渲染效果。
+pub(super) fn html_to_markdown(html: &str) -> String {
+    let with_links = convert_anchor_tags(html);
+    let normalized = with_links
         .replace("<br>", "\n")
         .replace("<br/>", "\n")
         .replace("<br />", "\n")
+        .replace("<h1>", "\n# ")
+        .replace("</h1>", "\n\n")
+        .replace("<h2>", "\n## ")
+        .replace("</h2>", "\n\n")
+        .replace("<h3>", "\n### ")
+        .replace("</h3>", "\n\n")
+        .replace("<h4>", "\n#### ")
+        .replace("</h4>", "\n\n")
+        .replace("<strong>", "**")
+        .replace("</strong>", "**")
+        .replace("<b>", "**")
+        .replace("</b>", "**")
+        .replace("<code>", "`")
+        .replace("</code>", "`")
         .replace("<li>", "- ")
         .replace("</li>", "\n")
-        .replace("</p>", "\n")
-        .replace("</h1>", "\n")
-        .replace("</h2>", "\n")
-        .replace("</h3>", "\n")
-        .replace("</h4>", "\n");
+        .replace("</p>", "\n\n");
 
     let mut out = String::with_capacity(normalized.len());
     let mut in_tag = false;
@@ -422,4 +433,42 @@ pub(super) fn html_to_plain_text(html: &str) -> String {
         lines.pop();
     }
     lines.join("\n")
+}
+
+/// 将 `<a href="URL">TEXT</a>` 转为 Markdown 链接 `[TEXT](URL)`。
+fn convert_anchor_tags(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find("<a ") {
+        out.push_str(&rest[..start]);
+        let after_a = &rest[start..];
+        let Some(tag_end) = after_a.find('>') else {
+            out.push_str(after_a);
+            return out;
+        };
+        let open_tag = &after_a[..tag_end];
+        let after_open = &after_a[tag_end + 1..];
+        let Some(close_pos) = after_open.find("</a>") else {
+            out.push_str(after_a);
+            return out;
+        };
+        let inner = &after_open[..close_pos];
+        let href = open_tag.find("href=\"").and_then(|pos| {
+            let after_href = &open_tag[pos + 6..];
+            let end = after_href.find('"')?;
+            Some(&after_href[..end])
+        });
+        if let Some(url) = href.filter(|u| !u.is_empty()) {
+            out.push('[');
+            out.push_str(inner);
+            out.push_str("](");
+            out.push_str(url);
+            out.push(')');
+        } else {
+            out.push_str(inner);
+        }
+        rest = &after_open[close_pos + 4..];
+    }
+    out.push_str(rest);
+    out
 }

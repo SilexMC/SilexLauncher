@@ -250,6 +250,55 @@ impl Render for SettingsPage {
             SettingsSection::Update => update::render_update_section(self, cx).into_any_element(),
         };
 
+        let lock_page_scroll = matches!(
+            self.section,
+            SettingsSection::About | SettingsSection::Update
+        );
+
+        let content_pane = if lock_page_scroll {
+            div()
+                .id("settings-main-static")
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .h_full()
+                .overflow_hidden()
+                .p(px(LayoutTokens::PAGE_PADDING))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(LayoutTokens::SETTINGS_MAX_W))
+                        .flex_1()
+                        .min_h_0()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .opacity(sec_opacity)
+                        .mt(sec_offset_y)
+                        .child(body),
+                )
+        } else {
+            div()
+                .id("settings-main-scroll")
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .h_full()
+                .overflow_y_scroll()
+                .p(px(LayoutTokens::PAGE_PADDING))
+                .child(
+                    div()
+                        .max_w(px(LayoutTokens::SETTINGS_MAX_W))
+                        .flex()
+                        .flex_col()
+                        .opacity(sec_opacity)
+                        .mt(sec_offset_y)
+                        .child(body),
+                )
+        };
+
         div()
             .flex_1()
             .min_h_0()
@@ -258,24 +307,6 @@ impl Render for SettingsPage {
             .flex_row()
             .overflow_hidden()
             .child(self.build_sidebar(cx))
-            .child(
-                div()
-                    .id("settings-main-scroll")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .p(px(LayoutTokens::PAGE_PADDING))
-                    .child(
-                        div()
-                            .max_w(px(LayoutTokens::SETTINGS_MAX_W))
-                            .flex()
-                            .flex_col()
-                            .opacity(sec_opacity)
-                            .mt(sec_offset_y)
-                            .child(body),
-                    ),
-            )
+            .child(content_pane)
     }
 }

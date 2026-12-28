@@ -297,18 +297,20 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
     ];
 
     div()
+        .h_full()
+        .min_h_0()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(
             div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(8.0))
-                .pt(px(22.0))
-                .pb(px(10.0))
+                .gap(px(4.0))
+                .pt(px(8.0))
+                .pb(px(4.0))
                 .child(
                     div()
                         .id("set-about-wordmark-link")
@@ -318,8 +320,8 @@ pub(crate) fn render_about_section(cx: &mut Context<SettingsPage>) -> impl IntoE
                         .cursor_pointer()
                         .hover(|s| s.opacity(0.82))
                         .on_click(|_, _, cx| cx.open_url(REPO_URL))
-                        .text_size(px(78.0))
-                        .line_height(px(88.0))
+                        .text_size(px(56.0))
+                        .line_height(px(64.0))
                         .child(
                             div()
                                 .font_weight(FontWeight::EXTRA_BOLD)
@@ -378,7 +380,7 @@ fn list_card(
                 .enumerate()
                 .map(move |(idx, (id, title, desc, url))| {
                     setting_row()
-                        .py(px(11.0))
+                        .py(px(8.0))
                         .when(idx != last, |row| {
                             row.border_b_1().border_color(tokens.border_subtle)
                         })

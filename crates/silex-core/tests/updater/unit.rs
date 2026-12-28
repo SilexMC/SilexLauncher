@@ -7,7 +7,7 @@ use super::github::{
     ReleaseAsset, UpdateCheckOptions, UpdateCheckResult, check_github_release, parse_sha256_digest,
     select_platform_asset,
 };
-use super::web_fallback::{html_to_plain_text, parse_expanded_assets};
+use super::web_fallback::{html_to_markdown, parse_expanded_assets};
 
 #[test]
 fn selects_best_windows_x64_asset() {
@@ -83,12 +83,11 @@ fn parses_expanded_assets_html_with_sha256() {
 }
 
 #[test]
-fn converts_atom_html_notes_to_readable_plain_text() {
-    let html =
-        "<h2>[1.2.0]</h2><ul><li><strong>app</strong>: 修复设置保存</li><li>新增更新降级</li></ul>";
+fn converts_atom_html_notes_to_markdown() {
+    let html = r#"<h2>[1.2.0]</h2><ul><li><strong>app</strong>: 修复设置保存 (<a href="https://github.com/SilexMC/SilexLauncher/commit/abc1234">abc1234</a>)</li><li>支持 <code>Markdown</code> 渲染</li></ul>"#;
     assert_eq!(
-        html_to_plain_text(html),
-        "[1.2.0]\n- app: 修复设置保存\n- 新增更新降级"
+        html_to_markdown(html),
+        "## [1.2.0]\n\n- **app**: 修复设置保存 ([abc1234](https://github.com/SilexMC/SilexLauncher/commit/abc1234))\n- 支持 `Markdown` 渲染"
     );
 }
 
