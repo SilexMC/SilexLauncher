@@ -3,8 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use silex_content::cache::{CacheLookup, RemoteCache, url_hash};
-use silex_content::modrinth::{CacheValidators, SearchQuery};
+use silex_content::cache::{CacheLookup, MetadataMeta, MetadataWriteItem, RemoteCache, url_hash};
+use silex_content::modrinth::{
+    CacheValidators, ProjectDetail, ProjectVersion, SearchQuery, strip_versions_changelog,
+};
 
 /// 携带 HTTP 验证器元信息的反序列化缓存条目。
 #[derive(Debug, Clone)]
@@ -152,6 +154,130 @@ pub(crate) fn cache_get_json<T: serde::de::DeserializeOwned>(
         CacheLookup::Stale(cached) => CacheLookup::Stale(cached.value),
         CacheLookup::Miss => CacheLookup::Miss,
     }
+}
+
+/// 使用 `RemoteCache::peek_metadata_meta` 做零反序列化、零解压新鲜度预检。
+pub(crate) fn cache_peek_metadata(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+    soft_ttl: Duration,
+) -> CacheLookup<MetadataMeta> {
+    let Some(cache) = cache else {
+        return CacheLookup::Miss;
+    };
+    cache
+        .peek_metadata_meta(key, soft_ttl)
+        .unwrap_or(CacheLookup::Miss)
+}
+
+/// 单事务批量将多条项目详情写入本地元数据缓存（`RemoteCache::put_metadata_batch`）。
+pub(crate) fn cache_put_projects_batch(
+    cache: &Option<Arc<RemoteCache>>,
+    projects: &[ProjectDetail],
+) {
+    let Some(cache) = cache else {
+        return;
+    };
+    if projects.is_empty() {
+        return;
+    }
+    let mut prepared: Vec<(String, String)> = Vec::with_capacity(projects.len());
+    for proj in projects {
+        if let Ok(payload) = serde_json::to_string(proj) {
+            prepared.push((project_cache_key(&proj.id), payload));
+        }
+    }
+    if prepared.is_empty() {
+        return;
+    }
+    let items: Vec<MetadataWriteItem<'_>> = prepared
+        .iter()
+        .map(|(key, payload)| MetadataWriteItem {
+            key: key.as_str(),
+            category: PROJECT_CACHE_CATEGORY,
+            payload: payload.as_str(),
+            etag: None,
+            last_modified: None,
+        })
+        .collect();
+    if let Err(err) = cache.put_metadata_batch(&items) {
+        tracing::warn!(
+            %err,
+            count = items.len(),
+            "failed to batch write modrinth project metadata to remote_cache"
+        );
+    }
+}
+
+/// 单事务将项目详情与版本列表一并落盘到 `RemoteCache`（落盘前防御性清空版本 `changelog`）。
+pub(crate) fn cache_put_project_bundle(
+    cache: &Option<Arc<RemoteCache>>,
+    project_id: &str,
+    detail: &ProjectDetail,
+    proj_validators: &CacheValidators,
+    versions: &[ProjectVersion],
+    vers_validators: &CacheValidators,
+) {
+    let Some(cache) = cache else {
+        return;
+    };
+    let mut stripped_versions = versions.to_vec();
+    strip_versions_changelog(&mut stripped_versions);
+
+    let proj_key = project_cache_key(project_id);
+    let vers_key = versions_cache_key(project_id);
+    let canonical_proj_key =
+        (detail.id != project_id && !detail.id.is_empty()).then(|| project_cache_key(&detail.id));
+
+    let Ok(proj_payload) = serde_json::to_string(detail) else {
+        return;
+    };
+    let Ok(vers_payload) = serde_json::to_string(&stripped_versions) else {
+        return;
+    };
+
+    let mut items = Vec::with_capacity(3);
+    items.push(MetadataWriteItem {
+        key: proj_key.as_str(),
+        category: PROJECT_CACHE_CATEGORY,
+        payload: proj_payload.as_str(),
+        etag: proj_validators.etag.as_deref(),
+        last_modified: proj_validators.last_modified.as_deref(),
+    });
+    if let Some(ref canonical_key) = canonical_proj_key {
+        items.push(MetadataWriteItem {
+            key: canonical_key.as_str(),
+            category: PROJECT_CACHE_CATEGORY,
+            payload: proj_payload.as_str(),
+            etag: proj_validators.etag.as_deref(),
+            last_modified: proj_validators.last_modified.as_deref(),
+        });
+    }
+    items.push(MetadataWriteItem {
+        key: vers_key.as_str(),
+        category: VERSIONS_CACHE_CATEGORY,
+        payload: vers_payload.as_str(),
+        etag: vers_validators.etag.as_deref(),
+        last_modified: vers_validators.last_modified.as_deref(),
+    });
+
+    if let Err(err) = cache.put_metadata_batch(&items) {
+        tracing::warn!(
+            %err,
+            project_id,
+            "failed to batch write modrinth project bundle to remote_cache"
+        );
+    }
+}
+
+/// 离线或全镜像失败时忽略软 TTL，兜底读取本地已有缓存（Stale-If-Error）。
+pub(crate) fn cache_get_json_stale_fallback<T: serde::de::DeserializeOwned>(
+    cache: &Option<Arc<RemoteCache>>,
+    key: &str,
+) -> Option<T> {
+    let cache = cache.as_ref()?;
+    let entry = cache.get_metadata(key, Duration::MAX).ok()?.into_value()?;
+    serde_json::from_str::<T>(&entry.payload).ok()
 }
 
 /// 从本地元数据缓存读取并反序列化 JSON 值，同时返回其 `ETag` / `Last-Modified` 验证器。

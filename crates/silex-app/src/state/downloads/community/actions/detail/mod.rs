@@ -3,6 +3,7 @@
 mod apply;
 mod deps;
 mod fetch;
+mod singleflight;
 #[cfg(test)]
 #[path = "../../../../../../tests/unit/community/detail.rs"]
 mod tests;
@@ -17,21 +18,34 @@ use tokio_util::sync::CancellationToken;
 use crate::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::actions::cache::{
-    PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL, cache_get_json_with_meta, project_cache_key,
+    CachedJson, PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL, cache_get_json_with_meta, project_cache_key,
     versions_cache_key,
 };
-use crate::state::downloads::community::actions::prefetch::{
-    PrefetchBundleOutcome, wait_for_prefetch,
-};
 use crate::state::downloads::community::icons;
+use crate::state::downloads::community::store::l1_cache::L1Entry;
 
 use apply::{apply_project_detail_to_store, find_optimistic_detail};
 pub(crate) use deps::ensure_expanded_dependencies_loaded;
-pub(super) use fetch::{
-    CachedSlot, ProjectBundleRequest, ProjectBundleResult, fetch_project_bundle,
+pub(super) use fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
+use singleflight::{
+    DetailRefreshContext, spawn_network_detail_refresh, spawn_persist_bundle_async,
 };
 
-/// 打开指定项目的详情与全量版本列表（乐观首屏 + 并发拉取 + 按需前置依赖补齐 + SWR 缓存）。
+fn l1_lookup_to_slot<T: Clone>(lookup: CacheLookup<L1Entry<T>>) -> CachedSlot<T> {
+    match lookup {
+        CacheLookup::Fresh(e) => CachedSlot::Fresh(CachedJson {
+            value: (*e.value).clone(),
+            validators: e.validators,
+        }),
+        CacheLookup::Stale(e) => CachedSlot::Stale(CachedJson {
+            value: (*e.value).clone(),
+            validators: e.validators,
+        }),
+        CacheLookup::Miss => CachedSlot::Miss,
+    }
+}
+
+/// 打开指定项目的详情与全量版本列表（悬停热槽消费落盘 + L1 内存热缓存 + 后台 L2 读取 + 单飞去重）。
 pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
     let (http_client, mirror, remote_cache, modrinth, instances) = {
         let app = cx.global::<AppState>();
@@ -44,21 +58,70 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         )
     };
 
-    let proj_key = project_cache_key(&project_id);
-    let vers_key = versions_cache_key(&project_id);
+    let (prefetch_registry, l1_cache) = {
+        let s = modrinth.read(cx);
+        (Arc::clone(&s.prefetch_registry), Arc::clone(&s.l1_cache))
+    };
 
-    let proj_lookup =
-        cache_get_json_with_meta::<ProjectDetail>(&remote_cache, &proj_key, PROJECT_SOFT_TTL);
-    let vers_lookup = cache_get_json_with_meta::<Vec<ProjectVersion>>(
-        &remote_cache,
-        &vers_key,
-        VERSIONS_SOFT_TTL,
-    );
+    // 路径 A：命中悬停短期内存热槽，立即展示、写 L1 并异步单事务落盘到 SQLite
+    if let Some(hot) = prefetch_registry.take_hover_hot_slot(&project_id) {
+        l1_cache.put_project(
+            project_id.clone(),
+            Arc::clone(&hot.detail),
+            hot.proj_validators.clone(),
+        );
+        l1_cache.put_versions(
+            project_id.clone(),
+            Arc::clone(&hot.versions),
+            hot.vers_validators.clone(),
+        );
+        let icon_urls: Vec<String> = hot.detail.icon_url.clone().into_iter().collect();
+        let icon_cancel = modrinth.update(cx, |s, cx| {
+            s.cancel_hover_prefetch_debounce();
+            s.cancel_detail();
+            let icon_cancel = s.reset_detail_icon_batch();
+            let preferred_mc = s.game_version.clone();
+            let preferred_loader = s.loader.clone();
+            let project_type = s.project_type;
+            s.reset_detail_fields();
+            s.detail_cancel = None;
+            s.detail_loading = false;
+            apply_project_detail_to_store(
+                s,
+                &instances,
+                project_type,
+                &preferred_mc,
+                &preferred_loader,
+                (*hot.detail).clone(),
+                (*hot.versions).clone(),
+                false,
+                cx,
+            );
+            cx.notify();
+            icon_cancel
+        });
+        if !icon_urls.is_empty() {
+            icons::prefetch_icons(icon_urls, icon_cancel, cx);
+        }
+        ensure_expanded_dependencies_loaded(cx);
+        spawn_persist_bundle_async(
+            cx,
+            remote_cache,
+            project_id,
+            hot.detail,
+            hot.proj_validators,
+            hot.versions,
+            hot.vers_validators,
+        );
+        return;
+    }
 
-    // 热门路径：项目详情与版本列表均命中 Fresh 缓存，直接消费所有权，零克隆返回。
-    if proj_lookup.is_fresh() && vers_lookup.is_fresh() {
-        if let (CacheLookup::Fresh(proj), CacheLookup::Fresh(vers)) = (proj_lookup, vers_lookup) {
-            let icon_urls: Vec<String> = proj.value.icon_url.clone().into_iter().collect();
+    // 路径 B：检查社区 L1 内存热缓存（主线程纯内存访问，零 SQLite、零解压、零反序列化）
+    let l1_proj = l1_cache.get_project(&project_id, PROJECT_SOFT_TTL);
+    let l1_vers = l1_cache.get_versions(&project_id, VERSIONS_SOFT_TTL);
+    if l1_proj.is_fresh() && l1_vers.is_fresh() {
+        if let (CacheLookup::Fresh(p), CacheLookup::Fresh(v)) = (l1_proj, l1_vers) {
+            let icon_urls: Vec<String> = p.value.icon_url.clone().into_iter().collect();
             let icon_cancel = modrinth.update(cx, |s, cx| {
                 s.cancel_hover_prefetch_debounce();
                 s.cancel_detail();
@@ -75,8 +138,8 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                     project_type,
                     &preferred_mc,
                     &preferred_loader,
-                    proj.value,
-                    vers.value,
+                    (*p.value).clone(),
+                    (*v.value).clone(),
                     false,
                     cx,
                 );
@@ -92,95 +155,34 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
     }
 
     let cancel = CancellationToken::new();
-    let cached_proj = proj_lookup.value().map(|c| c.value.clone());
-    let cached_vers = vers_lookup.value().map(|c| c.value.clone());
+    let l1_proj_val = l1_proj.value().cloned();
+    let l1_vers_val = l1_vers.value().cloned();
 
-    let (
-        preferred_mc,
-        preferred_loader,
-        project_type,
-        seq,
-        icon_cancel,
-        initial_urls,
-        silent_revalidate,
-        prefetch_registry,
-    ) = match (cached_proj, cached_vers) {
-        (Some(detail), Some(versions)) => {
-            let icon_urls: Vec<String> = detail.icon_url.clone().into_iter().collect();
-            let (preferred_mc, preferred_loader, project_type, seq, icon_cancel, prefetch_registry) =
-                modrinth.update(cx, |s, cx| {
-                    s.cancel_hover_prefetch_debounce();
-                    let seq = s.cancel_detail();
-                    let icon_cancel = s.reset_detail_icon_batch();
-                    let preferred_mc = s.game_version.clone();
-                    let preferred_loader = s.loader.clone();
-                    let project_type = s.project_type;
-                    let prefetch_registry = Arc::clone(&s.prefetch_registry);
-                    s.reset_detail_fields();
-                    s.detail_cancel = Some(cancel.clone());
-                    s.detail_loading = false;
-                    apply_project_detail_to_store(
-                        s,
-                        &instances,
-                        project_type,
-                        &preferred_mc,
-                        &preferred_loader,
-                        detail,
-                        versions,
-                        false,
-                        cx,
-                    );
-                    cx.notify();
-                    (
-                        preferred_mc,
-                        preferred_loader,
-                        project_type,
-                        seq,
-                        icon_cancel,
-                        prefetch_registry,
-                    )
-                });
-            (
-                preferred_mc,
-                preferred_loader,
-                project_type,
-                seq,
-                icon_cancel,
-                icon_urls,
-                true,
-                prefetch_registry,
-            )
-        }
-        (cached_proj_opt, _) => {
-            let (
-                preferred_mc,
-                preferred_loader,
-                project_type,
-                seq,
-                icon_cancel,
-                icon_urls,
-                prefetch_registry,
-            ) = modrinth.update(cx, |s, cx| {
+    // 若 L1 两者皆命中（至少其一已过软 TTL），先立即展示旧数据再后台静默刷新
+    if let (Some(p), Some(v)) = (l1_proj_val.clone(), l1_vers_val) {
+        let icon_urls: Vec<String> = p.value.icon_url.clone().into_iter().collect();
+        let (preferred_mc, preferred_loader, project_type, seq, icon_cancel) =
+            modrinth.update(cx, |s, cx| {
                 s.cancel_hover_prefetch_debounce();
-                let optimistic = cached_proj_opt
-                    .map(Arc::new)
-                    .or_else(|| find_optimistic_detail(s, &project_id));
                 let seq = s.cancel_detail();
                 let icon_cancel = s.reset_detail_icon_batch();
                 let preferred_mc = s.game_version.clone();
                 let preferred_loader = s.loader.clone();
                 let project_type = s.project_type;
-                let prefetch_registry = Arc::clone(&s.prefetch_registry);
                 s.reset_detail_fields();
                 s.detail_cancel = Some(cancel.clone());
-                let icon_urls: Vec<String> = optimistic
-                    .as_ref()
-                    .and_then(|p| p.icon_url.clone())
-                    .into_iter()
-                    .collect();
-                s.selected_project = optimistic;
-                s.detail_loading = true;
-                s.last_error = None;
+                s.detail_loading = false;
+                apply_project_detail_to_store(
+                    s,
+                    &instances,
+                    project_type,
+                    &preferred_mc,
+                    &preferred_loader,
+                    (*p.value).clone(),
+                    (*v.value).clone(),
+                    false,
+                    cx,
+                );
                 cx.notify();
                 (
                     preferred_mc,
@@ -188,90 +190,90 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
                     project_type,
                     seq,
                     icon_cancel,
-                    icon_urls,
-                    prefetch_registry,
                 )
             });
+        if !icon_urls.is_empty() {
+            icons::prefetch_icons(icon_urls, icon_cancel.clone(), cx);
+        }
+        ensure_expanded_dependencies_loaded(cx);
+
+        spawn_network_detail_refresh(
+            cx,
+            DetailRefreshContext {
+                http_client,
+                mirror,
+                remote_cache,
+                modrinth,
+                instances,
+                l1_cache,
+                prefetch_registry,
+                project_id,
+                project_type,
+                preferred_mc,
+                preferred_loader,
+                seq,
+                cancel,
+                icon_cancel,
+            },
+            l1_lookup_to_slot(l1_proj),
+            l1_lookup_to_slot(l1_vers),
+            true,
+        );
+        return;
+    }
+
+    // 路径 C：L1 未命中，主线程先展示内存乐观摘要，将 SQLite 读取 + 解压 + JSON 反序列化完全移出主线程
+    let (preferred_mc, preferred_loader, project_type, seq, icon_cancel, optimistic_urls) =
+        modrinth.update(cx, |s, cx| {
+            s.cancel_hover_prefetch_debounce();
+            let optimistic = l1_proj_val
+                .map(|e| e.value)
+                .or_else(|| find_optimistic_detail(s, &project_id));
+            let seq = s.cancel_detail();
+            let icon_cancel = s.reset_detail_icon_batch();
+            let preferred_mc = s.game_version.clone();
+            let preferred_loader = s.loader.clone();
+            let project_type = s.project_type;
+            s.reset_detail_fields();
+            s.detail_cancel = Some(cancel.clone());
+            let urls: Vec<String> = optimistic
+                .as_ref()
+                .and_then(|p| p.icon_url.clone())
+                .into_iter()
+                .collect();
+            s.selected_project = optimistic;
+            s.detail_loading = true;
+            s.last_error = None;
+            cx.notify();
             (
                 preferred_mc,
                 preferred_loader,
                 project_type,
                 seq,
                 icon_cancel,
-                icon_urls,
-                false,
-                prefetch_registry,
+                urls,
             )
-        }
-    };
-
-    if !initial_urls.is_empty() {
-        icons::prefetch_icons(initial_urls, icon_cancel.clone(), cx);
-    }
-    if silent_revalidate {
-        ensure_expanded_dependencies_loaded(cx);
+        });
+    if !optimistic_urls.is_empty() {
+        icons::prefetch_icons(optimistic_urls, icon_cancel.clone(), cx);
     }
 
-    let in_flight_rx = prefetch_registry.subscribe(&project_id);
-    let proj_slot = CachedSlot::from(proj_lookup);
-    let vers_slot = CachedSlot::from(vers_lookup);
-    let Some(task) = TokioRuntime::spawn(cx, async move {
-        if let Some(rx) = in_flight_rx {
-            match wait_for_prefetch(rx, &cancel).await {
-                None => {
-                    return Err(silex_content::ContentError::Core(
-                        silex_core::CoreError::Cancelled,
-                    ));
-                }
-                Some(PrefetchBundleOutcome::Ready {
-                    detail,
-                    versions,
-                    any_changed,
-                }) => {
-                    return Ok(ProjectBundleResult {
-                        detail: *detail,
-                        versions,
-                        any_changed,
-                    });
-                }
-                Some(PrefetchBundleOutcome::Failed) => {
-                    let refreshed_proj =
-                        CachedSlot::from(cache_get_json_with_meta::<ProjectDetail>(
-                            &remote_cache,
-                            &proj_key,
-                            PROJECT_SOFT_TTL,
-                        ));
-                    let refreshed_vers =
-                        CachedSlot::from(cache_get_json_with_meta::<Vec<ProjectVersion>>(
-                            &remote_cache,
-                            &vers_key,
-                            VERSIONS_SOFT_TTL,
-                        ));
-                    return fetch_project_bundle(ProjectBundleRequest {
-                        http_client,
-                        mirror,
-                        remote_cache,
-                        project_id,
-                        proj_key,
-                        vers_key,
-                        proj_slot: refreshed_proj,
-                        vers_slot: refreshed_vers,
-                        cancel,
-                    })
-                    .await;
-                }
-            }
-        }
-        fetch_project_bundle(ProjectBundleRequest {
-            http_client,
-            mirror,
-            remote_cache,
-            project_id,
-            proj_key,
-            vers_key,
-            proj_slot,
-            vers_slot,
-            cancel,
+    let proj_key = project_cache_key(&project_id);
+    let vers_key = versions_cache_key(&project_id);
+    let cache_for_l2 = remote_cache.clone();
+    let Some(l2_task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || {
+            let p = cache_get_json_with_meta::<ProjectDetail>(
+                &cache_for_l2,
+                &proj_key,
+                PROJECT_SOFT_TTL,
+            );
+            let v = cache_get_json_with_meta::<Vec<ProjectVersion>>(
+                &cache_for_l2,
+                &vers_key,
+                VERSIONS_SOFT_TTL,
+            );
+            (p, v)
         })
         .await
     }) else {
@@ -279,76 +281,110 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let outcome = task.await;
+        let Ok(Ok((proj_lookup, vers_lookup))) = l2_task.await else {
+            return;
+        };
         cx.update(|cx| {
-            let (prefetch_urls, should_ensure_deps) = modrinth.update(cx, |s, cx| {
-                if s.detail_seq != seq {
-                    return (None, false);
-                }
-                if !silent_revalidate {
-                    s.detail_loading = false;
-                }
-                let mut urls = None;
-                let mut ensure_deps = false;
-                let mut should_notify = !silent_revalidate;
-                match outcome {
-                    Ok(Ok(bundle)) => {
-                        if !silent_revalidate || bundle.any_changed {
-                            urls = Some(
-                                bundle
-                                    .detail
-                                    .icon_url
-                                    .clone()
-                                    .into_iter()
-                                    .collect::<Vec<_>>(),
-                            );
-                            apply_project_detail_to_store(
-                                s,
-                                &instances,
-                                project_type,
-                                &preferred_mc,
-                                &preferred_loader,
-                                bundle.detail,
-                                bundle.versions,
-                                silent_revalidate,
-                                cx,
-                            );
-                            should_notify = true;
-                            ensure_deps = true;
-                        }
-                    }
-                    Ok(Err(err)) if err.is_cancelled() => {}
-                    Ok(Err(err)) => {
-                        if silent_revalidate {
-                            tracing::warn!(%err, "silent modrinth detail revalidation failed, keeping cached detail");
-                        } else {
-                            s.last_error = Some(err.to_string());
-                        }
-                    }
-                    Err(err) => {
-                        if silent_revalidate {
-                            tracing::warn!(%err, "silent modrinth detail revalidation task failed, keeping cached detail");
-                        } else {
-                            s.last_error = Some(err.to_string());
-                        }
-                    }
-                }
-                if !ensure_deps && s.dep_in_flight.is_empty() {
-                    s.detail_cancel = None;
-                }
-                if should_notify {
-                    cx.notify();
-                }
-                (urls, ensure_deps)
-            });
-            if let Some(urls) = prefetch_urls
-                && !urls.is_empty()
-            {
-                icons::prefetch_icons(urls, icon_cancel, cx);
+            if modrinth.read(cx).detail_seq != seq {
+                return;
             }
-            if should_ensure_deps {
-                ensure_expanded_dependencies_loaded(cx);
+            if let Some(p) = proj_lookup.value() {
+                l1_cache.put_project(
+                    project_id.clone(),
+                    Arc::new(p.value.clone()),
+                    p.validators.clone(),
+                );
             }
+            if let Some(v) = vers_lookup.value() {
+                l1_cache.put_versions(
+                    project_id.clone(),
+                    Arc::new(v.value.clone()),
+                    v.validators.clone(),
+                );
+            }
+
+            if proj_lookup.is_fresh() && vers_lookup.is_fresh() {
+                if let (CacheLookup::Fresh(p), CacheLookup::Fresh(v)) = (proj_lookup, vers_lookup) {
+                    let urls: Vec<String> = p.value.icon_url.clone().into_iter().collect();
+                    modrinth.update(cx, |s, cx| {
+                        if s.detail_seq != seq {
+                            return;
+                        }
+                        s.detail_loading = false;
+                        s.detail_cancel = None;
+                        apply_project_detail_to_store(
+                            s,
+                            &instances,
+                            project_type,
+                            &preferred_mc,
+                            &preferred_loader,
+                            p.value,
+                            v.value,
+                            false,
+                            cx,
+                        );
+                        cx.notify();
+                    });
+                    if !urls.is_empty() {
+                        icons::prefetch_icons(urls, icon_cancel, cx);
+                    }
+                    ensure_expanded_dependencies_loaded(cx);
+                }
+                return;
+            }
+
+            let silent_revalidate = match (proj_lookup.value(), vers_lookup.value()) {
+                (Some(p), Some(v)) => {
+                    let urls: Vec<String> = p.value.icon_url.clone().into_iter().collect();
+                    modrinth.update(cx, |s, cx| {
+                        if s.detail_seq != seq {
+                            return;
+                        }
+                        s.detail_loading = false;
+                        apply_project_detail_to_store(
+                            s,
+                            &instances,
+                            project_type,
+                            &preferred_mc,
+                            &preferred_loader,
+                            p.value.clone(),
+                            v.value.clone(),
+                            false,
+                            cx,
+                        );
+                        cx.notify();
+                    });
+                    if !urls.is_empty() {
+                        icons::prefetch_icons(urls, icon_cancel.clone(), cx);
+                    }
+                    ensure_expanded_dependencies_loaded(cx);
+                    true
+                }
+                _ => false,
+            };
+
+            spawn_network_detail_refresh(
+                cx,
+                DetailRefreshContext {
+                    http_client,
+                    mirror,
+                    remote_cache,
+                    modrinth,
+                    instances,
+                    l1_cache,
+                    prefetch_registry,
+                    project_id,
+                    project_type,
+                    preferred_mc,
+                    preferred_loader,
+                    seq,
+                    cancel,
+                    icon_cancel,
+                },
+                CachedSlot::from(proj_lookup),
+                CachedSlot::from(vers_lookup),
+                silent_revalidate,
+            );
         });
     })
     .detach();

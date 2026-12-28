@@ -8,7 +8,14 @@ use crate::state::downloads::community::installed::InstalledResourcesSnapshot;
 use crate::state::downloads::community::store::CommunityStoreState;
 
 impl CommunityStoreState {
-    /// 离开下载主路由时裁剪社区状态：取消在途任务、释放图标缓存与详情页数据，保留搜索列表与安装任务状态。
+    /// 清理社区 L1 内存热缓存与悬停短期内存热槽（离页 GC 与设置页清空远程缓存时调用）。
+    pub(crate) fn clear_memory_caches(&mut self) {
+        self.l1_cache.clear();
+        self.prefetch_registry.clear_hover_hot_slots();
+    }
+
+    /// 离开下载主路由时裁剪社区状态：取消在途任务、释放图标缓存、L1 热缓存、悬停热槽与详情页数据，
+    /// 保留搜索列表与安装任务状态。
     pub(crate) fn trim_on_route_leave(&mut self, cx: &mut Context<Self>) {
         self.cancel_prefetches();
         self.cancel_detail();
@@ -17,6 +24,7 @@ impl CommunityStoreState {
             self.searching = false;
         }
         self.clear_icon_cache(cx);
+        self.clear_memory_caches();
         self.reset_detail_fields();
         self.installed_snapshot = Arc::new(InstalledResourcesSnapshot::default());
         cx.notify();

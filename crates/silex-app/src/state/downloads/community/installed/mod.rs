@@ -60,12 +60,13 @@ impl InstalledResourcesSnapshot {
 /// 对本地尚未缓存 `modrinth_project_id` 的文件会顺带执行一次尽力而为的 SHA-512 批量反查并回写本地索引，
 /// 使手动放入 `mods/` 等目录的资源也能被准确识别为「已安装」。
 pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
-    let (config, http_client, mirror, modrinth) = {
+    let (config, http_client, mirror, remote_cache, modrinth) = {
         let app = cx.global::<AppState>();
         (
             app.config.clone(),
             app.http_client(),
             app.mirror_provider(),
+            app.remote_cache(),
             app.community.clone(),
         )
     };
@@ -135,31 +136,78 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
         }
 
         if !unknown_sha512s.is_empty() {
-            let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
-            if let Ok(found) = api
-                .get_versions_by_hashes(
-                    &unknown_sha512s,
-                    HashAlgorithmKind::Sha512,
-                    CancellationToken::new(),
-                )
+            let query_sha512s = if let Some(cache) = remote_cache.clone() {
+                let candidates = unknown_sha512s;
+                tokio::task::spawn_blocking(move || {
+                    candidates
+                        .into_iter()
+                        .filter(|hash| !cache.is_hash_miss("sha512", hash).unwrap_or(false))
+                        .collect::<Vec<_>>()
+                })
                 .await
-            {
-                for (sha512, ver) in found {
-                    if !ver.project_id.is_empty() {
-                        snap.project_ids.insert(ver.project_id.clone());
+                .unwrap_or_default()
+            } else {
+                unknown_sha512s
+            };
+
+            if !query_sha512s.is_empty() {
+                let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
+                if let Ok(found) = api
+                    .get_versions_by_hashes(
+                        &query_sha512s,
+                        HashAlgorithmKind::Sha512,
+                        CancellationToken::new(),
+                    )
+                    .await
+                {
+                    let mut matched_hashes = HashSet::with_capacity(found.len());
+                    for (sha512, ver) in found {
+                        let lower = sha512.to_ascii_lowercase();
+                        matched_hashes.insert(lower.clone());
+                        if !ver.project_id.is_empty() {
+                            snap.project_ids.insert(ver.project_id.clone());
+                        }
+                        if !ver.id.is_empty() {
+                            snap.version_ids.insert(ver.id.clone());
+                        }
+                        if let Some(sha256) = sha512_to_sha256.get(&lower) {
+                            let _ = mgr.index().update_modrinth_cache(
+                                sha256,
+                                Some(&ver.project_id),
+                                Some(&ver.id),
+                            );
+                        }
                     }
-                    if !ver.id.is_empty() {
-                        snap.version_ids.insert(ver.id.clone());
-                    }
-                    if let Some(sha256) = sha512_to_sha256.get(&sha512) {
-                        let _ = mgr.index().update_modrinth_cache(
-                            sha256,
-                            Some(&ver.project_id),
-                            Some(&ver.id),
-                        );
+
+                    let missed_hashes: Vec<String> = query_sha512s
+                        .into_iter()
+                        .filter(|h| !matched_hashes.contains(&h.to_ascii_lowercase()))
+                        .collect();
+                    if !missed_hashes.is_empty()
+                        && let Some(cache) = remote_cache.clone()
+                    {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            if let Err(err) = cache.put_hash_misses_batch("sha512", &missed_hashes)
+                            {
+                                tracing::debug!(
+                                    %err,
+                                    count = missed_hashes.len(),
+                                    "failed to persist modrinth hash miss negative cache"
+                                );
+                            }
+                        })
+                        .await;
                     }
                 }
             }
+        }
+
+        if let Some(cache) = remote_cache {
+            let pinned_ids: Vec<String> = snap.project_ids.iter().cloned().collect();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = cache.sync_pinned_projects(&pinned_ids);
+            })
+            .await;
         }
 
         Ok::<_, silex_content::ContentError>(snap)

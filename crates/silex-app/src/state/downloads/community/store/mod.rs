@@ -2,6 +2,7 @@
 
 mod detail;
 mod icons;
+pub(crate) mod l1_cache;
 mod lifecycle;
 
 use std::collections::{HashMap, HashSet};
@@ -18,6 +19,7 @@ use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::actions::prefetch::PrefetchRegistry;
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 use crate::state::downloads::community::installed::InstalledResourcesSnapshot;
+use crate::state::downloads::community::store::l1_cache::CommunityL1Cache;
 use crate::state::downloads::community::version_grouping::CachedDetailGroups;
 
 /// 社区资源详情页的快速游戏版本筛选状态。
@@ -92,6 +94,7 @@ pub(crate) struct CommunityStoreState {
     pub(crate) batch_prefetch_cancel: Option<CancellationToken>,
     pub(crate) hover_debounce_cancel: Option<CancellationToken>,
     pub(crate) prefetch_registry: Arc<PrefetchRegistry>,
+    pub(crate) l1_cache: Arc<CommunityL1Cache>,
 }
 
 impl CommunityStoreState {
@@ -150,6 +153,7 @@ impl CommunityStoreState {
             batch_prefetch_cancel: None,
             hover_debounce_cancel: None,
             prefetch_registry: Arc::new(PrefetchRegistry::new()),
+            l1_cache: Arc::new(CommunityL1Cache::new()),
         }
     }
 
