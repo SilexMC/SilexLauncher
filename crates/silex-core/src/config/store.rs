@@ -2,11 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::config::{AppConfig, LauncherPaths};
 use crate::error::Result;
-use crate::platform::config::{AppConfig, LauncherPaths};
-use crate::platform::fs::{
-    TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic,
-};
+use crate::sys::fs::{TomlLoadResult, TomlParseError, load_toml_with_recovery, write_text_atomic};
 
 /// 配置文件加载结果状态。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,9 +2,47 @@
 
 use mc_authkit::SecretToken;
 use serde::{Deserialize, Serialize};
+use silex_skin::SkinVariant;
 use uuid::Uuid;
 
-use crate::skin::SkinModelVariant;
+/// 皮肤库与离线账号共用的可序列化角色手臂模型变体。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkinModelVariant {
+    /// 经典 4px 手臂（Steve）。
+    Classic,
+    /// 纤细 3px 手臂（Alex）。
+    Slim,
+}
+
+impl SkinModelVariant {
+    /// 返回用于缓存键计算的稳定小写标识符。
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Slim => "slim",
+        }
+    }
+}
+
+impl From<SkinModelVariant> for SkinVariant {
+    fn from(value: SkinModelVariant) -> Self {
+        match value {
+            SkinModelVariant::Classic => Self::Classic,
+            SkinModelVariant::Slim => Self::Slim,
+        }
+    }
+}
+
+impl From<SkinVariant> for SkinModelVariant {
+    fn from(value: SkinVariant) -> Self {
+        match value {
+            SkinVariant::Classic => Self::Classic,
+            SkinVariant::Slim => Self::Slim,
+        }
+    }
+}
 
 /// OS Keyring 中注册的统一服务标识名。
 pub const KEYRING_SERVICE_NAME: &str = "org.silexmc.SilexLauncher";

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::platform::java::JavaRuntimeSource;
+use crate::java::JavaRuntimeSource;
 
 /// 默认强调色短标识符。
 pub const DEFAULT_ACCENT_ID: &str = "sky";

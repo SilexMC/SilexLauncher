@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod auth;
+pub mod config;
 pub mod error;
 pub mod game;
 pub mod instance;
@@ -24,4 +25,4 @@ pub use error::{CoreError, Result};
 pub use game::launch::sanitizer;
 pub use game::{launch, loader, minecraft};
 pub use net::mirror;
-pub use platform::{config, updater};
+pub use platform::updater;

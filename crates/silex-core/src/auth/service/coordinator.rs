@@ -1,4 +1,4 @@
-//! 统一账号编排服务（`AccountService`）。
+//! 统一账号编排服务（`AccountService`）核心实现。
 //!
 //! 负责协调非敏感账号索引（[`AccountStore`]）、敏感令牌存储（[`CredentialVault`]）
 //! 以及各类认证协议流（离线 UUIDv3、微软正版 OAuth2/XBL/XSTS/MC 等）：
@@ -6,22 +6,16 @@
 //! - 当 OS Keyring 不可用时，支持调用方显式切换为内存临时会话（[`VaultMode::InMemorySession`]），
 //!   全量状态与凭据均仅驻留内存、退出即毁、绝不落盘。
 
-mod microsoft;
-mod yggdrasil;
-
-pub use microsoft::DEFAULT_TOKEN_REFRESH_LEEWAY;
-pub use yggdrasil::{PendingYggdrasilSelection, YggdrasilLoginOutcome};
-
 use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::keyring::OsKeyringVault;
-use super::model::{AccountKind, AccountSummary, StoredSecrets};
-use super::store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
-use super::vault::{CredentialVault, InMemoryVault};
+use super::persistence::{apply_upsert, spawn_blocking_vault, upsert_account_persistent};
+use crate::auth::keyring::OsKeyringVault;
+use crate::auth::model::{AccountKind, AccountSummary, SkinModelVariant, StoredSecrets};
+use crate::auth::store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
+use crate::auth::vault::{CredentialVault, InMemoryVault};
 use crate::error::{CoreError, Result};
-use crate::skin::SkinModelVariant;
 
 /// 账号服务的凭据与索引存储运行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -341,80 +335,4 @@ impl AccountService {
             }
         }
     }
-}
-
-/// 持久化模式的共享写入逻辑：先写凭据，再读改写索引，失败时尽力清理新产生的孤立凭据。
-fn upsert_account_persistent(
-    store: &AccountStore,
-    vault: &dyn CredentialVault,
-    summary: AccountSummary,
-    secrets: Option<&StoredSecrets>,
-    set_active: bool,
-) -> Result<AccountSummary> {
-    let wrote_secrets = match secrets.filter(|payload| !payload.is_empty()) {
-        Some(payload) => {
-            vault.store(summary.record_id, payload)?;
-            true
-        }
-        None => false,
-    };
-
-    let id = summary.record_id;
-    let mut index = match store.load() {
-        Ok(outcome) => outcome.index,
-        Err(err) => {
-            if wrote_secrets {
-                cleanup_orphaned_secrets(vault, id);
-            }
-            return Err(err);
-        }
-    };
-
-    let existed = index.accounts.iter().any(|item| item.record_id == id);
-    apply_upsert(&mut index, &summary, set_active);
-
-    if let Err(err) = store.save(&index) {
-        if wrote_secrets && !existed {
-            cleanup_orphaned_secrets(vault, id);
-        }
-        return Err(err);
-    }
-    Ok(summary)
-}
-
-/// 在索引内存中执行账号记录的新增或更新，并维护活跃账号指针。
-fn apply_upsert(index: &mut AccountsIndex, summary: &AccountSummary, set_active: bool) {
-    let id = summary.record_id;
-    match index.accounts.iter_mut().find(|i| i.record_id == id) {
-        Some(existing) => *existing = summary.clone(),
-        None => index.accounts.push(summary.clone()),
-    }
-    if set_active || index.active_account_id.is_none() {
-        index.active_account_id = Some(id);
-    }
-    index.normalize_active_account();
-}
-
-/// 索引读写失败后尽力清理孤立凭据，仅记录警告。
-fn cleanup_orphaned_secrets(vault: &dyn CredentialVault, record_id: Uuid) {
-    if let Err(cleanup_err) = vault.delete(record_id) {
-        tracing::warn!(
-            %record_id,
-            error = %cleanup_err,
-            "索引操作失败后尽力清理孤立凭据失败"
-        );
-    }
-}
-
-/// 在 Tokio 阻塞线程池上执行同步磁盘或 Keyring 操作，防止阻塞异步运行时工作线程。
-async fn spawn_blocking_vault<T, F>(action: &'static str, task: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T> + Send + 'static,
-{
-    tokio::task::spawn_blocking(task)
-        .await
-        .map_err(|err| CoreError::Vault {
-            detail: format!("background task failed during {action}: {err}"),
-        })?
 }

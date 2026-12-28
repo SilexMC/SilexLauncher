@@ -1,4 +1,4 @@
-//! 3D 皮肤衣柜核心持久化存储与离线 WebP 缩略图缓存。
+//! Layer 2 3D 皮肤衣柜核心持久化存储、远端同步与离线 WebP 缩略图缓存域。
 
 mod model;
 mod preview_cache;
@@ -6,7 +6,7 @@ mod remote;
 mod store;
 
 #[cfg(test)]
-#[path = "../../tests/skin/unit.rs"]
+#[path = "../tests/skin/unit.rs"]
 mod tests;
 
 pub use model::{SKIN_LIBRARY_SCHEMA_VERSION, SavedSkin, SkinLibraryIndex, SkinModelVariant};

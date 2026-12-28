@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::paths::StorageLayout;
+use crate::config::preferences::{JavaSettingsConfig, ThemeConfig};
 use crate::error::{CoreError, Result};
 pub use crate::net::policy::{MirrorPolicy, ProxyConfig, SourceMirrorMode};
-use crate::platform::config::paths::StorageLayout;
-use crate::platform::config::preferences::{JavaSettingsConfig, ThemeConfig};
 
 /// 默认最大并发下载数。
 const DEFAULT_MAX_CONCURRENT_DOWNLOADS: usize = 32;
@@ -372,4 +372,22 @@ fn default_custom_info() -> String {
 
 fn default_global_jvm_args() -> String {
     DEFAULT_GLOBAL_JVM_ARGS.to_owned()
+}
+
+impl crate::net::client::HttpClientOptions {
+    /// 从应用全局配置提取网络代理设置并构造客户端选项。
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self::from_proxy(config.proxy.clone())
+    }
+}
+
+impl crate::net::mirror::DefaultMirrorProvider {
+    /// 基于全局 [`AppConfig`] 构造分源镜像路由器（文件下载源、版本列表源与社区资源源独立生效）。
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self::with_source_modes(
+            config.mirror.clone(),
+            config.version_list_mirror,
+            config.community_mirror,
+        )
+    }
 }

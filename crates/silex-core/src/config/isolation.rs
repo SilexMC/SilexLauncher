@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{IsolationPolicy, validate_safe_id};
 use crate::error::Result;
-use crate::platform::config::{IsolationPolicy, validate_safe_id};
 
 /// 单个版本/实例对隔离策略的覆写选项（保留以兼容既有 v0.1 实例配置读取）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -1,16 +1,12 @@
-//! 正版（Mojang / Microsoft）与外置（Yggdrasil / Authlib-Injector）账号皮肤与披风同步和上传服务。
-
-mod mojang;
-mod yggdrasil;
+//! 远端皮肤与披风查询、下载与上传统一分发。
 
 use silex_skin::{CapeTexture, SkinTexture};
 use uuid::Uuid;
 
-pub use self::mojang::{
-    MOJANG_SERVICES_BASE_URL, fetch_microsoft_profile_skins_from, set_microsoft_active_cape,
-    set_microsoft_active_cape_at, upload_microsoft_skin_to,
+use super::mojang::{
+    MOJANG_SERVICES_BASE_URL, fetch_microsoft_profile_skins_from, upload_microsoft_skin_to,
 };
-pub use self::yggdrasil::{fetch_yggdrasil_profile_skins, upload_yggdrasil_skin};
+use super::yggdrasil::{fetch_yggdrasil_profile_skins, upload_yggdrasil_skin};
 use crate::auth::AccountKind;
 use crate::error::{CoreError, Result};
 use crate::skin::model::SkinModelVariant;

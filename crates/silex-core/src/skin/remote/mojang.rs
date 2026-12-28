@@ -3,7 +3,7 @@
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
 
-use super::{RemoteCape, RemoteProfileSkins, ensure_success_status};
+use super::dispatch::{RemoteCape, RemoteProfileSkins, ensure_success_status};
 use crate::error::{CoreError, Result};
 use crate::skin::model::SkinModelVariant;
 

@@ -9,9 +9,9 @@ use silex_skin::{SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot
 
 use crate::config::LauncherPaths;
 use crate::error::{CoreError, Result};
-use crate::platform::fs::write_bytes_atomic;
 use crate::skin::model::{SavedSkin, SkinModelVariant};
 use crate::skin::store::SkinStore;
+use crate::sys::fs::write_bytes_atomic;
 
 /// 基于皮肤内容哈希、模型变体与渲染器版本计算稳定的预览缓存键（32 位十六进制）。
 #[must_use]

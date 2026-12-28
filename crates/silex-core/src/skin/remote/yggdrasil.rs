@@ -4,7 +4,7 @@ use reqwest::StatusCode;
 use reqwest::multipart::{Form, Part};
 use uuid::Uuid;
 
-use super::{RemoteCape, RemoteProfileSkins, ensure_success_status};
+use super::dispatch::{RemoteCape, RemoteProfileSkins, ensure_success_status};
 use crate::error::{CoreError, Result};
 use crate::skin::model::SkinModelVariant;
 

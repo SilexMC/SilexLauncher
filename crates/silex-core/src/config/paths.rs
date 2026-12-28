@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 
 use crate::error::{CoreError, Result};
-use crate::platform::config::validate_safe_id;
+use crate::sys::id::validate_safe_id;
 
 /// 便携模式下在可执行文件同级目录生成的默认数据文件夹名称。
 pub const PORTABLE_DATA_DIR_NAME: &str = "Silex";
@@ -370,5 +370,5 @@ fn is_dir_writable(dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/config/paths.rs"]
+#[path = "../../tests/config/paths.rs"]
 mod tests;

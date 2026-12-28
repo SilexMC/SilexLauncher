@@ -1,6 +1,6 @@
 //! 操作系统原生凭据库（OS Keyring）后端实现。
 //!
-//! 严格遵循 v0.1 安全红线：
+//! 严格遵循安全红线：
 //! - 仅使用操作系统原生凭据服务（Windows 凭据管理器 / macOS Keychain / Linux Secret Service），
 //!   严禁回退到任何明文磁盘文件；
 //! - 针对 Windows Credential Manager 单条 `CredentialBlob` 的 2560 字节硬上限，
@@ -10,19 +10,16 @@
 //! - 读取与拼接缓冲区通过 `zeroize::Zeroizing` 在离开作用域时自动清零；
 //! - 兼容读取历史 v1 元数据与分片，覆写后自动升级为 v2 并尽力清理旧分片。
 
-mod backend;
-mod meta;
-
 use std::sync::Arc;
 
 use mc_authkit::SecretToken;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use self::backend::{KeyringBackend, NativeKeyringBackend};
-use self::meta::{ChunkMeta, MAX_CHUNKS_PER_FIELD, SecretField, new_generation, parse_chunk_meta};
-use super::model::{KEYRING_SERVICE_NAME, StoredSecrets};
-use super::vault::CredentialVault;
+use super::backend::{KeyringBackend, NativeKeyringBackend};
+use super::meta::{ChunkMeta, MAX_CHUNKS_PER_FIELD, SecretField, new_generation, parse_chunk_meta};
+use crate::auth::model::{KEYRING_SERVICE_NAME, StoredSecrets};
+use crate::auth::vault::CredentialVault;
 use crate::error::{CoreError, Result};
 
 /// 单个 Keyring 条目的默认最大分片字节数（Windows 凭据管理器上限 2560 字节，取 1024 保留安全余量）。
