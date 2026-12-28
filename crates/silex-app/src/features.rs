@@ -3,3 +3,4 @@
 pub(crate) mod accounts;
 pub(crate) mod home;
 pub(crate) mod session;
+pub(crate) mod wardrobe;

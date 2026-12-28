@@ -6,12 +6,14 @@
 //! - 导航与动感反馈：点按/长按 `<` / `>` 带物理按压回弹与两段加速快翻，切换时触发弹簧位移与 3D 角色摆动入场；
 //! - 底部控制区：左右散落极简胶囊，居中皮肤名称支持双击原地重命名。
 
-mod account_bar;
-mod account_sync;
 mod cards;
 mod dock;
+mod dock_controls;
 mod library;
+mod library_view;
 mod stage;
+mod sync;
+mod sync_tasks;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

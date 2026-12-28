@@ -12,7 +12,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::skin::SavedSkin;
 
-use crate::pages::wardrobe::WardrobePage;
+use super::WardrobePage;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 槽位景深等级（`0` 空态大主角，`1` 近侧配角，`2` 远侧配角）。

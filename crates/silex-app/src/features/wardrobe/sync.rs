@@ -1,59 +1,16 @@
-//! 3D 皮肤衣柜与当前活跃账号（Microsoft 正版 / Yggdrasil 外置）的异步皮肤/披风同步与上传逻辑。
-
-use std::sync::Arc;
+//! 3D 皮肤衣柜与当前活跃账号（Microsoft 正版 / Yggdrasil 外置 / 离线）的皮肤与披风同步编排。
 
 use gpui_kit::Context;
 use rust_i18n::t;
 use silex_core::auth::{AccountKind, AccountSummary};
-use silex_core::skin::{
-    SkinModelVariant, download_cape_texture, download_texture_bytes, fetch_remote_profile_skins,
-    set_microsoft_active_cape, upload_skin_to_account,
-};
+use silex_core::skin::SkinModelVariant;
 use uuid::Uuid;
 
 use super::WardrobePage;
-use super::account_bar::active_account_summary;
+use super::dock::active_account_summary;
+use super::sync_tasks::{self, resolve_online_account};
 use crate::features::accounts::{actions as account_actions, skin_cache};
-use crate::infra::runtime::TokioRuntime;
 use crate::state::{AppState, ToastKind};
-
-struct OnlineAccountContext {
-    account: AccountSummary,
-    http_client: reqwest::Client,
-    account_service: Option<Arc<tokio::sync::Mutex<silex_core::auth::AccountService>>>,
-}
-
-fn resolve_online_account(
-    notify_user: bool,
-    cx: &mut Context<WardrobePage>,
-) -> Option<OnlineAccountContext> {
-    let Some(account) = active_account_summary(cx) else {
-        if notify_user {
-            AppState::push_toast(
-                cx,
-                ToastKind::Warning,
-                t!("wardrobe.no_active_account").to_string(),
-            );
-        }
-        return None;
-    };
-    if matches!(account.kind, AccountKind::Offline) {
-        if notify_user {
-            AppState::push_toast(
-                cx,
-                ToastKind::Info,
-                t!("wardrobe.offline_sync_hint").to_string(),
-            );
-        }
-        return None;
-    }
-    let app = cx.try_global::<AppState>()?;
-    Some(OnlineAccountContext {
-        account,
-        http_client: app.http_client.clone(),
-        account_service: app.account_service.clone(),
-    })
-}
 
 impl WardrobePage {
     /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风，或恢复离线账号已绑定的本地皮肤。
@@ -107,57 +64,13 @@ impl WardrobePage {
         self.syncing_account = true;
         cx.notify();
 
-        let record_id = ctx.account.record_id;
-        let username = ctx.account.username;
-        let kind = ctx.account.kind;
-        let profile_uuid = ctx.account.profile_uuid;
-        let http_client = ctx.http_client;
-        let account_service = ctx.account_service;
-
-        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
-            let access_token = load_access_token(account_service, record_id).await;
-            let profile = fetch_remote_profile_skins(
-                &http_client,
-                &kind,
-                profile_uuid,
-                access_token.as_deref(),
-            )
-            .await?;
-
-            let mut synced_skin_id: Option<Uuid> = None;
-            if let Some(skin_url) = profile.skin_url.as_deref() {
-                let png_bytes = download_texture_bytes(&http_client, skin_url).await?;
-                let store_clone = store.clone();
-                let skin_name = username.clone();
-                let variant = profile.skin_variant;
-                let outcome = tokio::task::spawn_blocking(move || {
-                    store_clone.sync_account_skin_bytes(skin_name, &png_bytes, variant)
-                })
-                .await
-                .map_err(|err| silex_core::CoreError::InvalidMetadata {
-                    detail: err.to_string(),
-                })??;
-                synced_skin_id = Some(outcome.skin.id);
-            }
-
-            let active_cape = profile.active_cape().cloned();
-            let cape_texture = if let Some(cape) = active_cape.as_ref() {
-                download_cape_texture(&http_client, &cape.url).await.ok()
-            } else {
-                None
-            };
-
-            let reloaded_skins = store.load_skins().ok();
-            Ok::<_, silex_core::CoreError>((
-                synced_skin_id,
-                profile.skin_variant,
-                profile.uploadable_skin,
-                reloaded_skins,
-                profile.capes,
-                active_cape.and_then(|c| c.id),
-                cape_texture,
-            ))
-        }) else {
+        let Some(bg_task) = sync_tasks::spawn_sync_account_task(
+            &ctx.account,
+            store,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
             self.syncing_account = false;
             cx.notify();
             return;
@@ -168,32 +81,25 @@ impl WardrobePage {
             let _ = this.update(cx, |page, cx| {
                 page.syncing_account = false;
                 match result {
-                    Ok(Ok((
-                        synced_id,
-                        synced_variant,
-                        uploadable_skin,
-                        reloaded,
-                        capes,
-                        active_cape_id,
-                        cape_tex,
-                    ))) => {
-                        if let Some(list) = reloaded {
+                    Ok(Ok(outcome)) => {
+                        if let Some(list) = outcome.reloaded_skins {
                             page.skins = list;
                         }
-                        page.remote_capes = capes;
-                        page.active_cape_id = active_cape_id;
-                        page.account_applied_skin_id = synced_id;
-                        page.account_applied_variant = synced_id.map(|_| synced_variant);
-                        page.remote_upload_supported = Some(uploadable_skin);
+                        page.remote_capes = outcome.capes;
+                        page.active_cape_id = outcome.active_cape_id;
+                        page.account_applied_skin_id = outcome.synced_skin_id;
+                        page.account_applied_variant =
+                            outcome.synced_skin_id.map(|_| outcome.skin_variant);
+                        page.remote_upload_supported = Some(outcome.uploadable_skin);
 
-                        if let Some(tex) = cape_tex {
+                        if let Some(tex) = outcome.cape_texture {
                             page.viewport.update(cx, |vp, cx| {
                                 vp.set_cape(Some(tex), cx);
                                 vp.set_cape_enabled(true, cx);
                             });
                         }
 
-                        if let Some(id) = synced_id {
+                        if let Some(id) = outcome.synced_skin_id {
                             page.selected_id = Some(id);
                             page.apply_skin_to_viewport(id, cx);
                         }
@@ -224,8 +130,7 @@ impl WardrobePage {
         .detach();
     }
 
-    /// 将当前衣柜正在预览的皮肤（含 Classic/Slim 变体）一键应用到当前活跃账号
-    /// （正版/外置账号上传至远端；离线账号绑定到本地账号配置并用于头像展示与游戏内注入）。
+    /// 将当前衣柜正在预览的皮肤（含 Classic/Slim 变体）一键应用到当前活跃账号。
     pub(super) fn apply_selected_skin_to_account(&mut self, cx: &mut Context<Self>) {
         if self.uploading_skin {
             return;
@@ -256,35 +161,15 @@ impl WardrobePage {
         cx.notify();
 
         let record_id = ctx.account.record_id;
-        let kind = ctx.account.kind;
-        let profile_uuid = ctx.account.profile_uuid;
-        let http_client = ctx.http_client;
-        let account_service = ctx.account_service;
-
-        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
-            let token = load_access_token(account_service, record_id)
-                .await
-                .filter(|t| !t.trim().is_empty())
-                .ok_or_else(|| silex_core::CoreError::InvalidConfig {
-                    detail: "missing access token, please refresh account".to_string(),
-                })?;
-
-            let png_bytes = tokio::task::spawn_blocking(move || store.read_skin_png_bytes(&skin))
-                .await
-                .map_err(|err| silex_core::CoreError::InvalidMetadata {
-                    detail: err.to_string(),
-                })??;
-
-            upload_skin_to_account(
-                &http_client,
-                &kind,
-                profile_uuid,
-                &token,
-                png_bytes,
-                variant,
-            )
-            .await
-        }) else {
+        let Some(bg_task) = sync_tasks::spawn_upload_skin_task(
+            &ctx.account,
+            skin,
+            variant,
+            store,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
             self.uploading_skin = false;
             cx.notify();
             return;
@@ -344,11 +229,13 @@ impl WardrobePage {
         self.uploading_skin = true;
         cx.notify();
 
-        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
-            let mut svc = service.lock().await;
-            svc.set_offline_skin(record_id, Some(skin_id), Some(variant))?;
-            account_actions::snapshot_from_service(&svc)
-        }) else {
+        let Some(bg_task) = sync_tasks::spawn_set_offline_skin_task(
+            service,
+            record_id,
+            Some(skin_id),
+            Some(variant),
+            cx,
+        ) else {
             self.uploading_skin = false;
             cx.notify();
             return;
@@ -404,11 +291,9 @@ impl WardrobePage {
             return;
         };
         let record_id = account.record_id;
-        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
-            let mut svc = service.lock().await;
-            svc.set_offline_skin(record_id, None, None)?;
-            account_actions::snapshot_from_service(&svc)
-        }) else {
+        let Some(bg_task) =
+            sync_tasks::spawn_set_offline_skin_task(service, record_id, None, None, cx)
+        else {
             return;
         };
 
@@ -438,28 +323,16 @@ impl WardrobePage {
         if !matches!(ctx.account.kind, AccountKind::Microsoft) {
             return;
         }
-        let record_id = ctx.account.record_id;
-        let http_client = ctx.http_client;
-        let account_service = ctx.account_service;
         let next_cape_id = cape_id.clone();
 
-        let Some(bg_task) = TokioRuntime::spawn(cx, async move {
-            let token = load_access_token(account_service, record_id)
-                .await
-                .filter(|t| !t.trim().is_empty())
-                .ok_or_else(|| silex_core::CoreError::InvalidConfig {
-                    detail: "missing access token".to_string(),
-                })?;
-
-            set_microsoft_active_cape(&http_client, &token, cape_id.as_deref()).await?;
-
-            let cape_tex = if let Some(url) = cape_url.as_deref() {
-                download_cape_texture(&http_client, url).await.ok()
-            } else {
-                None
-            };
-            Ok::<_, silex_core::CoreError>(cape_tex)
-        }) else {
+        let Some(bg_task) = sync_tasks::spawn_select_cape_task(
+            ctx.account.record_id,
+            cape_id,
+            cape_url,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
             return;
         };
 
@@ -499,16 +372,4 @@ impl WardrobePage {
         })
         .detach();
     }
-}
-
-async fn load_access_token(
-    account_service: Option<Arc<tokio::sync::Mutex<silex_core::auth::AccountService>>>,
-    record_id: Uuid,
-) -> Option<String> {
-    let service = account_service?;
-    let guard = service.lock().await;
-    let secrets = guard.load_secrets(record_id).ok().flatten()?;
-    secrets
-        .access_token
-        .map(|token| token.expose_secret().to_string())
 }
