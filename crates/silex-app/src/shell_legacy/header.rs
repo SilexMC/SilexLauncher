@@ -48,7 +48,8 @@ pub(crate) fn render_top_header(window: &gpui_kit::Window, cx: &App) -> impl Int
         app_state.instances.read(cx).launch_phase,
         LaunchPhase::Running
     );
-    let account_state = app_state.accounts.read(cx);
+    let account_entity = crate::features::accounts::AccountStoreGlobal::entity(cx);
+    let account_state = account_entity.read(cx);
     let account_menu_open = account_state.menu_open;
     let active_account = account_state.active_account();
     let account_seed: Option<SharedString> = active_account.map(|a| a.username.clone().into());
@@ -310,7 +311,7 @@ fn render_account_pill(cx: &App, props: AccountPillProps) -> impl IntoElement {
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).border_color(hover_border))
         .on_click(|_, _, cx| {
-            let accounts = cx.global::<AppState>().accounts.clone();
+            let accounts = crate::features::accounts::AccountStoreGlobal::entity(cx);
             accounts.update(cx, |state, cx| state.toggle_menu(cx));
         })
         .child(avatar)

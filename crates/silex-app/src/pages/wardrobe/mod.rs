@@ -145,11 +145,13 @@ impl WardrobePage {
             _rename_sub: rename_sub,
         };
 
-        let active_account_skin = cx.try_global::<AppState>().and_then(|app| {
-            let state = app.accounts.read(cx);
-            let active = state.active_account()?;
-            state.skin_texture(active.record_id)
-        });
+        let active_account_skin = cx
+            .try_global::<crate::features::accounts::AccountStoreGlobal>()
+            .and_then(|g| {
+                let state = g.store.read(cx);
+                let active = state.active_account()?;
+                state.skin_texture(active.record_id)
+            });
         if let Some(tex) = active_account_skin {
             page.viewport
                 .update(cx, |vp, cx| vp.set_skin(tex, None, cx));

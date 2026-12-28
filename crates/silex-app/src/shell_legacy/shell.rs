@@ -9,9 +9,9 @@ use gpui_kit::{
 };
 
 use crate::app::toast::render_toast_stack;
+use crate::features::accounts::{AccountStoreGlobal, AddAccountModal, render_account_popover};
 use crate::features::home::render_home_page;
 use crate::features::session::LogStoreGlobal;
-use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::instances::InstancesPage;
 use crate::pages::settings::SettingsPage;
@@ -43,7 +43,7 @@ impl LauncherShell {
         let (accounts, versions, downloads, logs) = {
             let app = cx.global::<AppState>();
             (
-                app.accounts.clone(),
+                AccountStoreGlobal::entity(cx),
                 app.instances.clone(),
                 app.downloads.clone(),
                 LogStoreGlobal::entity(cx),

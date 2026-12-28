@@ -11,10 +11,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::auth::AccountSummary;
 
-use crate::pages::accounts::switch_view::{
+use super::switch_view::{
     render_account_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
-use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
+use super::{AccountMenuView, AccountStoreGlobal, AddAccountTab, actions as account_actions};
 use crate::state::{AppState, NavRoute, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::mount_entrance;
@@ -40,7 +40,8 @@ pub(crate) fn format_short_uuid(uuid: &str) -> String {
 /// 渲染顶栏账号浮层小菜单（展开时附带透明点击外部关闭层）。
 pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
-    let accounts_state = cx.global::<AppState>().accounts.read(cx);
+    let accounts_entity = AccountStoreGlobal::entity(cx);
+    let accounts_state = accounts_entity.read(cx);
     if !accounts_state.menu_open {
         return div().into_any_element();
     }
@@ -58,12 +59,12 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
-            let accounts = cx.global::<AppState>().accounts.clone();
+            let accounts = AccountStoreGlobal::entity(cx);
             accounts.update(cx, |s, cx| s.close_menu(cx));
         })
         .on_click(|_, _, cx| {
             cx.stop_propagation();
-            let accounts = cx.global::<AppState>().accounts.clone();
+            let accounts = AccountStoreGlobal::entity(cx);
             accounts.update(cx, |s, cx| s.close_menu(cx));
         })
         .child(
@@ -126,7 +127,7 @@ fn render_empty_view(cx: &App, keyring_unavailable: bool) -> impl IntoElement {
                 .primary()
                 .label(t!("accounts.add_account").to_string())
                 .on_click(|_, _, cx| {
-                    let accounts = cx.global::<AppState>().accounts.clone();
+                    let accounts = AccountStoreGlobal::entity(cx);
                     accounts.update(cx, |s, cx| s.open_add_modal(AddAccountTab::Microsoft, cx));
                 }),
         )
@@ -160,7 +161,7 @@ fn render_main_view(
             t!("accounts.wardrobe").to_string(),
             false,
             |cx| {
-                let accounts = cx.global::<AppState>().accounts.clone();
+                let accounts = AccountStoreGlobal::entity(cx);
                 accounts.update(cx, |s, cx| s.close_menu(cx));
                 AppState::set_route(cx, NavRoute::Wardrobe);
             },
@@ -222,7 +223,7 @@ fn render_main_header(cx: &App, active: &AccountSummary) -> impl IntoElement {
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
                 .on_click(|_, _, cx| {
-                    let accounts = cx.global::<AppState>().accounts.clone();
+                    let accounts = AccountStoreGlobal::entity(cx);
                     accounts.update(cx, |s, cx| {
                         s.set_menu_view(AccountMenuView::Switch, cx);
                     });

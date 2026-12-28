@@ -10,9 +10,9 @@ use silex_core::skin::SkinStore;
 use silex_skin::SkinTexture;
 use uuid::Uuid;
 
+use super::{AccountStoreGlobal, AccountStoreState};
 use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
-use crate::state::accounts::AccountStoreState;
 
 /// 裁剪并放大后的头像边长（px），使用最近邻缩放保持像素边缘锐利。
 const AVATAR_SIZE_PX: u32 = 64;
@@ -20,8 +20,8 @@ const AVATAR_SIZE_PX: u32 = 64;
 /// 异步拉取尚未缓存皮肤的账号（含已绑定本地皮肤的离线账号，跳过未绑定皮肤的离线账号与本轮已失败账号）。
 pub(crate) fn prefetch_account_skins(cx: &mut App) {
     let (accounts_entity, paths, pending): (_, _, Vec<AccountSummary>) = {
-        let app = cx.global::<AppState>();
-        let state = app.accounts.read(cx);
+        let accounts = AccountStoreGlobal::entity(cx);
+        let state = accounts.read(cx);
         let list = state
             .accounts
             .iter()
@@ -35,7 +35,8 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
             })
             .cloned()
             .collect();
-        (app.accounts.clone(), app.paths.clone(), list)
+        let app = cx.global::<AppState>();
+        (accounts, app.paths.clone(), list)
     };
 
     if pending.is_empty() {
@@ -134,7 +135,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
 
 /// 清理指定账号的皮肤缓存与失败标记（刷新账号后调用以重新拉取）。
 pub(crate) fn invalidate_account_skin(cx: &mut App, record_id: Uuid) {
-    let accounts = cx.global::<AppState>().accounts.clone();
+    let accounts = AccountStoreGlobal::entity(cx);
     accounts.update(cx, |state, _| {
         state.skin_avatars.remove(&record_id);
         state.skin_textures.remove(&record_id);

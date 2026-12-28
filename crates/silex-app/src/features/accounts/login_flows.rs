@@ -11,12 +11,10 @@ use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::actions::{account_handles, finish_login_result, open_url, snapshot_from_service};
+use super::{AccountStoreGlobal, AccountStoreState, DeviceCodeState};
 use crate::infra::config::resolve_microsoft_client_id;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::accounts::actions::{
-    account_handles, finish_login_result, open_url, snapshot_from_service,
-};
-use crate::state::accounts::{AccountStoreState, DeviceCodeState};
 use crate::state::app::AppState;
 
 enum DeviceCodeUiEvent {
@@ -147,7 +145,7 @@ pub(crate) fn start_yggdrasil_login(
     username: String,
     password: String,
 ) {
-    let accounts = cx.global::<AppState>().accounts.clone();
+    let accounts = AccountStoreGlobal::entity(cx);
     if server_url.trim().is_empty() || username.trim().is_empty() || password.is_empty() {
         accounts.update(cx, |s, cx| {
             s.fail_auth_flow(t!("accounts.yggdrasil_incomplete").to_string(), false, cx);

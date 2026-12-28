@@ -16,9 +16,9 @@ use tokio::sync::Mutex;
 pub(crate) use crate::app::navigation::{NavRoute, SettingsSection};
 pub(crate) use crate::app::toast::{ToastItem, ToastKind};
 use crate::app::{maintenance, navigation::LogWindowOpener, services};
+use crate::features::accounts::actions as account_actions;
 use crate::infra::i18n::{self, AppLocale};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::instances::InstanceStoreState;
@@ -55,8 +55,6 @@ pub(crate) struct AppState {
     /// 离页延迟堆回收防抖序号。
     route_gc_seq: u64,
 
-    /// 账号状态实体。
-    pub(crate) accounts: Entity<AccountStoreState>,
     /// 实例与启动状态实体。
     pub(crate) instances: Entity<InstanceStoreState>,
     /// 下载中心状态实体。
@@ -93,7 +91,6 @@ impl AppState {
         i18n::apply_locale(effective_locale);
         SilexTheme::init_from_config(cx, &config.theme);
 
-        let accounts = cx.new(|_| AccountStoreState::new());
         let versions = cx.new(|_| InstanceStoreState::new());
         let downloads = cx.new(|_| DownloadStoreState::new());
         let resources = cx.new(|_| ResourcesStoreState::new());
@@ -120,7 +117,6 @@ impl AppState {
             toasts: Vec::new(),
             next_toast_id: 1,
             route_gc_seq: 0,
-            accounts,
             instances: versions.clone(),
             downloads,
             resources,

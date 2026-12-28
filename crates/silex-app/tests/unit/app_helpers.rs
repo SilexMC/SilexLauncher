@@ -106,7 +106,7 @@ fn download_task_aggregates_install_events_into_progress() {
 
 #[test]
 fn short_uuid_formatter_preserves_short_and_compacts_standard_uuids() {
-    use crate::pages::accounts::format_short_uuid;
+    use crate::features::accounts::format_short_uuid;
 
     assert_eq!(
         format_short_uuid("8f3a1234-5678-90ab-cdef-12345678aa22"),
@@ -120,7 +120,7 @@ fn localize_auth_error_maps_xsts_and_keyring_variants() {
     use silex_core::CoreError;
     use silex_core::auth::mc_authkit::{AuthError, XstsErrorCode};
 
-    use crate::state::accounts::actions::localize_auth_error;
+    use crate::features::accounts::actions::localize_auth_error;
 
     rust_i18n::set_locale("zh-CN");
     let no_xbox = localize_auth_error(&CoreError::Auth(AuthError::Xsts(

@@ -10,17 +10,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::auth::{AccountKind, AccountSummary};
 
-use crate::state::AppState;
-use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
+use super::{AccountMenuView, AccountStoreGlobal, AddAccountTab, actions as account_actions};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::{PixelAvatar, StatusBadge, Tone};
 
 /// 渲染 `⇄` 原地切号子视图（返回按钮 + 账号切换列表 + 添加账号入口）。
 pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let active_id = cx
-        .global::<AppState>()
-        .accounts
+    let active_id = AccountStoreGlobal::entity(cx)
         .read(cx)
         .active_account()
         .map(|a| a.record_id);
@@ -53,7 +50,7 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(tokens.surface_item_hover))
                                 .on_click(|_, _, cx| {
-                                    let acct = cx.global::<AppState>().accounts.clone();
+                                    let acct = AccountStoreGlobal::entity(cx);
                                     acct.update(cx, |s, cx| {
                                         s.set_menu_view(AccountMenuView::Main, cx);
                                     });
@@ -94,7 +91,7 @@ pub(crate) fn render_switch_view(cx: &App, accounts: &[AccountSummary]) -> impl 
             t!("accounts.add_account").to_string(),
             false,
             |cx| {
-                let acct = cx.global::<AppState>().accounts.clone();
+                let acct = AccountStoreGlobal::entity(cx);
                 acct.update(cx, |s, cx| s.open_add_modal(AddAccountTab::Microsoft, cx));
             },
         ))
@@ -136,7 +133,7 @@ fn render_switch_account_row(
             if !is_active {
                 account_actions::select_active_account(cx, target_id);
             } else {
-                let acct = cx.global::<AppState>().accounts.clone();
+                let acct = AccountStoreGlobal::entity(cx);
                 acct.update(cx, |s, cx| {
                     s.set_menu_view(AccountMenuView::Main, cx);
                 });
@@ -176,9 +173,7 @@ pub(crate) fn render_account_avatar(
     size: f32,
     radius: f32,
 ) -> AnyElement {
-    if let Some(image) = cx
-        .global::<AppState>()
-        .accounts
+    if let Some(image) = AccountStoreGlobal::entity(cx)
         .read(cx)
         .avatar_image(acc.record_id)
     {

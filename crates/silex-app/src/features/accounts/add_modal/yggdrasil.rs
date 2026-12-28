@@ -9,8 +9,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::{AddAccountModal, recessed_input};
-use crate::state::AppState;
-use crate::state::accounts::login_flows;
+use crate::features::accounts::{AccountStoreGlobal, login_flows};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
 
@@ -21,9 +20,7 @@ impl AddAccountModal {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
-        let pending = cx
-            .global::<AppState>()
-            .accounts
+        let pending = AccountStoreGlobal::entity(cx)
             .read(cx)
             .pending_yggdrasil
             .clone();

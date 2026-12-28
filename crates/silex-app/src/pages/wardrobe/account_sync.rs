@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use super::WardrobePage;
 use super::account_bar::active_account_summary;
+use crate::features::accounts::{actions as account_actions, skin_cache};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::accounts::{actions as account_actions, skin_cache};
 use crate::state::{AppState, ToastKind};
 
 struct OnlineAccountContext {

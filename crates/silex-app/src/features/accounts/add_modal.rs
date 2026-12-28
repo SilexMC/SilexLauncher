@@ -3,7 +3,6 @@
 //! 严格使用 `gpui_kit::component::input::{Input, InputState}` 保障 Windows 中文 IME 上屏。
 
 mod microsoft;
-mod offline;
 mod yggdrasil;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -15,10 +14,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use super::{AccountStoreGlobal, AddAccountTab, actions as account_actions, login_flows};
 use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
-use crate::state::accounts::{AddAccountTab, actions as account_actions, login_flows};
-use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::top_nav::{SubTabBar, SubTabItem};
 use crate::ui::widgets::{InlineHint, ModalDialog, Tone};
 
@@ -50,7 +49,7 @@ impl AddAccountModal {
         });
         let ygg_pass = cx.new(|cx| InputState::new(window, cx).masked(true));
 
-        let accounts = cx.global::<AppState>().accounts.clone();
+        let accounts = AccountStoreGlobal::entity(cx);
         let mut subscriptions = vec![cx.observe(&accounts, |_, _, cx| cx.notify())];
         for input in [&offline_name, &ygg_server, &ygg_user, &ygg_pass] {
             subscriptions.push(cx.subscribe(input, |_, _, event: &InputEvent, cx| {
@@ -103,6 +102,16 @@ impl AddAccountModal {
                 }
             })
     }
+
+    fn render_offline_tab(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let tokens = SilexTheme::tokens(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .pt(px(6.0))
+            .child(recessed_input(&self.offline_name, None, tokens, window, cx))
+    }
 }
 
 impl Render for AddAccountModal {
@@ -127,7 +136,8 @@ impl Render for AddAccountModal {
                 input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
             }
         }
-        let acct_state = cx.global::<AppState>().accounts.read(cx);
+        let acct_entity = AccountStoreGlobal::entity(cx);
+        let acct_state = acct_entity.read(cx);
         if !acct_state.add_modal_open {
             return div().into_any_element();
         }
@@ -143,7 +153,7 @@ impl Render for AddAccountModal {
             ModalDialog::new("add-account-modal", t!("accounts.add_account").to_string())
                 .width(452.0)
                 .on_close(|_, _, cx| {
-                    let a = cx.global::<AppState>().accounts.clone();
+                    let a = AccountStoreGlobal::entity(cx);
                     a.update(cx, |s, cx| s.close_add_modal(cx));
                 })
                 .child(render_account_tabs(tab))
@@ -183,19 +193,19 @@ fn render_account_tabs(tab: AddAccountTab) -> SubTabBar {
         SubTabItem::new("add-tab-ms", t!("accounts.type_microsoft").to_string())
             .active(tab == AddAccountTab::Microsoft)
             .on_click(|_, _, cx| {
-                let a = cx.global::<AppState>().accounts.clone();
+                let a = AccountStoreGlobal::entity(cx);
                 a.update(cx, |s, cx| s.set_add_tab(AddAccountTab::Microsoft, cx));
             }),
         SubTabItem::new("add-tab-ygg", t!("accounts.type_yggdrasil").to_string())
             .active(tab == AddAccountTab::Yggdrasil)
             .on_click(|_, _, cx| {
-                let a = cx.global::<AppState>().accounts.clone();
+                let a = AccountStoreGlobal::entity(cx);
                 a.update(cx, |s, cx| s.set_add_tab(AddAccountTab::Yggdrasil, cx));
             }),
         SubTabItem::new("add-tab-off", t!("accounts.type_offline").to_string())
             .active(tab == AddAccountTab::Offline)
             .on_click(|_, _, cx| {
-                let a = cx.global::<AppState>().accounts.clone();
+                let a = AccountStoreGlobal::entity(cx);
                 a.update(cx, |s, cx| s.set_add_tab(AddAccountTab::Offline, cx));
             }),
     ])

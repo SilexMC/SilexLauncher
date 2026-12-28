@@ -17,8 +17,8 @@ use super::LogStoreGlobal;
 use super::logs_store::LogStore;
 use super::prepare::{prepare_and_spawn, prepare_auth};
 use super::prepare_runtime::localize_core_error;
+use crate::features::accounts::{AccountStoreGlobal, AddAccountTab};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::accounts::AddAccountTab;
 use crate::state::app::{AppState, ToastKind};
 use crate::state::instances::{InstanceStoreState, LaunchPhase};
 
@@ -60,7 +60,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
         (
             app.instances.clone(),
             LogStoreGlobal::entity(cx),
-            app.accounts.clone(),
+            AccountStoreGlobal::entity(cx),
             app.config.clone(),
             app.paths.clone(),
             app.account_service.clone(),

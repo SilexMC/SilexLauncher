@@ -49,6 +49,7 @@ pub fn run() {
                 cx.quit();
                 return;
             }
+            features::accounts::AccountStoreGlobal::init(cx);
             features::session::LogStoreGlobal::init(cx);
             AppState::init(cx, initial_locale);
             AppState::set_log_window_opener(cx, features::session::open_or_focus_log_window);

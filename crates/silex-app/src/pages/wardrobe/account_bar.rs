@@ -4,12 +4,12 @@ use gpui_kit::Context;
 use silex_core::auth::{AccountKind, AccountSummary};
 
 use super::WardrobePage;
-use crate::state::AppState;
+use crate::features::accounts::AccountStoreGlobal;
 
 /// 读取当前全局活跃账号摘要。
 pub(super) fn active_account_summary(cx: &Context<WardrobePage>) -> Option<AccountSummary> {
-    let app = cx.try_global::<AppState>()?;
-    let accounts = app.accounts.read(cx);
+    let accounts_entity = cx.try_global::<AccountStoreGlobal>()?.store.clone();
+    let accounts = accounts_entity.read(cx);
     let active_id = accounts.active_account_id?;
     accounts
         .accounts

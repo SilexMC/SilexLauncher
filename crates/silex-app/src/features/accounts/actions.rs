@@ -14,9 +14,9 @@ use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+use super::{AccountMenuView, AccountStoreGlobal, AccountStoreState, skin_cache};
 use crate::infra::config::resolve_microsoft_client_id;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::accounts::{AccountMenuView, AccountStoreState, skin_cache};
 use crate::state::app::{AppState, ToastKind};
 
 /// 账号列表快照元组（账号列表、活跃 ID、当前凭据库模式）。
@@ -197,7 +197,7 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
 pub(crate) fn add_offline_account(cx: &mut App, username: String) {
     let trimmed = username.trim().to_owned();
     if trimmed.is_empty() {
-        let accounts = cx.global::<AppState>().accounts.clone();
+        let accounts = AccountStoreGlobal::entity(cx);
         accounts.update(cx, |s, cx| {
             s.fail_auth_flow(t!("accounts.offline_empty_error").to_string(), false, cx);
         });
@@ -312,7 +312,7 @@ pub(crate) fn account_handles(
     cx: &App,
 ) -> Option<(Entity<AccountStoreState>, Arc<Mutex<AccountService>>)> {
     let app = cx.global::<AppState>();
-    Some((app.accounts.clone(), app.account_service.clone()?))
+    Some((AccountStoreGlobal::entity(cx), app.account_service.clone()?))
 }
 
 /// 从持久化索引与凭据库构造账号状态快照。
