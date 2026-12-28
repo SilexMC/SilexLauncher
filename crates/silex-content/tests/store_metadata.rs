@@ -6,7 +6,7 @@ use std::io::{Cursor, Write as _};
 use silex_content::store::{
     ResourceKind, ResourceManager, fallback_display_name, parse_metadata_from_bytes,
 };
-use silex_core::platform::config::StorageLayout;
+use silex_core::config::StorageLayout;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 

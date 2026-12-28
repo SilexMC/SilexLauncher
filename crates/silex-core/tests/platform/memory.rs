@@ -1,5 +1,4 @@
 use super::*;
-use crate::platform::java::JavaArch;
 
 #[test]
 fn probes_host_memory() {
@@ -158,14 +157,14 @@ fn scans_instance_dir_for_mods_and_shaders() {
 
     // 仅存在 .txt 时不算光影包
     assert!(std::fs::write(shaders_dir.join("BSL.zip.txt"), b"").is_ok());
-    let p_no_shader = InstanceMemoryProfile::from_instance_dir(&tmp, Some(JavaArch::X64));
+    let p_no_shader = InstanceMemoryProfile::from_instance_dir_with_bitness(&tmp, false);
     assert_eq!(p_no_shader.mod_count, 2);
     assert!(!p_no_shader.has_shaders);
     assert!(!p_no_shader.is_32bit_java);
 
     // 放入光影包压缩包并切换为 32 位 Java
     assert!(std::fs::write(shaders_dir.join("Complementary.zip"), b"").is_ok());
-    let p_shader_32 = InstanceMemoryProfile::from_instance_dir(&tmp, Some(JavaArch::X86));
+    let p_shader_32 = InstanceMemoryProfile::from_instance_dir_with_bitness(&tmp, true);
     assert_eq!(p_shader_32.mod_count, 2);
     assert!(p_shader_32.has_shaders);
     assert!(p_shader_32.is_32bit_java);

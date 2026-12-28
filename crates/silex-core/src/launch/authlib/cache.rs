@@ -6,10 +6,10 @@ use std::path::Path;
 
 use tracing::warn;
 
-use crate::platform::fs::write_text_atomic;
-use crate::platform::net::{HashAlgorithm, hash_file};
+use crate::net::{HashAlgorithm, hash_file};
+use crate::sys::fs::write_text_atomic;
 
-use super::{
+use super::injector::{
     AUTHLIB_INJECTOR_JAR_FILENAME, AUTHLIB_INJECTOR_META_FILENAME, AuthlibInjectorArtifact,
     AuthlibInjectorChecksums, PreparedAuthlibInjector,
 };

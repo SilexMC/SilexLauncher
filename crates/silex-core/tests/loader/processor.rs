@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use silex_core::error::{CoreError, Result};
-use silex_core::game::launch::sanitizer::LogSanitizer;
-use silex_core::game::loader::processor::{
+use silex_core::loader::processor::{
     InstallProfile, ProcessorRunOptions, ProcessorRunner, ProcessorSpec, expand_processor_token,
     parse_manifest_main_class, read_jar_main_class,
 };
-use silex_core::platform::net::{HashAlgorithm, hash_bytes};
+use silex_core::net::{HashAlgorithm, hash_bytes};
+use silex_core::sys::sanitizer::LogSanitizer;
 use tokio_util::sync::CancellationToken;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;

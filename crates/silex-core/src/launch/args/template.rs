@@ -6,11 +6,11 @@ use std::path::{Component, Path};
 use mc_authkit::SecretToken;
 
 use crate::auth::AccountKind;
+use crate::config::validate_safe_id;
 use crate::error::{CoreError, Result};
-use crate::game::minecraft::{RuleContext, VersionType, resolve_libraries};
-use crate::platform::config::validate_safe_id;
+use crate::minecraft::{RuleContext, VersionType, resolve_libraries};
 
-use super::{LaunchAuthContext, LaunchOptions};
+use super::builder::{LaunchAuthContext, LaunchOptions};
 
 /// 校验版本 ID 为单一安全路径段，防止路径穿越、分隔符注入或 Windows 保留名。
 pub(super) fn validate_version_id(version_id: &str) -> Result<()> {

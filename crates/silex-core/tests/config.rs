@@ -3,13 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use silex_core::error::{CoreError, Result};
-use silex_core::platform::config::{
+use silex_core::config::{
     AppConfig, ConfigLoadStatus, ConfigStore, GameLanguageSyncMode, InstanceIsolationOverride,
     IsolationPolicy, LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir,
     resolve_game_dir_checked, validate_safe_id,
 };
-use silex_core::platform::net::MirrorPolicy;
+use silex_core::error::{CoreError, Result};
+use silex_core::net::MirrorPolicy;
 use uuid::Uuid;
 
 fn io_err(path: &Path, source: std::io::Error) -> CoreError {

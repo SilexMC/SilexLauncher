@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use silex_content::cache::CacheStats;
 use silex_core::java::JavaRuntimeSource;
-use silex_core::platform::memory::SystemMemoryInfo;
+use silex_core::sys::memory::SystemMemoryInfo;
 use tokio_util::sync::CancellationToken;
 
 use gpui_kit::assets::IconName;

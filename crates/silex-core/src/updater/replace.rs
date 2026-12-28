@@ -1,8 +1,8 @@
-//! 更新包流式下载、完整性校验与跨平台安全自替换逻辑。
+//! 跨平台可执行文件原子替换、ZIP 解包与旧版本残余清理。
 //!
 //! Windows 下正在运行的可执行文件无法直接覆写，但允许同目录重命名：
-//! 本模块采用「下载到临时文件 -> 校验 SHA-256 / 大小 / PE 魔数 -> 将当前 `.exe` 重命名为 `.old`
-//! -> 将新 `.exe` 移至原位（失败则回滚）-> 拉起新进程 -> 下次启动自动清理 `.old`」的原子替换策略，
+//! 本模块采用「校验魔数 -> 将当前 `.exe` 重命名为 `.old` -> 将新 `.exe` 移至原位（失败则回滚）
+//! -> 拉起新进程 -> 下次启动自动清理 `.old`」的原子替换策略，
 //! 无需弹出控制台脚本窗口，且最大程度避免杀毒软件误报。
 
 use std::fs::File;
@@ -10,167 +10,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
-use tokio_util::sync::CancellationToken;
-
 use crate::error::{CoreError, Result};
-use crate::platform::updater::github::ReleaseAsset;
-
-/// 单次下载进度快照。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UpdateDownloadProgress {
-    /// 已下载字节数。
-    pub downloaded_bytes: u64,
-    /// 总字节数（优先来自响应头 `Content-Length`，否则回退至资产元数据 `size`）。
-    pub total_bytes: Option<u64>,
-}
-
-/// 流式下载 GitHub Release 资产到 `dest_path`，实时回调进度并支持取消与 SHA-256 校验。
-pub async fn download_update_asset<F>(
-    client: &reqwest::Client,
-    asset: &ReleaseAsset,
-    dest_path: &Path,
-    cancel: &CancellationToken,
-    mut on_progress: F,
-) -> Result<PathBuf>
-where
-    F: FnMut(UpdateDownloadProgress),
-{
-    if let Some(parent) = dest_path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|source| CoreError::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
-    }
-
-    let part_path = append_extension(dest_path, "part");
-    let _ = tokio::fs::remove_file(&part_path).await;
-
-    let response = tokio::select! {
-        () = cancel.cancelled() => return Err(CoreError::Cancelled),
-        res = client.get(&asset.download_url).send() => res.map_err(|err| CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: err.without_url().to_string(),
-        })?,
-    };
-
-    if !response.status().is_success() {
-        return Err(CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: format!("HTTP {}", response.status().as_u16()),
-        });
-    }
-
-    let total_bytes = response
-        .content_length()
-        .or_else(|| (asset.size > 0).then_some(asset.size));
-
-    let mut file = tokio::fs::File::create(&part_path)
-        .await
-        .map_err(|source| CoreError::Io {
-            path: part_path.clone(),
-            source,
-        })?;
-
-    let mut hasher = Sha256::new();
-    let mut downloaded_bytes = 0_u64;
-    let mut resp = response;
-
-    on_progress(UpdateDownloadProgress {
-        downloaded_bytes: 0,
-        total_bytes,
-    });
-
-    loop {
-        let next_chunk = tokio::select! {
-            () = cancel.cancelled() => {
-                drop(file);
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(CoreError::Cancelled);
-            }
-            chunk = resp.chunk() => chunk,
-        };
-
-        let chunk = match next_chunk {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => break,
-            Err(err) => {
-                drop(file);
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(CoreError::DownloadFailed {
-                    url: asset.download_url.clone(),
-                    path: dest_path.to_path_buf(),
-                    detail: err.without_url().to_string(),
-                });
-            }
-        };
-
-        if let Err(source) = file.write_all(&chunk).await {
-            drop(file);
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(CoreError::Io {
-                path: part_path,
-                source,
-            });
-        }
-
-        hasher.update(&chunk);
-        downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
-        on_progress(UpdateDownloadProgress {
-            downloaded_bytes,
-            total_bytes,
-        });
-    }
-
-    file.flush().await.map_err(|source| CoreError::Io {
-        path: part_path.clone(),
-        source,
-    })?;
-    drop(file);
-
-    // 校验文件大小（若资产元数据提供了非零 size）
-    if asset.size > 0 && downloaded_bytes != asset.size {
-        let _ = tokio::fs::remove_file(&part_path).await;
-        return Err(CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: format!(
-                "size mismatch: expected {} bytes, got {} bytes",
-                asset.size, downloaded_bytes
-            ),
-        });
-    }
-
-    // 校验 SHA-256（若 GitHub Release API 提供了 digest）
-    if let Some(expected_sha256) = asset.sha256.as_deref() {
-        let actual = hex_lower(&hasher.finalize());
-        if actual != expected_sha256 {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(CoreError::HashMismatch {
-                path: dest_path.to_path_buf(),
-                expected: expected_sha256.to_owned(),
-                actual,
-            });
-        }
-    }
-
-    if dest_path.exists() {
-        let _ = tokio::fs::remove_file(dest_path).await;
-    }
-    tokio::fs::rename(&part_path, dest_path)
-        .await
-        .map_err(|source| CoreError::Io {
-            path: dest_path.to_path_buf(),
-            source,
-        })?;
-
-    Ok(dest_path.to_path_buf())
-}
 
 /// 将已下载的更新包应用到当前运行的可执行文件并拉起新进程。
 ///
@@ -355,7 +195,7 @@ fn extract_executable_from_zip(zip_path: &Path, dest_path: &Path) -> Result<()> 
 }
 
 /// 校验新二进制文件头魔数，避免将错误页面或空文件替换为主程序。
-fn validate_executable_header(path: &Path) -> Result<()> {
+pub(super) fn validate_executable_header(path: &Path) -> Result<()> {
     let mut file = File::open(path).map_err(|source| CoreError::Io {
         path: path.to_path_buf(),
         source,
@@ -415,22 +255,9 @@ fn resolve_updatable_executable() -> Result<PathBuf> {
 }
 
 /// 在原路径末尾追加 `.ext` 后缀（保留原有扩展名，例如 `silex-app.exe` -> `silex-app.exe.old`）。
-fn append_extension(path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn append_extension(path: &Path, suffix: &str) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
     os.push(".");
     os.push(suffix);
     PathBuf::from(os)
 }
-
-fn hex_lower(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
-}
-
-#[cfg(test)]
-#[path = "../../../tests/updater/apply.rs"]
-mod tests;

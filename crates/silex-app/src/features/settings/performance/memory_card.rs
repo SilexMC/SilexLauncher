@@ -7,7 +7,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
 use rust_i18n::t;
-use silex_core::platform::memory::SystemMemoryInfo;
+use silex_core::sys::memory::SystemMemoryInfo;
 
 use crate::features::settings::SettingsPage;
 use crate::features::settings::performance::{h_row, mono_span, text_span, v_col};

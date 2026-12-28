@@ -8,8 +8,8 @@ use silex_content::modpack::{
     ExportIncludeOptions, MrpackExportOptions, MrpackImportOptions, export_mrpack, import_mrpack,
 };
 use silex_content::modrinth::ModrinthClient;
+use silex_core::config::AppConfig;
 use silex_core::net::{DefaultMirrorProvider, MirrorProvider};
-use silex_core::platform::config::AppConfig;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::content::modrinth::resolve_manager;

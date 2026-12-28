@@ -10,8 +10,8 @@ use silex_core::minecraft::{
     fetch_version_manifest_from_url_with_cancel, fetch_version_manifest_with_cache,
     fetch_version_manifest_with_cache_and_cancel, fetch_version_metadata_with_cancel,
 };
+use silex_core::net::DEFAULT_MAX_TEXT_RESPONSE_BYTES;
 use silex_core::net::{MirrorProvider, ResourceKind, build_http_client_for_proxy};
-use silex_core::platform::net::DEFAULT_MAX_TEXT_RESPONSE_BYTES;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};

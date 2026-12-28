@@ -10,8 +10,8 @@ use silex_content::modrinth::{
     SearchQuery, SearchSort,
 };
 use silex_content::store::{ResourceKind, ResourceManager};
+use silex_core::config::{AppConfig, ConfigStore, LauncherPaths, StorageLayout};
 use silex_core::net::{HttpClientOptions, build_http_client};
-use silex_core::platform::config::{AppConfig, ConfigStore, LauncherPaths, StorageLayout};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use pack::{PackExportArgs, PackImportArgs};

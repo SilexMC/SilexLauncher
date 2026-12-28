@@ -7,7 +7,7 @@ use super::github::{
     ReleaseAsset, UpdateCheckOptions, UpdateCheckResult, check_github_release, parse_sha256_digest,
     select_platform_asset,
 };
-use super::web_fallback::{html_to_markdown, parse_expanded_assets};
+use super::html_parse::{html_to_markdown, parse_expanded_assets};
 
 #[test]
 fn selects_best_windows_x64_asset() {

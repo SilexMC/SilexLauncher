@@ -1,7 +1,5 @@
 //! `authlib-injector` 自动获取、SHA-256 校验、离线缓存回退与 JVM 注入参数构造。
 
-mod cache;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,13 +10,12 @@ use url::Url;
 
 use crate::auth::{AccountKind, AccountSummary};
 use crate::error::{CoreError, Result};
-use crate::platform::net::fetch_text_with_mirror;
-use crate::platform::net::{
+use crate::net::{
     DownloadTask, Downloader, DownloaderConfig, ExpectedHash, MirrorProvider, ProgressCallback,
-    ResourceKind,
+    ResourceKind, fetch_text_with_mirror,
 };
 
-use cache::{load_cached_fallback, persist_sidecar};
+use super::cache::{load_cached_fallback, persist_sidecar};
 
 /// `authlib-injector` 官方最新版本元数据地址。
 pub const AUTHLIB_INJECTOR_LATEST_URL: &str =

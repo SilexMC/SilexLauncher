@@ -4,8 +4,6 @@
 //! 并发读取 stdout/stderr 原始字节流，经 UTF-8/GB18030 解码、[`LogSanitizer`] 脱敏与日志级别归类后
 //! 通过有界 `mpsc` 通道推送，并提供状态监测、排空超时保护与幂等强杀控制。
 
-mod stream;
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,12 +18,11 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::args::LaunchCommand;
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::instance::InstanceManager;
+use crate::launch::args::LaunchCommand;
+use crate::sys::sanitizer::LogSanitizer;
 
-use stream::pump_log_stream;
-pub use stream::{GameLogEvent, GameLogLevel, LogStream, MAX_LOG_LINE_BYTES, infer_log_level};
+use super::stream::{GameLogEvent, LogStream, pump_log_stream};
 
 /// 默认日志事件通道容量。
 pub const DEFAULT_LOG_CHANNEL_CAPACITY: usize = 1024;

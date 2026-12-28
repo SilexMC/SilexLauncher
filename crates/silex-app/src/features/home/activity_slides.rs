@@ -5,7 +5,7 @@ use gpui_kit::{
     div, px,
 };
 use rust_i18n::t;
-use silex_core::platform::memory::SystemMemoryInfo;
+use silex_core::sys::memory::SystemMemoryInfo;
 
 use crate::features::downloads::DownloadTaskStage;
 use crate::features::instances::core::LaunchPhase;

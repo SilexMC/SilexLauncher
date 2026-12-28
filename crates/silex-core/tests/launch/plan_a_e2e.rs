@@ -7,18 +7,18 @@ use std::time::Duration;
 
 use sha1::{Digest, Sha1};
 use silex_core::auth::{AccountKind, AccountSummary};
-use silex_core::game::launch::{
+use silex_core::config::StorageLayout;
+use silex_core::instance::InstanceManager;
+use silex_core::java::{JavaArch, JavaInstallation};
+use silex_core::launch::{
     DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions, LogSanitizer,
     build_launch_command, resolve_instance_game_dir, resolve_instance_natives_dir,
     spawn_managed_instance_process,
 };
-use silex_core::game::minecraft::{
+use silex_core::minecraft::{
     InstallOptions, OsArch, OsName, RuleContext, VanillaInstaller, VersionMetadata,
 };
-use silex_core::instance::InstanceManager;
-use silex_core::platform::config::StorageLayout;
-use silex_core::platform::java::{JavaArch, JavaInstallation};
-use silex_core::platform::net::{
+use silex_core::net::{
     DownloaderConfig, HttpClientOptions, MirrorProvider, ResourceKind, build_http_client,
 };
 use tokio_util::sync::CancellationToken;

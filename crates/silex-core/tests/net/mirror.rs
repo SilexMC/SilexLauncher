@@ -112,12 +112,11 @@ fn community_non_modrinth_hosts_are_not_rewritten() -> Result<()> {
 
 #[test]
 fn from_app_config_routes_file_version_list_and_community_independently() -> Result<()> {
-    let mut cfg = crate::platform::config::AppConfig::with_default_minecraft_dir(
-        std::path::PathBuf::from("mc"),
-    );
+    let mut cfg =
+        crate::config::AppConfig::with_default_minecraft_dir(std::path::PathBuf::from("mc"));
     cfg.mirror = MirrorPolicy::BmclapiOnly;
-    cfg.version_list_mirror = crate::platform::config::SourceMirrorMode::OfficialOnly;
-    cfg.community_mirror = crate::platform::config::SourceMirrorMode::Auto;
+    cfg.version_list_mirror = crate::config::SourceMirrorMode::OfficialOnly;
+    cfg.community_mirror = crate::config::SourceMirrorMode::Auto;
 
     let provider = DefaultMirrorProvider::from_app_config(&cfg);
     let version_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -144,7 +143,7 @@ fn from_app_config_routes_file_version_list_and_community_independently() -> Res
 
 #[test]
 fn community_file_name_format_sanitizes_and_deduplicates_prefix() {
-    use crate::platform::config::CommunityFileNameFormat;
+    use crate::config::CommunityFileNameFormat;
 
     assert_eq!(
         CommunityFileNameFormat::Original

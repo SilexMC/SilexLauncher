@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use silex_core::config::StorageLayout;
 use silex_core::config::{InstanceIsolationOverride, IsolationPolicy};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{
     CreateInstanceRequest, DEFAULT_MAX_MEMORY_MB, DEFAULT_MIN_MEMORY_MB, InstanceConfig,
     InstanceManager, InstanceManifest, LoaderSpec, load_instance,
 };
-use silex_core::platform::config::StorageLayout;
 
 use super::TempDirGuard;
 

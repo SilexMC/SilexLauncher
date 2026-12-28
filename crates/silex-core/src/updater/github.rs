@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::error::{CoreError, Result};
-use crate::platform::updater::version::SemVer;
+use crate::updater::version::SemVer;
 
 /// 默认 GitHub 仓库所有者。
 pub const DEFAULT_GITHUB_OWNER: &str = "SilexMC";
@@ -169,10 +169,8 @@ pub async fn check_github_release(
             url = %url,
             "GitHub Releases API rate limited or forbidden, falling back to github.com web endpoints"
         );
-        return crate::platform::updater::web_fallback::check_github_release_via_web(
-            client, options, &current,
-        )
-        .await;
+        return crate::updater::fallback::check_github_release_via_web(client, options, &current)
+            .await;
     }
     if !status.is_success() {
         return Err(CoreError::Mirror {

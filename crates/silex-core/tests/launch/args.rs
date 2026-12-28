@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use mc_authkit::SecretToken;
 use silex_core::auth::{AccountKind, AccountSummary};
+use silex_core::config::StorageLayout;
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{
     InstanceConfig, InstanceManifest, InstanceRecord, LoaderSpec, ResolvedInstanceSettings,
@@ -19,7 +20,6 @@ use silex_core::launch::{
 use silex_core::minecraft::{
     OsArch, OsName, RuleContext, VersionMetadata, version_supports_quick_play,
 };
-use silex_core::platform::config::StorageLayout;
 use uuid::Uuid;
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives`）。

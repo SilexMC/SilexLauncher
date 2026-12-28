@@ -107,7 +107,7 @@ pub(super) async fn install_game_and_loader(
 
 fn resolve_java_for_loader(
     explicit: Option<PathBuf>,
-    layout: &silex_core::platform::config::StorageLayout,
+    layout: &silex_core::config::StorageLayout,
     mc_version: &str,
 ) -> Result<PathBuf> {
     if let Some(path) = explicit {

@@ -9,8 +9,8 @@ mod types;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use silex_core::config::StorageLayout;
 use silex_core::instance::InstanceManager;
-use silex_core::platform::config::StorageLayout;
 
 use crate::error::{ContentError, Result};
 use crate::store::blobs::BlobStore;

@@ -8,7 +8,7 @@ use silex_content::cache::{ImageCache, RemoteCache};
 use silex_core::auth::AccountService;
 use silex_core::config::{AppConfig, LauncherPaths};
 use silex_core::net::MirrorProvider;
-use silex_core::platform::memory::SystemMemoryInfo;
+use silex_core::sys::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
 use crate::app::navigation::{

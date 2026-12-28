@@ -3,23 +3,21 @@
 //! 结合账号凭据、经主版本校验后的 Java、实例配置、单版本元数据、`rules` 上下文与
 //! `authlib-injector` 规格，组装 [`LaunchCommand`] 并确保预览与 `Debug` 输出绝不泄露令牌。
 
-mod template;
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use mc_authkit::SecretToken;
 
 use crate::auth::{AccountKind, AccountSummary};
+use crate::config::StorageLayout;
 use crate::error::{CoreError, Result};
-use crate::game::launch::authlib::AuthlibInjectorSpec;
-use crate::game::launch::sanitizer::LogSanitizer;
-use crate::game::minecraft::{OsName, RuleContext, VersionMetadata};
 use crate::instance::{InstanceRecord, ResolvedInstanceSettings};
-use crate::platform::config::StorageLayout;
-use crate::platform::java::JavaInstallation;
+use crate::java::JavaInstallation;
+use crate::launch::authlib::AuthlibInjectorSpec;
+use crate::minecraft::{OsName, RuleContext, VersionMetadata};
+use crate::sys::sanitizer::LogSanitizer;
 
-use template::{
+use super::template::{
     build_classpath, build_placeholders, expand_template, quote_cli_arg, resolve_access_token,
     validate_version_id, validate_world_folder,
 };

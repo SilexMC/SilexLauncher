@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 use silex_core::CoreError;
+use silex_core::config::{ConfigStore, LauncherPaths};
 use silex_core::instance::{
     CreateInstanceRequest, InstanceManager, LoaderKind, LoaderSpec, scan_instance_worlds,
 };
-use silex_core::platform::config::{ConfigStore, LauncherPaths};
 
 /// CLI 可选的 Mod Loader 类型参数。
 #[derive(Debug, Clone, Copy, ValueEnum)]
