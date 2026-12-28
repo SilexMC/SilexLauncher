@@ -51,8 +51,11 @@ v0.1 采用 `gpui_kit::open_window` 实现独立实时脱敏日志窗口，遵�
 
 ## 5. `silex-app` 实现分层
 
-- `theme/{mod,tokens,palettes}.rs`：对接 `Theme::update(cx, ...)`，集中定义亮/暗双主题语义 Token、8 强调色预设（默认 `AccentId::Sky`）与 `WindowBackdropMode`（4 模式）。
-- `state/{mod,app,network,settings}.rs` + `{accounts,instances,downloads,session}/`：纯状态与 `TokioRuntime::spawn` 动作编排（`session/logs.rs` 含 5,000 行日志环缓冲，`instances/` 替代早期 `versions/`，`accounts/skin_cache.rs` 缓存皮肤预览）。
-- `components/`：零业务耦合的可复用积木（顶部胶囊导航栏、弹簧水平子标签栏、卡片容器、`SkinViewport` 3D 预览、三段内存条、进度条、状态徽章、动效与统一模态框）。
-- `ui/{header,mod,overlays,shell,window_controls}.rs` 与 `pages/{home,accounts,instances,downloads,wardrobe,settings,logs}/`：只消费 `state/`、`components/`、`theme/` 与 `t!`，严禁直接构造网络客户端、读写文件系统或硬编码界面文案。
+`silex-app` 采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）与垂直切片（Feature-Sliced）组织：
+
+- `infra/{allocator,assets,config,i18n,network,runtime}.rs`（含 `runtime/throttle.rs`）：L0 基础设施层，零上层依赖。
+- `ui/{theme,widgets,top_nav,skin_viewport}.rs`：L1 视觉系统层（仅依赖 `infra`），对接 `Theme::update(cx, ...)`，集中定义亮/暗双主题语义 Token、8 强调色预设（默认 `AccentId::Sky`）、`WindowBackdropMode`（4 模式）、通用无业务 UI 积木、弹簧胶囊导航与 `SkinViewport` 3D 预览。
+- `app/{services,navigation,toast,preferences,maintenance,state,state_actions,widgets}.rs`：L2 应用内核层（仅依赖 `infra` 与 `ui`），承载共享服务、`NavRoute` / `SettingsSection` 与跨层钩子契约、全局 Toast 栈渲染及共享 `render_instance_avatar`。
+- `features/{home,session,accounts,wardrobe,settings,downloads,instances,community}.rs`：L3 垂直切片业务域，各自内聚 `store` / `actions` / `view` 与独立 GPUI `Global` Store（`LogStoreGlobal` 等 7 个 Store），并将 `TokioRuntime` 异步编排与纯视图分离。
+- `shell/{bootstrap,launcher_shell,header,window_controls,tray,tray_windows}.rs`：L4 桌面壳层，统一在 `bootstrap.rs` 按确定顺序初始化全部 `Global` Store 并注入跨层钩子，托管主窗口、56px 一体化顶栏与原生系统托盘。
 - `../DesignPrototype/`（工作区外参考目录）：早期冻结的交互原型基线，仅作历史视觉对照。

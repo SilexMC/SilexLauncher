@@ -1,0 +1,375 @@
+//! 3D 皮肤衣柜与当前活跃账号（Microsoft 正版 / Yggdrasil 外置 / 离线）的皮肤与披风同步编排。
+
+use gpui_kit::Context;
+use rust_i18n::t;
+use silex_core::auth::{AccountKind, AccountSummary};
+use silex_core::skin::SkinModelVariant;
+use uuid::Uuid;
+
+use super::WardrobePage;
+use super::dock::active_account_summary;
+use super::sync_tasks::{self, resolve_online_account};
+use crate::app::{AppState, ToastKind};
+use crate::features::accounts::{actions as account_actions, skin_cache};
+
+impl WardrobePage {
+    /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风，或恢复离线账号已绑定的本地皮肤。
+    pub(super) fn sync_if_account_changed(&mut self, cx: &mut Context<Self>) {
+        let current_id = active_account_summary(cx).map(|a| a.record_id);
+        if self.synced_account_id == current_id {
+            return;
+        }
+        self.synced_account_id = current_id;
+        self.account_applied_skin_id = None;
+        self.account_applied_variant = None;
+        self.remote_upload_supported = None;
+        self.remote_capes.clear();
+        self.active_cape_id = None;
+
+        if let Some(acc) = active_account_summary(cx) {
+            if !matches!(acc.kind, AccountKind::Offline) {
+                self.sync_active_account(false, cx);
+            } else {
+                self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
+                if let Some(bound_id) = acc.offline_skin_id
+                    && let Some(skin) = self.skins.iter().find(|s| s.id == bound_id).cloned()
+                {
+                    let variant = acc.offline_skin_variant.unwrap_or(skin.variant);
+                    self.account_applied_skin_id = Some(bound_id);
+                    self.account_applied_variant = Some(variant);
+                    self.selected_id = Some(bound_id);
+                    self.apply_skin_to_viewport(bound_id, cx);
+                    self.viewport.update(cx, |vp, cx| {
+                        vp.set_variant(silex_skin::SkinVariant::from(variant), cx);
+                    });
+                }
+            }
+        } else {
+            self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
+        }
+    }
+
+    /// 从当前活跃的正版/外置账号拉取皮肤与披风，同步到本地衣柜与 3D 视口。
+    pub(super) fn sync_active_account(&mut self, notify_user: bool, cx: &mut Context<Self>) {
+        if self.syncing_account {
+            return;
+        }
+        let Some(ctx) = resolve_online_account(notify_user, cx) else {
+            return;
+        };
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+
+        self.syncing_account = true;
+        cx.notify();
+
+        let Some(bg_task) = sync_tasks::spawn_sync_account_task(
+            &ctx.account,
+            store,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
+            self.syncing_account = false;
+            cx.notify();
+            return;
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = bg_task.await;
+            let _ = this.update(cx, |page, cx| {
+                page.syncing_account = false;
+                match result {
+                    Ok(Ok(outcome)) => {
+                        if let Some(list) = outcome.reloaded_skins {
+                            page.skins = list;
+                        }
+                        page.remote_capes = outcome.capes;
+                        page.active_cape_id = outcome.active_cape_id;
+                        page.account_applied_skin_id = outcome.synced_skin_id;
+                        page.account_applied_variant =
+                            outcome.synced_skin_id.map(|_| outcome.skin_variant);
+                        page.remote_upload_supported = Some(outcome.uploadable_skin);
+
+                        if let Some(tex) = outcome.cape_texture {
+                            page.viewport.update(cx, |vp, cx| {
+                                vp.set_cape(Some(tex), cx);
+                                vp.set_cape_enabled(true, cx);
+                            });
+                        }
+
+                        if let Some(id) = outcome.synced_skin_id {
+                            page.selected_id = Some(id);
+                            page.apply_skin_to_viewport(id, cx);
+                        }
+                        page.schedule_missing_previews(cx);
+
+                        if notify_user {
+                            AppState::push_toast(
+                                cx,
+                                ToastKind::Success,
+                                t!("wardrobe.toast_sync_success").to_string(),
+                            );
+                        }
+                    }
+                    Ok(Err(err)) => {
+                        if notify_user {
+                            AppState::push_toast(
+                                cx,
+                                ToastKind::Error,
+                                format!("{}: {err}", t!("wardrobe.toast_sync_failed")),
+                            );
+                        }
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 将当前衣柜正在预览的皮肤（含 Classic/Slim 变体）一键应用到当前活跃账号。
+    pub(super) fn apply_selected_skin_to_account(&mut self, cx: &mut Context<Self>) {
+        if self.uploading_skin {
+            return;
+        }
+        let Some(selected_id) = self.selected_id else {
+            return;
+        };
+        let variant = SkinModelVariant::from(self.viewport.read(cx).variant());
+
+        if let Some(account) = active_account_summary(cx)
+            && matches!(account.kind, AccountKind::Offline)
+        {
+            self.apply_selected_skin_to_offline_account(account, selected_id, variant, cx);
+            return;
+        }
+
+        let Some(ctx) = resolve_online_account(true, cx) else {
+            return;
+        };
+        let Some(skin) = self.skins.iter().find(|s| s.id == selected_id).cloned() else {
+            return;
+        };
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+
+        self.uploading_skin = true;
+        cx.notify();
+
+        let record_id = ctx.account.record_id;
+        let Some(bg_task) = sync_tasks::spawn_upload_skin_task(
+            &ctx.account,
+            skin,
+            variant,
+            store,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
+            self.uploading_skin = false;
+            cx.notify();
+            return;
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = bg_task.await;
+            let _ = this.update(cx, |page, cx| {
+                page.uploading_skin = false;
+                match result {
+                    Ok(Ok(())) => {
+                        page.account_applied_skin_id = Some(selected_id);
+                        page.account_applied_variant = Some(variant);
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Success,
+                            t!("wardrobe.toast_apply_success").to_string(),
+                        );
+                        skin_cache::invalidate_account_skin(cx, record_id);
+                        skin_cache::prefetch_account_skins(cx);
+                    }
+                    Ok(Err(silex_core::CoreError::SkinUploadUnsupported { .. })) => {
+                        page.remote_upload_supported = Some(false);
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Warning,
+                            t!("wardrobe.toast_apply_unsupported").to_string(),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Error,
+                            format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
+                        );
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 将当前选中的本地皮肤绑定到离线账号，并持久化至账号索引与刷新头像缓存。
+    fn apply_selected_skin_to_offline_account(
+        &mut self,
+        account: AccountSummary,
+        skin_id: Uuid,
+        variant: SkinModelVariant,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((accounts_entity, service)) = account_actions::account_handles(cx) else {
+            return;
+        };
+        let record_id = account.record_id;
+        self.uploading_skin = true;
+        cx.notify();
+
+        let Some(bg_task) = sync_tasks::spawn_set_offline_skin_task(
+            service,
+            record_id,
+            Some(skin_id),
+            Some(variant),
+            cx,
+        ) else {
+            self.uploading_skin = false;
+            cx.notify();
+            return;
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = bg_task.await;
+            let _ = this.update(cx, |page, cx| {
+                page.uploading_skin = false;
+                match result {
+                    Ok(Ok((list, active, mode))) => {
+                        accounts_entity.update(cx, |state, cx| {
+                            state.apply_snapshot(list, active, mode, cx);
+                        });
+                        page.account_applied_skin_id = Some(skin_id);
+                        page.account_applied_variant = Some(variant);
+                        skin_cache::invalidate_account_skin(cx, record_id);
+                        skin_cache::prefetch_account_skins(cx);
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Success,
+                            t!("wardrobe.toast_apply_success").to_string(),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Error,
+                            format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
+                        );
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 当被删除的本地皮肤正好是当前离线账号已绑定的皮肤时，清除离线账号绑定并刷新头像缓存。
+    pub(super) fn clear_offline_skin_if_bound(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
+        let Some(account) = active_account_summary(cx) else {
+            return;
+        };
+        if !matches!(account.kind, AccountKind::Offline) || account.offline_skin_id != Some(skin_id)
+        {
+            return;
+        }
+        self.account_applied_skin_id = None;
+        self.account_applied_variant = None;
+
+        let Some((accounts_entity, service)) = account_actions::account_handles(cx) else {
+            return;
+        };
+        let record_id = account.record_id;
+        let Some(bg_task) =
+            sync_tasks::spawn_set_offline_skin_task(service, record_id, None, None, cx)
+        else {
+            return;
+        };
+
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok((list, active, mode))) = bg_task.await {
+                cx.update(|cx| {
+                    accounts_entity.update(cx, |state, cx| {
+                        state.apply_snapshot(list, active, mode, cx);
+                    });
+                    skin_cache::invalidate_account_skin(cx, record_id);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// 切换或隐藏正版账号的激活披风，并同步更新左侧 3D 视口展示。
+    pub(super) fn select_microsoft_cape(
+        &mut self,
+        cape_id: Option<String>,
+        cape_url: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ctx) = resolve_online_account(false, cx) else {
+            return;
+        };
+        if !matches!(ctx.account.kind, AccountKind::Microsoft) {
+            return;
+        }
+        let next_cape_id = cape_id.clone();
+
+        let Some(bg_task) = sync_tasks::spawn_select_cape_task(
+            ctx.account.record_id,
+            cape_id,
+            cape_url,
+            ctx.http_client,
+            ctx.account_service,
+            cx,
+        ) else {
+            return;
+        };
+
+        cx.spawn(async move |this, cx| {
+            let result = bg_task.await;
+            let _ = this.update(cx, |page, cx| {
+                match result {
+                    Ok(Ok(cape_tex)) => {
+                        page.active_cape_id = next_cape_id.clone();
+                        if let Some(tex) = cape_tex {
+                            page.viewport.update(cx, |vp, cx| {
+                                vp.set_cape(Some(tex), cx);
+                                vp.set_cape_enabled(true, cx);
+                            });
+                        } else {
+                            page.viewport.update(cx, |vp, cx| {
+                                vp.set_cape_enabled(false, cx);
+                            });
+                        }
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Success,
+                            t!("wardrobe.toast_cape_updated").to_string(),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Error,
+                            format!("{}: {err}", t!("wardrobe.toast_cape_failed")),
+                        );
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

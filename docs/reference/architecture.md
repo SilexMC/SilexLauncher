@@ -67,20 +67,19 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 
 ### `crates/silex-app`
 
+采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）、业务垂直切片（Feature-Sliced）与 Rust 2018+ `foo.rs + foo/` 风格（全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试、每目录平铺 <= 8 个 `.rs` 文件、单文件 <= 400 行）：
+
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/main.rs` | 应用入口、`mimalloc::MiMalloc` 全局分配器、启动期 `cleanup_old_binary()` 旧二进制清理、`rust-i18n` 初始化、`gpui-kit` 应用启动与主窗口创建 |
-| `src/assets.rs` | 自定义 `SilexAssets` 资源源：内嵌原创燧石晶体 Logo SVG 与方块/加载器/头像图标，并委托 `gpui_kit::assets::AllAssets` 提供全量 Lucide 图标 |
-| `src/config.rs` | 官方默认公开 Azure `client_id` 定义及 `SILEX_MS_CLIENT_ID` 覆写读取 |
-| `src/i18n.rs` | 系统 Locale 探测与运行时 7 语言热切换（联动 `rust-i18n`） |
-| `src/runtime/{mod,throttle}.rs` | 方案 2A 极简 `TokioRuntime` 桥接（GPUI `Global` + `AbortOnDrop` 自动 `abort`）与 60 ms 高频事件节流合流通道 |
-| `src/theme/{mod,tokens,palettes}.rs` | “燧石极简” Design Token、亮/暗双模语义色板、8 种强调色、`WindowBackdropMode`（4 模式）、阴影投影、平台字体与 `gpui-kit` 主题桥接 |
-| `src/state/{mod,app,network,settings}.rs` + `{accounts,instances,downloads,session}/` | 纯状态层：`accounts`（含 `skin_cache.rs`）、`instances`（CRUD + `resources/` + `worlds.rs`）、`downloads`（原版清单 + `loader/` + `community/` + 队列）、`session`（启动管线 + 5,000 行脱敏日志）与 `network`（网络/镜像状态） |
-| `src/components/{mod,card,modal,motion,pixel_art,progress,sidebar_nav,status}.rs` + `{top_nav,skin_viewport}/` | 零业务耦合的可复用 UI 积木库（含 8x8 像素方块/头像、带图标侧栏、弹簧胶囊子标签、`SkinViewport` 3D 预览、三段内存条与统一模态框） |
-| `src/ui/{mod,shell,header,overlays,window_controls}.rs` | 应用主壳层、56px 视觉居中一体化胶囊顶栏、窗口控制三键、4 项顶层路由（含衣柜子视图 `NavRoute::Wardrobe`）、全局 Toast 栈与下载活动指示器 |
-| `src/pages/{home,accounts,instances,downloads,wardrobe,settings,logs}/` | 按领域拆分的业务页面（`settings/` 含 `java_download` / `update` / `storage` / `performance` 等；`instances/` 含 `import_panel` / `export_tab` / `settings` 等）与独立实时脱敏日志窗口 |
+| `src/main.rs` | 极薄二进制入口：仅保留 `windows_subsystem`、`mimalloc` / `dhat` 全局分配器声明与 `silex_app::run()` 调用 |
+| `src/lib.rs` | 应用库根入口：`rust-i18n` 初始化、5 层根模块（`infra` / `ui` / `app` / `features` / `shell`）、`pub fn run()` 与 `#[doc(hidden)] pub mod test_support` 最小测试导出面 |
+| `src/infra.rs` + `src/infra/{allocator,assets,config,i18n,network,runtime}.rs`（含 `runtime/throttle.rs`） | L0 基础设施层（零内部上层依赖）：`mimalloc` 内存归还、`SilexAssets`、`client_id` 配置、7 语言探测与热切换、共享 HTTP/图片缓存构建与 `TokioRuntime` 桥接（含 60 ms 节流通道） |
+| `src/ui.rs` + `src/ui/{theme,widgets,top_nav,skin_viewport}.rs` | L1 视觉设计系统层（仅依赖 `infra`）：亮/暗双模 Token 与 8 强调色、`WindowBackdropMode`、通用无业务积木、弹簧胶囊导航与 `SkinViewport` 3D 软光栅视口 |
+| `src/app.rs` + `src/app/{services,navigation,toast,preferences,maintenance,state,state_actions,widgets}.rs` | L2 应用内核层（仅依赖 `infra` 与 `ui`）：全局只读/单例服务、`AppState`、`NavRoute` / `SettingsSection` 与钩子契约（`ConfigPersistHook` / `RouteTransitionHooks` / `TrayHooks` / `LogWindowOpener`）、全局 Toast 栈渲染、主题/语言/内存偏好、启动后台缓存维护与共享 `render_instance_avatar` |
+| `src/features.rs` + `src/features/{home,session,accounts,wardrobe,settings,downloads,instances,community}.rs` | L3 垂直切片业务域（8 个一级域内聚各自的 `store` / `actions` / `view`）：7 个独立 GPUI `Global` Store（`LogStoreGlobal`、`AccountStoreGlobal`、`DownloadStoreGlobal`、`InstanceStoreGlobal`、`ResourcesStoreGlobal`、`WorldsStoreGlobal`、`CommunityStoreGlobal`）与异步任务剥离 |
+| `src/shell.rs` + `src/shell/{bootstrap,launcher_shell,header,window_controls,tray,tray_windows}.rs` | L4 桌面壳层：`bootstrap.rs` 统一按确定顺序初始化全部 `Global` Store 并注入跨层钩子；`launcher_shell.rs` 托管主窗口路由与 `instances_page` 等视图；原生系统托盘收纳/销毁重建主窗口 |
 | `locales/` | 编译期嵌入的 7 语言 YAML 资源（`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`，`_version: 1`） |
-| `tests/unit/{mod,i18n,app_helpers,state_v02,modrinth_ui,versions_tabs,export_and_settings}.rs` | `silex-app` 外置单元测试套件 |
+| `tests/integration.rs` + `tests/integration/{infra,ui,features}.rs` | 单入口集成测试二进制，按 `infra` / `ui` / `features`（含 `features/community/` 7 文件）镜像 `src/` |
 
 ### `crates/silex-cli`
 
