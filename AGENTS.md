@@ -94,7 +94,7 @@
 - **变更日志生成（发版前必跑，需安装 `git-cliff`）**：
   - `just changelog-unreleased`（`git cliff --unreleased`） / `just changelog`（`git cliff -o CHANGELOG.md`）；发版打标时运行 `git cliff --tag vX.Y.Z -o CHANGELOG.md`
 - **防腐静态门禁（提交前必跑：src 零内联测试块 + src 零测试文件 + 生产文件总行数 <= 400 + 任意 src/tests 目录平铺 <= 8 个 .rs 文件）**：
-  - PowerShell：`Get-ChildItem -Recurse -Filter *.rs crates/*/src | ForEach-Object { if ($_.Name -eq 'tests.rs' -or $_.Name -like '*_tests.rs') { throw "Test file in src gate failed: $($_.FullName)" }; $c = Get-Content $_.FullName; $r = Get-Content $_.FullName -Raw; if ($c.Count -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($($c.Count) lines)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }`
+  - `just anti-decay`（底层为跨平台/PowerShell 静态扫描脚本，已收束至根目录 `justfile`）
 
 ## Git 与工作区纪律
 
