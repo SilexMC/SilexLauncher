@@ -5,6 +5,17 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.5.0] - 2026-12-28
+
+### 新增功能
+
+- **app**: 接入 Windows 原生系统托盘并在收纳时销毁主窗口以降低内存占用 ([70efb52](https://github.com/SilexMC/SilexLauncher/commit/70efb52c568efda60bd6ac0ad36917d80eecb51b))
+
+### 问题修复
+
+- **app**: 修复全局资源库复用抽屉列表无法滚轮滑动与缺少滚动条的问题 ([aeff4b7](https://github.com/SilexMC/SilexLauncher/commit/aeff4b768ad70aa59fcc339c95d7a5cce9989c83))
+- **instances**: 切回实例详情页时自动恢复内容图标缓存 ([8a8b211](https://github.com/SilexMC/SilexLauncher/commit/8a8b2117dfc0e8e7630a6084c0c119e09a408fad))
+- **downloads**: 折叠社区资源列表简介换行并裁剪行容器溢出 ([eb9e60e](https://github.com/SilexMC/SilexLauncher/commit/eb9e60e02c4573de6a35b84b25022eca542e9ef2))
 ## [1.4.0] - 2026-12-28
 
 ### 新增功能
