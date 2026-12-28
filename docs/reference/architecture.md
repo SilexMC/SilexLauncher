@@ -21,23 +21,45 @@ crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content�
 
 ## Crate 与模块职责
 
-### `crates/silex-core`（顶层 5 大语义域）
+### `crates/silex-core`（11 顶层扁平域，严格单向 DAG）
+
+采用 Rust 2024 `foo.rs + foo/` 规范，**零 `mod.rs`**、**零循环依赖**、**生产与测试物理分离**（`src/` 根目录 13 个 `.rs` 文件 `<= 16`，所有子目录 `<= 8` 个 `.rs` 文件，单文件 `<= 400` 行）：
+
+```text
+Layer 4 (编排与执行)    launch
+                          |
+Layer 3 (领域服务)      loader --> instance        updater (独立域)
+                          |          |
+Layer 2 (核心模型/协议) minecraft  skin --> auth
+                          |          |        |
+Layer 1 (基础设施)      config ------+--------+
+                          |  \
+                         java \
+                          |    \
+                          net --+
+                          |
+Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
+                          |
+                        error
+```
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，5 域导出（`platform` / `auth` / `game` / `instance` / `skin`）与兼容重导出（含 `updater`、`config` / `net` / `java` / `minecraft` / `launch` / `mirror` / `sanitizer`） |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，唯一权威扁平导出（`error` / `sys` / `net` / `java` / `config` / `auth` / `skin` / `minecraft` / `loader` / `instance` / `launch` / `updater` + `CoreError` / `Result`），已移除 `platform/`、`game/` 壳层与重复别名 |
 | `src/error.rs` | 强类型 `CoreError`（`thiserror`），不硬编码面向用户的本地化文案 |
-| `src/platform/{fs,mod}.rs` + `memory/{mod,tests}.rs` + `updater/{mod,apply,github,version}.rs` | 文件系统工具、内存信息探测（`sysinfo`）与 GitHub Release 自更新（版本比较、SHA-256 校验、替换与启动期旧二进制清理） |
-| `src/platform/config/{mod,id,model,store,isolation}.rs` + `paths/{mod,tests}.rs` | 应用配置模型（保留单变体 `IsolationPolicy` 兼容旧版 `config.toml`）、方案 A 路径布局（`StorageLayout` / `LauncherPaths`：`shared/`、`resources/`、`instances/`、便携模式 `Silex` 与 `SILEX_DATA_DIR`）与 `ConfigStore` 原子持久化/损坏自愈 |
-| `src/platform/net/{mod,client,fetch,hash}.rs` + `mirror/{mod,tests}.rs` + `downloader/{mod,attempt,types,progress}.rs` | 共享 `reqwest::Client` 构建器、有界拉取（`fetch.rs`）、`MirrorProvider` 域级镜像路由（含 BMCLAPI 与 MCIM）、流式 SHA-1/SHA-256 摘要校验与多源并发 `.part` 原子下载器 |
-| `src/platform/java/{mod,model,version,detect,windows,unix}.rs` + `runtime/{mod,adoptium,archive,mojang,scan,zulu}.rs` | 跨平台 Java 运行时模型、主版本解析与匹配校验、Windows/Unix 目录扫描探测，以及 Adoptium / Zulu / Mojang 托管运行时自动下载与解压 |
-| `src/auth/{mod,model,vault,store}.rs` + `keyring/{mod,backend,meta,tests}.rs` + `service/{mod,microsoft,yggdrasil}.rs` | 账号元数据模型、`CredentialVault` trait（`OsKeyringVault` v2 分代分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务与 `mc-authkit` 导出 |
-| `src/game/minecraft/{mod,manifest,maven,libraries,assets,natives}.rs` + `rules/{mod,pattern}.rs` + `version/{mod,model,inherit,quick_play}.rs` + `installer/{mod,types,plan}.rs` | 原版 `version_manifest_v2` 清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链拍平、`version_supports_quick_play` 兼容性判定、`rules` 引擎、Maven 坐标与依赖库/natives 路径安全校验、natives 防 Zip Slip 解压、资源索引去重任务与 `VanillaInstaller` 完整安装编排 |
-| `src/game/loader/{mod,common,exec,fabric,service}.rs` + `processor/{mod,archive,profile,profile_tests}.rs` + `neoforge/{mod,steps,types}.rs` + `forge/{mod,steps,types,legacy}.rs` + `optifine/{mod,types,metadata,patcher}.rs` | Mod Loader 安装器域：Fabric / NeoForge / Forge / OptiFine、共享受控子进程托管（`exec.rs`）与统一 `LoaderService` 门面 |
-| `src/game/launch/{mod,offline_skin,sanitizer,encoding}.rs` + `authlib/{mod,cache}.rs` + `runner/{mod,stream}.rs` + `args/{mod,template}.rs` | 版本隔离重导出（源在 `platform::config::isolation`）、`authlib-injector` 自动下载与注入、离线模式本地回环 Yggdrasil 皮肤服务（`offline_skin.rs`）、`LogSanitizer` 统一脱敏管线、新旧版模板参数引擎与 1.20+ QuickPlay、UTF-8/GB18030 流解码与子进程托管/强杀 |
-| `src/instance/{mod,id_alloc,lock,model,manifest,manager,scanner}.rs` + `world/{mod,cursor,model,nbt,utf8}.rs` | 方案 A 独立实例清单（`instance.toml`）、稳定 ID 分配（`id_alloc.rs`）、实例并发锁（`lock.rs`）、`LoaderSpec`、`InstanceManager` 完整 CRUD、扫描排序、游玩时长回写、单实例覆写配置，以及单人存档 GZip/原始 NBT 安全解析（含 Modified UTF-8 解码）与扫描摘要 |
-| `src/skin/{mod,model,preview_cache,store,tests}.rs` + `remote/{mod,mojang,yggdrasil}.rs` | 皮肤库模型、本地持久化、离线/远程皮肤绑定、Mojang/Yggdrasil 皮肤拉取与基于 `silex-skin` 的预览缓存 |
-| `tests/{auth,config,instance,java,launch,loader,minecraft,net}.rs` + 对应领域子目录 | 外置测试套件（生产与测试物理分离，单目录平铺文件数 ≤ 8） |
+| `src/sys.rs` + `src/sys/{fs,id,memory,encoding,sanitizer}.rs` | Layer 0 零依赖原语：原子文件系统工具、安全 ID 校验（`validate_safe_id`）、系统内存探测（`InstanceMemoryProfile::from_instance_dir_with_bitness`）、UTF-8/GB18030 日志解码与统一 `LogSanitizer` 脱敏管线 |
+| `src/net.rs` + `src/net/{policy,client,fetch,hash,mirror,downloader}.rs` + `mirror/{provider,rewrite,health}.rs` + `downloader/{engine,attempt,progress,types}.rs` | Layer 1 网络层：`ProxyConfig` / `MirrorPolicy` / `SourceMirrorMode` 策略、共享 `reqwest::Client` 构建器、有界拉取、`MirrorProvider` 域级镜像路由（BMCLAPI / MCIM）、流式 SHA-1/SHA-256 校验与多源并发 `.part` 原子下载器 |
+| `src/java.rs` + `src/java/{model,version,detect,windows,unix,runtime}.rs` + `runtime/{manager,adoptium,zulu,mojang,archive,scan}.rs` | Layer 1 Java 层：跨平台 Java 运行时模型、主版本解析与匹配校验、Windows/Unix 目录扫描探测，以及 Adoptium / Zulu / Mojang 托管运行时自动下载与解压 |
+| `src/config.rs` + `src/config/{model,paths,preferences,store,isolation}.rs` | Layer 2 配置层：应用配置模型（重导出 `net::policy`）、方案 A 路径布局（`StorageLayout` / `LauncherPaths`）、偏好与版本隔离策略、`ConfigStore` 原子持久化与损坏自愈（提供 `HttpClientOptions::from_app_config` / `DefaultMirrorProvider::from_app_config` 便捷构造） |
+| `src/auth.rs` + `src/auth/{model,vault,store,keyring,service}.rs` + `keyring/{vault,backend,meta}.rs` + `service/{coordinator,persistence,microsoft,yggdrasil}.rs` | Layer 2 认证层：账号元数据模型（含 `SkinModelVariant` 归属）、`CredentialVault` trait（`OsKeyringVault` v2 分代分片与 `InMemoryVault`）、`AccountStore` 原子持久化、微软/Yggdrasil/离线认证编排服务 |
+| `src/skin.rs` + `src/skin/{model,store,preview_cache,remote}.rs` + `remote/{dispatch,mojang,yggdrasil}.rs` | Layer 2 皮肤层（单向依赖 `auth`）：皮肤库模型（重导出 `auth::SkinModelVariant`）、本地持久化、Mojang/Yggdrasil 远程拉取与基于 `silex-skin` 的预览缓存 |
+| `src/minecraft.rs` + `src/minecraft/{manifest,assets,deps,rules,version,installer}.rs` + `deps/{maven,libraries,natives}.rs` + `rules/{eval,pattern}.rs` + `version/{model,inherit,language,quick_play}.rs` + `installer/{runner,plan,types}.rs` | Layer 2 原版核心：清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链、QuickPlay 判定、规则引擎、Maven/依赖库/natives 防 Zip Slip 解压、资源索引去重与纯共享库 `VanillaInstaller::install_shared` |
+| `src/instance.rs` + `src/instance/{model,manifest,manager,scanner,id_alloc,lock,install,world}.rs` + `world/{parser,cursor,model,nbt,utf8}.rs` | Layer 3 实例层（单向依赖 `minecraft`）：方案 A `instance.toml` 清单、稳定 ID 分配、并发锁、`InstanceManager` CRUD、原版安装并创建实例的组合编排（`install.rs`），以及单人存档 GZip/NBT 安全解析 |
+| `src/loader.rs` + `src/loader/{service,common,exec,processor,providers}.rs` + `processor/{runner,archive,profile}.rs` + `providers/{fabric,forge,neoforge,optifine}.rs` | Layer 3 Mod Loader 层：Fabric / Forge / NeoForge / OptiFine 四大加载器安装器、共享受控子进程托管（`exec.rs`，复用 `sys::{encoding,sanitizer}`）与统一 `LoaderService` 门面 |
+| `src/launch.rs` + `src/launch/{args,authlib,runner,offline_skin}.rs` + `args/{builder,template}.rs` + `authlib/{injector,cache}.rs` + `runner/{process,stream}.rs` + `offline_skin/{server,protocol}.rs` | Layer 4 启动编排层：新旧版模板参数引擎与 QuickPlay、`authlib-injector` 自动下载与注入、离线模式本地回环 Yggdrasil 皮肤服务与子进程托管/强杀 |
+| `src/updater.rs` + `src/updater/{version,github,apply,replace,fallback,html_parse}.rs` | 独立自更新域：语义化版本比较、GitHub Release 查询、SHA-256 校验、跨平台二进制原子替换与 Web/Atom 回退解析 |
+| `tests/integration.rs` + `tests/integration/{auth,config,instance,java,launch,loader,minecraft,net}.rs` | 单入口集成测试二进制（共 184 个集成测试，无 `mod.rs`、无孤儿文件） |
+| `tests/unit/` | 1:1 镜像 `src/` 的白盒单元测试目录（共 45 passed + 1 ignored，通过生产文件单行 `#[cfg(test)] #[path = "..."] mod tests;` 挂载） |
 
 ### `crates/silex-skin`（纯 Rust 3D 皮肤软光栅渲染引擎）
 
