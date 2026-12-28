@@ -4,9 +4,9 @@ use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, ResourceManager};
 
+use crate::features::community::core::model::format_file_size;
 use crate::features::instances::resources::actions::{search_global_blobs, sync_and_load_instance};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::downloads::community::format_file_size;
 use crate::state::{AppState, ToastKind};
 
 /// 刷新全局内容寻址资源库（`resources/blobs/`）的占用与孤儿统计。

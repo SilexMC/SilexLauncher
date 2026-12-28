@@ -16,14 +16,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, IndexedBlob};
 
+use crate::features::community::core::icons::CachedIcon;
+use crate::features::community::core::model::format_file_size;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::resources::helpers::{
     format_authors_summary, reusable_global_blobs, suggest_blob_filename,
 };
 use crate::features::instances::resources_view::row::{kind_label, render_resource_icon};
-use crate::state::downloads::community::format_file_size;
-use crate::state::downloads::community::icons::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 

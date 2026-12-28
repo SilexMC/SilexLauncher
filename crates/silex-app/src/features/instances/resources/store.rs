@@ -7,7 +7,7 @@ use silex_content::store::{
     ResourceKind, SyncInstanceReport,
 };
 
-use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
+use crate::features::community::core::icons::{ICON_LRU_CAPACITY, IconLruCache};
 
 /// 实例内容「切换版本」模态弹窗状态。
 #[derive(Debug, Clone)]

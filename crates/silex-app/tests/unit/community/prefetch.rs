@@ -10,11 +10,11 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::state::downloads::community::actions::cache::{
+use crate::features::community::core::store::cache::{
     PROJECT_CACHE_CATEGORY, cache_get_json_stale_fallback, cache_put_json,
     cache_put_project_bundle, cache_put_projects_batch,
 };
-use crate::state::downloads::community::store::l1_cache::CommunityL1Cache;
+use crate::features::community::core::store::l1_cache::CommunityL1Cache;
 
 use super::*;
 

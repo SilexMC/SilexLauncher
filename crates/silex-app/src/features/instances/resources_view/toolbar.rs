@@ -10,13 +10,13 @@ use rust_i18n::t;
 use silex_content::store::BlobSearchQuery;
 
 use super::toolbar_filters::{render_filter_pills, render_menu_item, render_search_box};
+use crate::features::community::{
+    actions as community_actions, category_to_project_type, instance_loader_slug,
+};
 use crate::features::downloads::DownloadCategory;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::{
     ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
-};
-use crate::state::downloads::community::{
-    actions as community_actions, category_to_project_type, instance_loader_slug,
 };
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::ThemeTokens;
@@ -126,7 +126,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                 });
                 if let Some(pt) = category_to_project_type(target_cat) {
                     if let Some((mc_ver, loader)) = inst_info {
-                        let mr = cx.global::<AppState>().community.clone();
+                        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                         mr.update(cx, |s, cx| {
                             s.preset_for_instance(pt, browse_id.clone(), mc_ver, loader, cx);
                         });

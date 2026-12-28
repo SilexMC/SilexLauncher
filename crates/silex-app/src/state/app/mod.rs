@@ -5,7 +5,7 @@ mod actions;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
+use gpui_kit::{AnyWindowHandle, App, Global};
 use silex_content::cache::{ImageCache, RemoteCache};
 use silex_core::auth::AccountService;
 use silex_core::config::{AppConfig, LauncherPaths};
@@ -17,11 +17,11 @@ pub(crate) use crate::app::navigation::{NavRoute, SettingsSection};
 pub(crate) use crate::app::toast::{ToastItem, ToastKind};
 use crate::app::{maintenance, navigation::LogWindowOpener, services};
 use crate::features::accounts::actions as account_actions;
+use crate::features::community::CommunityStoreGlobal;
 use crate::features::downloads::DownloadStoreGlobal;
 use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal};
 use crate::infra::i18n::{self, AppLocale};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::downloads::community::CommunityStoreState;
 use crate::ui::theme::SilexTheme;
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
@@ -53,8 +53,6 @@ pub(crate) struct AppState {
     /// 离页延迟堆回收防抖序号。
     route_gc_seq: u64,
 
-    /// Modrinth 社区资源检索与安装状态实体。
-    pub(crate) community: Entity<CommunityStoreState>,
     /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
     pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
     /// 全局共享 HTTP 客户端（复用连接池、User-Agent、超时与代理策略）。
@@ -82,7 +80,11 @@ impl AppState {
         SilexTheme::init_from_config(cx, &config.theme);
 
         let versions = InstanceStoreGlobal::entity(cx);
-        let modrinth = cx.new(|_| CommunityStoreState::with_limit(config.community_page_size));
+        let community = CommunityStoreGlobal::entity(cx);
+        let page_size = config.community_page_size;
+        community.update(cx, |s, _| {
+            s.limit = page_size.clamp(1, 100);
+        });
 
         let initial_layout = config.storage_layout();
         let account_service = services::build_account_service(paths.as_ref());
@@ -104,7 +106,6 @@ impl AppState {
             toasts: Vec::new(),
             next_toast_id: 1,
             route_gc_seq: 0,
-            community: modrinth,
             account_service,
             http_client: network.http_client,
             mirror_provider: network.mirror_provider,
@@ -180,16 +181,17 @@ impl AppState {
         next_route: NavRoute,
         pending_settings: Option<SettingsSection>,
     ) {
+        let community = CommunityStoreGlobal::entity(cx);
         let downloads = DownloadStoreGlobal::entity(cx);
         let resources = ResourcesStoreGlobal::entity(cx);
-        let (prev_route, community) = {
+        let prev_route = {
             let state = cx.global_mut::<Self>();
             let prev = state.route;
             if let Some(section) = pending_settings {
                 state.pending_settings_section = Some(section);
             }
             state.route = next_route;
-            (prev, state.community.clone())
+            prev
         };
 
         if prev_route != next_route {
@@ -212,12 +214,8 @@ impl AppState {
             match next_route {
                 NavRoute::Downloads => {
                     let category = downloads.read(cx).category;
-                    if crate::state::downloads::community::category_to_project_type(category)
-                        .is_some()
-                    {
-                        crate::state::downloads::community::icons::prefetch_current_community_icons(
-                            cx,
-                        );
+                    if crate::features::community::category_to_project_type(category).is_some() {
+                        crate::features::community::icons::prefetch_current_community_icons(cx);
                     }
                 }
                 NavRoute::Instances => {

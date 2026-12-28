@@ -1,5 +1,9 @@
 //! Modrinth 社区图标 L1 LRU 缓存单元测试（含淘汰、替换与清空回收语义）。
 
+use std::sync::Arc;
+
+use gpui_kit::{Image, ImageFormat};
+
 use super::*;
 
 fn dummy_image(seed: u8) -> CachedIcon {

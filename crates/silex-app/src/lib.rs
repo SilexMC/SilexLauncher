@@ -50,6 +50,7 @@ pub fn run() {
                 return;
             }
             features::accounts::AccountStoreGlobal::init(cx);
+            features::community::CommunityStoreGlobal::init(cx);
             features::downloads::DownloadStoreGlobal::init(cx);
             features::instances::InstanceStoreGlobal::init(cx);
             features::instances::ResourcesStoreGlobal::init(cx);

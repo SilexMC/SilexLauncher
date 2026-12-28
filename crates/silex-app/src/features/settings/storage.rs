@@ -21,11 +21,11 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::community::core::model::format_file_size;
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::state::AppState;
-use crate::state::downloads::community::format_file_size;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染 `resources/blobs/` 占用统计与一键清理孤儿资源卡片。

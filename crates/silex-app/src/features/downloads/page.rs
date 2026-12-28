@@ -11,11 +11,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
 
+use crate::features::community::{actions as modrinth_actions, category_to_project_type};
 use crate::features::downloads::core::actions as download_actions;
 use crate::features::downloads::{DownloadCategory, DownloadStoreGlobal, minecraft, tasks};
 use crate::infra::i18n::AppLocale;
-use crate::state::AppState;
-use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
 use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
 /// 社区资源排序选项列表（与排序弹出列表一一对应）。
@@ -70,7 +69,7 @@ pub(crate) struct DownloadsPage {
 impl DownloadsPage {
     /// 切换某个分类标签的选中状态（多选，不关闭弹层）并立即触发搜索。
     pub(crate) fn toggle_community_category(&mut self, category: String, cx: &mut Context<Self>) {
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.toggle_category(category, cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -79,7 +78,7 @@ impl DownloadsPage {
     /// 清空已选分类标签并触发搜索。
     pub(crate) fn clear_community_categories(&mut self, cx: &mut Context<Self>) {
         self.category_popover_open = false;
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.clear_categories(cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -96,7 +95,7 @@ impl DownloadsPage {
         self.community_mc_input
             .update(cx, |inp, cx| inp.set_value(display, window, cx));
         self.mc_version_popover_open = false;
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_game_version(version, cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -109,7 +108,7 @@ impl DownloadsPage {
         cx: &mut Context<Self>,
     ) {
         self.loader_popover_open = false;
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_loader(loader, cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -118,7 +117,7 @@ impl DownloadsPage {
     /// 选中排序方式，关闭弹出列表并立即触发搜索。
     pub(crate) fn apply_community_sort(&mut self, sort: SearchSort, cx: &mut Context<Self>) {
         self.sort_popover_open = false;
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_sort(sort, cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -132,7 +131,7 @@ impl DownloadsPage {
         self.loader_popover_open = false;
         self.category_popover_open = false;
         self.sort_popover_open = false;
-        let mr = cx.global::<AppState>().community.clone();
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.clear_filters(cx));
         modrinth_actions::search_projects(cx, true);
         cx.notify();
@@ -162,7 +161,7 @@ impl DownloadsPage {
                     if let Some(pt) = category_to_project_type(cat) {
                         modrinth_actions::switch_project_type_and_search(cx, pt);
                     } else {
-                        let mr = cx.global::<AppState>().community.clone();
+                        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                         mr.update(cx, |s, cx| {
                             s.close_detail(cx);
                             s.cancel_prefetches();
@@ -268,7 +267,7 @@ impl Render for DownloadsPage {
             other => {
                 let pt = category_to_project_type(other).unwrap_or(ProjectType::Mod);
                 self.sync_community_side_effects(pt, window, cx);
-                crate::pages::downloads::community::render_community_view(self, pt, window, cx)
+                crate::features::community::view::render_community_view(self, pt, window, cx)
                     .into_any_element()
             }
         };

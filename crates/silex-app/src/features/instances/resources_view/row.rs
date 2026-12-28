@@ -13,13 +13,13 @@ use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::{InstanceResourceView, ResourceKind};
 use silex_core::instance::LoaderKind;
 
+use crate::features::community::core::icons::CachedIcon;
 use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::resources::helpers::{
     format_authors_summary, resource_display_name, resource_file_name,
 };
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::features::instances::resources::version_switch as switch_actions;
-use crate::state::downloads::community::icons::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 根据资源类别返回对应的回退图标。

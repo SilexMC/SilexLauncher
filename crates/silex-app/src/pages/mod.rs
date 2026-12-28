@@ -1,3 +1,1 @@
-//! 业务页面模块集合（严格仅消费 `state/`、`components/`、`theme/` 与 `t!`）。
-
-pub(crate) mod downloads;
+//! 业务页面模块占位（全部页面已迁入 `features::*` 垂直切片）。

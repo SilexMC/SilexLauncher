@@ -5,11 +5,11 @@ use gpui_kit::{AppContext, Context, ScrollHandle, Window};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
+use crate::features::community::core::actions as modrinth_actions;
+use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::downloads::{DownloadsPage, ManifestAccordions};
 use crate::features::instances::core::worlds as worlds_actions;
 use crate::state::AppState;
-use crate::state::downloads::community::actions as modrinth_actions;
-use crate::state::downloads::community::installed::refresh_installed_snapshot;
 
 impl DownloadsPage {
     /// 构造下载中心视图实体并订阅下载、实例、Modrinth 与世界存档状态更新。
@@ -32,11 +32,10 @@ impl DownloadsPage {
         });
 
         let (downloads, versions, modrinth, worlds, resources) = {
-            let app = cx.global::<AppState>();
             (
                 crate::features::downloads::DownloadStoreGlobal::entity(cx),
                 crate::features::instances::InstanceStoreGlobal::entity(cx),
-                app.community.clone(),
+                crate::features::community::CommunityStoreGlobal::entity(cx),
                 crate::features::instances::WorldsStoreGlobal::entity(cx),
                 crate::features::instances::ResourcesStoreGlobal::entity(cx),
             )
@@ -51,7 +50,7 @@ impl DownloadsPage {
                 (state.syncing, state.active_instance_id.clone())
             };
             if !syncing && let Some(inst_id) = active_id {
-                let mr = cx.global::<AppState>().community.clone();
+                let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                 let should_invalidate =
                     mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
                 if should_invalidate {
@@ -75,7 +74,7 @@ impl DownloadsPage {
             |_, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     let query = input.read(cx).value().to_string();
-                    let mr = cx.global::<AppState>().community.clone();
+                    let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                     mr.update(cx, |s, cx| s.set_query(query, cx));
                 }
                 InputEvent::PressEnter { .. } => {
@@ -90,9 +89,7 @@ impl DownloadsPage {
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
                     let raw = input.read(cx).value().trim().to_owned();
                     let next = if raw.is_empty() { None } else { Some(raw) };
-                    let current = cx
-                        .global::<AppState>()
-                        .community
+                    let current = crate::features::community::CommunityStoreGlobal::entity(cx)
                         .read(cx)
                         .game_version
                         .clone();
@@ -100,7 +97,7 @@ impl DownloadsPage {
                         this.mc_version_popover_open = false;
                     }
                     if next != current {
-                        let mr = cx.global::<AppState>().community.clone();
+                        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                         mr.update(cx, |s, cx| s.set_game_version(next, cx));
                         modrinth_actions::search_projects(cx, true);
                     } else if matches!(event, InputEvent::PressEnter { .. }) {
@@ -192,8 +189,7 @@ impl DownloadsPage {
             synced_mc,
             scroll_key,
         ) = {
-            let app = cx.global::<AppState>();
-            let mr = app.community.read(cx);
+            let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
             let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
             let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
 

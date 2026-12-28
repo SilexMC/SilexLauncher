@@ -168,7 +168,7 @@ pub(crate) fn set_community_page_size(cx: &mut App, page_size: u32, show_toast: 
     let toast = show_toast.then(|| t!("settings.saved_toast").to_string());
     update_and_persist_config(cx, |cfg| cfg.community_page_size = clamped, toast);
 
-    let community = cx.global::<AppState>().community.clone();
+    let community = crate::features::community::CommunityStoreGlobal::entity(cx);
     let should_reload = community.update(cx, |state, cx| {
         if state.limit == clamped {
             return false;
@@ -179,7 +179,7 @@ pub(crate) fn set_community_page_size(cx: &mut App, page_size: u32, show_toast: 
         state.loaded_project_type.is_some()
     });
     if should_reload {
-        crate::state::downloads::community::actions::search_projects(cx, true);
+        crate::features::community::core::actions::search_projects(cx, true);
     }
 }
 

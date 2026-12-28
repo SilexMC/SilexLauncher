@@ -8,6 +8,7 @@ use gpui_kit::{Context, IntoElement, ParentElement};
 use rust_i18n::t;
 use silex_content::cache::DEFAULT_MAX_CACHE_BYTES;
 
+use crate::features::community::core::model::format_file_size;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::features::settings::storage::{
@@ -15,7 +16,6 @@ use crate::features::settings::storage::{
     storage_stats_row,
 };
 use crate::state::AppState;
-use crate::state::downloads::community::format_file_size;
 use crate::ui::theme::SilexTheme;
 
 /// 渲染远程元数据与图标缓存（`remote_cache.db` + `images/`）统计与一键清空卡片。

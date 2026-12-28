@@ -159,7 +159,7 @@ fn render_instance_row(
             versions.update(cx, |state, cx| {
                 state.select_instance(select_id.clone(), cx);
             });
-            let community = cx.global::<AppState>().community.clone();
+            let community = crate::features::community::CommunityStoreGlobal::entity(cx);
             community.update(cx, |state, cx| {
                 state.set_target_instance(Some(select_id.clone()), cx);
             });

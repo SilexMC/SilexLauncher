@@ -16,11 +16,11 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::state::downloads::community::CommunityStoreState;
-use crate::state::downloads::community::actions::cache::{
+use crate::features::community::CommunityStoreState;
+use crate::features::community::core::model::version_grouping::build_cached_detail_groups;
+use crate::features::community::core::store::cache::{
     CachedJson, cache_put_project_bundle, project_cache_key, versions_cache_key,
 };
-use crate::state::downloads::community::version_grouping::build_cached_detail_groups;
 
 use super::apply::find_optimistic_detail;
 use super::deps::collect_expanded_dependency_ids;

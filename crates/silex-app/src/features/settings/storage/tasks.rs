@@ -89,7 +89,7 @@ pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
             });
             match outcome {
                 Ok(Ok(Ok(()))) => {
-                    let community = cx.global::<AppState>().community.clone();
+                    let community = crate::features::community::CommunityStoreGlobal::entity(cx);
                     community.update(cx, |s, cx| {
                         s.clear_icon_cache(cx);
                         s.clear_memory_caches();

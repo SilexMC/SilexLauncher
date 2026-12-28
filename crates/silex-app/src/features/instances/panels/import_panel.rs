@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::community::core::install as modrinth_install;
 use crate::features::instances::{ImportMode, InstancesPage};
-use crate::state::downloads::community::install as modrinth_install;
 use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, SectionCard, Tone};

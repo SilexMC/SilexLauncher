@@ -11,12 +11,12 @@ use silex_core::instance::LoaderKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
+use crate::features::community::core::actions as community_actions;
 use crate::features::downloads::DownloadCategory;
 use crate::features::instances::resources::VersionSwitchModalState;
 use crate::features::instances::resources::actions::sync_and_load_instance;
 use crate::features::instances::resources::helpers::resource_display_name;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::downloads::community::actions as community_actions;
 use crate::state::{AppState, NavRoute, ToastKind};
 
 /// 点击实例内容行中的「切换版本」图标，弹出模态窗并拉取同 MC 版本/加载器的所有可用版本。
@@ -388,10 +388,9 @@ fn jump_to_community_project(
     project_id: String,
 ) {
     let (downloads, community) = {
-        let app = cx.global::<AppState>();
         (
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.community.clone(),
+            crate::features::community::CommunityStoreGlobal::entity(cx),
         )
     };
     downloads.update(cx, |s, cx| s.set_category(category, cx));
