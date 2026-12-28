@@ -14,8 +14,8 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::store::BlobSearchQuery;
 
+use crate::features::downloads::DownloadCategory;
 use crate::pages::instances::InstancesPage;
-use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::{
     actions as community_actions, category_to_project_type, instance_loader_slug,
 };
@@ -227,7 +227,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                             )
                         })
                 };
-                let dl = cx.global::<AppState>().downloads.clone();
+                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                 dl.update(cx, |s, cx| {
                     s.set_category(target_cat, cx);
                 });

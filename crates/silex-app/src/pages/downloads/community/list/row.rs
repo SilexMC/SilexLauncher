@@ -11,11 +11,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchHit};
 
+use crate::features::downloads::DownloadCategory;
 use crate::pages::downloads::community::list::HIT_ROW_HEIGHT;
 use crate::pages::downloads::community::project_type_icon;
 use crate::pages::downloads::community::widgets::render_project_icon;
-use crate::state::AppState;
-use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{
     actions as modrinth_actions, collapse_single_line, format_compact_count,
@@ -189,7 +188,7 @@ fn render_hit_install_action(
                 })
                 .on_click(|_, _, cx| {
                     cx.stop_propagation();
-                    let dl = cx.global::<AppState>().downloads.clone();
+                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                     dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
                 })
                 .child(Icon::new(IconName::Download).size(px(13.0)))

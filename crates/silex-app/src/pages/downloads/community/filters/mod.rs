@@ -12,7 +12,7 @@ use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, Window, 
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::pages::downloads::community::filters::popovers::{
     render_category_multiselect_column, render_loader_popover_column, render_mc_combobox_column,
     render_sort_popover_column,
@@ -35,10 +35,11 @@ pub(super) fn render_filters(
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
     let (sort, active_mc, active_loader, active_categories, has_filters, mc_versions) = {
+        let downloads_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
         let mc_versions = if page.mc_version_popover_open {
-            (*app.downloads.read(cx).cached_mc_versions).clone()
+            (*downloads_entity.read(cx).cached_mc_versions).clone()
         } else {
             Vec::new()
         };

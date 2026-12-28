@@ -5,7 +5,7 @@ use gpui_kit::{AppContext, Context, ScrollHandle, Window};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::{DownloadsPage, ManifestAccordions};
+use crate::features::downloads::{DownloadsPage, ManifestAccordions};
 use crate::state::AppState;
 use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::downloads::community::installed::refresh_installed_snapshot;
@@ -34,7 +34,7 @@ impl DownloadsPage {
         let (downloads, versions, modrinth, worlds, resources) = {
             let app = cx.global::<AppState>();
             (
-                app.downloads.clone(),
+                crate::features::downloads::DownloadStoreGlobal::entity(cx),
                 app.instances.clone(),
                 app.community.clone(),
                 app.worlds.clone(),
@@ -66,7 +66,7 @@ impl DownloadsPage {
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
-                let dl = cx.global::<AppState>().downloads.clone();
+                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                 dl.update(cx, |s, cx| s.set_search(query, cx));
             }
         });

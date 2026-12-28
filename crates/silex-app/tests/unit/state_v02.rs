@@ -10,12 +10,12 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
-use crate::state::downloads::community::{CommunityStoreState, category_to_project_type};
-use crate::state::downloads::loader::LoaderCompatNote;
-use crate::state::downloads::{
+use crate::features::downloads::loader::LoaderCompatNote;
+use crate::features::downloads::{
     DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus, InstallTaskEvent,
     LoaderInstallSelection,
 };
+use crate::state::downloads::community::{CommunityStoreState, category_to_project_type};
 use crate::state::instances::resources::{ResourceFilterKind, ResourcesStoreState};
 use crate::state::instances::{format_play_time_minutes, loader_badge_label};
 

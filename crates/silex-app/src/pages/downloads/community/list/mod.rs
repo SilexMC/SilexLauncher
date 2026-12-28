@@ -17,7 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::pages::downloads::community::list::hover::{
     HitListLayout, compute_hover_spring, compute_visible_range, render_hover_backdrop,
     render_list_viewport_probe,
@@ -170,9 +170,10 @@ pub(super) fn render_result_list(
 
     let show_quick_install = project_type != ProjectType::Modpack && has_target_instance;
     {
+        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
         let app = cx.global::<AppState>();
         let mr = app.community.read(cx);
-        let dl = app.downloads.read(cx);
+        let dl = dl_entity.read(cx);
         let installed_ids = &mr.installed_snapshot.project_ids;
         let installing_ids = &mr.installing_project_ids;
 

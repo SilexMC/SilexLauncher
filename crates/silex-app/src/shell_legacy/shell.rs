@@ -10,11 +10,11 @@ use gpui_kit::{
 
 use crate::app::toast::render_toast_stack;
 use crate::features::accounts::{AccountStoreGlobal, AddAccountModal, render_account_popover};
+use crate::features::downloads::DownloadsPage;
 use crate::features::home::render_home_page;
 use crate::features::session::LogStoreGlobal;
 use crate::features::settings::SettingsPage;
 use crate::features::wardrobe::WardrobePage;
-use crate::pages::downloads::DownloadsPage;
 use crate::pages::instances::InstancesPage;
 use crate::shell_legacy::header::render_top_header;
 use crate::state::{AppState, NavRoute};
@@ -45,7 +45,7 @@ impl LauncherShell {
             (
                 AccountStoreGlobal::entity(cx),
                 app.instances.clone(),
-                app.downloads.clone(),
+                crate::features::downloads::DownloadStoreGlobal::entity(cx),
                 LogStoreGlobal::entity(cx),
             )
         };

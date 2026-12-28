@@ -16,7 +16,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 

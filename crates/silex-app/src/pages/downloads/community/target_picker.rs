@@ -10,7 +10,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::pages::downloads::community::target_picker_worlds::{
     render_target_chip, render_world_row,
 };

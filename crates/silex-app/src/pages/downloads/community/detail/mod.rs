@@ -16,7 +16,7 @@ use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, 
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::versions::VersionGroupsProps;
 use crate::pages::downloads::community::widgets::card_shell;
 use crate::pages::downloads::community::{project_type_icon, target_picker};

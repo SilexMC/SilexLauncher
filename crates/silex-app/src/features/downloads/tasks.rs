@@ -9,10 +9,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::pages::downloads::DownloadsPage;
-use crate::state::AppState;
-use crate::state::downloads::loader::actions as loader_actions;
-use crate::state::downloads::{
+use crate::features::downloads::DownloadsPage;
+use crate::features::downloads::loader::actions as loader_actions;
+use crate::features::downloads::{
     DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
     actions as download_actions,
 };
@@ -22,7 +21,10 @@ use crate::ui::widgets::{EmptyState, InlineHint, ProgressBar, ProgressTone, Stat
 /// 渲染下载任务队列面板。
 pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let tasks = cx.global::<AppState>().downloads.read(cx).tasks.clone();
+    let tasks = crate::features::downloads::DownloadStoreGlobal::entity(cx)
+        .read(cx)
+        .tasks
+        .clone();
     let has_finished = tasks
         .iter()
         .any(|t| t.status != DownloadTaskStatus::Running);
@@ -54,7 +56,8 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                                 .icon(IconName::ArrowLeft)
                                 .label(t!("downloads.back_to_downloads").to_string())
                                 .on_click(|_, _, cx| {
-                                    let dl = cx.global::<AppState>().downloads.clone();
+                                    let dl =
+                                        crate::features::downloads::DownloadStoreGlobal::entity(cx);
                                     dl.update(cx, |s, cx| {
                                         s.set_category(DownloadCategory::Minecraft, cx);
                                     });
@@ -73,7 +76,8 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                         Button::new("dl-tasks-clear-finished")
                             .label(t!("downloads.clear_finished").to_string())
                             .on_click(|_, _, cx| {
-                                let dl = cx.global::<AppState>().downloads.clone();
+                                let dl =
+                                    crate::features::downloads::DownloadStoreGlobal::entity(cx);
                                 dl.update(cx, |s, cx| s.clear_finished_tasks(cx));
                             }),
                     )
@@ -94,7 +98,8 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                                 .primary()
                                 .label(t!("downloads.cat_minecraft").to_string())
                                 .on_click(|_, _, cx| {
-                                    let dl = cx.global::<AppState>().downloads.clone();
+                                    let dl =
+                                        crate::features::downloads::DownloadStoreGlobal::entity(cx);
                                     dl.update(cx, |s, cx| {
                                         s.set_category(DownloadCategory::Minecraft, cx);
                                     });
@@ -155,7 +160,7 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
             .icon(IconName::X)
             .label(t!("downloads.cancel_task").to_string())
             .on_click(move |_, _, cx| {
-                let dl = cx.global::<AppState>().downloads.clone();
+                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                 dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
             })
             .into_any_element(),

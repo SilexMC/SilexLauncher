@@ -15,13 +15,13 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionManifest};
 
-use crate::pages::downloads::DownloadsPage;
-use crate::pages::downloads::install_confirm::render_install_confirm;
-use crate::pages::downloads::manifest_groups::{
+use crate::features::downloads::DownloadsPage;
+use crate::features::downloads::actions as download_actions;
+use crate::features::downloads::install_confirm::render_install_confirm;
+use crate::features::downloads::manifest_groups::{
     ManifestGroup, classify_version, partition_versions, render_version_row,
 };
 use crate::state::AppState;
-use crate::state::downloads::actions as download_actions;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::accordion_progress;
 use crate::ui::widgets::{EmptyState, InlineHint, PixelBlockKind, Tone};
@@ -34,9 +34,7 @@ pub(crate) fn render_minecraft_view(
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
-    let selected = cx
-        .global::<AppState>()
-        .downloads
+    let selected = crate::features::downloads::DownloadStoreGlobal::entity(cx)
         .read(cx)
         .selected_version_id
         .clone();
@@ -54,7 +52,8 @@ pub(crate) fn render_minecraft_view(
         .map(|i| i.manifest.mc_version.clone())
         .collect();
     let (loading, last_error, search_kw, manifest) = {
-        let dl = cx.global::<AppState>().downloads.read(cx);
+        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+        let dl = dl_entity.read(cx);
         (
             dl.manifest_loading,
             dl.last_error.clone(),

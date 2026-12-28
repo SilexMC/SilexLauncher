@@ -12,11 +12,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
-use crate::pages::downloads::DownloadsPage;
-use crate::pages::downloads::loader_picker::render_loader_card;
-use crate::state::AppState;
-use crate::state::downloads::loader::actions as loader_actions;
-use crate::state::downloads::loader::{CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name};
+use crate::features::downloads::DownloadsPage;
+use crate::features::downloads::loader::actions as loader_actions;
+use crate::features::downloads::loader::picker::render_loader_card;
+use crate::features::downloads::loader::{
+    CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name,
+};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::mount_entrance;
 use crate::ui::widgets::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Tone};
@@ -30,7 +31,8 @@ pub(crate) fn render_install_confirm(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let (selection, expanded_loader, slots) = {
-        let dl = cx.global::<AppState>().downloads.read(cx);
+        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+        let dl = dl_entity.read(cx);
         let slots: Vec<(LoaderKind, LoaderListSlot)> = CONFIGURABLE_LOADERS
             .iter()
             .copied()
@@ -131,9 +133,7 @@ fn render_floating_install_button(
                 .hover(move |s| s.bg(tokens.accent_hover))
                 .on_click(move |_, _, cx| {
                     let instance_name = name_input.read(cx).value().to_string();
-                    let current_sel = cx
-                        .global::<AppState>()
-                        .downloads
+                    let current_sel = crate::features::downloads::DownloadStoreGlobal::entity(cx)
                         .read(cx)
                         .loader_selection
                         .clone();
@@ -182,7 +182,7 @@ fn render_top_name_card(
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
                 .on_click(|_, _, cx| {
-                    let dl = cx.global::<AppState>().downloads.clone();
+                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                     dl.update(cx, |s, cx| s.select_version(None, cx));
                 })
                 .child(

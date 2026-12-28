@@ -10,7 +10,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionType};
 
-use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 
@@ -90,7 +89,7 @@ pub(crate) fn render_version_row(
         .cursor_pointer()
         .hover(move |s| s.bg(tokens.surface_item_hover))
         .on_click(move |_, _, cx| {
-            let dl = cx.global::<AppState>().downloads.clone();
+            let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
             dl.update(cx, |s, cx| s.select_version(Some(pick_id.clone()), cx));
         })
         .child(

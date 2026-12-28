@@ -13,13 +13,13 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::SearchSort;
 
+use crate::features::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
 use crate::pages::downloads::community::filters::popover_list::{
     render_category_popover_shell, render_checkbox_option_row, render_spring_single_select_shell,
 };
 use crate::pages::downloads::community::filters::{
     FILTER_CONTROL_HEIGHT, format_category_summary, render_column_header, render_control_shell,
 };
-use crate::pages::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
 use crate::state::downloads::community::FilterOption;
 use crate::ui::theme::ThemeTokens;
 

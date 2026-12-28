@@ -20,6 +20,9 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
+use crate::features::downloads::{
+    ContentTaskSpec, DownloadStoreState, DownloadTaskStage, InstallTaskEvent,
+};
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledSender, throttled_channel,
@@ -29,9 +32,6 @@ use crate::state::downloads::community::actions::cache::{
 };
 use crate::state::downloads::community::installed::refresh_installed_snapshot;
 use crate::state::downloads::community::target::{instance_loader_slug, resolve_install_target};
-use crate::state::downloads::{
-    ContentTaskSpec, DownloadStoreState, DownloadTaskStage, InstallTaskEvent,
-};
 use crate::state::{AppState, ToastKind};
 
 /// 后台泵送节流事件至下载队列状态实体（驱动列表按钮、任务面板与主页灵动岛实时刷新）。
@@ -261,7 +261,7 @@ pub(crate) fn quick_install_project(
             app.mirror_provider(),
             app.remote_cache(),
             app.community.clone(),
-            app.downloads.clone(),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
         )
     };
 
@@ -409,7 +409,7 @@ pub(crate) fn install_project_version(
     version: ProjectVersion,
     target: InstallTarget,
 ) {
-    let downloads = cx.global::<AppState>().downloads.clone();
+    let downloads = crate::features::downloads::DownloadStoreGlobal::entity(cx);
     let project_id = (!version.project_id.is_empty()).then(|| version.project_id.clone());
     let version_id = Some(version.id.clone());
     let task_id = format!("mr-{}", Uuid::new_v4().simple());
@@ -448,7 +448,7 @@ fn run_install_project_version_with_task(
         (
             app.config.clone(),
             app.community.clone(),
-            app.downloads.clone(),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
         )
     };
     let layout = config.storage_layout();
@@ -652,7 +652,7 @@ pub(crate) fn install_modpack_version(
         (
             app.config.clone(),
             app.community.clone(),
-            app.downloads.clone(),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
             app.instances.clone(),
         )
     };
@@ -773,7 +773,7 @@ pub(crate) fn import_mrpack_file(
         let app = cx.global::<AppState>();
         (
             app.config.clone(),
-            app.downloads.clone(),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
             app.instances.clone(),
         )
     };

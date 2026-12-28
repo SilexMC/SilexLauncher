@@ -14,7 +14,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion};
 
-use crate::pages::downloads::DownloadsPage;
+use crate::features::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::deps::{
     DependencySectionProps, estimate_drawer_dep_height, render_dependency_section,
 };
@@ -213,9 +213,7 @@ pub(super) fn render_version_groups(
                 );
                 let is_installed = project_type != ProjectType::Modpack
                     && installed_snapshot.is_version_installed(ver);
-                let install_ratio = cx
-                    .global::<AppState>()
-                    .downloads
+                let install_ratio = crate::features::downloads::DownloadStoreGlobal::entity(cx)
                     .read(cx)
                     .running_task_for_version(&ver.id)
                     .map(|task| task.progress_ratio());

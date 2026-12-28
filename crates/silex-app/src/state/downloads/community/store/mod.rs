@@ -15,7 +15,7 @@ use silex_content::modrinth::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::state::downloads::DownloadCategory;
+use crate::features::downloads::DownloadCategory;
 use crate::state::downloads::community::actions::prefetch::PrefetchRegistry;
 use crate::state::downloads::community::icons::{ICON_LRU_CAPACITY, IconLruCache};
 use crate::state::downloads::community::installed::InstalledResourcesSnapshot;

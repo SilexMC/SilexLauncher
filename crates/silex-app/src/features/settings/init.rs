@@ -68,7 +68,7 @@ impl SettingsPage {
                 app.locale,
                 app.instances.clone(),
                 app.resources.clone(),
-                app.downloads.clone(),
+                crate::features::downloads::DownloadStoreGlobal::entity(cx),
             )
         };
         let launch = &config.launch;

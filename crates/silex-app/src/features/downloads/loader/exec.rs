@@ -25,11 +25,11 @@ use silex_core::net::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::infra::runtime::throttle::ThrottledSender;
-use crate::state::downloads::loader::{
+use crate::features::downloads::core::task::DownloadTaskStage;
+use crate::features::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, loader_display_name,
 };
-use crate::state::downloads::task::DownloadTaskStage;
+use crate::infra::runtime::throttle::ThrottledSender;
 
 /// 依次执行原版客户端、主加载器与可选 OptiFine 安装，并通过节流通道汇报进度。
 #[allow(clippy::too_many_arguments)]

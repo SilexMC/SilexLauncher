@@ -6,7 +6,7 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
-use crate::state::downloads::loader::{InstallTaskEvent, LoaderInstallSelection};
+use crate::features::downloads::loader::{InstallTaskEvent, LoaderInstallSelection};
 
 /// 单个下载任务的生命周期状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

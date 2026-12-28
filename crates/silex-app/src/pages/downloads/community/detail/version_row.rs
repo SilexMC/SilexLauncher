@@ -13,8 +13,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
 
-use crate::state::AppState;
-use crate::state::downloads::DownloadCategory;
+use crate::features::downloads::DownloadCategory;
 use crate::state::downloads::community::{
     format_compact_count, format_file_size, install as modrinth_install, required_dependency_count,
     resolve_install_target,
@@ -243,7 +242,7 @@ fn render_version_row_actions(
                         .text_color(tokens.text_strong)
                 })
                 .on_click(|_, _, cx| {
-                    let dl = cx.global::<AppState>().downloads.clone();
+                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                     dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
                 })
                 .child(Icon::new(IconName::Download).size(px(14.0)))

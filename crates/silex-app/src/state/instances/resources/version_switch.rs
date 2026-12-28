@@ -11,8 +11,8 @@ use silex_core::instance::LoaderKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
+use crate::features::downloads::DownloadCategory;
 use crate::infra::runtime::TokioRuntime;
-use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::actions as community_actions;
 use crate::state::instances::resources::VersionSwitchModalState;
 use crate::state::instances::resources::actions::sync_and_load_instance;
@@ -386,7 +386,10 @@ fn jump_to_community_project(
 ) {
     let (downloads, community) = {
         let app = cx.global::<AppState>();
-        (app.downloads.clone(), app.community.clone())
+        (
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
+            app.community.clone(),
+        )
     };
     downloads.update(cx, |s, cx| s.set_category(category, cx));
     community.update(cx, |s, cx| s.set_project_type(project_type, cx));

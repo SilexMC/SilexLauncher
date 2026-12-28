@@ -7,8 +7,8 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
+use crate::features::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::features::session::logs_store::{LogFilter, LogRingBuffer, MAX_LOG_LINES};
-use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 
 #[test]
 fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {
@@ -193,7 +193,7 @@ fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(
 
 #[test]
 fn format_speed_scales_bytes_kilobytes_and_megabytes() {
-    use crate::state::downloads::actions::format_speed;
+    use crate::features::downloads::actions::format_speed;
 
     assert_eq!(format_speed(512), "512 B/s");
     assert_eq!(format_speed(2048), "2 KB/s");

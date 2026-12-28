@@ -7,10 +7,10 @@ use silex_content::cache::CacheLookup;
 use silex_core::minecraft::{InstallOptions, VanillaInstaller, VersionManifest};
 use silex_core::net::DownloaderConfig;
 
+use crate::features::downloads::loader::LoaderInstallSelection;
+use crate::features::downloads::loader::actions as loader_actions;
 use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
-use crate::state::downloads::loader::LoaderInstallSelection;
-use crate::state::downloads::loader::actions as loader_actions;
 
 const MANIFEST_CACHE_KEY: &str = "mc:manifest_v2";
 const MANIFEST_CACHE_CATEGORY: &str = "mc:manifest";
@@ -44,7 +44,7 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
     let (downloads, config, paths, http_client, mirror, remote_cache) = {
         let app = cx.global::<AppState>();
         (
-            app.downloads.clone(),
+            crate::features::downloads::DownloadStoreGlobal::entity(cx),
             app.config.clone(),
             app.paths.clone(),
             app.http_client(),

@@ -17,9 +17,9 @@ pub(crate) use crate::app::navigation::{NavRoute, SettingsSection};
 pub(crate) use crate::app::toast::{ToastItem, ToastKind};
 use crate::app::{maintenance, navigation::LogWindowOpener, services};
 use crate::features::accounts::actions as account_actions;
+use crate::features::downloads::DownloadStoreGlobal;
 use crate::infra::i18n::{self, AppLocale};
 use crate::infra::runtime::TokioRuntime;
-use crate::state::downloads::DownloadStoreState;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::instances::InstanceStoreState;
 use crate::state::instances::resources::ResourcesStoreState;
@@ -57,8 +57,6 @@ pub(crate) struct AppState {
 
     /// 实例与启动状态实体。
     pub(crate) instances: Entity<InstanceStoreState>,
-    /// 下载中心状态实体。
-    pub(crate) downloads: Entity<DownloadStoreState>,
     /// 实例内容与全局资源库状态实体。
     pub(crate) resources: Entity<ResourcesStoreState>,
     /// Modrinth 社区资源检索与安装状态实体。
@@ -92,7 +90,6 @@ impl AppState {
         SilexTheme::init_from_config(cx, &config.theme);
 
         let versions = cx.new(|_| InstanceStoreState::new());
-        let downloads = cx.new(|_| DownloadStoreState::new());
         let resources = cx.new(|_| ResourcesStoreState::new());
         let modrinth = cx.new(|_| CommunityStoreState::with_limit(config.community_page_size));
         let worlds = cx.new(|_| WorldsStoreState::new());
@@ -118,7 +115,6 @@ impl AppState {
             next_toast_id: 1,
             route_gc_seq: 0,
             instances: versions.clone(),
-            downloads,
             resources,
             community: modrinth,
             worlds,
@@ -197,19 +193,15 @@ impl AppState {
         next_route: NavRoute,
         pending_settings: Option<SettingsSection>,
     ) {
-        let (prev_route, community, resources, downloads) = {
+        let downloads = DownloadStoreGlobal::entity(cx);
+        let (prev_route, community, resources) = {
             let state = cx.global_mut::<Self>();
             let prev = state.route;
             if let Some(section) = pending_settings {
                 state.pending_settings_section = Some(section);
             }
             state.route = next_route;
-            (
-                prev,
-                state.community.clone(),
-                state.resources.clone(),
-                state.downloads.clone(),
-            )
+            (prev, state.community.clone(), state.resources.clone())
         };
 
         if prev_route != next_route {

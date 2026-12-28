@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
+use crate::features::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::features::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
 };
 use crate::features::session::{LogStoreGlobal, focus_log_window_or_toast};
 use crate::features::settings::SettingsSection;
-use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
@@ -79,10 +79,11 @@ pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl 
 
 fn collect_activity_slides(cx: &mut App) -> Vec<ActivitySlide> {
     let logs_entity = LogStoreGlobal::entity(cx);
+    let downloads_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
     let sys_memory = AppState::cached_system_memory(cx);
     let app = cx.global::<AppState>();
     let versions = app.instances.read(cx);
-    let downloads = app.downloads.read(cx);
+    let downloads = downloads_entity.read(cx);
     let logs = logs_entity.read(cx);
 
     let active_inst = versions.active_instance();
@@ -125,7 +126,7 @@ fn dispatch_slide_click(target: &SlideAction, cx: &mut App) {
     match target {
         SlideAction::Logs => focus_log_window_or_toast(cx),
         SlideAction::DownloadTasks => {
-            let dl = cx.global::<AppState>().downloads.clone();
+            let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
             dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
             AppState::set_route(cx, NavRoute::Downloads);
         }

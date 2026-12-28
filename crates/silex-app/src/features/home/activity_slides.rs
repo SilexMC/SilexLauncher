@@ -7,8 +7,8 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::platform::memory::SystemMemoryInfo;
 
+use crate::features::downloads::DownloadTaskStage;
 use crate::features::session::cancel_or_kill_launch;
-use crate::state::downloads::DownloadTaskStage;
 use crate::state::instances::LaunchPhase;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};

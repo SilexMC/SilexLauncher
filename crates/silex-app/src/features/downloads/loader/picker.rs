@@ -10,11 +10,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
-use crate::pages::downloads::DownloadsPage;
-use crate::pages::downloads::loader_drawer::render_drawer_body;
-use crate::state::AppState;
-use crate::state::downloads::loader::actions as loader_actions;
-use crate::state::downloads::loader::{
+use crate::features::downloads::DownloadsPage;
+use crate::features::downloads::loader::actions as loader_actions;
+use crate::features::downloads::loader::drawer::render_drawer_body;
+use crate::features::downloads::loader::{
     LoaderCompatNote, LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
@@ -35,7 +34,7 @@ struct CardHeaderState {
 
 /// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 弹性开合无缝版本抽屉）。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn render_loader_card(
+pub(crate) fn render_loader_card(
     version_id: &str,
     kind: LoaderKind,
     slot: &LoaderListSlot,
@@ -144,7 +143,7 @@ fn render_loader_card_header(
             el.cursor_pointer()
                 .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(move |_, _, cx| {
-                    let dl = cx.global::<AppState>().downloads.clone();
+                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                     let mut should_fetch = false;
                     dl.update(cx, |s, cx| {
                         if s.expanded_loader == Some(kind) {
@@ -258,7 +257,7 @@ fn render_status_slot(
                     })
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        let dl = cx.global::<AppState>().downloads.clone();
+                        let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
                         dl.update(cx, |s, cx| {
                             s.loader_selection.clear_loader(kind);
                             cx.notify();

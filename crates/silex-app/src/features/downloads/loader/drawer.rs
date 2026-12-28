@@ -13,13 +13,12 @@ use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 use silex_core::loader::LoaderVersionSummary;
 
+use crate::features::downloads::DownloadsPage;
+use crate::features::downloads::loader::LoaderListSlot;
+use crate::features::downloads::loader::actions as loader_actions;
 use crate::infra::assets::{
     LOADER_FABRIC_PATH, LOADER_FORGE_PATH, LOADER_NEOFORGE_PATH, LOADER_OPTIFINE_PATH,
 };
-use crate::pages::downloads::DownloadsPage;
-use crate::state::AppState;
-use crate::state::downloads::loader::LoaderListSlot;
-use crate::state::downloads::loader::actions as loader_actions;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::motion::cascade_row_entrance;
 
@@ -269,7 +268,7 @@ fn render_version_item(
                 .border_color(tokens.border_subtle)
         })
         .on_click(move |_, _, cx| {
-            let dl = cx.global::<AppState>().downloads.clone();
+            let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
             dl.update(cx, |s, cx| {
                 s.loader_selection.select_loader(kind, ver.clone());
                 s.expanded_loader = None;

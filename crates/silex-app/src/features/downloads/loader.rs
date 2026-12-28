@@ -1,14 +1,16 @@
 //! 四大 Mod Loader 选型、互斥/共存规则与版本列表缓存状态。
 
 pub(crate) mod actions;
+pub(crate) mod drawer;
 mod exec;
+pub(crate) mod picker;
 
 use silex_core::instance::LoaderKind;
 use silex_core::loader::LoaderVersionSummary;
 use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 
-use crate::state::downloads::DownloadTaskStage;
+use crate::features::downloads::DownloadTaskStage;
 
 /// 可在安装配置页展示的四大 Mod Loader 固定顺序。
 pub(crate) const CONFIGURABLE_LOADERS: &[LoaderKind] = &[
