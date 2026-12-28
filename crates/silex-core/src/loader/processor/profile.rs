@@ -308,5 +308,5 @@ fn replace_braces_single_pass(template: &str, vars: &BTreeMap<String, String>) -
 }
 
 #[cfg(test)]
-#[path = "../../../tests/loader/processor_profile.rs"]
+#[path = "../../../tests/unit/loader/processor/profile.rs"]
 mod tests;

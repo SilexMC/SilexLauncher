@@ -10,7 +10,7 @@ mod replace;
 mod version;
 
 #[cfg(test)]
-#[path = "../tests/updater/unit.rs"]
+#[path = "../tests/unit/updater.rs"]
 mod tests;
 
 pub use apply::{UpdateDownloadProgress, download_update_asset};

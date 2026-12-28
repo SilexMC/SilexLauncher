@@ -265,5 +265,5 @@ async fn handle_connection(mut stream: TcpStream, state: ServerState) -> std::io
 }
 
 #[cfg(test)]
-#[path = "../../../tests/launch/offline_skin.rs"]
+#[path = "../../../tests/unit/launch/offline_skin/server.rs"]
 mod tests;

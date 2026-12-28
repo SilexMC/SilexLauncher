@@ -200,5 +200,5 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/skin/yggdrasil.rs"]
+#[path = "../../../tests/unit/skin/remote/yggdrasil.rs"]
 mod tests;

@@ -370,5 +370,5 @@ fn is_dir_writable(dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../tests/config/paths.rs"]
+#[path = "../../tests/unit/config/paths.rs"]
 mod tests;

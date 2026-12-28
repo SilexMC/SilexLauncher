@@ -260,5 +260,5 @@ impl MirrorProvider for DefaultMirrorProvider {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/net/mirror.rs"]
+#[path = "../../../tests/unit/net/mirror/provider.rs"]
 mod tests;

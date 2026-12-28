@@ -177,5 +177,5 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../tests/updater/apply.rs"]
+#[path = "../../tests/unit/updater/apply.rs"]
 mod tests;

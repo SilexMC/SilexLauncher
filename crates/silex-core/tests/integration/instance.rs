@@ -1,15 +1,8 @@
 //! 本地实例覆写配置模型与版本目录扫描集成单元测试。
 
-#[path = "instance/manager.rs"]
 mod manager;
-
-#[path = "instance/manager_hardening.rs"]
 mod manager_hardening;
-
-#[path = "instance/world.rs"]
 mod world;
-
-#[path = "instance/world_security.rs"]
 mod world_security;
 
 use std::fs;

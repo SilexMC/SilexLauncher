@@ -147,5 +147,5 @@ impl fmt::Display for SemVer {
 }
 
 #[cfg(test)]
-#[path = "../../tests/updater/version.rs"]
+#[path = "../../tests/unit/updater/version.rs"]
 mod tests;
