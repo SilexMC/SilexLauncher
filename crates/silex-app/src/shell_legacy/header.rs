@@ -226,7 +226,7 @@ fn render_log_button(cx: &App, log_open: bool, game_running: bool) -> impl IntoE
         .bg(bg)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .on_click(|_, _, cx| crate::pages::logs::open_or_focus_log_window(cx))
+        .on_click(|_, _, cx| crate::features::session::open_or_focus_log_window(cx))
         .child(Icon::new(IconName::Terminal).size(px(16.0)).text_color(fg))
         .when(game_running, |el| {
             el.child(

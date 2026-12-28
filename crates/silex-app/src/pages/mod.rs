@@ -3,6 +3,5 @@
 pub(crate) mod accounts;
 pub(crate) mod downloads;
 pub(crate) mod instances;
-pub(crate) mod logs;
 pub(crate) mod settings;
 pub(crate) mod wardrobe;

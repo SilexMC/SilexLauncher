@@ -11,6 +11,7 @@ use rust_i18n::t;
 use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessExitStatus, ProcessHandle};
 use tokio::sync::mpsc;
 
+use super::LogStoreGlobal;
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, throttled_channel,
@@ -346,9 +347,7 @@ async fn pump_log_batches(
 
 /// 将当前经 `LogSanitizer` 脱敏后的全部日志异步写入目标文件并发送结果 Toast。
 pub(crate) fn export_sanitized_logs_to_path(cx: &mut App, target_path: PathBuf) {
-    let content = cx
-        .global::<AppState>()
-        .logs
+    let content = LogStoreGlobal::entity(cx)
         .read(cx)
         .buffer
         .export_plain_text();

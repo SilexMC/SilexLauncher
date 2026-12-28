@@ -10,8 +10,8 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::widgets::render_instance_avatar;
+use crate::features::session::{focus_log_window_or_toast, start_launch};
 use crate::state::instances::{LaunchPhase, format_play_time_localized, loader_badge_label};
-use crate::state::session::{focus_log_window_or_toast, start_launch};
 use crate::state::{AppState, NavRoute};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::keyed_entrance;

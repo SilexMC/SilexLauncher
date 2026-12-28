@@ -24,7 +24,6 @@ use crate::state::downloads::community::CommunityStoreState;
 use crate::state::instances::InstanceStoreState;
 use crate::state::instances::resources::ResourcesStoreState;
 use crate::state::instances::worlds::WorldsStoreState;
-use crate::state::session::logs::LogStore;
 use crate::ui::theme::SilexTheme;
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
@@ -68,8 +67,6 @@ pub(crate) struct AppState {
     pub(crate) community: Entity<CommunityStoreState>,
     /// 单人世界存档 NBT 状态实体。
     pub(crate) worlds: Entity<WorldsStoreState>,
-    /// 跨窗口共享的实时脱敏日志实体。
-    pub(crate) logs: Entity<LogStore>,
     /// 共享账号服务句柄（支持持久化 OS Keyring 与显式内存临时会话）。
     pub(crate) account_service: Option<Arc<Mutex<AccountService>>>,
     /// 全局共享 HTTP 客户端（复用连接池、User-Agent、超时与代理策略）。
@@ -102,7 +99,6 @@ impl AppState {
         let resources = cx.new(|_| ResourcesStoreState::new());
         let modrinth = cx.new(|_| CommunityStoreState::with_limit(config.community_page_size));
         let worlds = cx.new(|_| WorldsStoreState::new());
-        let logs = cx.new(|_| LogStore::new());
 
         let initial_layout = config.storage_layout();
         let account_service = services::build_account_service(paths.as_ref());
@@ -130,7 +126,6 @@ impl AppState {
             resources,
             community: modrinth,
             worlds,
-            logs,
             account_service,
             http_client: network.http_client,
             mirror_provider: network.mirror_provider,

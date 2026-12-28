@@ -2,7 +2,7 @@
 //!
 //! 严格仅消费经 `silex-core::launch::LogSanitizer` 脱敏后的日志流，绝不接触原始未脱敏内容。
 
-mod toolbar;
+use super::{LogStoreGlobal, log_toolbar as toolbar};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -17,7 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::launch::{GameLogLevel, LogStream};
 
-use crate::shell_legacy::overlays::render_toast_stack;
+use crate::app::toast::render_toast_stack;
 use crate::state::AppState;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
@@ -75,21 +75,19 @@ pub(crate) struct LogWindow {
 }
 
 impl LogWindow {
-    /// 构造日志窗口实体并订阅全局共享 [`crate::state::LogStore`]。
+    /// 构造日志窗口实体并订阅全局共享 [`super::LogStore`]。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("logs.search").to_string()));
 
-        let (logs, versions) = {
-            let app = cx.global::<AppState>();
-            (app.logs.clone(), app.instances.clone())
-        };
+        let logs = LogStoreGlobal::entity(cx);
+        let versions = cx.global::<AppState>().instances.clone();
         let log_sub = cx.observe(&logs, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let kw = input.read(cx).value().to_string();
-                let logs = cx.global::<AppState>().logs.clone();
+                let logs = LogStoreGlobal::entity(cx);
                 logs.update(cx, |store, cx| store.set_keyword(kw, cx));
             }
         });
@@ -109,7 +107,7 @@ impl LogWindow {
 
     fn render_titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
-        let running_pid = cx.global::<AppState>().logs.read(cx).running_pid;
+        let running_pid = LogStoreGlobal::entity(cx).read(cx).running_pid;
 
         div()
             .h(px(42.0))
@@ -178,7 +176,8 @@ impl LogWindow {
     fn render_log_stream(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let (filtered_count, auto_scroll) = {
-            let store = cx.global::<AppState>().logs.read(cx);
+            let logs = LogStoreGlobal::entity(cx);
+            let store = logs.read(cx);
             let count = store.buffer.filtered(&store.filter).len();
             (count, store.filter.auto_scroll)
         };
@@ -211,7 +210,8 @@ impl LogWindow {
             cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                 let tokens = SilexTheme::tokens(cx);
                 let mono = cx.theme().mono_font_family.clone();
-                let store = cx.global::<AppState>().logs.read(cx);
+                let logs = LogStoreGlobal::entity(cx);
+                let store = logs.read(cx);
                 let matched = store.buffer.filtered(&store.filter);
 
                 range
@@ -310,9 +310,7 @@ impl Render for LogWindow {
                 .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
         let tokens = SilexTheme::tokens(cx);
-        let abnormal_exit = cx
-            .global::<AppState>()
-            .logs
+        let abnormal_exit = LogStoreGlobal::entity(cx)
             .read(cx)
             .last_exit_code
             .filter(|code| *code != 0);

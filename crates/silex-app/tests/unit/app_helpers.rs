@@ -7,8 +7,8 @@ use silex_core::minecraft::InstallEvent;
 use silex_core::net::DownloadProgressEvent;
 use tokio_util::sync::CancellationToken;
 
+use crate::features::session::logs_store::{LogFilter, LogRingBuffer, MAX_LOG_LINES};
 use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
-use crate::state::session::logs::{LogFilter, LogRingBuffer, MAX_LOG_LINES};
 
 #[test]
 fn log_ring_buffer_caps_at_5000_lines_and_filters_accurately() {

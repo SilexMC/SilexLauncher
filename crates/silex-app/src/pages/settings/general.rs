@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::features::session::focus_log_window_or_toast;
 use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
-use crate::state::session::focus_log_window_or_toast;
 use crate::state::settings::set_diagnostic_log;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 

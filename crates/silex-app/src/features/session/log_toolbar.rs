@@ -12,10 +12,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::launch::GameLogLevel;
 
-use crate::pages::logs::LogWindow;
+use super::LogStoreGlobal;
+use super::launch::cancel_or_kill_launch;
+use super::log_window::LogWindow;
+use super::logs_store::export_sanitized_logs_to_path;
 use crate::state::instances::LaunchPhase;
-use crate::state::session::cancel_or_kill_launch;
-use crate::state::session::logs::export_sanitized_logs_to_path;
 use crate::state::{AppState, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -23,9 +24,9 @@ use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let (active_level, is_running) = {
-        let app = cx.global::<AppState>();
-        let store = app.logs.read(cx);
-        let phase = app.instances.read(cx).launch_phase;
+        let logs = LogStoreGlobal::entity(cx);
+        let store = logs.read(cx);
+        let phase = cx.global::<AppState>().instances.read(cx).launch_phase;
         (
             store.filter.level,
             store.is_process_running() || phase == LaunchPhase::Running,
@@ -106,7 +107,7 @@ fn render_level_filters(
                     })
                 })
                 .on_click(move |_, _, cx| {
-                    let logs = cx.global::<AppState>().logs.clone();
+                    let logs = LogStoreGlobal::entity(cx);
                     logs.update(cx, |s, cx| s.set_level_filter(lvl, cx));
                 })
                 .child(label)
@@ -204,9 +205,7 @@ pub(crate) fn render_exit_banner(exit_code: i32, cx: &mut Context<LogWindow>) ->
 
 /// 一键复制经 `LogSanitizer` 脱敏后的全部日志文本至系统剪贴板。
 fn copy_sanitized_logs(cx: &mut App) {
-    let text = cx
-        .global::<AppState>()
-        .logs
+    let text = LogStoreGlobal::entity(cx)
         .read(cx)
         .buffer
         .export_plain_text();

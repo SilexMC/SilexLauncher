@@ -49,8 +49,9 @@ pub fn run() {
                 cx.quit();
                 return;
             }
+            features::session::LogStoreGlobal::init(cx);
             AppState::init(cx, initial_locale);
-            AppState::set_log_window_opener(cx, pages::logs::open_or_focus_log_window);
+            AppState::set_log_window_opener(cx, features::session::open_or_focus_log_window);
             tray::init(cx);
             tray::open_main_window(cx);
         });

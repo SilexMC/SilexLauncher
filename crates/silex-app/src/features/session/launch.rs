@@ -2,9 +2,6 @@
 //!
 //! 视图层严禁直接拼装核心启动逻辑，所有启动、取消与强杀操作均经本模块派发至 `TokioRuntime`。
 
-pub(crate) mod logs;
-mod prepare;
-
 use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
@@ -16,14 +13,14 @@ use silex_core::instance::InstanceRecord;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use super::LogStoreGlobal;
+use super::logs_store::LogStore;
+use super::prepare::{prepare_and_spawn, prepare_auth};
+use super::prepare_runtime::localize_core_error;
 use crate::infra::runtime::TokioRuntime;
 use crate::state::accounts::AddAccountTab;
 use crate::state::app::{AppState, ToastKind};
 use crate::state::instances::{InstanceStoreState, LaunchPhase};
-use crate::state::session::logs::LogStore;
-
-pub(crate) use prepare::localize_core_error;
-use prepare::{prepare_and_spawn, prepare_auth};
 
 /// 触发当前活跃实例的一键启动流程。
 pub(crate) fn start_launch(cx: &mut App) {
@@ -62,7 +59,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
         let app = cx.global::<AppState>();
         (
             app.instances.clone(),
-            app.logs.clone(),
+            LogStoreGlobal::entity(cx),
             app.accounts.clone(),
             app.config.clone(),
             app.paths.clone(),
@@ -120,10 +117,10 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
 
 /// 取消正在准备中的启动流程，或强杀正在运行的游戏进程。
 pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
-    let (versions, logs) = {
-        let app = cx.global::<AppState>();
-        (app.instances.clone(), app.logs.clone())
-    };
+    let (versions, logs) = (
+        cx.global::<AppState>().instances.clone(),
+        LogStoreGlobal::entity(cx),
+    );
 
     match versions.read(cx).launch_phase {
         LaunchPhase::Idle => {}
