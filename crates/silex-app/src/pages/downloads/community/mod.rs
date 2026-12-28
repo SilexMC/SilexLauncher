@@ -18,7 +18,7 @@ use silex_content::modrinth::ProjectType;
 
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染指定 Modrinth 社区类别的搜索列表页或项目详情页。
 pub(crate) fn render_community_view(

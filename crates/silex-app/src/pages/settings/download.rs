@@ -16,7 +16,7 @@ use crate::state::settings::{
     set_auto_select_new_instance, set_mirror_policy, validate_mirror_base_url,
 };
 use crate::state::{AppState, ToastKind};
-use crate::theme::{SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
 
 /// 渲染「下载」设置区：对齐原型两张设置卡片（游戏资源获取行为 + 社区资源获取行为）。
 pub(crate) fn render_download_section(

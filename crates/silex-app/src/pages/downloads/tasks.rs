@@ -9,7 +9,6 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{EmptyState, InlineHint, ProgressBar, ProgressTone, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
 use crate::state::downloads::loader::actions as loader_actions;
@@ -17,7 +16,8 @@ use crate::state::downloads::{
     DownloadCategory, DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
     actions as download_actions,
 };
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{EmptyState, InlineHint, ProgressBar, ProgressTone, StatusBadge, Tone};
 
 /// 渲染下载任务队列面板。
 pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoElement {

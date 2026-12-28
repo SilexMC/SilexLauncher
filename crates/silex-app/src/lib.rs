@@ -1,10 +1,9 @@
 //! `silex-app`：SilexLauncher 桌面应用核心库（基于 GPUI + `gpui-kit`）。
 
-mod components;
 mod infra;
 mod pages;
+mod shell_legacy;
 mod state;
-mod theme;
 mod tray;
 mod ui;
 

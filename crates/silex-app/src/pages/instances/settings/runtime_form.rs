@@ -11,7 +11,7 @@ use silex_core::java::JavaInstallation;
 
 use crate::pages::instances::InstancesPage;
 use crate::pages::instances::settings::{preset_chip, settings_card};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 左上卡片：「运行环境（Java）」（标准分段控制器 + 继承信息只读框 / 自定义路径展开区）。
 pub(crate) fn render_java_card(

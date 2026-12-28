@@ -8,10 +8,10 @@ use gpui_kit::{
     Styled, Window, div, px,
 };
 
-use crate::components::motion::mount_entrance;
 use crate::state::app::ToastItem;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::mount_entrance;
 
 /// 渲染右下角全局 Toast 通知栈（点击可手动关闭）。
 pub(crate) fn render_toast_stack(window: &mut Window, cx: &mut App) -> impl IntoElement {

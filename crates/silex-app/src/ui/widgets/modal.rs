@@ -14,8 +14,8 @@ use gpui_kit::{
     Window, div, px,
 };
 
-use crate::components::motion::mount_entrance;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::mount_entrance;
 
 type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 

@@ -16,7 +16,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, IndexedBlob};
 
-use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::pages::instances::content::row::{kind_label, render_resource_icon};
 use crate::state::AppState;
@@ -26,7 +25,8 @@ use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::resources::helpers::{
     format_authors_summary, reusable_global_blobs, suggest_blob_filename,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 
 /// 渲染可展开/收起的全局资源库复用抽屉。
 pub(super) fn render_library_drawer(

@@ -19,7 +19,7 @@ use crate::state::downloads::community::{
     format_compact_count, format_file_size, install as modrinth_install, required_dependency_count,
     resolve_install_target,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 单条版本行渲染参数。
 pub(super) struct VersionRowProps<'a> {

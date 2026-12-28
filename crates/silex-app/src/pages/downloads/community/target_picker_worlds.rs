@@ -8,10 +8,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{InlineHint, Tone};
 use crate::state::AppState;
 use crate::state::instances::worlds as worlds_actions;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{InlineHint, Tone};
 
 /// 渲染数据包目标世界存档选择区块。
 pub(super) fn render_world_row(

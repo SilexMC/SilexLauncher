@@ -7,10 +7,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::render_instance_avatar;
 use crate::state::instances::loader_badge_label;
 use crate::state::{AppState, NavRoute};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::instance_avatar::render_instance_avatar;
+use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右侧上部最近实例快捷切卡面板。
 pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
@@ -108,7 +108,7 @@ fn render_instance_row(
     idx: usize,
     inst: &InstanceRecord,
     is_active: bool,
-    tokens: crate::theme::ThemeTokens,
+    tokens: crate::ui::theme::ThemeTokens,
 ) -> impl IntoElement {
     let select_id = inst.manifest.id.clone();
     let meta = match loader_badge_label(&inst.manifest.loader) {

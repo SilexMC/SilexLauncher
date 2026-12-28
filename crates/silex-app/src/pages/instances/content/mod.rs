@@ -18,12 +18,12 @@ use silex_content::modrinth::{ResourceUpdateCandidate, UpdateDependencyPlan};
 use silex_content::store::{InstanceResourceView, InstanceSnapshot};
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{EmptyState, InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::instances::resources::maintenance as res_maintenance;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 内容标签渲染所需的只读状态快照。
 struct ContentTabSnapshot {

@@ -16,7 +16,7 @@ use crate::state::settings::{
     set_community_file_name_format, set_community_mirror, set_mirror_policy, set_mod_list_style,
     set_version_list_mirror, validate_mirror_base_url,
 };
-use crate::theme::{AccentId, SilexTheme, WindowBackdropMode};
+use crate::ui::theme::{AccentId, SilexTheme, WindowBackdropMode};
 
 pub(super) struct DownloadControls {
     pub(super) mirror_url_input: Entity<InputState>,

@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use crate::components::motion::keyed_entrance;
 use crate::pages::home::activity_slides::{
     ActivitySlide, SlideAction, render_download_slide, render_launch_slide, render_memory_slide,
     slide_click_action, slide_header,
@@ -15,7 +14,8 @@ use crate::state::downloads::{DownloadCategory, DownloadTaskStatus};
 use crate::state::instances::LaunchPhase;
 use crate::state::session::focus_log_window_or_toast;
 use crate::state::{AppState, NavRoute};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::keyed_entrance;
 use gpui_kit::base::{Spring, spring};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;

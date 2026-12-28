@@ -15,10 +15,10 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::motion::accordion_progress;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{section_heading, shadowed_card};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::motion::accordion_progress;
 use silex_core::platform::memory::probe_system_memory;
 
 const MEM_REFRESH_INTERVAL: Duration = Duration::from_secs(2);

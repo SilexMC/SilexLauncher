@@ -10,8 +10,8 @@ use gpui_kit::{
 
 use super::WardrobePage;
 use super::cards::{self, SlotDepth};
-use crate::components::motion;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion;
 
 impl WardrobePage {
     /// 渲染中央影棚舞台与带弹簧位移反馈的无限线性轮播队列。

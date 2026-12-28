@@ -22,7 +22,7 @@ use crate::state::AppState;
 use crate::state::downloads::community::{
     FilterOption, actions as modrinth_actions, category_options_for, loader_options_for,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 pub(super) const FILTER_CONTROL_HEIGHT: f32 = 32.0;
 

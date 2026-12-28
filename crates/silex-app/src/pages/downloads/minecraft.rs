@@ -15,8 +15,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionManifest};
 
-use crate::components::motion::accordion_progress;
-use crate::components::{EmptyState, InlineHint, PixelBlockKind, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::install_confirm::render_install_confirm;
 use crate::pages::downloads::manifest_groups::{
@@ -24,7 +22,9 @@ use crate::pages::downloads::manifest_groups::{
 };
 use crate::state::AppState;
 use crate::state::downloads::actions as download_actions;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::motion::accordion_progress;
+use crate::ui::widgets::{EmptyState, InlineHint, PixelBlockKind, Tone};
 
 const MAX_GROUP_ROWS: usize = 80;
 

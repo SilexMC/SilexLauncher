@@ -17,11 +17,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::updater::ReleaseInfo;
 
-use crate::components::progress::{ProgressBar, ProgressTone};
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::state::settings::set_update_include_prerelease;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::progress::{ProgressBar, ProgressTone};
 
 const RELEASES_PAGE_URL: &str = "https://github.com/SilexMC/SilexLauncher/releases";
 

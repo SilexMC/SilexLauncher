@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use crate::state::downloads::community::icons::CachedIcon;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 标准社区页面卡片外壳容器。
 pub(super) fn card_shell(tokens: ThemeTokens) -> Div {

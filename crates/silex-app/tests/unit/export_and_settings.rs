@@ -135,7 +135,7 @@ fn external_import_form_validation_checks_required_fields() -> Result<(), &'stat
 #[test]
 fn locale_and_theme_config_mappings_roundtrip() {
     use crate::infra::i18n::AppLocale;
-    use crate::theme::{AccentId, SilexThemeMode, WindowBackdropMode};
+    use crate::ui::theme::{AccentId, SilexThemeMode, WindowBackdropMode};
     use gpui_kit::WindowAppearance;
 
     for locale in AppLocale::all() {

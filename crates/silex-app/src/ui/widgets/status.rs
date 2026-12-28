@@ -10,7 +10,7 @@ use gpui_kit::{
     Styled, Window, div, px,
 };
 
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 统一语义色调枚举。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

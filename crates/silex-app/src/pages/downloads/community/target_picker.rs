@@ -10,8 +10,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::components::motion::accordion_progress;
-use crate::components::{InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::target_picker_worlds::{
     render_target_chip, render_world_row,
@@ -22,7 +20,9 @@ use crate::state::downloads::community::installed::refresh_installed_snapshot;
 use crate::state::downloads::community::instance_loader_slug;
 use crate::state::instances::loader_badge_label;
 use crate::state::instances::worlds as worlds_actions;
-use crate::theme::ThemeTokens;
+use crate::ui::theme::ThemeTokens;
+use crate::ui::widgets::motion::accordion_progress;
+use crate::ui::widgets::{InlineHint, StatusBadge, Tone};
 
 /// 目标实例选择器的使用场景（列表页联动筛选 / 详情页重排分组）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

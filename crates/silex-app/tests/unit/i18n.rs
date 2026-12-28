@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::theme::AccentId;
+use crate::ui::theme::AccentId;
 
 /// 解析 2 空格缩进的嵌套 YAML 语言包，提取全部叶子键路径（排除 `_version` 元键）。
 pub(super) fn parse_locale_leaf_keys(yaml: &str) -> (BTreeSet<String>, Vec<String>) {

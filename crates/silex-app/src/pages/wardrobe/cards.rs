@@ -13,7 +13,7 @@ use rust_i18n::t;
 use silex_core::skin::SavedSkin;
 
 use crate::pages::wardrobe::WardrobePage;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 槽位景深等级（`0` 空态大主角，`1` 近侧配角，`2` 远侧配角）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -10,7 +10,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{SubTabBar, SubTabItem};
 use crate::pages::instances::{
     InstancesPage, content, export_tab, render_instance_avatar, settings, worlds_tab,
 };
@@ -18,7 +17,8 @@ use crate::state::AppState;
 use crate::state::instances::resources::actions as res_actions;
 use crate::state::instances::worlds as world_actions;
 use crate::state::instances::{InstanceDetailTab, format_play_time_localized, loader_badge_label};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::top_nav::{SubTabBar, SubTabItem};
 
 /// 渲染单个实例的详情页（无外框顶部概览 + 紧凑胶囊四标签切换 + 当前标签主体）。
 pub(crate) fn render_instance_detail(
@@ -150,7 +150,7 @@ fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) ->
 
 fn render_detail_hero_identity(
     inst: &InstanceRecord,
-    tokens: crate::theme::ThemeTokens,
+    tokens: crate::ui::theme::ThemeTokens,
 ) -> impl IntoElement {
     let mut meta_parts = vec![format!("MC {}", inst.manifest.mc_version)];
     if let Some(loader) = loader_badge_label(&inst.manifest.loader) {

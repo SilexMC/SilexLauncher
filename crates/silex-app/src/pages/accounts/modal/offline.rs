@@ -3,7 +3,7 @@
 use gpui_kit::{App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::{AddAccountModal, recessed_input};
-use crate::theme::SilexTheme;
+use crate::ui::theme::SilexTheme;
 
 impl AddAccountModal {
     pub(super) fn render_offline_tab(&self, window: &Window, cx: &App) -> impl IntoElement {

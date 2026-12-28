@@ -15,8 +15,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::motion::{cascade_row_entrance_with_id, keyed_entrance};
-use crate::theme::ThemeTokens;
+use crate::ui::theme::ThemeTokens;
+use crate::ui::widgets::motion::{cascade_row_entrance_with_id, keyed_entrance};
 
 /// 单选下拉列表行相对坐标与弹簧悬停高亮快照状态。
 #[derive(Default)]

@@ -16,11 +16,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{PillNavItem, PixelAvatar, TopNavTrack};
+use crate::shell_legacy::window_controls::render_window_controls;
 use crate::state::instances::LaunchPhase;
 use crate::state::{AppState, NavRoute};
-use crate::theme::{LayoutTokens, SilexTheme};
-use crate::ui::window_controls::render_window_controls;
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::top_nav::{PillNavItem, TopNavTrack};
+use crate::ui::widgets::PixelAvatar;
 
 struct AccountPillProps {
     menu_open: bool,

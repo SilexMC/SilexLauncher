@@ -15,7 +15,7 @@ use super::spring_layout::{
     render_track_origin_probe,
 };
 use super::sub_tab_bar::SubTabItem;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 fn sub_tab_spring_config(group_key: &str, min_width_px: f32) -> HorizontalSpringConfig {
     HorizontalSpringConfig {

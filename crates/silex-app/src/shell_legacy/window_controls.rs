@@ -7,7 +7,7 @@ use gpui_kit::{
     WindowControlArea, div, px,
 };
 
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染窗口最小化、最大化/还原与关闭三键。
 pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoElement {

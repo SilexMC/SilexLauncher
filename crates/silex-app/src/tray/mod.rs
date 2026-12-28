@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::theme::LayoutTokens;
-use crate::ui::LauncherShell;
+use crate::shell_legacy::LauncherShell;
+use crate::ui::theme::LayoutTokens;
 
 #[cfg(target_os = "windows")]
 mod windows;

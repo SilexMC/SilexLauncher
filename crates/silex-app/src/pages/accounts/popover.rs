@@ -11,14 +11,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::auth::AccountSummary;
 
-use crate::components::motion::mount_entrance;
-use crate::components::{InlineHint, Tone};
 use crate::pages::accounts::switch_view::{
     render_account_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
 use crate::state::accounts::{AccountMenuView, AddAccountTab, actions as account_actions};
 use crate::state::{AppState, NavRoute, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::mount_entrance;
+use crate::ui::widgets::{InlineHint, Tone};
 
 /// 将标准 36 位 UUID 缩短为 `8f3a...aa22` 紧凑展示形式。
 pub(crate) fn format_short_uuid(uuid: &str) -> String {

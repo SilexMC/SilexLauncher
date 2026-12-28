@@ -21,7 +21,7 @@ use crate::pages::downloads::community::filters::{
 };
 use crate::pages::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
 use crate::state::downloads::community::FilterOption;
-use crate::theme::ThemeTokens;
+use crate::ui::theme::ThemeTokens;
 
 /// 渲染支持手输与下拉选择的 Minecraft 版本组合框列。
 pub(super) fn render_mc_combobox_column(

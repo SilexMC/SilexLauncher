@@ -9,11 +9,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::platform::memory::SystemMemoryInfo;
 
-use crate::components::SectionCard;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::performance::{h_row, mono_span, text_span, v_col};
 use crate::state::settings::update_and_persist_config;
-use crate::theme::ThemeTokens;
+use crate::ui::theme::ThemeTokens;
+use crate::ui::widgets::SectionCard;
 
 /// 渲染游戏内存分配卡片（自动/手动单选、最大/初始滑块及系统内存条）。
 pub(super) fn render_memory_card(

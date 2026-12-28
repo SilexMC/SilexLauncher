@@ -15,11 +15,12 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{InlineHint, ModalDialog, SubTabBar, SubTabItem, Tone};
 use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::accounts::{AddAccountTab, actions as account_actions, login_flows};
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::top_nav::{SubTabBar, SubTabItem};
+use crate::ui::widgets::{InlineHint, ModalDialog, Tone};
 
 /// 持有原生输入状态的添加账号模态弹窗实体。
 pub(crate) struct AddAccountModal {

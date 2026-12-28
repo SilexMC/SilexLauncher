@@ -12,13 +12,13 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
-use crate::components::{InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::pages::instances::import_panel::{form_label, mode_chip};
 use crate::state::instances::helpers::{infer_dir_display_name, validate_external_import_form};
 use crate::state::instances::transfer as version_transfer;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::ui::widgets::{InlineHint, Tone};
 
 /// 渲染外部游戏目录导入表单。
 pub(super) fn render_external_dir_form(

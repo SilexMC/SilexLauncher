@@ -17,7 +17,7 @@ use crate::state::instances::LaunchPhase;
 use crate::state::session::cancel_or_kill_launch;
 use crate::state::session::logs::export_sanitized_logs_to_path;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染日志窗口顶部过滤与操作工具栏（1:1 对齐冻结原型）。
 pub(crate) fn render_log_toolbar(win: &LogWindow, cx: &mut Context<LogWindow>) -> impl IntoElement {

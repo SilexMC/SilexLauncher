@@ -14,8 +14,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion};
 
-use crate::components::motion::{accordion_progress, cascade_row_entrance_with_id};
-use crate::components::{EmptyState, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::deps::{
     DependencySectionProps, estimate_drawer_dep_height, render_dependency_section,
@@ -28,7 +26,9 @@ use crate::state::AppState;
 use crate::state::downloads::community::actions as modrinth_actions;
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{InstalledResourcesSnapshot, VersionMcGroup};
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::motion::{accordion_progress, cascade_row_entrance_with_id};
+use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 
 const ESTIMATED_ROW_HEIGHT_PX: f32 = 64.0;
 const DRAWER_MAX_HEIGHT_BUFFER_PX: f32 = 48.0;

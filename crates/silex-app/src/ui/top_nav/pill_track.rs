@@ -14,7 +14,7 @@ use super::spring_layout::{
     HorizontalNavLayout, HorizontalSpringConfig, compute_horizontal_spring, render_tab_rect_probe,
     render_track_origin_probe,
 };
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 顶栏分段胶囊导航单项（纯净二字标签，严禁在此叠加角标）。
 #[allow(dead_code)]

@@ -8,17 +8,17 @@ use gpui_kit::{
     ParentElement, Render, Styled, Subscription, Window, WindowVisibility, div,
 };
 
-use crate::components::motion::keyed_entrance;
 use crate::pages::accounts::{AddAccountModal, render_account_popover};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::home::render_home_page;
 use crate::pages::instances::InstancesPage;
 use crate::pages::settings::SettingsPage;
 use crate::pages::wardrobe::WardrobePage;
+use crate::shell_legacy::header::render_top_header;
+use crate::shell_legacy::overlays::render_toast_stack;
 use crate::state::{AppState, NavRoute};
-use crate::theme::{SilexTheme, WindowBackdropMode};
-use crate::ui::header::render_top_header;
-use crate::ui::overlays::render_toast_stack;
+use crate::ui::theme::{SilexTheme, WindowBackdropMode};
+use crate::ui::widgets::motion::keyed_entrance;
 
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {

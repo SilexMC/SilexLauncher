@@ -7,8 +7,8 @@ use gpui_kit::{
     relative,
 };
 
-use crate::components::motion::smooth_ratio;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::smooth_ratio;
 
 /// 进度条填充色调。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

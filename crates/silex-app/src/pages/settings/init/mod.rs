@@ -12,7 +12,7 @@ use rust_i18n::t;
 use crate::pages::settings::{SettingsPage, SettingsSection, storage};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
-use crate::theme::{AccentId, WindowBackdropMode};
+use crate::ui::theme::{AccentId, WindowBackdropMode};
 
 pub(super) type StringSelect = Entity<SelectState<SearchableVec<SharedString>>>;
 

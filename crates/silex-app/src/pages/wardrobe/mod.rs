@@ -27,9 +27,9 @@ use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::components::SkinViewport;
 use crate::state::AppState;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::skin_viewport::SkinViewport;
+use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 后台离线 3D WebP 缩略图渲染最大并发数（防止一次性导入大量皮肤时占满 CPU）。
 const MAX_CONCURRENT_SNAPSHOT_TASKS: usize = 2;

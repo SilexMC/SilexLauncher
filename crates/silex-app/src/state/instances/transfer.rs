@@ -87,7 +87,7 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
 pub(crate) fn set_instance_builtin_icon(
     cx: &mut App,
     instance_id: String,
-    kind: crate::components::PixelBlockKind,
+    kind: crate::ui::widgets::PixelBlockKind,
 ) {
     let (layout, versions) = {
         let app = cx.global::<AppState>();

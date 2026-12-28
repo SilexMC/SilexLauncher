@@ -15,8 +15,8 @@ use silex_core::skin::SkinModelVariant;
 use silex_skin::SkinVariant;
 
 use super::{WardrobePage, account_bar};
-use crate::components::motion;
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion;
 
 impl WardrobePage {
     /// 判断当前选中的皮肤或模型变体是否与活跃账号已应用的皮肤存在差异。

@@ -19,7 +19,7 @@ use crate::pages::instances::settings::{field_label, settings_card};
 use crate::state::instances::actions as version_actions;
 use crate::state::instances::helpers::validate_duplicate_name;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「实例管理」左文右钮行容器（可选底部分隔线）。
 fn manage_action_row(

@@ -13,12 +13,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::components::{MemorySegments, Tone};
 use crate::infra::config::{DEFAULT_MICROSOFT_CLIENT_ID, resolve_microsoft_client_id};
 use crate::infra::i18n::AppLocale;
 use crate::infra::runtime::throttle::throttled_channel;
 use crate::infra::runtime::{AbortOnDrop, TokioRuntime};
-use crate::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens};
+use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, ThemeTokens};
+use crate::ui::widgets::{MemorySegments, Tone};
 
 #[test]
 fn default_client_id_is_non_empty() {

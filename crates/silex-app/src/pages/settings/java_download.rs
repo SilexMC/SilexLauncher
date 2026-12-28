@@ -21,14 +21,14 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::components::ProgressBar;
-use crate::components::motion::cascade_row_entrance;
 use crate::infra::runtime::TokioRuntime;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::performance::collapsible_card;
 use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::state::{AppState, ToastKind};
-use crate::theme::{SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::ui::widgets::ProgressBar;
+use crate::ui::widgets::motion::cascade_row_entrance;
 
 const JAVA_TASK_ID_PREFIX: &str = "java-runtime-";
 

@@ -10,8 +10,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
-use crate::components::motion::accordion_progress;
-use crate::components::{StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_drawer::render_drawer_body;
 use crate::state::AppState;
@@ -19,7 +17,9 @@ use crate::state::downloads::loader::actions as loader_actions;
 use crate::state::downloads::loader::{
     LoaderCompatNote, LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::motion::accordion_progress;
+use crate::ui::widgets::{StatusBadge, Tone};
 
 const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;
 

@@ -9,7 +9,7 @@ use gpui_kit::{
     Window, div, px,
 };
 
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 通用表面卡片容器。
 #[derive(IntoElement)]

@@ -12,14 +12,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::{InstanceRecord, WorldSummary};
 
-use crate::components::{EmptyState, InlineHint, PixelBlock, PixelBlockKind, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
 use crate::state::instances::worlds as world_actions;
 use crate::state::instances::worlds::{
     current_unix_ms, format_last_played_relative, world_game_mode_i18n_key,
 };
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{EmptyState, InlineHint, PixelBlock, PixelBlockKind, Tone};
 
 /// 渲染「世界」标签（严格对齐原型：单行搜索+刷新，下方圆角卡片列表）。
 pub(crate) fn render_worlds_tab(

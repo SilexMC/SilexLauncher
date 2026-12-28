@@ -10,9 +10,9 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionType};
 
-use crate::components::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::state::AppState;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{PixelBlock, PixelBlockKind, StatusBadge, Tone};
 
 /// 原版版本手风琴分组类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

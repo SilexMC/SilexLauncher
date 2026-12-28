@@ -24,7 +24,7 @@ use crate::state::instances::InstanceStoreState;
 use crate::state::instances::resources::ResourcesStoreState;
 use crate::state::instances::worlds::WorldsStoreState;
 use crate::state::session::logs::LogStore;
-use crate::theme::SilexTheme;
+use crate::ui::theme::SilexTheme;
 
 /// 顶栏 4 项纯净二字主路由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

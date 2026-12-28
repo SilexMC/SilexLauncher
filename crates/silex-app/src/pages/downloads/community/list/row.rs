@@ -11,7 +11,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchHit};
 
-use crate::components::StatusBadge;
 use crate::pages::downloads::community::list::HIT_ROW_HEIGHT;
 use crate::pages::downloads::community::project_type_icon;
 use crate::pages::downloads::community::widgets::render_project_icon;
@@ -22,7 +21,8 @@ use crate::state::downloads::community::{
     actions as modrinth_actions, collapse_single_line, format_compact_count,
     install as modrinth_install,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::StatusBadge;
 
 /// 单行搜索结果卡片渲染参数（借用 `SearchHit`，避免整页克隆）。
 pub(super) struct HitRowProps<'a> {

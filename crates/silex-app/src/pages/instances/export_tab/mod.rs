@@ -12,13 +12,13 @@ use rust_i18n::t;
 use silex_content::modpack::MrpackExportReport;
 use silex_core::instance::{InstanceRecord, LoaderKind};
 
-use crate::components::{InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
 use crate::state::instances::helpers::build_export_filename;
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::helpers::count_by_filter;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{InlineHint, Tone};
 
 /// 渲染双栏闭环 `.mrpack` 整合包导出页（左：统一配置卡片；右：打包清单与导出操作卡片）。
 pub(crate) fn render_export_tab(

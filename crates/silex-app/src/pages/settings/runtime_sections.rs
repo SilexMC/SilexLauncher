@@ -11,7 +11,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path};
 
-use crate::components::EmptyState;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::pages::settings::java_download::{
@@ -19,7 +18,8 @@ use crate::pages::settings::java_download::{
 };
 use crate::state::settings::{import_custom_java, set_selected_java_path};
 use crate::state::{AppState, ToastKind};
-use crate::theme::{SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::ui::widgets::EmptyState;
 
 fn h_row(gap: f32) -> Div {
     div().flex().flex_row().items_center().gap(px(gap))

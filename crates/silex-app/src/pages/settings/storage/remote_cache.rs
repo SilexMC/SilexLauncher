@@ -16,7 +16,7 @@ use crate::pages::settings::storage::{
 };
 use crate::state::AppState;
 use crate::state::downloads::community::format_file_size;
-use crate::theme::SilexTheme;
+use crate::ui::theme::SilexTheme;
 
 /// 渲染远程元数据与图标缓存（`remote_cache.db` + `images/`）统计与一键清空卡片。
 ///

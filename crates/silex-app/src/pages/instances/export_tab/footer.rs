@@ -11,12 +11,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modpack::{MrpackExportOptions, MrpackExportReport};
 
-use crate::components::{InlineHint, Tone};
 use crate::pages::instances::InstancesPage;
 use crate::state::AppState;
 use crate::state::downloads::community::format_file_size;
 use crate::state::instances::transfer as version_transfer;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{InlineHint, Tone};
 
 /// 渲染最近一次 `.mrpack` 导出的结果提示横幅与打开目录按钮。
 pub(super) fn render_last_export_banner(report: &MrpackExportReport) -> impl IntoElement {

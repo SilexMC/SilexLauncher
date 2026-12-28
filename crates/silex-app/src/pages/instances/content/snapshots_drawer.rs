@@ -10,10 +10,10 @@ use gpui_kit::{FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 use silex_content::store::{InstanceSnapshot, SnapshotReason};
 
-use crate::components::{EmptyState, InlineHint, StatusBadge, Tone};
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{EmptyState, InlineHint, StatusBadge, Tone};
 
 /// 渲染可展开/收起的实例快照回滚面板。
 pub(super) fn render_snapshots_drawer(

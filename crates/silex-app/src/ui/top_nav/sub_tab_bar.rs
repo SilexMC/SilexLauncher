@@ -7,7 +7,7 @@ use gpui_kit::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString
 
 use super::ClickHandler;
 use super::sub_tab_render::{render_pill_track_tabs, render_underline_tabs};
-use crate::theme::SilexTheme;
+use crate::ui::theme::SilexTheme;
 
 /// 水平子标签栏视觉样式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

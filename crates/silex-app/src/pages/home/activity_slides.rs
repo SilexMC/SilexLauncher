@@ -7,11 +7,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::platform::memory::SystemMemoryInfo;
 
-use crate::components::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 use crate::state::downloads::DownloadTaskStage;
 use crate::state::instances::LaunchPhase;
 use crate::state::session::cancel_or_kill_launch;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};
 
 /// 单张灵动状态岛卡片的数据快照。
 pub(crate) enum ActivitySlide {

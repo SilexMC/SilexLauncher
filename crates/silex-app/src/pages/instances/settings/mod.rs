@@ -18,7 +18,7 @@ use crate::pages::instances::InstancesPage;
 use crate::state::instances::actions as version_actions;
 use crate::state::instances::helpers::validate_rename_name;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染紧凑双栏零滚动实例设置页（左：运行环境 + 实例管理；右：基本信息）。
 pub(crate) fn render_settings_tab(

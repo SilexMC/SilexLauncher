@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::pages::downloads::community::list::HIT_ROW_HEIGHT;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 视口上下预渲染缓冲行数，减少快速滚动时的短暂露白。
 const OVERSCAN: usize = 3;

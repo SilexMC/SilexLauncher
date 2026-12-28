@@ -16,7 +16,6 @@ use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, 
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::components::{EmptyState, InlineHint, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::detail::versions::VersionGroupsProps;
 use crate::pages::downloads::community::widgets::card_shell;
@@ -29,7 +28,8 @@ use crate::state::downloads::community::version_grouping::{
 use crate::state::downloads::community::{
     DetailVersionFilter, instance_loader_slug, is_release_mc_version, mc_version_major_series,
 };
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 渲染 Modrinth 资源详情页。
 pub(super) fn render_detail_view(

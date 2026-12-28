@@ -15,7 +15,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType};
 
-use crate::components::{InlineHint, StatusBadge, Tone};
 use crate::pages::downloads::community::widgets::render_project_icon;
 use crate::state::AppState;
 use crate::state::downloads::community::icons::CachedIcon;
@@ -23,7 +22,8 @@ use crate::state::downloads::community::{
     actions as modrinth_actions, format_compact_count, install as modrinth_install,
     resolve_install_target,
 };
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{InlineHint, StatusBadge, Tone};
 
 const ESTIMATED_DEP_CARD_HEIGHT_PX: f32 = 76.0;
 const ESTIMATED_DEP_HEADER_HEIGHT_PX: f32 = 40.0;

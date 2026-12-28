@@ -16,7 +16,7 @@ use crate::pages::instances::InstancesPage;
 use crate::pages::instances::content::row::render_resource_icon;
 use crate::state::AppState;
 use crate::state::instances::resources::version_switch as switch_actions;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 若「切换版本」弹窗处于打开状态，则在实例详情页顶层渲染全屏遮罩与居中模态窗。
 pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> impl IntoElement {

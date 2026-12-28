@@ -17,7 +17,7 @@ use crate::pages::settings::{SettingsPage, storage};
 use crate::state::AppState;
 use crate::state::session::focus_log_window_or_toast;
 use crate::state::settings::set_diagnostic_log;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。
 pub(crate) fn render_general_section(

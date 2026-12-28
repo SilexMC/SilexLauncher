@@ -12,14 +12,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::motion::stagger_entrance;
-use crate::components::{StatusBadge, Tone};
 use crate::pages::instances::{InstancesPage, import_panel, render_instance_avatar};
 use crate::state::instances::{
     InstanceSort, actions as version_actions, format_play_time_minutes, loader_kind_label,
 };
 use crate::state::{AppState, NavRoute};
-use crate::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::motion::stagger_entrance;
+use crate::ui::widgets::{StatusBadge, Tone};
 
 /// 渲染实例库顶栏、可选导入面板与正方形磁贴网格。
 pub(crate) fn render_instance_grid(
@@ -229,7 +229,7 @@ fn render_instance_tile(
     idx: usize,
     inst: &InstanceRecord,
     is_active: bool,
-    tokens: crate::theme::ThemeTokens,
+    tokens: crate::ui::theme::ThemeTokens,
 ) -> impl IntoElement + use<> {
     let inst_id = inst.manifest.id.clone();
     let loader_badge = loader_kind_label(inst.manifest.loader.kind);

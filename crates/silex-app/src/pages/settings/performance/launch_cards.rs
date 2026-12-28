@@ -15,7 +15,7 @@ use crate::pages::settings::SettingsPage;
 use crate::pages::settings::performance::{collapsible_card, h_row, mono_span, text_span, v_col};
 use crate::state::AppState;
 use crate::state::settings::update_and_persist_config;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染可折叠「启动选项」卡片（窗口大小、启动器可见性、自定义信息）。
 pub(super) fn render_launch_options_card(

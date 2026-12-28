@@ -8,7 +8,7 @@ use image::{Frame, RgbaImage};
 use silex_skin::{FrameBuffer, RenderConfig, SpotlightConfig};
 
 use super::{INERTIA_STOP_EPS, SkinViewport, VIEWPORT_LOGICAL_H, VIEWPORT_LOGICAL_W};
-use crate::theme::SilexThemeMode;
+use crate::ui::theme::SilexThemeMode;
 
 /// 待机动画节流间隔（在高刷 120Hz/144Hz 屏上稳定锁定在 ~60fps，在 60Hz 屏上每 VSync 帧稳定出帧）。
 const IDLE_MIN_FRAME_INTERVAL: Duration = Duration::from_millis(14);

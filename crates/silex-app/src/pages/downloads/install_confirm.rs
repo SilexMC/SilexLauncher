@@ -12,14 +12,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 
-use crate::components::motion::mount_entrance;
-use crate::components::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::loader_picker::render_loader_card;
 use crate::state::AppState;
 use crate::state::downloads::loader::actions as loader_actions;
 use crate::state::downloads::loader::{CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::motion::mount_entrance;
+use crate::ui::widgets::{InlineHint, PixelBlock, PixelBlockKind, StatusBadge, Tone};
 
 /// 渲染选中原版版本后的安装配置面板（实例名卡 + 四大 Loader 折叠选择器 + 底部悬浮下载胶囊）。
 pub(crate) fn render_install_confirm(

@@ -20,11 +20,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
 
-use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
 use crate::state::downloads::{DownloadCategory, actions as download_actions};
+use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
 /// 社区资源排序选项列表（与排序弹出列表一一对应）。
 pub(crate) const COMMUNITY_SORT_OPTIONS: &[(SearchSort, &str)] = &[

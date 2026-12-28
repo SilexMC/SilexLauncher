@@ -11,7 +11,7 @@ use rust_i18n::t;
 
 use crate::state::downloads::community::{PaginationInfo, actions as modrinth_actions};
 use crate::state::settings::{COMMUNITY_PAGE_SIZE_OPTIONS, set_community_page_size};
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染搜索结果分页栏（范围摘要、每页条数切换与上下页按钮）。
 pub(super) fn render_pagination_bar(

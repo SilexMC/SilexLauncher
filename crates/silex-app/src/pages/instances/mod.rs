@@ -19,7 +19,7 @@ use gpui_kit::{Context, Entity, IntoElement, Render, Subscription, Window};
 use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 
-pub(crate) use crate::components::render_instance_avatar;
+pub(crate) use crate::ui::instance_avatar::render_instance_avatar;
 pub(crate) use drafts::{ExportFormDraft, ImportFormDraft, ImportMode, SettingsFormDraft};
 
 /// 持有原生输入状态的实例管理页视图实体。

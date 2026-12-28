@@ -17,8 +17,6 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
-use crate::components::motion::cascade_row_entrance;
-use crate::components::{EmptyState, InlineHint, Tone};
 use crate::pages::downloads::DownloadsPage;
 use crate::pages::downloads::community::list::hover::{
     HitListLayout, compute_hover_spring, compute_visible_range, render_hover_backdrop,
@@ -30,7 +28,9 @@ use crate::pages::downloads::community::widgets::card_shell;
 use crate::pages::downloads::community::{project_type_icon, project_type_title};
 use crate::state::AppState;
 use crate::state::downloads::community::{actions as modrinth_actions, compute_pagination};
-use crate::theme::ThemeTokens;
+use crate::ui::theme::ThemeTokens;
+use crate::ui::widgets::motion::cascade_row_entrance;
+use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 社区搜索结果列表单行固定高度（像素），用于视口裁剪与悬停滑块解析定位。
 pub(crate) const HIT_ROW_HEIGHT: f32 = 92.0;

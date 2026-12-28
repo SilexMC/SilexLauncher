@@ -11,11 +11,11 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::components::{InlineHint, SectionCard, Tone};
 use crate::pages::instances::{ImportMode, InstancesPage};
 use crate::state::downloads::community::install as modrinth_install;
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{InlineHint, SectionCard, Tone};
 
 /// 渲染可展开的外部实例导入表单卡片。
 pub(crate) fn render_import_panel(

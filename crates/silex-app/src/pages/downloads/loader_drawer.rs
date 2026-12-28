@@ -13,7 +13,6 @@ use rust_i18n::t;
 use silex_core::instance::LoaderKind;
 use silex_core::loader::LoaderVersionSummary;
 
-use crate::components::motion::cascade_row_entrance;
 use crate::infra::assets::{
     LOADER_FABRIC_PATH, LOADER_FORGE_PATH, LOADER_NEOFORGE_PATH, LOADER_OPTIFINE_PATH,
 };
@@ -21,7 +20,8 @@ use crate::pages::downloads::DownloadsPage;
 use crate::state::AppState;
 use crate::state::downloads::loader::LoaderListSlot;
 use crate::state::downloads::loader::actions as loader_actions;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::motion::cascade_row_entrance;
 
 const MAX_VISIBLE_LOADER_VERSIONS: usize = 60;
 

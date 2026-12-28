@@ -23,7 +23,7 @@ use crate::state::instances::resources::{
     ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
 };
 use crate::state::{AppState, NavRoute};
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 工具栏渲染快照。
 pub(super) struct ToolbarSnapshot {

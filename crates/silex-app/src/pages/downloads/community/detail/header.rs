@@ -11,13 +11,13 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType};
 
-use crate::components::{StatusBadge, Tone};
 use crate::pages::downloads::community::project_type_icon;
 use crate::pages::downloads::community::widgets::{card_shell, render_project_icon};
 use crate::state::downloads::community::icons::CachedIcon;
 use crate::state::downloads::community::{DetailVersionFilter, format_compact_count};
 use crate::state::{AppState, ToastKind};
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::{StatusBadge, Tone};
 
 /// 渲染详情页顶部快速游戏版本系列筛选行（内嵌于合并控制卡片顶部）。
 pub(super) fn render_detail_version_filter_row(

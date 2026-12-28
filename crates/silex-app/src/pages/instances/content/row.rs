@@ -20,7 +20,7 @@ use crate::state::instances::resources::helpers::{
 };
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::state::instances::resources::version_switch as switch_actions;
-use crate::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 根据资源类别返回对应的回退图标。
 pub(super) fn kind_icon(kind: ResourceKind) -> IconName {

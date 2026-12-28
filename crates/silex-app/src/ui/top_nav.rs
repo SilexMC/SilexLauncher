@@ -14,4 +14,5 @@ use gpui_kit::{App, ClickEvent, Window};
 pub(super) type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 pub(crate) use pill_track::{PillNavItem, TopNavTrack};
+#[allow(unused_imports)]
 pub(crate) use sub_tab_bar::{SubTabBar, SubTabItem, SubTabStyle};

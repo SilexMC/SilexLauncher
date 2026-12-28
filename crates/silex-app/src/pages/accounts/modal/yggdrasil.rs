@@ -9,10 +9,10 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::{AddAccountModal, recessed_input};
-use crate::components::{InlineHint, Tone};
 use crate::state::AppState;
 use crate::state::accounts::login_flows;
-use crate::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::widgets::{InlineHint, Tone};
 
 impl AddAccountModal {
     pub(super) fn render_yggdrasil_tab(

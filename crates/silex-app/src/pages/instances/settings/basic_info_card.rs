@@ -11,12 +11,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{PixelBlock, PixelBlockKind};
 use crate::pages::instances::settings::{field_label, recessed_input, settings_card};
 use crate::pages::instances::{InstancesPage, render_instance_avatar};
 use crate::state::instances::loader_badge_label;
 use crate::state::instances::transfer as version_transfer;
-use crate::theme::{SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
 /// 打开系统文件选择器并异步更新指定实例的自定义图标。
 fn open_icon_picker(id: String, cx: &mut App) {

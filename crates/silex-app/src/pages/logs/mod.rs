@@ -17,10 +17,10 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::launch::{GameLogLevel, LogStream};
 
-use crate::components::{EmptyState, StatusBadge, Tone};
+use crate::shell_legacy::overlays::render_toast_stack;
 use crate::state::AppState;
-use crate::theme::{LayoutTokens, SilexTheme};
-use crate::ui::overlays::render_toast_stack;
+use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 
 const LOG_WINDOW_W: f32 = 880.0;
 const LOG_WINDOW_H: f32 = 560.0;

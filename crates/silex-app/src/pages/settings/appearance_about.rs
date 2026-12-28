@@ -15,7 +15,7 @@ use rust_i18n::t;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::general::{group_title, section_card_shell, section_heading};
 use crate::state::AppState;
-use crate::theme::{
+use crate::ui::theme::{
     AccentId, LayoutTokens, SilexTheme, SilexThemeMode, ThemeTokens, WindowBackdropMode,
 };
 

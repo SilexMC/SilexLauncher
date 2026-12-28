@@ -3,8 +3,8 @@
 use gpui_kit::{AnyElement, IntoElement, ObjectFit, Styled, StyledImage as _, img, px};
 use silex_core::instance::InstanceRecord;
 
-use crate::components::{PixelBlock, PixelBlockKind};
 use crate::state::instances::helpers::resolve_instance_icon_path;
+use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
 /// 渲染实例头像（优先显示自定义图标，否则回退像素方块）。
 pub(crate) fn render_instance_avatar(inst: &InstanceRecord, size: f32, radius: f32) -> AnyElement {

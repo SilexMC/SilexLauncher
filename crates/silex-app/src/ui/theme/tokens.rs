@@ -4,7 +4,7 @@
 
 use gpui_kit::{BoxShadow, Hsla, Pixels, point, px};
 
-use crate::theme::palettes::{AccentPalette, SilexThemeMode, WindowBackdropMode, hex, rgba_u8};
+use crate::ui::theme::palettes::{AccentPalette, SilexThemeMode, WindowBackdropMode, hex, rgba_u8};
 
 /// 布局尺度与圆角阶梯常量。
 #[allow(dead_code)]
