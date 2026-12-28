@@ -2,7 +2,7 @@
 
 ## 总体分层
 
-`SilexLauncher` 当前采用 5-Crate Cargo Workspace（单向 DAG），将纯 Rust 核心引擎、内容生态引擎、3D 皮肤软光栅渲染引擎与桌面 UI 运行时严格解耦：
+`SilexLauncher` 当前采用 4-Crate Cargo Workspace（单向 DAG），将纯 Rust 核心引擎、内容生态引擎、3D 皮肤软光栅渲染引擎与桌面 UI 运行时严格解耦：
 
 ```text
 crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + mimalloc + TokioRuntime 2A)
@@ -15,8 +15,6 @@ crates/silex-app     (GPUI + gpui-kit 1.0 + rust-i18n v4 + mimalloc + TokioRunti
 crates/silex-core    (纯 Rust 核心引擎：零 GPUI、零 SQLite，#![forbid(unsafe_code)])
         |
         +---> mc-authkit (crates.io 2.0.0)
-
-crates/silex-cli     (极薄内部调试壳：依赖 silex-core + silex-content，绕过 GPUI 快速联调)
 ```
 
 ## Crate 与模块职责
@@ -102,13 +100,6 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 | `src/shell.rs` + `src/shell/{bootstrap,launcher_shell,header,window_controls,tray,tray_windows}.rs` | L4 桌面壳层：`bootstrap.rs` 统一按确定顺序初始化全部 `Global` Store 并注入跨层钩子；`launcher_shell.rs` 托管主窗口路由与 `instances_page` 等视图；原生系统托盘收纳/销毁重建主窗口 |
 | `locales/` | 编译期嵌入的 7 语言 YAML 资源（`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`，`_version: 1`） |
 | `tests/integration.rs` + `tests/integration/{infra,ui,features}.rs` | 单入口集成测试二进制，按 `infra` / `ui` / `features`（含 `features/community/` 7 文件）镜像 `src/` |
-
-### `crates/silex-cli`
-
-| 模块路径 | 当前职责与边界 |
-| --- | --- |
-| `src/main.rs` | 极薄命令行入口、日志初始化与全局参数解析 |
-| `src/commands/{mod,info,sanitize,download,instance,java,launch}.rs` + `auth/{mod,microsoft,yggdrasil}.rs` + `content/{mod,resource}.rs` + `content/modrinth/{mod,pack}.rs` + `loader/mod.rs` | 按领域拆分的调试子命令（`info`、`sanitize`、`download`、`auth/`、`java`、`launch`、`instance`、`resource`、`modrinth`、`loader`） |
 
 ## GPUI <-> Tokio 桥接契约（方案 2A）
 

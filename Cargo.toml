@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/silex-app",
-    "crates/silex-cli",
     "crates/silex-content",
     "crates/silex-core",
     "crates/silex-skin",
@@ -15,7 +14,6 @@ repository = "https://github.com/SilexMC/SilexLauncher.git"
 license = "MIT"
 
 [workspace.dependencies]
-clap = { version = "4.6", features = ["derive"] }
 dhat = "0.3.3"
 directories = "6.0"
 encoding_rs = "0.8"

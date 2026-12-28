@@ -1,6 +1,6 @@
 # 实现与验证状态看板
 
-本文件实时追踪 `SilexLauncher` 各阶段（当前 workspace 版本 `1.2.0`，5-Crate 架构）各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
+本文件实时追踪 `SilexLauncher` 各阶段（当前 workspace 版本 `1.5.0`，4-Crate 架构）各子系统的工程进度。每当某能力状态变化时，必须在同一提交中更新本表。
 
 状态图例：`规划中`（仅设计约定） | `已建骨架`（类型/trait/模块已落位且编译通过） | `已实现`（核心运行逻辑完成） | `已验证`（通过自动化测试或端到端联调）
 
@@ -14,7 +14,7 @@
 | GPUI + `gpui-kit 1.0` 空壳窗口 | `silex-app` | 已验证 | 最小主界面骨架、亮/暗主题基础与中文标题就绪 |
 | GPUI <-> Tokio 桥接（方案 2A） | `silex-app` | 已验证 | `TokioRuntime` Global、Drop 自动 `abort` 与单测验证 |
 | `rust-i18n` v4 多语言框架 | `silex-app` | 已验证 | 编译期 YAML 语言包加载与系统 Locale 探测就绪；已扩展至 7 种内置语言（`zh-CN` / `zh-TW` / `en-US` / `ja-JP` / `ru-RU` / `es-ES` / `pt-BR`） |
-| `silex-cli` 调试壳 | `silex-cli` | 已验证 | 已可独立运行输出环境与默认配置诊断信息 |
+| `silex-cli` 调试壳 | `silex-cli` | 已移除 | 早期用于跳过 GPUI 联调核心引擎，现已随测试体系与桌面端完备而移除（见 ADR-013） |
 
 ## 阶段 1：核心引擎地基（`silex-core` + `silex-cli`）
 
@@ -107,3 +107,4 @@
 | 系统性内存与分配热点优化（H1–H6） | `silex-skin` / `silex-content` / `silex-app` | 已验证 | 落地 6 大热点优化：3D 皮肤纯前景跳过 `bg_premul` 与 `resolve_into_bgra` 直出（保持 60 fps）；动图流式逐帧解码 + `Limits` 护栏（16 帧 / 1 MiB）；社区列表固定行高视口裁剪与零 `SearchHit::clone`；筛选条 `cached_mc_versions` 消除 `manifest.clone`；详情页 `Arc` + 索引化 `CachedDetailGroups` 零克隆渲染；`remote_cache.db` PRAGMA/`auto_vacuum = INCREMENTAL`/32+96 MiB 分项配额与硬 TTL、`McModDatabase` Arena 紧凑化、离页状态裁剪及 `mimalloc 3.7` 安全空闲页归还 |
 | 远程资源缓存系统 v3 智能化重构 | `silex-content` / `silex-app` | 已验证 | 完成 5 阶段落地：SQLite Schema v2->v3 迁移（自动清理旧 `modrinth:versions` 并 `VACUUM`）；零新增依赖复用 `flate2` 实现 `>= 1024B` 自适应 Raw Deflate 透明压缩与损坏自愈；`peek_metadata_meta` 轻量预检与 `put_metadata_batch` 单事务批量写入；分类隔离配额 + 100%/85% 滞后高低水位 + 2 MiB 单条准入 + 价值感知排序与 `pinned` 实例保活；WAL 读写连接分离 + 内存合并 LRU Touch + `ImageCache` HTTP 304 复用闭环；`silex-app` 接入悬停 250ms 防抖零写盘热槽、L1 内存热缓存、详情单飞去重、离线 Stale-If-Error 降级、哈希负缓存（`modrinth:hash_miss`）与诚实磁盘占用统计 |
 | `silex-app` 目录拓扑垂直切片重构 | `silex-app` | 已验证 | 完成 Wave 0\~14B：引入 `src/lib.rs` + 极薄 `src/main.rs`，收口 5 层单向 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`），8 大业务域垂直切片并独立 7 个 GPUI `Global` Store，清零全部超 400 行文件与反向依赖；全 crate `src/` 与 `tests/` 实现零 `mod.rs`、零内联测试、每目录 <= 8 个 `.rs` 文件，并重组为单入口 `tests/integration.rs`（69 passed） |
+| 移除 `silex-cli` 调试壳 | Workspace | 已验证 | 移除 `crates/silex-cli`、`clap` 依赖、`run-cli` 入口与 CI/文档引用，Workspace 收敛为 4-Crate（`silex-core` / `silex-content` / `silex-skin` / `silex-app`，见 ADR-013） |

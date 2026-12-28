@@ -4,7 +4,7 @@
 
 ## ADR-001：3-Crate Workspace 分层（`silex-core` + `silex-app` + `silex-cli`）
 
-- **状态**：已采纳
+- **状态**：已被 ADR-008 与 ADR-013 取代
 - **决策**：将核心引擎（`silex-core`）、桌面 UI（`silex-app`）与内部调试壳（`silex-cli`）拆分为 3 个 workspace 成员。
 - **依据**：保持 `silex-core` 零 GPUI 依赖与全平台可编译，同时借助 `silex-cli` 在核心引擎开发期跳过 GPUI 编译链接，显著提升联调与回归效率。
 
@@ -46,7 +46,7 @@
 
 ## ADR-008：v0.2+ 5-Crate 分层、方案 A 独立实例仓与 XMCL 式全局资源链接库
 
-- **状态**：已采纳（取代 ADR-001 的 3-Crate 分层与 ADR-005 中“允许全局不隔离”的旧策略；自 v1.0.0 起包含 `silex-skin` 形成 5-Crate DAG）
+- **状态**：部分被 ADR-013 取代（自移除 `silex-cli` 后收敛为 4-Crate DAG；方案 A 独立实例仓与全局资源链接库保持不变）
 - **决策**：
   1. **Workspace 升级为 5-Crate 单向 DAG**：`mc-authkit <- silex-core <- silex-content <- silex-app`，`silex-skin` 作为纯 Rust 零 `unsafe` 渲染库由 `silex-core` 与 `silex-app` 共同依赖（`silex-cli` 依赖 `silex-core` + `silex-content`）。
   2. **`silex-core` 顶层 5 域收拢（零 SQLite、零 UI）**：收拢为 `platform/{config,net,java,fs,memory,updater}`、`auth/`、`game/{minecraft,loader,launch}`、`instance/`、`skin/`；`silex-content` 承载 `store/`（CAS + 硬链接 + SQLite）、`cache/`、`mcmod/`、`modrinth/` 与 `modpack/`。
@@ -81,3 +81,9 @@
   4. **WAL 读写连接分离与内存合并 Touch**：文件模式分离只读（`query_only = ON`）与写连接，读命中不再同步写盘更新 `last_accessed_at` / `hit_count`，改由内存哈希表合并后在写操作、淘汰、显式刷盘或 Drop 时批量落盘；`ImageCache` 补齐 HTTP 304 复用闭环。
   5. **悬停零写盘内存热槽与应用层多级缓存**：社区列表悬停预取采用 250ms 防抖与有界短期内存热槽，绝不直接写入 SQLite，仅在用户实际点击进入详情消费热槽后才单事务落盘；叠加进程内 L1 热缓存、详情单飞去重、离线 Stale-If-Error 降级、哈希负缓存（`modrinth:hash_miss`）与按实际 `db + wal + shm + images` 统计的诚实磁盘占用。
 - **依据**：在零新增依赖前提下同时解决 `remote_cache.db` 体积膨胀、高频读触发 SQLite 写锁竞争、列表悬停无效写放大与离线弱网体验退化问题，使社区浏览与实例资源管理在长期使用下保持稳定低占用与低延迟。
+
+## ADR-013：移除内部调试壳 `silex-cli`，收敛为 4-Crate Workspace
+
+- **状态**：已采纳（取代 ADR-001 及 ADR-008 中保留 `silex-cli` 的部分）
+- **决策**：彻底移除 `crates/silex-cli` 及仅为其服务的 `clap` 依赖、`run-cli` 别名与任务入口，Workspace 收敛为 `silex-core` / `silex-content` / `silex-skin` / `silex-app` 四个 crate。
+- **依据**：核心引擎与内容生态现已具备完善的单元与集成测试套件，桌面端 `silex-app` 已完整接入全部功能；继续维护独立 CLI 调试壳仅增加双轨同步与 CI 编译成本。

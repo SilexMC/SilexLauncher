@@ -2,9 +2,9 @@
 
 [alias]
 # 快速核心验证（跳过 GPUI 编译，适合高频迭代核心引擎）
-check-core = "check -p silex-core -p silex-content -p silex-cli --all-targets"
-clippy-core = "clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings"
-test-core = "test -q -p silex-core -p silex-content -p silex-cli"
+check-core = "check -p silex-core -p silex-content --all-targets"
+clippy-core = "clippy -q -p silex-core -p silex-content --all-targets -- -D warnings"
+test-core = "test -q -p silex-core -p silex-content"
 
 clippy-all = "clippy -q --workspace --all-targets -- -D warnings"
 # 全量 Workspace 门禁（提交前必跑）
@@ -13,7 +13,6 @@ test-all = "test -q --workspace"
 
 # 常用运行入口
 run-app = "run -p silex-app"
-run-cli = "run -p silex-cli --"
 
 [net]
 retry = 3

@@ -20,7 +20,6 @@
 | `crates/silex-content` | 纯 Rust 内容生态引擎（5 域：`store` / `cache` / `mcmod` / `modrinth` / `modpack`）：XMCL 式全局内容寻址资源库（CAS）与硬链接引擎、SQLite 索引、社区图片/元数据缓存、mcmod 辅助、Modrinth 社区检索与依赖安装、`.mrpack` 整合包导入导出 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；严格单向依赖 `silex-core` |
 | `crates/silex-skin` | 纯 Rust 3D 皮肤软光栅渲染引擎（`anim` / `model` / `raster` / `snapshot` / `texture` / `voxel`）：Classic/Slim 骨骼模型、外层体素化、披风渲染、抗锯齿与离屏快照 | **零 GPUI 依赖、零异步依赖**；`#![forbid(unsafe_code)]`；dev/release 单独配置 `opt-level = 3` |
 | `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、衣柜/3D 视口、状态视图、主题、7 语言 i18n、`mimalloc` 全局分配器、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
-| `crates/silex-cli` | 极薄内部调试壳：用于跳过 GPUI 编译快速联调与回归 `silex-core` / `silex-content` 端到端流程 | 仅依赖 `silex-core`、`silex-content` 与轻量 CLI 工具，不承载核心业务逻辑 |
 
 ### 范围边界（当前版本 `1.2.0`）
 
@@ -39,7 +38,7 @@
 - **凭据与日志安全**：
   - 当前阶段（v0.1 / v0.2）**严格仅使用 OS Keyring**（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保存令牌，严禁将任何 `access_token`、`refresh_token`、`client_token` 明文写入配置文件或日志。
   - 若运行环境 Keyring 不可用，仅允许本次会话内存态运行并明确提示用户，严禁静默降级为明文文件存储。
-  - 微软正版登录属于 OAuth 2.0 Public Client，仅由 `silex-app` / `silex-cli` 注入官方默认公开 `client_id`（支持 `SILEX_MS_CLIENT_ID` 覆写），严禁引入任何 `client_secret`。
+  - 微软正版登录属于 OAuth 2.0 Public Client，仅由 `silex-app` 注入官方默认公开 `client_id`（支持 `SILEX_MS_CLIENT_ID` 覆写），严禁引入任何 `client_secret`。
   - 启动器日志、游戏子进程输出、命令预览与诊断导出必须经过统一 `LogSanitizer` 脱敏管线。
 - **工程配置与治理纪律**：
   - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy、`rustfmt` 或 `cargo-deny` 规则（严禁盲目 `ignore` 真实安全漏洞）。
@@ -69,7 +68,7 @@
 ### AI 会话标准工作流
 
 1. **读状态**：会话开始时按 `AGENTS.md` -> [docs/README.md](docs/README.md) -> [docs/status.md](docs/status.md) -> 目标规范文档的顺序快速定位上下文。
-2. **小步实现**：优先在 `silex-core` + `silex-cli` 跑通核心逻辑与单测，再接入 `silex-app` UI。
+2. **小步实现**：优先在 `silex-core` / `silex-content` 跑通核心逻辑与测试，再接入 `silex-app` UI。
 3. **跑门禁**：完成代码后执行下方验证命令，确保零警告、全测试通过。
 4. **同提交更新文档**：按上表刷新 `docs/`（尤其是 `docs/status.md`）及必要时的 `AGENTS.md`，再统一提交。
 
@@ -84,13 +83,13 @@
   - `just lint-toml`（等价于 `tombi lint`）
 - **快速核心验证（跳过 GPUI 重编）**：
   - `just check-core`（等价于 `cargo check-core`）
-  - `just clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content -p silex-cli --all-targets -- -D warnings`；注：CI `core-gate` 额外包含 `-p silex-skin`）
-  - `just test-core`（等价于 `cargo test -q -p silex-core -p silex-content -p silex-cli`；注：CI `core-gate` 额外包含 `-p silex-skin`）
+  - `just clippy-core`（等价于 `cargo clippy -q -p silex-core -p silex-content --all-targets -- -D warnings`；注：CI `core-gate` 额外包含 `-p silex-skin`）
+  - `just test-core`（等价于 `cargo test -q -p silex-core -p silex-content`；注：CI `core-gate` 额外包含 `-p silex-skin`）
 - **全量 Workspace 门禁（提交前必跑）**：
   - `just gate`（一键串行执行 `fmt-check` + `lint-toml` + `clippy` + `test` + `deny`）
   - 分步执行：`just clippy`（`cargo clippy-all`）、`just test`（`cargo test-all`）、`just deny`（`cargo deny check`；离线快速核验：`cargo deny --offline check bans licenses sources`）。注：CI `ci.yml` 的 `lint-fast` 仅执行 `licenses bans sources`，安全公告审计已拆分至独立定时/手动工作流 `.github/workflows/audit.yml`，静态安全扫描由 `.github/workflows/codeql.yml` 执行。
 - **常用运行与发版构建**：
-  - `just run-app`（`cargo run-app`） / `just run-cli --help`（`cargo run-cli -- --help`） / `just build-release`
+  - `just run-app`（`cargo run-app`） / `just build-release`
 - **变更日志生成（发版前必跑，需安装 `git-cliff`）**：
   - `just changelog-unreleased`（`git cliff --unreleased`） / `just changelog`（`git cliff -o CHANGELOG.md`）；发版打标时运行 `git cliff --tag vX.Y.Z -o CHANGELOG.md`
 - **防腐静态门禁（提交前必跑：src 零内联测试块 + src 零测试文件 + 生产文件总行数 <= 400 + crate 根 `src/` <= 16 个 `.rs` 文件、所有子目录 <= 8 个 `.rs` 文件，且 `silex-core` / `silex-app` 零 `mod.rs`）**：

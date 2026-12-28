@@ -39,7 +39,6 @@
     },
     "material-icon-theme.folders.associations": {
         "silex-app": "app",
-        "silex-cli": "debug",
         "silex-content": "content",
         "silex-core": "core",
         "silex-skin": "components",

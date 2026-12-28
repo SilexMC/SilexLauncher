@@ -42,7 +42,7 @@ cargo test-all
 cargo deny check
 ```
 
-只改核心引擎且不想重编 GPUI 时，可优先运行 `just clippy-core` / `just test-core`，或用 `just run-cli info` 快速联调。
+只改核心引擎且不想重编 GPUI 时，可优先运行 `just clippy-core` / `just test-core` 快速回归核心库测试。
 
 ## PR 与提交规范
 
@@ -102,7 +102,7 @@ cargo test-all
 cargo deny check
 ```
 
-When iterating only on the core engine without recompiling GPUI, run `just clippy-core`, `just test-core`, or `just run-cli info`.
+When iterating only on the core engine without recompiling GPUI, run `just clippy-core` or `just test-core` to verify core crates.
 
 ## Pull Requests & Commit Conventions
 

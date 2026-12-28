@@ -18,11 +18,6 @@
       - any-glob-to-any-file:
           - "crates/silex-app/**"
 
-"crate: cli":
-  - changed-files:
-      - any-glob-to-any-file:
-          - "crates/silex-cli/**"
-
 "crate: content":
   - changed-files:
       - any-glob-to-any-file:

@@ -14,20 +14,20 @@
 
 | 文档 | 覆盖范围 | 必须更新的触发时机 |
 | --- | --- | --- |
-| [decisions/adr.md](decisions/adr.md) | 已拍板架构决策记录合集（ADR-001 ~ ADR-011） | 新增架构决策、调整既有约束或推翻历史选型时 |
+| [decisions/adr.md](decisions/adr.md) | 已拍板架构决策记录合集（ADR-001 ~ ADR-013） | 新增架构决策、调整既有约束或推翻历史选型时 |
 
 ### 实践指南（`guides/`）
 
 | 文档 | 覆盖范围 | 必须更新的触发时机 |
 | --- | --- | --- |
-| [guides/development.md](guides/development.md) | 开发环境搭建、构建依赖、`silex-cli` 调试、测试矩阵与三平台打包 | 变更构建依赖、调试命令、环境变量或发布流程时 |
+| [guides/development.md](guides/development.md) | 开发环境搭建、构建依赖、调试与环境变量、测试矩阵与三平台打包 | 变更构建依赖、调试命令、环境变量或发布流程时 |
 | [guides/pitfalls.md](guides/pitfalls.md) | GPUI / Windows / 协议 / 安全实战坑点与避坑基线 | 踩坑定位或修复非显而易见的运行时、平台或生态问题时 |
 
 ### 技术参考（`reference/`）
 
 | 文档 | 覆盖范围 | 必须更新的触发时机 |
 | --- | --- | --- |
-| [reference/architecture.md](reference/architecture.md) | 5-Crate 分层、模块职责、GPUI <-> Tokio 2A 桥接与核心不变量 | 增删模块、调整 crate 依赖、变更运行时桥接或状态流向时 |
+| [reference/architecture.md](reference/architecture.md) | 4-Crate 分层、模块职责、GPUI <-> Tokio 2A 桥接与核心不变量 | 增删模块、调整 crate 依赖、变更运行时桥接或状态流向时 |
 | [reference/specs/auth-and-keyring.md](reference/specs/auth-and-keyring.md) | `mc-authkit` 集成、OS Keyring 凭据存储与 `client_id` 注入规则 | 修改账号编排、凭据抽象或认证配置时 |
 | [reference/specs/download-and-mirrors.md](reference/specs/download-and-mirrors.md) | 版本清单、`MirrorProvider`（BMCLAPI + 官方回退）、并发校验下载与 Mod Loader 安全规范 | 修改下载管线、镜像路由、Loader 安装器或代理配置时 |
 | [reference/specs/launch-and-isolation.md](reference/specs/launch-and-isolation.md) | 方案 A 隔离布局、Java 探测、`inheritsFrom` 继承链、`authlib-injector` 注入、`LogSanitizer` 与 QuickPlay | 修改实例目录规则、Java 匹配、启动参数、NBT/QuickPlay 或日志脱敏时 |

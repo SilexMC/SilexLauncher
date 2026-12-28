@@ -74,15 +74,10 @@ sort_commits = "newest"
 
 [[package]]
 name = "silex-app"
-changelog_include = ["silex-core", "silex-content", "silex-skin", "silex-cli"]
+changelog_include = ["silex-core", "silex-content", "silex-skin"]
 changelog_path = "CHANGELOG.md"
 git_tag_name = "v{{ version }}"
 release = true
-
-[[package]]
-name = "silex-cli"
-changelog_update = false
-release = false
 
 [[package]]
 name = "silex-content"

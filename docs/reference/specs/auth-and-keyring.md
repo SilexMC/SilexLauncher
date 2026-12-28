@@ -12,9 +12,7 @@
 
 1. 桌面启动器属于 OAuth 2.0 Public Client，仅使用公开 `client_id`，**严禁存在任何 `client_secret`**。
 2. `silex-core` 不硬编码 `client_id`，由调用方通过配置结构显式传入。
-3. `silex-app` 与 `silex-cli` 的读取优先级：
-   - `silex-cli`：`--client-id` 命令行参数 > 运行时环境变量 `SILEX_MS_CLIENT_ID` > 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")` / 默认官方公开 ID（`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`）；
-   - `silex-app`：运行时环境变量 `SILEX_MS_CLIENT_ID` > 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")` > 默认官方公开 ID（`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`）。
+3. `silex-app` 的读取优先级：运行时环境变量 `SILEX_MS_CLIENT_ID` > 编译期环境变量 `option_env!("SILEX_MS_CLIENT_ID")` > 默认官方公开 ID（`c7ed5fd1-6fc9-4702-a507-748d25bb1e8b`）。
 
 ## 凭据分层与 OS Keyring 约束
 

@@ -1,6 +1,6 @@
 # 本地开发、调试与发布指南
 
-本指南面向首次上手与日常维护的开发者，集中说明环境依赖、常用命令、`silex-cli` 调试、测试组织与三平台打包流程。工程红线与完整门禁见 [../../AGENTS.md](../../AGENTS.md)。
+本指南面向首次上手与日常维护的开发者，集中说明环境依赖、常用命令、本地调试、测试组织与三平台打包流程。工程红线与完整门禁见 [../../AGENTS.md](../../AGENTS.md)。
 
 ## 1. 环境准备
 
@@ -26,8 +26,7 @@
 | 命令 | 作用 |
 | --- | --- |
 | `just run-app` | Debug 模式启动桌面端（`silex-app`） |
-| `just run-cli --help` | 运行内部调试壳（`silex-cli`，跳过 GPUI 编译） |
-| `just check-core` / `just clippy-core` / `just test-core` | 快速校验 `silex-core`、`silex-content`、`silex-cli`（CI `core-gate` 另含 `-p silex-skin`） |
+| `just check-core` / `just clippy-core` / `just test-core` | 快速校验 `silex-core`、`silex-content`（CI `core-gate` 另含 `-p silex-skin`） |
 | `just gate` | 提交前全量串行门禁：`fmt-check` + `lint-toml` + `clippy` + `test` + `deny` |
 | `just build-release` | 构建 `silex-app` Release 二进制（启用 fat LTO、`opt-level = "s"`、`panic = "abort"`） |
 | `just changelog-unreleased` | 预览未发布的 `git-cliff` 变更日志 |
@@ -38,18 +37,8 @@
 
 - **日志过滤**：基于 `tracing-subscriber` 的 `env-filter`，通过 `RUST_LOG` 控制输出级别（例如 `RUST_LOG=silex_core=debug,silex_app=info just run-app`）。
 - **数据目录覆写**：设置 `SILEX_DATA_DIR` 可指定启动器根目录；否则遵循便携目录 `Silex` 或系统用户目录规则（见 `crates/silex-core/src/platform/config/paths/mod.rs`）。
-- **微软 OAuth `client_id` 覆写**：支持通过 `SILEX_MS_CLIENT_ID` 覆写默认公开 ID（`silex-cli auth` 另支持 `--client-id`）。
-- **`silex-cli` 核心子命令**（`crates/silex-cli/src/commands/mod.rs`）：
-  - `info`：环境路径、默认配置、镜像路由与 `mc-authkit` 连通性诊断
-  - `sanitize <text>`：`LogSanitizer` 脱敏验证
-  - `auth`：离线 / 微软正版账号认证调试
-  - `download`：原版清单查询与下载安装
-  - `java`：本机 Java 运行时探测与版本匹配
-  - `launch`：组装启动命令、准备 natives 并托管启动
-  - `instance`：方案 A 独立实例 CRUD
-  - `resource`：全局 CAS 资源库纳管、秒复制、外部导入与 GC
-  - `modrinth`：Modrinth 社区检索、安装、更新与 `.mrpack` 导入导出
-  - `loader`：Fabric / NeoForge / Forge / OptiFine 列表查询与安装
+- **微软 OAuth `client_id` 覆写**：支持通过 `SILEX_MS_CLIENT_ID` 覆写默认公开 ID。
+- **核心引擎验证**：工作区已移除旧版内部调试 CLI，当前仅保留 `silex-app` 桌面宿主与核心库（`silex-core`、`silex-content`、`silex-skin`）测试回归。
 
 ## 4. 测试组织
 

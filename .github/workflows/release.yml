@@ -132,8 +132,8 @@ jobs:
       - name: Run core Clippy & unit tests
         if: steps.meta.outputs.should_release == 'true'
         run: |
-          cargo clippy -q --locked -p silex-core -p silex-content -p silex-cli -p silex-skin --all-targets -- -D warnings
-          cargo test -q --locked -p silex-core -p silex-content -p silex-cli -p silex-skin
+          cargo clippy -q --locked -p silex-core -p silex-content -p silex-skin --all-targets -- -D warnings
+          cargo test -q --locked -p silex-core -p silex-content -p silex-skin
 
   # 阶段 2：三平台并行 Release 构建（matrix 统一维护公共步骤）
   build:

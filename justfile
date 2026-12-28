@@ -60,10 +60,6 @@ anti-decay:
 run-app:
     cargo run-app
 
-# 运行内部调试 CLI（可透传参数，例如：just run-cli --help）
-run-cli *args:
-    cargo run-cli {{args}}
-
 # 构建 Release 正式发布包（桌面应用）
 build-release:
     cargo build --release -p silex-app
