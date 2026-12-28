@@ -5,6 +5,19 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.4.0] - 2026-12-28
+
+### 新增功能
+
+- **app**: 接入更新前前置依赖预检提示、自动快照与一键回滚面板 ([4ecb901](https://github.com/SilexMC/SilexLauncher/commit/4ecb901343f3169b10a5aae37126e64c3b9c0d3d))
+- **app**: 接入实例资源保活、哈希负缓存、启动维护与诚实磁盘统计 ([d290947](https://github.com/SilexMC/SilexLauncher/commit/d2909470e0bd19908ab9f06ed2f5d5f798d18b2c))
+- **app**: 接入社区悬停内存热槽、L1 缓存、元数据单飞与离线降级 ([fe47a98](https://github.com/SilexMC/SilexLauncher/commit/fe47a98eb410c58a66047001d33b31f35595335b))
+- **content**: Modrinth 版本列表源头支持剥离 changelog 并拆分 URL 构造 ([f2fce57](https://github.com/SilexMC/SilexLauncher/commit/f2fce57971b4b23bd8688cc2dcea0ed40da8f929))
+
+### 问题修复
+
+- **launch**: 区分游戏语言同步策略并兼容 1.10 及以前版本语言码大小写 ([e4eaed5](https://github.com/SilexMC/SilexLauncher/commit/e4eaed5afa38af47262fe7f74dc0a881b942ae69))
+- **settings**: 渲染更新日志 Markdown 并锁定关于与更新页禁止页面滚动 ([599a948](https://github.com/SilexMC/SilexLauncher/commit/599a948e780e23628a168dcd78cce999836c95be))
 ## [1.3.0] - 2026-12-28
 
 ### 问题修复
