@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "Este servidor de autenticación no permite subir skins desde el lanzador. Cámbiala en la web y pulsa Sincronizar."
   toast_cape_updated: "Capa actualizada"
   toast_cape_failed: "Error al actualizar la capa"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "Mostrar ventana"
+  quit: "Salir del lanzador"

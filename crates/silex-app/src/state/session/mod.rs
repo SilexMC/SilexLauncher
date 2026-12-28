@@ -234,13 +234,7 @@ async fn run_launch_pipeline(
     match visibility {
         LauncherVisibility::KeepOpen => {}
         LauncherVisibility::MinimizeToTray => {
-            cx.update(|cx| {
-                for handle in cx.windows() {
-                    let _ = handle.update(cx, |_, window, _| {
-                        window.minimize_window();
-                    });
-                }
-            });
+            cx.update(crate::tray::hide_to_tray);
         }
         LauncherVisibility::CloseOnLaunch => {
             cx.update(|cx| cx.quit());
@@ -259,6 +253,11 @@ async fn run_launch_pipeline(
                 let _ = weak_on_exit.update(cx, |state, cx| {
                     state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
                     state.refresh_instances(layout.clone(), cx);
+                });
+                cx.update(|cx| {
+                    if crate::tray::is_in_tray(cx) {
+                        crate::tray::restore_from_tray(cx);
+                    }
                 });
                 if let Some(status) = exit_status
                     && !status.success

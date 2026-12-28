@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "当前外置认证服务器不支持从启动器直接上传皮肤，请前往皮肤站网页端更换后点击「同步」"
   toast_cape_updated: "披风设置已更新"
   toast_cape_failed: "切换披风失败"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "显示主窗口"
+  quit: "退出启动器"

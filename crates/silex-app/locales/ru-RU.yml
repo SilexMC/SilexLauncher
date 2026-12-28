@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "Этот сервер авторизации не поддерживает загрузку скинов из лаунчера. Обновите его на сайте и нажмите «Синхр.»."
   toast_cape_updated: "Плащ обновлён"
   toast_cape_failed: "Не удалось обновить плащ"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "Показать окно"
+  quit: "Выйти из лаунчера"

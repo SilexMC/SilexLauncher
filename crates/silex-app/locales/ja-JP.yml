@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "この認証サーバーはランチャーからのスキンアップロードに対応していません。ウェブサイトで変更してから「同期」をクリックしてください。"
   toast_cape_updated: "マントを更新しました"
   toast_cape_failed: "マントの更新に失敗しました"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "ウィンドウを表示"
+  quit: "ランチャーを終了"

@@ -21,13 +21,11 @@ mod pages;
 mod runtime;
 mod state;
 mod theme;
+mod tray;
 mod ui;
 
-use gpui_kit::component::TitleBar;
-use gpui_kit::{AppContext, TaskExt, WindowBounds, WindowOptions, px, size};
 use silex_core::config::LauncherPaths;
 use state::AppState;
-use theme::LayoutTokens;
 
 rust_i18n::i18n!("locales", fallback = "zh-CN");
 
@@ -55,6 +53,7 @@ fn main() {
     i18n::apply_locale(initial_locale);
 
     gpui_kit::application()
+        .with_quit_mode(gpui_kit::QuitMode::Explicit)
         .with_assets(assets::SilexAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
@@ -64,25 +63,8 @@ fn main() {
                 return;
             }
             AppState::init(cx, initial_locale);
-
-            let window_options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(
-                    None,
-                    size(px(LayoutTokens::WINDOW_W), px(LayoutTokens::WINDOW_H)),
-                    cx,
-                )),
-                window_min_size: Some(size(
-                    px(LayoutTokens::WINDOW_MIN_W),
-                    px(LayoutTokens::WINDOW_MIN_H),
-                )),
-                titlebar: Some(TitleBar::title_bar_options()),
-                ..WindowOptions::default()
-            };
-
-            gpui_kit::open_window(window_options, cx, move |window, cx| {
-                cx.new(|cx| ui::LauncherShell::new(window, cx))
-            })
-            .detach_and_log_err(cx);
+            tray::init(cx);
+            tray::open_main_window(cx);
         });
 }
 

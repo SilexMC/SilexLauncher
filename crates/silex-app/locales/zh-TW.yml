@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "目前外置驗證伺服器不支援從啟動器直接上傳外觀，請前往外觀站網頁端更換後點擊「同步」"
   toast_cape_updated: "披風設定已更新"
   toast_cape_failed: "切換披風失敗"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "顯示主視窗"
+  quit: "結束啟動器"

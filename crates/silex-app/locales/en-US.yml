@@ -668,3 +668,8 @@ wardrobe:
   toast_apply_unsupported: "This authentication server does not support uploading skins from the launcher. Please update it on the website and click Sync."
   toast_cape_updated: "Cape updated"
   toast_cape_failed: "Failed to update cape"
+
+tray:
+  tooltip: "SilexLauncher"
+  show: "Show Window"
+  quit: "Quit Launcher"
