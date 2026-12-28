@@ -7,9 +7,9 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
+use crate::app::widgets::render_instance_avatar;
 use crate::state::instances::loader_badge_label;
 use crate::state::{AppState, NavRoute};
-use crate::ui::instance_avatar::render_instance_avatar;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染右侧上部最近实例快捷切卡面板。

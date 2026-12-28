@@ -1,21 +1,22 @@
 //! 全局应用状态中枢（路由、语言、主题、配置与子域 Entity 协调）。
 
 mod actions;
-mod maintenance;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AnyWindowHandle, App, AppContext, Entity, Global};
-use silex_content::cache::{DEFAULT_MAX_CACHE_BYTES, ImageCache, RemoteCache};
-use silex_core::auth::{AccountService, AccountStore};
-use silex_core::config::{AppConfig, ConfigStore, LauncherPaths};
-use silex_core::net::{DefaultMirrorProvider, MirrorProvider};
+use silex_content::cache::{ImageCache, RemoteCache};
+use silex_core::auth::AccountService;
+use silex_core::config::{AppConfig, LauncherPaths};
+use silex_core::net::MirrorProvider;
 use silex_core::platform::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
+pub(crate) use crate::app::navigation::{NavRoute, SettingsSection};
+pub(crate) use crate::app::toast::{ToastItem, ToastKind};
+use crate::app::{maintenance, navigation::LogWindowOpener, services};
 use crate::infra::i18n::{self, AppLocale};
-use crate::infra::network::{build_image_cache, build_shared_http_client};
 use crate::infra::runtime::TokioRuntime;
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
@@ -25,71 +26,6 @@ use crate::state::instances::resources::ResourcesStoreState;
 use crate::state::instances::worlds::WorldsStoreState;
 use crate::state::session::logs::LogStore;
 use crate::ui::theme::SilexTheme;
-
-/// 顶栏 4 项纯净二字主路由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
-pub(crate) enum NavRoute {
-    /// 主页（双岛启动台）。
-    #[default]
-    Home,
-    /// 实例库与详情页。
-    Instances,
-    /// 原版与社区下载中心。
-    Downloads,
-    /// 7 项全局设置页。
-    Settings,
-    /// 3D 皮肤衣柜全幅页（入口位于账号浮层菜单）。
-    Wardrobe,
-}
-
-/// 全局设置页左侧 7 项分类导航。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum SettingsSection {
-    /// 通用（游戏目录、全局资源库统计与启动器日志）。
-    #[default]
-    General,
-    /// 下载（游戏资源与社区资源获取行为）。
-    Download,
-    /// 语言（启动器语言与游戏语言）。
-    Language,
-    /// 性能（全局内存策略与高级启动选项）。
-    Performance,
-    /// Java（自动探测列表与手动导入验证）。
-    Java,
-    /// 主题（外观模式与强调色）。
-    Theme,
-    /// 关于（版本信息、MIT 协议与技术栈致谢）。
-    About,
-    /// 更新（手动检查 GitHub Releases 并下载更新）。
-    Update,
-}
-
-/// 轻量级 Toast 提示严重级别。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) enum ToastKind {
-    /// 常规信息。
-    Info,
-    /// 成功反馈。
-    Success,
-    /// 警告提示。
-    Warning,
-    /// 错误提示。
-    Error,
-}
-
-/// 单条界面 Toast 通知。
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) struct ToastItem {
-    /// 递增唯一标识。
-    pub(crate) id: u64,
-    /// 提示级别。
-    pub(crate) kind: ToastKind,
-    /// 本地化展示文案。
-    pub(crate) message: String,
-}
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
 #[allow(dead_code)]
@@ -111,7 +47,7 @@ pub(crate) struct AppState {
     /// 独立日志窗口单例句柄守卫（防止重复弹出多个日志窗）。
     pub(crate) log_window: Option<AnyWindowHandle>,
     /// 独立日志窗口打开或聚焦回调（由应用壳层注册，避免状态层反向依赖页面层）。
-    pub(super) log_window_opener: Option<fn(&mut App)>,
+    pub(super) log_window_opener: Option<LogWindowOpener>,
     /// 主页右下角灵动状态岛当前轮替索引。
     pub(crate) home_activity_index: usize,
     /// 活跃 Toast 队列。
@@ -152,33 +88,11 @@ impl Global for AppState {}
 impl AppState {
     /// 初始化全局状态、加载 `config.toml` 并创建各业务域实体。
     pub(crate) fn init(cx: &mut App, initial_locale: AppLocale) {
-        let paths = LauncherPaths::resolve().ok();
-        if let Some(p) = paths.as_ref()
-            && let Err(err) = p.ensure_base_dirs()
-        {
-            tracing::warn!(%err, "failed to pre-create launcher portable directories");
-        }
-        let config = paths
-            .as_ref()
-            .and_then(|p| {
-                ConfigStore::new(p.config_file(), p.default_minecraft_dir())
-                    .load()
-                    .ok()
-            })
-            .map(|outcome| outcome.config)
-            .unwrap_or_else(|| {
-                let fallback_mc = paths
-                    .as_ref()
-                    .map(|p| p.default_minecraft_dir())
-                    .unwrap_or_else(|| std::path::PathBuf::from(".minecraft"));
-                AppConfig::with_default_minecraft_dir(fallback_mc)
-            });
-
-        let effective_locale = config
-            .locale
-            .as_deref()
-            .and_then(AppLocale::from_code)
-            .unwrap_or(initial_locale);
+        let services::BootstrapConfig {
+            paths,
+            config,
+            locale: effective_locale,
+        } = services::bootstrap_paths_and_config(initial_locale);
         i18n::apply_locale(effective_locale);
         SilexTheme::init_from_config(cx, &config.theme);
 
@@ -191,33 +105,9 @@ impl AppState {
         let logs = cx.new(|_| LogStore::new());
 
         let initial_layout = config.storage_layout();
-
-        let account_service = paths.as_ref().map(|p| {
-            Arc::new(Mutex::new(AccountService::with_os_keyring(
-                AccountStore::from_paths(p),
-            )))
-        });
-
-        let http_client = build_shared_http_client(&config);
-        let mirror_provider: Arc<dyn MirrorProvider> =
-            Arc::new(DefaultMirrorProvider::from_app_config(&config));
-        let remote_cache = paths.as_ref().and_then(|p| {
-            match RemoteCache::open(
-                p.remote_cache_db(),
-                p.image_cache_dir(),
-                DEFAULT_MAX_CACHE_BYTES,
-            ) {
-                Ok(cache) => Some(Arc::new(cache)),
-                Err(err) => {
-                    tracing::warn!(
-                        %err,
-                        "failed to open remote_cache.db, running without persistent remote cache"
-                    );
-                    None
-                }
-            }
-        });
-        let image_cache = build_image_cache(remote_cache.as_ref(), &http_client, &mirror_provider);
+        let account_service = services::build_account_service(paths.as_ref());
+        let remote_cache = services::open_remote_cache(paths.as_ref());
+        let network = services::build_network_services(&config, remote_cache.as_ref());
         let remote_cache_for_cleanup = remote_cache.clone();
 
         cx.set_global(Self {
@@ -242,10 +132,10 @@ impl AppState {
             worlds,
             logs,
             account_service,
-            http_client,
-            mirror_provider,
+            http_client: network.http_client,
+            mirror_provider: network.mirror_provider,
             remote_cache,
-            image_cache,
+            image_cache: network.image_cache,
         });
 
         if let Some(cache) = remote_cache_for_cleanup {
@@ -281,13 +171,10 @@ impl AppState {
 
     /// 根据最新的代理与镜像策略重建共享 HTTP 客户端、镜像路由器及图片缓存解析器。
     pub(crate) fn rebuild_network_services(&mut self) {
-        self.http_client = build_shared_http_client(&self.config);
-        self.mirror_provider = Arc::new(DefaultMirrorProvider::from_app_config(&self.config));
-        self.image_cache = build_image_cache(
-            self.remote_cache.as_ref(),
-            &self.http_client,
-            &self.mirror_provider,
-        );
+        let network = services::build_network_services(&self.config, self.remote_cache.as_ref());
+        self.http_client = network.http_client;
+        self.mirror_provider = network.mirror_provider;
+        self.image_cache = network.image_cache;
     }
 
     /// 防抖调度一次延迟空闲堆页归还（躲开 220ms 路由切换动画与对象异步析构窗口）。

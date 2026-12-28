@@ -1,4 +1,4 @@
-//! 实例头像渲染共享辅助组件（优先显示自定义图标，否则回退像素方块）。
+//! 跨页共享应用级组件（实例头像等需结合业务状态解析的展示组件）。
 
 use gpui_kit::{AnyElement, IntoElement, ObjectFit, Styled, StyledImage as _, img, px};
 use silex_core::instance::InstanceRecord;

@@ -1,0 +1,54 @@
+//! 主导航路由、设置分区枚举与独立日志窗口打开钩子契约。
+
+use gpui_kit::App;
+
+/// 顶栏 4 项纯净二字主路由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(dead_code)]
+pub(crate) enum NavRoute {
+    /// 主页（双岛启动台）。
+    #[default]
+    Home,
+    /// 实例库与详情页。
+    Instances,
+    /// 原版与社区下载中心。
+    Downloads,
+    /// 7 项全局设置页。
+    Settings,
+    /// 3D 皮肤衣柜全幅页（入口位于账号浮层菜单）。
+    Wardrobe,
+}
+
+/// 全局设置页左侧 7 项分类导航。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SettingsSection {
+    /// 通用（游戏目录、全局资源库统计与启动器日志）。
+    #[default]
+    General,
+    /// 下载（游戏资源与社区资源获取行为）。
+    Download,
+    /// 语言（启动器语言与游戏语言）。
+    Language,
+    /// 性能（全局内存策略与高级启动选项）。
+    Performance,
+    /// Java（自动探测列表与手动导入验证）。
+    Java,
+    /// 主题（外观模式与强调色）。
+    Theme,
+    /// 关于（版本信息、MIT 协议与技术栈致谢）。
+    About,
+    /// 更新（手动检查 GitHub Releases 并下载更新）。
+    Update,
+}
+
+/// 独立日志窗口打开或聚焦回调函数签名（由应用壳层在初始化阶段注入）。
+pub(crate) type LogWindowOpener = fn(&mut App);
+
+/// 调用已注册的回调打开或聚焦独立日志窗口。
+pub(crate) fn invoke_log_window_opener(cx: &mut App, opener: Option<LogWindowOpener>) {
+    if let Some(open) = opener {
+        open(cx);
+    } else {
+        tracing::warn!("log window opener has not been registered");
+    }
+}

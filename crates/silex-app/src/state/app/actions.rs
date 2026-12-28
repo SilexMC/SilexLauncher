@@ -1,13 +1,11 @@
 //! 全局应用状态辅助动作（路由快捷入口、系统内存探测、语言/主题/毛玻璃、Toast 与目录打开）。
 
-use std::time::{Duration, Instant};
-
 use gpui_kit::{AnyWindowHandle, App, WindowAppearance};
-use silex_core::config::{GlobalLaunchConfig, ThemeConfig};
-use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
-use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
+use silex_core::config::GlobalLaunchConfig;
+use silex_core::platform::memory::SystemMemoryInfo;
 
 use super::{AppState, NavRoute, SettingsSection, ToastItem, ToastKind};
+use crate::app::{navigation, preferences, services};
 use crate::infra::i18n::{self, AppLocale};
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
@@ -31,17 +29,7 @@ impl AppState {
 
     /// 获取带 2 秒节流缓存的本机物理内存探测快照。
     pub(crate) fn cached_system_memory(cx: &mut App) -> Option<SystemMemoryInfo> {
-        const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
-        let now = Instant::now();
-        let state = cx.global_mut::<Self>();
-        if let Some((updated_at, info)) = state.sys_memory_cache
-            && now.duration_since(updated_at) < REFRESH_INTERVAL
-        {
-            return info;
-        }
-        let info = probe_system_memory();
-        state.sys_memory_cache = Some((now, info));
-        info
+        preferences::cached_system_memory(&mut cx.global_mut::<Self>().sys_memory_cache)
     }
 
     /// 根据实例覆写、全局启动配置与本机内存探测，解析当前生效的游戏最大内存（MiB）。
@@ -50,15 +38,7 @@ impl AppState {
         launch_cfg: &GlobalLaunchConfig,
         sys_memory: Option<SystemMemoryInfo>,
     ) -> u32 {
-        if let Some(mb) = instance_override_mb {
-            return mb.max(512);
-        }
-        if launch_cfg.memory_auto {
-            return sys_memory
-                .map(|m| m.recommend(None).max_mb)
-                .unwrap_or(DEFAULT_MAX_MEMORY_MB);
-        }
-        launch_cfg.memory_max_mb.max(512)
+        preferences::resolve_effective_max_memory_mb(instance_override_mb, launch_cfg, sys_memory)
     }
 
     /// 热切换界面语言、持久化至 `config.toml` 并显式刷新全部窗口（同步更新独立日志窗）。
@@ -74,7 +54,7 @@ impl AppState {
 
     /// 热切换明暗主题与强调色、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_theme(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
-        SilexTheme::apply(cx, mode, accent);
+        preferences::apply_theme(cx, mode, accent);
         crate::state::settings::update_and_persist_config(
             cx,
             move |cfg| {
@@ -91,13 +71,8 @@ impl AppState {
         follow: bool,
         system_appearance: WindowAppearance,
     ) {
-        let cur = SilexTheme::current(cx);
-        let target_mode = if follow {
-            SilexThemeMode::from_window_appearance(system_appearance)
-        } else {
-            SilexThemeMode::from_config(cx.global::<Self>().config.theme.mode)
-        };
-        SilexTheme::apply(cx, target_mode, cur.accent);
+        let configured_mode = cx.global::<Self>().config.theme.mode;
+        preferences::apply_follow_system_theme(cx, follow, system_appearance, configured_mode);
         crate::state::settings::update_and_persist_config(
             cx,
             move |cfg| cfg.theme.follow_system = follow,
@@ -110,15 +85,8 @@ impl AppState {
         cx: &mut App,
         system_appearance: WindowAppearance,
     ) {
-        if !cx.global::<Self>().config.theme.follow_system {
-            return;
-        }
-        let cur = SilexTheme::current(cx);
-        let target_mode = SilexThemeMode::from_window_appearance(system_appearance);
-        if cur.mode != target_mode {
-            SilexTheme::apply(cx, target_mode, cur.accent);
-            cx.refresh_windows();
-        }
+        let follow_system = cx.global::<Self>().config.theme.follow_system;
+        preferences::sync_system_theme_if_following(cx, follow_system, system_appearance);
     }
 
     /// 实时预览窗口级系统毛玻璃材质与背景不透明度（滑块拖动期间使用，不触发写盘）。
@@ -133,8 +101,7 @@ impl AppState {
 
     /// 热切换窗口级系统毛玻璃材质与背景不透明度、持久化至 `config.toml` 并刷新全部窗口。
     pub(crate) fn set_backdrop(cx: &mut App, backdrop: WindowBackdropMode, backdrop_opacity: f32) {
-        SilexTheme::apply_backdrop(cx, backdrop, backdrop_opacity);
-        let opacity_percent = ThemeConfig::opacity_f32_to_percent(backdrop_opacity);
+        let opacity_percent = preferences::apply_backdrop(cx, backdrop, backdrop_opacity);
         crate::state::settings::update_and_persist_config(
             cx,
             move |cfg| {
@@ -151,17 +118,14 @@ impl AppState {
     }
 
     /// 注册独立日志窗口打开或聚焦回调（由应用壳层在初始化阶段注入）。
-    pub(crate) fn set_log_window_opener(cx: &mut App, opener: fn(&mut App)) {
+    pub(crate) fn set_log_window_opener(cx: &mut App, opener: navigation::LogWindowOpener) {
         cx.global_mut::<Self>().log_window_opener = Some(opener);
     }
 
     /// 调用已注册的回调打开或聚焦独立日志窗口。
     pub(crate) fn open_log_window(cx: &mut App) {
-        if let Some(opener) = cx.global::<Self>().log_window_opener {
-            opener(cx);
-        } else {
-            tracing::warn!("log window opener has not been registered");
-        }
+        let opener = cx.global::<Self>().log_window_opener;
+        navigation::invoke_log_window_opener(cx, opener);
     }
 
     /// 推入一条 Toast 通知（到时自动消失，也可点击提前关闭）。
@@ -176,12 +140,7 @@ impl AppState {
         });
         cx.refresh_windows();
 
-        let ttl = match kind {
-            ToastKind::Error => Duration::from_secs(5),
-            ToastKind::Info | ToastKind::Success | ToastKind::Warning => {
-                Duration::from_millis(3500)
-            }
-        };
+        let ttl = kind.default_ttl();
         cx.spawn(async move |cx| {
             cx.background_executor().timer(ttl).await;
             cx.update(|cx| Self::dismiss_toast(cx, id));
@@ -214,15 +173,7 @@ impl AppState {
 
     /// 在系统文件管理器中打开指定目录（若目录尚不存在则先自动创建，避免 Windows Explorer 回退到「文档」）。
     pub(crate) fn open_folder(path: &std::path::Path) {
-        if !path.exists() {
-            let _ = std::fs::create_dir_all(path);
-        }
-        #[cfg(target_os = "windows")]
-        let _ = std::process::Command::new("explorer").arg(path).spawn();
-        #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(path).spawn();
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        services::open_folder(path);
     }
 
     /// 关闭指定 ID 的 Toast 通知。
