@@ -43,7 +43,7 @@
   - 启动器日志、游戏子进程输出、命令预览与诊断导出必须经过统一 `LogSanitizer` 脱敏管线。
 - **工程配置与治理纪律**：
   - 未经用户同意，严禁削弱、关闭或绕过编译器、Clippy、`rustfmt` 或 `cargo-deny` 规则（严禁盲目 `ignore` 真实安全漏洞）。
-  - 根目录工程配置分工明确：`rustfmt.toml` 仅允许 stable 选项；`tombi.toml` 负责 TOML 格式化与 Schema 校验；`.cargo/config.toml` 仅放跨平台安全别名与网络配置（禁止硬编码单机链接器）；`deny.toml` 负责许可证、来源与安全漏洞审计；`cliff.toml` 与 `CHANGELOG.md` 负责基于提交历史自动生成发版变更日志；`justfile` 统一收束全工作区常用任务入口；`.githooks/` 提供 `pre-commit` 与 `commit-msg` 本地钩子。
+  - 根目录工程配置分工明确：`rustfmt.toml` 仅允许 stable 选项；`tombi.toml` 负责 TOML 格式化与 Schema 校验；`.cargo/config.toml` 仅放跨平台安全别名与网络配置（禁止硬编码单机链接器）；`deny.toml` 负责许可证、来源与安全漏洞审计；`cliff.toml`、`release-plz.toml` 与 `CHANGELOG.md` 负责基于提交历史自动维护 Release PR 与变更日志；`justfile` 统一收束全工作区常用任务入口；`.githooks/` 提供 `pre-commit` 与 `commit-msg` 本地钩子。
   - 严禁从上游参考仓（`../Cache/`）直接复制源码；所有借鉴须按本仓边界以地道 Rust 重新实现并遵守 MIT 协议。
 
 ## 动态文档与 AGENTS.md 同步协议

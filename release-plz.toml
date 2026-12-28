@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+#
+# SilexLauncher 自动发版 PR 配置（release-plz）
+# 合并 main 后由 .github/workflows/release-pr.yml 自动维护 Release PR：
+# - 自动根据 Conventional Commits 计算下一个语义化版本；
+# - 同步更新 Cargo.toml、Cargo.lock 与根 CHANGELOG.md（复用 cliff.toml）；
+# - 合并 Release PR 后由 .github/workflows/release.yml 接管三端构建、审批与打标发布。
+
+[workspace]
+changelog_config = "cliff.toml"
+git_only = true
+git_release_enable = false
+git_tag_enable = false
+pr_branch_prefix = "release-plz-"
+pr_labels = ["release"]
+pr_name = "chore(release): prepare v{{ version }}"
+publish = false
+release_always = false
+semver_check = false
+
+[[package]]
+name = "silex-app"
+changelog_include = ["silex-core", "silex-content", "silex-skin", "silex-cli"]
+changelog_path = "CHANGELOG.md"
+git_tag_name = "v{{ version }}"
+release = true
+
+[[package]]
+name = "silex-cli"
+changelog_update = false
+release = false
+
+[[package]]
+name = "silex-content"
+changelog_update = false
+release = false
+
+[[package]]
+name = "silex-core"
+changelog_update = false
+release = false
+
+[[package]]
+name = "silex-skin"
+changelog_update = false
+release = false

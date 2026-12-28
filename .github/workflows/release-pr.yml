@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026-present SilexMC/SilexLauncher contributors.
+
+name: Release PR
+
+# 每次合并到 main 时自动维护唯一的 Release PR（基于 Conventional Commits 计算 SemVer，
+# 自动更新 Cargo.toml、Cargo.lock 与 CHANGELOG.md）。
+# 合并该 Release PR 后，将自动触发 .github/workflows/release.yml 执行三端构建与审批发布。
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-pr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-pr:
+    name: Create or Update Release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout SilexLauncher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Run release-plz release-pr
+        uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
+        with:
+          command: release-pr
+        env:
+          # 若仓库配置了细粒度 PAT / GitHub App Token（RELEASE_TOKEN），则 Release PR 会自动触发 CI Gate；
+          # 未配置时回退至默认 github.token，合并后依然会自动触发 release.yml。
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}

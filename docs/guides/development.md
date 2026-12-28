@@ -12,7 +12,7 @@
 
 - **Windows**：常规 Rust MSVC 工具链即可；Debug 构建下若未安装「图形工具」，D3D11 调试层仅会打印单次警告并自动回退。
 - **macOS**：打包 `.dmg` 图标需要 `librsvg`（`rsvg-convert`）、系统自带 `sips`、`iconutil`、`codesign` 与 `hdiutil`。
-- **Linux（Ubuntu 24.04 参考，来自 `.github/workflows/release.yml`）**：
+- **Linux（Ubuntu 22.04 参考，来自 `.github/workflows/release.yml`）**：
   ```sh
   sudo apt-get install -y --no-install-recommends \
     pkg-config libasound2-dev libfontconfig1-dev libssl-dev \
@@ -62,9 +62,13 @@
 
 ## 5. 发布与三平台打包
 
-- 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`。
-- `.github/workflows/release.yml` 负责三平台构建并汇总生成 `SHA256SUMS.txt`：
-  - **Windows**：x64 Release 二进制（SignPath 签名步骤当前在工作流中以注释形式预留）。
-  - **macOS**：arm64 `.app` 与压缩 `.dmg`（执行临时自签名 `codesign --sign -`）。
-  - **Linux**：x64 `.AppImage`。
-- 支持通过 `workflow_dispatch` 进行演练构建（不正式发布 Release）。
+- 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`，自动发版 PR 配置位于 `release-plz.toml`（复用 `cliff.toml`）。
+- **自动化 Release PR（`.github/workflows/release-pr.yml`）**：每次合并到 `main` 时通过 `release-plz` 自动维护唯一的 Release PR（按 Conventional Commits 计算 SemVer，并同步更新 `Cargo.toml`、`Cargo.lock` 与 `CHANGELOG.md`）。
+- **三平台构建与审批发布（`.github/workflows/release.yml`）**：合并 Release PR（或手动推送位于 `main` 历史上的 `v*` 标签）后自动触发：
+  1. **门禁校验（`verify`）**：通过 `cargo metadata` 解析版本、校验分支归属，并执行 `fmt`、`tombi`、`cargo-deny` 与核心引擎 `clippy` / 单测；日常非发版提交在数秒内自动跳过。
+  2. **三平台构建（`build` matrix）**：
+     - **Windows**：`windows-latest` 构建 x64 Release 二进制（SignPath 签名步骤以注释预留）。
+     - **macOS**：`macos-15` 构建 arm64 `.app` 与压缩 `.dmg`（执行临时自签名 `codesign --sign -`）。
+     - **Linux**：`ubuntu-22.04` 构建 x64 `.AppImage`（使用钉死版本与 SHA-256 校验的 `appimagetool 1.9.1`）。
+  3. **产物组装（`package`）**：汇总三端产物、生成 `SHA256SUMS.txt` 与 `git-cliff` 发布说明并上传归档。
+  4. **审批发布（`publish`）**：经 `release` 环境人工审批后按需打标、附加 GitHub SLSA Build Provenance 出处证明，并以幂等 `Draft -> Upload -> Publish` 流程对外发布。
