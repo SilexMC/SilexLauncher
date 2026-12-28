@@ -23,9 +23,9 @@ use uuid::Uuid;
 
 use crate::components::ProgressBar;
 use crate::components::motion::cascade_row_entrance;
+use crate::infra::runtime::TokioRuntime;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::performance::collapsible_card;
-use crate::runtime::TokioRuntime;
 use crate::state::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::state::{AppState, ToastKind};
 use crate::theme::{SilexTheme, ThemeTokens};

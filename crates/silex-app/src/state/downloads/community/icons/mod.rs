@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::CommunityStoreState;
 

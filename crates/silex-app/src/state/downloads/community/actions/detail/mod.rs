@@ -15,7 +15,7 @@ use silex_content::cache::CacheLookup;
 use silex_content::modrinth::{ProjectDetail, ProjectVersion};
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::actions::cache::{
     CachedJson, PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL, cache_get_json_with_meta, project_cache_key,

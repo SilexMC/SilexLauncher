@@ -12,7 +12,7 @@ use silex_content::modrinth::{HashAlgorithmKind, ModrinthClient, ProjectVersion}
 use silex_content::store::ResourceManager;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 
 /// 目标实例当前已安装社区资源的轻量索引快照。

@@ -1,17 +1,14 @@
 //! `silex-app`：SilexLauncher 桌面应用核心库（基于 GPUI + `gpui-kit`）。
 
-mod allocator;
-mod assets;
 mod components;
-mod config;
-mod i18n;
+mod infra;
 mod pages;
-mod runtime;
 mod state;
 mod theme;
 mod tray;
 mod ui;
 
+use infra::{allocator, assets, i18n, runtime};
 use silex_core::config::LauncherPaths;
 use state::AppState;
 

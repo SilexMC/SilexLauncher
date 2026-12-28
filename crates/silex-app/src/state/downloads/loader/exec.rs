@@ -25,7 +25,7 @@ use silex_core::net::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::throttle::ThrottledSender;
+use crate::infra::runtime::throttle::ThrottledSender;
 use crate::state::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, loader_display_name,
 };

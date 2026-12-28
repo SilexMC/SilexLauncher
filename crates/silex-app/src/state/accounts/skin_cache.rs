@@ -10,7 +10,7 @@ use silex_core::skin::SkinStore;
 use silex_skin::SkinTexture;
 use uuid::Uuid;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::accounts::AccountStoreState;
 

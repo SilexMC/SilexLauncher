@@ -8,7 +8,7 @@ use silex_core::instance::DEFAULT_MAX_MEMORY_MB;
 use silex_core::platform::memory::{SystemMemoryInfo, probe_system_memory};
 
 use super::{AppState, NavRoute, SettingsSection, ToastItem, ToastKind};
-use crate::i18n::{self, AppLocale};
+use crate::infra::i18n::{self, AppLocale};
 use crate::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
 #[allow(dead_code)]

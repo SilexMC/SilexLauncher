@@ -14,15 +14,15 @@ use silex_core::net::{DefaultMirrorProvider, MirrorProvider};
 use silex_core::platform::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
-use crate::i18n::{self, AppLocale};
-use crate::runtime::TokioRuntime;
+use crate::infra::i18n::{self, AppLocale};
+use crate::infra::network::{build_image_cache, build_shared_http_client};
+use crate::infra::runtime::TokioRuntime;
 use crate::state::accounts::{AccountStoreState, actions as account_actions};
 use crate::state::downloads::DownloadStoreState;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::instances::InstanceStoreState;
 use crate::state::instances::resources::ResourcesStoreState;
 use crate::state::instances::worlds::WorldsStoreState;
-use crate::state::network::{build_image_cache, build_shared_http_client};
 use crate::state::session::logs::LogStore;
 use crate::theme::SilexTheme;
 
@@ -303,9 +303,9 @@ impl AppState {
                 .await;
             cx.update(|cx| {
                 if cx.global::<Self>().route_gc_seq == seq {
-                    crate::allocator::collect(true);
+                    crate::infra::allocator::collect(true);
                     let _ = TokioRuntime::spawn(cx, async {
-                        crate::allocator::collect(true);
+                        crate::infra::allocator::collect(true);
                     });
                 }
             });

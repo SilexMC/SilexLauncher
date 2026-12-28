@@ -11,8 +11,8 @@ use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::config::resolve_microsoft_client_id;
-use crate::runtime::TokioRuntime;
+use crate::infra::config::resolve_microsoft_client_id;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::accounts::actions::{
     account_handles, finish_login_result, open_url, snapshot_from_service,
 };

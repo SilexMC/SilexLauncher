@@ -11,7 +11,7 @@ use silex_core::instance::LoaderKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::downloads::DownloadCategory;
 use crate::state::downloads::community::actions as community_actions;
 use crate::state::instances::resources::VersionSwitchModalState;

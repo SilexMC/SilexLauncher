@@ -33,7 +33,7 @@ use rust_i18n::t;
 
 use crate::components::motion::keyed_entrance;
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
-use crate::i18n::AppLocale;
+use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::instances::resources::maintenance as res_maintenance;
 use crate::theme::LayoutTokens;

@@ -11,7 +11,7 @@ use silex_core::config::{
 };
 use silex_core::java::JavaRuntimeSource;
 
-use crate::i18n::AppLocale;
+use crate::infra::i18n::AppLocale;
 use crate::pages::settings::SettingsPage;
 use crate::pages::settings::init::{StringSelect, new_select, new_slider, slider_value};
 use crate::state::AppState;

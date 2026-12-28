@@ -11,7 +11,7 @@ use silex_skin::{SkinVariant, SnapshotConfig};
 use uuid::Uuid;
 
 use super::WardrobePage;
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::{AppState, ToastKind};
 
 /// 长按触发连续快翻的初始阈值（毫秒）。

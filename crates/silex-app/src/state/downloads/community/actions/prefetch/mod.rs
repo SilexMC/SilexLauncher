@@ -10,7 +10,7 @@ use gpui_kit::App;
 use silex_content::cache::RemoteCache;
 use silex_content::modrinth::{ModrinthClient, ProjectDetail, ProjectVersion};
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::actions::cache::{
     PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL, cache_get_json_with_meta, cache_peek_metadata,

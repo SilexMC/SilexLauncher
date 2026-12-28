@@ -20,8 +20,8 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
-use crate::runtime::TokioRuntime;
-use crate::runtime::throttle::{
+use crate::infra::runtime::TokioRuntime;
+use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledSender, throttled_channel,
 };
 use crate::state::downloads::community::actions::cache::{
@@ -39,7 +39,7 @@ fn spawn_task_event_pump(
     cx: &mut App,
     downloads: gpui_kit::Entity<DownloadStoreState>,
     task_id: String,
-    mut rx: crate::runtime::throttle::ThrottledReceiver<InstallTaskEvent>,
+    mut rx: crate::infra::runtime::throttle::ThrottledReceiver<InstallTaskEvent>,
 ) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let executor = cx.background_executor().clone();

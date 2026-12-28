@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use gpui_kit::{App, AsyncApp};
 use silex_content::store::{BlobSearchQuery, IndexedBlob, ResourceManager};
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::instances::resources::actions::icons::load_icons_for_blobs;
 

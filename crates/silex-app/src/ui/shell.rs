@@ -65,9 +65,9 @@ impl LauncherShell {
             }),
             cx.observe_window_visibility(window, |_, visibility, _, cx| {
                 if visibility == WindowVisibility::Hidden {
-                    crate::allocator::collect(true);
-                    let _ = crate::runtime::TokioRuntime::spawn(cx, async {
-                        crate::allocator::collect(true);
+                    crate::infra::allocator::collect(true);
+                    let _ = crate::infra::runtime::TokioRuntime::spawn(cx, async {
+                        crate::infra::allocator::collect(true);
                     });
                 }
             }),

@@ -21,7 +21,7 @@ use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, SearchSort};
 
 use crate::components::{SidebarNav, SidebarNavGroup, SidebarNavItem};
-use crate::i18n::AppLocale;
+use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 use crate::state::downloads::community::{actions as modrinth_actions, category_to_project_type};
 use crate::state::downloads::{DownloadCategory, actions as download_actions};

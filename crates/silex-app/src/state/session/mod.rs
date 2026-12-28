@@ -16,7 +16,7 @@ use silex_core::instance::InstanceRecord;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::accounts::AddAccountTab;
 use crate::state::app::{AppState, ToastKind};
 use crate::state::instances::{InstanceStoreState, LaunchPhase};

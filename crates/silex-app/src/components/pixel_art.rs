@@ -10,7 +10,7 @@ use gpui_kit::{
     Window, img, px,
 };
 
-use crate::assets::{
+use crate::infra::assets::{
     AVATAR_ALEX_PATH, AVATAR_STEVE_PATH, AVATAR_YGG_PATH, BLOCK_COMMAND_PATH, BLOCK_DIAMOND_PATH,
     BLOCK_GRASS_PATH, BLOCK_IRON_PATH, BLOCK_OBSIDIAN_PATH, BLOCK_STONE_PATH,
 };

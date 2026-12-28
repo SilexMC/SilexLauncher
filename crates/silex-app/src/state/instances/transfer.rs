@@ -12,7 +12,7 @@ use silex_core::instance::InstanceManager;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::downloads::community::format_file_size;
 use crate::state::instances::helpers::{SUPPORTED_ICON_EXTENSIONS, validate_custom_icon_path};
 use crate::state::instances::resources::maintenance as res_maintenance;

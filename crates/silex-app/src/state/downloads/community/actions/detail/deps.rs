@@ -9,7 +9,7 @@ use silex_content::modrinth::{CacheValidators, ModrinthClient, ProjectDetail};
 use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::downloads::community::actions::cache::{

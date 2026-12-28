@@ -11,8 +11,8 @@ use rust_i18n::t;
 use silex_core::launch::{GameLogEvent, GameLogLevel, LogStream, ProcessExitStatus, ProcessHandle};
 use tokio::sync::mpsc;
 
-use crate::runtime::TokioRuntime;
-use crate::runtime::throttle::{
+use crate::infra::runtime::TokioRuntime;
+use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, throttled_channel,
 };
 use crate::state::{AppState, ToastKind};

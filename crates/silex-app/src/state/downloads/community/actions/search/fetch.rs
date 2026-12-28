@@ -10,7 +10,7 @@ use silex_content::modrinth::{
 use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::downloads::community::CommunityStoreState;
 use crate::state::downloads::community::actions::cache::{
     SEARCH_CACHE_CATEGORY, cache_get_json_stale_fallback, cache_put_json_with_validators,

@@ -14,7 +14,7 @@ use silex_core::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSp
 use silex_core::java::{JavaInstallation, detect_all_javas, inspect_java_executable};
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 
 /// 实例库排序方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui_kit::App;
 use silex_content::cache::RemoteCache;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 
 /// 派发启动期后台远程缓存维护流水线（不阻塞 UI 启动）。
 pub(super) fn spawn_startup_cache_maintenance(cx: &mut App, cache: Arc<RemoteCache>) {

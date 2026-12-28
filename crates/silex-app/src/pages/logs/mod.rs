@@ -70,7 +70,7 @@ pub(crate) struct LogWindow {
     pub(crate) search_input: Entity<InputState>,
     scroll_handle: UniformListScrollHandle,
     last_line_count: usize,
-    last_locale: crate::i18n::AppLocale,
+    last_locale: crate::infra::i18n::AppLocale,
     _subscriptions: Vec<Subscription>,
 }
 

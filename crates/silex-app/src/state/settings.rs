@@ -11,7 +11,7 @@ use silex_core::config::{
 use silex_core::java::{JavaRuntimeSource, inspect_java_executable};
 use silex_core::net::validate_proxy_url;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::{AppState, ToastKind};
 
 /// 最小允许并发下载数。

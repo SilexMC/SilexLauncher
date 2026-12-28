@@ -7,7 +7,7 @@ use silex_content::cache::CacheLookup;
 use silex_core::minecraft::{InstallOptions, VanillaInstaller, VersionManifest};
 use silex_core::net::DownloaderConfig;
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::AppState;
 use crate::state::downloads::loader::LoaderInstallSelection;
 use crate::state::downloads::loader::actions as loader_actions;

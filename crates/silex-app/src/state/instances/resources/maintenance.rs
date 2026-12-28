@@ -10,8 +10,8 @@ use silex_core::instance::{InstanceManager, LoaderKind};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::TokioRuntime;
-use crate::runtime::throttle::{
+use crate::infra::runtime::TokioRuntime;
+use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, throttled_channel,
 };
 use crate::state::downloads::community::format_file_size;

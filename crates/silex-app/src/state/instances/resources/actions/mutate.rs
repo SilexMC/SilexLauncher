@@ -6,7 +6,7 @@ use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, ResourceKind, ResourceManager};
 
-use crate::runtime::TokioRuntime;
+use crate::infra::runtime::TokioRuntime;
 use crate::state::instances::resources::ResourceFilterKind;
 use crate::state::instances::resources::actions::{search_global_blobs, sync_and_load_instance};
 use crate::state::instances::resources::helpers::infer_import_kind;

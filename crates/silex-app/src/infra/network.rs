@@ -7,7 +7,7 @@ use silex_core::config::AppConfig;
 use silex_core::net::{HttpClientOptions, MirrorProvider, ResourceKind, build_http_client};
 
 /// 基于当前应用配置构建共享 HTTP 客户端（代理配置非法时安全回退至默认客户端）。
-pub(super) fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
+pub(crate) fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
     match build_http_client(&HttpClientOptions::from_app_config(config)) {
         Ok(client) => client,
         Err(err) => {
@@ -55,7 +55,7 @@ fn build_image_url_resolver(provider: Arc<dyn MirrorProvider>) -> UrlCandidateRe
 }
 
 /// 构造共享图标缓存管理器。
-pub(super) fn build_image_cache(
+pub(crate) fn build_image_cache(
     remote_cache: Option<&Arc<RemoteCache>>,
     http_client: &reqwest::Client,
     mirror_provider: &Arc<dyn MirrorProvider>,

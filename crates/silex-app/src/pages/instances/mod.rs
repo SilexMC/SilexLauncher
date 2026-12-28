@@ -16,7 +16,7 @@ mod worlds_tab;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{Context, Entity, IntoElement, Render, Subscription, Window};
 
-use crate::i18n::AppLocale;
+use crate::infra::i18n::AppLocale;
 use crate::state::AppState;
 
 pub(crate) use crate::components::render_instance_avatar;

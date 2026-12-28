@@ -12,8 +12,8 @@ use silex_core::net::DownloaderConfig;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::runtime::TokioRuntime;
-use crate::runtime::throttle::{
+use crate::infra::runtime::TokioRuntime;
+use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, throttled_channel,
 };
 use crate::state::downloads::loader::exec::execute_combined_install;

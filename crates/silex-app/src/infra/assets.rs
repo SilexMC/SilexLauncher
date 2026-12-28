@@ -93,59 +93,59 @@ pub(crate) const AVATAR_YGG_PATH: &str = "icons/avatar-ygg.svg";
 const CUSTOM_ASSETS: &[(&str, &[u8])] = &[
     (
         SILEX_LOGO_PATH,
-        include_bytes!("../assets/icons/silex-logo.svg"),
+        include_bytes!("../../assets/icons/silex-logo.svg"),
     ),
     (
         LOADER_FABRIC_PATH,
-        include_bytes!("../assets/icons/loader-fabric.svg"),
+        include_bytes!("../../assets/icons/loader-fabric.svg"),
     ),
     (
         LOADER_NEOFORGE_PATH,
-        include_bytes!("../assets/icons/loader-neoforge.svg"),
+        include_bytes!("../../assets/icons/loader-neoforge.svg"),
     ),
     (
         LOADER_FORGE_PATH,
-        include_bytes!("../assets/icons/loader-forge.svg"),
+        include_bytes!("../../assets/icons/loader-forge.svg"),
     ),
     (
         LOADER_OPTIFINE_PATH,
-        include_bytes!("../assets/icons/loader-optifine.svg"),
+        include_bytes!("../../assets/icons/loader-optifine.svg"),
     ),
     (
         BLOCK_GRASS_PATH,
-        include_bytes!("../assets/icons/block-grass.svg"),
+        include_bytes!("../../assets/icons/block-grass.svg"),
     ),
     (
         BLOCK_COMMAND_PATH,
-        include_bytes!("../assets/icons/block-command.svg"),
+        include_bytes!("../../assets/icons/block-command.svg"),
     ),
     (
         BLOCK_STONE_PATH,
-        include_bytes!("../assets/icons/block-stone.svg"),
+        include_bytes!("../../assets/icons/block-stone.svg"),
     ),
     (
         BLOCK_OBSIDIAN_PATH,
-        include_bytes!("../assets/icons/block-obsidian.svg"),
+        include_bytes!("../../assets/icons/block-obsidian.svg"),
     ),
     (
         BLOCK_DIAMOND_PATH,
-        include_bytes!("../assets/icons/block-diamond.svg"),
+        include_bytes!("../../assets/icons/block-diamond.svg"),
     ),
     (
         BLOCK_IRON_PATH,
-        include_bytes!("../assets/icons/block-iron.svg"),
+        include_bytes!("../../assets/icons/block-iron.svg"),
     ),
     (
         AVATAR_STEVE_PATH,
-        include_bytes!("../assets/icons/avatar-steve.svg"),
+        include_bytes!("../../assets/icons/avatar-steve.svg"),
     ),
     (
         AVATAR_ALEX_PATH,
-        include_bytes!("../assets/icons/avatar-alex.svg"),
+        include_bytes!("../../assets/icons/avatar-alex.svg"),
     ),
     (
         AVATAR_YGG_PATH,
-        include_bytes!("../assets/icons/avatar-ygg.svg"),
+        include_bytes!("../../assets/icons/avatar-ygg.svg"),
     ),
 ];
 
@@ -179,5 +179,5 @@ impl AssetSource for SilexAssets {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/assets.rs"]
+#[path = "../../tests/unit/assets.rs"]
 mod tests;
