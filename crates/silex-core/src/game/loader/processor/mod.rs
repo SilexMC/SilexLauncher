@@ -21,10 +21,10 @@ use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::exec::{DEFAULT_JAVA_EXEC_TIMEOUT, run_monitored_java_with_timeout};
 use crate::game::loader::io_err;
 use crate::platform::net::{ExpectedHash, HashAlgorithm, hash_file, verify_file};
+use crate::sys::sanitizer::LogSanitizer;
 
 pub use archive::extract_embedded_maven_files;
 use archive::validate_output_path_within_roots;

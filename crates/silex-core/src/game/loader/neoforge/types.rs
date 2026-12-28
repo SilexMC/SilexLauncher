@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::game::loader::processor::{ProcessorEvent, ProcessorExecutionReport};
 use crate::game::minecraft::RuleContext;
 use crate::instance::InstanceRecord;
 use crate::platform::config::StorageLayout;
 use crate::platform::net::DownloadProgressEvent;
+use crate::sys::sanitizer::LogSanitizer;
 
 /// NeoForge 官方版本元数据 API 基址。
 pub const NEOFORGE_API_BASE_URL: &str = "https://maven.neoforged.net/api/maven/versions/releases";

@@ -16,6 +16,7 @@ pub mod game;
 pub mod instance;
 pub mod platform;
 pub mod skin;
+pub mod sys;
 
 pub use error::{CoreError, Result};
 pub use game::launch::sanitizer;

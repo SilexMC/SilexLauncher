@@ -5,9 +5,9 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::exec::run_monitored_java;
 use crate::game::loader::io_err;
+use crate::sys::sanitizer::LogSanitizer;
 
 /// 调用 Java 执行 `optifine.Patcher`，生成独立运行所需的 OptiFine 库 JAR。
 pub(super) async fn run_optifine_patcher(

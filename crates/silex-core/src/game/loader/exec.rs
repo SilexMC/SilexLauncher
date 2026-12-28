@@ -14,9 +14,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::encoding::decode_log_line;
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::io_err;
+use crate::sys::encoding::decode_log_line;
+use crate::sys::sanitizer::LogSanitizer;
 
 /// 受控 Java 子进程默认执行超时上限（10 分钟）。
 pub(crate) const DEFAULT_JAVA_EXEC_TIMEOUT: Duration = Duration::from_secs(600);

@@ -7,13 +7,13 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::game::loader::processor::{ProcessorEvent, ProcessorExecutionReport};
 use crate::game::minecraft::RuleContext;
 use crate::instance::InstanceRecord;
 use crate::platform::config::StorageLayout;
 use crate::platform::net::DownloadProgressEvent;
+use crate::sys::sanitizer::LogSanitizer;
 
 /// Forge 官方全量版本元数据地址（配合 `#<mc_version>` 供镜像源精确路由至 BMCLAPI）。
 pub const FORGE_METADATA_URL: &str =

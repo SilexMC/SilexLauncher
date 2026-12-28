@@ -7,11 +7,11 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
-use crate::game::launch::sanitizer::LogSanitizer;
 use crate::game::loader::InstanceBinding;
 use crate::instance::InstanceRecord;
 use crate::platform::config::StorageLayout;
 use crate::platform::net::DownloadProgressEvent;
+use crate::sys::sanitizer::LogSanitizer;
 
 /// OptiFine 默认镜像列表与下载基址（BMCLAPI）。
 pub const OPTIFINE_BMCLAPI_BASE_URL: &str = "https://bmclapi2.bangbang93.com";

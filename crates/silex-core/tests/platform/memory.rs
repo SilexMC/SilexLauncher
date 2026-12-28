@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::java::JavaArch;
 
 #[test]
 fn probes_host_memory() {
