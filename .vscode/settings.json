@@ -22,7 +22,7 @@
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.expand": false,
     "explorer.fileNesting.patterns": {
-        "Cargo.toml": "Cargo.lock, cliff.toml, deny.toml, rust-toolchain.toml, rustfmt.toml, tombi.toml, clippy.toml, justfile, release-plz.toml",
+        "Cargo.toml": "build.rs, Cargo.lock, cliff.toml, deny.toml, rust-toolchain.toml, rustfmt.toml, tombi.toml, clippy.toml, justfile, release-plz.toml",
         "README.md": "CHANGELOG.md"
     },
     "files.exclude": {
