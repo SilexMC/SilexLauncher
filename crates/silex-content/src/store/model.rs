@@ -20,7 +20,7 @@ pub struct BlobHashes {
 
 /// 写入全局内容寻址仓库后的落盘结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredBlob {
+pub(crate) struct StoredBlob {
     /// 文件三合一摘要与大小。
     pub hashes: BlobHashes,
     /// 该内容在 `resources/blobs/<sha256[0..2]>/<sha256>` 的规范路径。
@@ -41,7 +41,7 @@ pub enum LinkMode {
 
 impl LinkMode {
     /// 返回用于数据库持久化与日志记录的稳定枚举字符串。
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::HardLink => "hard_link",
             Self::CopiedFallback => "copied_fallback",
@@ -49,7 +49,7 @@ impl LinkMode {
     }
 
     /// 从持久化字符串解析链接方式，未知值默认回退为 [`Self::CopiedFallback`]。
-    pub fn from_db_str(raw: &str) -> Self {
+    pub(crate) fn from_db_str(raw: &str) -> Self {
         match raw {
             "hard_link" => Self::HardLink,
             _ => Self::CopiedFallback,
@@ -81,7 +81,7 @@ pub enum ResourceKind {
 
 impl ResourceKind {
     /// 返回用于数据库持久化与筛选的稳定类别字符串。
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Mod => "mod",
             Self::ResourcePack => "resource_pack",
@@ -92,7 +92,7 @@ impl ResourceKind {
     }
 
     /// 从持久化字符串解析资源类别，未知值回退为 [`Self::Unknown`]。
-    pub fn from_db_str(raw: &str) -> Self {
+    pub(crate) fn from_db_str(raw: &str) -> Self {
         match raw {
             "mod" => Self::Mod,
             "resource_pack" => Self::ResourcePack,
@@ -103,7 +103,7 @@ impl ResourceKind {
     }
 
     /// 返回该资源在独立实例目录下的标准挂载子目录（数据包属于存档级目录，返回 `None`）。
-    pub const fn instance_subdir(self) -> Option<&'static str> {
+    pub(crate) const fn instance_subdir(self) -> Option<&'static str> {
         match self {
             Self::Mod => Some("mods"),
             Self::ResourcePack => Some("resourcepacks"),
@@ -220,7 +220,7 @@ pub struct BlobSearchQuery {
 }
 
 /// 每个实例默认滚动保留的最大快照数量。
-pub const DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE: usize = 3;
+pub(crate) const DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE: usize = 3;
 
 /// 创建实例资源快照的触发原因。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -238,7 +238,7 @@ pub enum SnapshotReason {
 
 impl SnapshotReason {
     /// 返回用于数据库持久化与日志记录的稳定枚举字符串。
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match self {
             Self::BatchUpdate => "batch_update",
             Self::VersionSwitch => "version_switch",
@@ -248,7 +248,7 @@ impl SnapshotReason {
     }
 
     /// 从持久化字符串解析快照原因。
-    pub fn from_db_str(raw: &str) -> Self {
+    pub(crate) fn from_db_str(raw: &str) -> Self {
         match raw {
             "batch_update" => Self::BatchUpdate,
             "version_switch" => Self::VersionSwitch,
@@ -281,7 +281,7 @@ pub struct InstanceSnapshot {
 
 /// 实例资源快照中单条受管资源记录。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstanceSnapshotEntry {
+pub(crate) struct InstanceSnapshotEntry {
     /// 相对于实例根目录的规范路径（含 `.disabled` 后缀状态）。
     pub relative_path: String,
     /// 指向 `blobs.sha256` 的小写 64 位十六进制摘要。

@@ -16,7 +16,7 @@ use crate::store::model::BlobHashes;
 const STREAM_BUFFER_SIZE: usize = 64 * 1024;
 
 /// 单遍流式计算读取器的 SHA-1 / SHA-256 / SHA-512 摘要与总字节数。
-pub fn compute_hashes_from_reader<R: Read>(reader: &mut R) -> Result<BlobHashes> {
+pub(crate) fn compute_hashes_from_reader<R: Read>(reader: &mut R) -> Result<BlobHashes> {
     let mut sha1 = Sha1::new();
     let mut sha256 = Sha256::new();
     let mut sha512 = Sha512::new();
@@ -46,7 +46,8 @@ pub fn compute_hashes_from_reader<R: Read>(reader: &mut R) -> Result<BlobHashes>
 }
 
 /// 计算内存字节切片的三合一摘要。
-pub fn compute_hashes_from_bytes(data: &[u8]) -> BlobHashes {
+#[cfg(test)]
+pub(crate) fn compute_hashes_from_bytes(data: &[u8]) -> BlobHashes {
     let sha1 = encode_lower_hex(&Sha1::digest(data));
     let sha256 = encode_lower_hex(&Sha256::digest(data));
     let sha512 = encode_lower_hex(&Sha512::digest(data));
@@ -59,7 +60,7 @@ pub fn compute_hashes_from_bytes(data: &[u8]) -> BlobHashes {
 }
 
 /// 单遍流式计算本地文件的三合一摘要。
-pub fn compute_hashes_from_file(path: &Path) -> Result<BlobHashes> {
+pub(crate) fn compute_hashes_from_file(path: &Path) -> Result<BlobHashes> {
     let mut file = File::open(path).map_err(|source| io_err(path, source))?;
     compute_hashes_from_reader(&mut file).map_err(|err| match err {
         ContentError::Io { source, .. } => io_err(path, source),

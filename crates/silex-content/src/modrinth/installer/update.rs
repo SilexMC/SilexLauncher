@@ -8,9 +8,8 @@ use crate::error::{ContentError, Result};
 use crate::modrinth::installer::ModrinthInstaller;
 use crate::modrinth::installer::deps::resolve_required_dependencies;
 use crate::modrinth::installer::types::{
-    BatchUpdateReport, InstallTarget, InstalledModrinthItem, ModrinthInstallOptions,
-    ResourceUpdateCandidate, UpdateDependencyPlan, UpdateDependencyRequirement,
-    UpdatedResourceItem,
+    InstallTarget, InstalledModrinthItem, ModrinthInstallOptions, ResourceUpdateCandidate,
+    UpdateDependencyPlan, UpdateDependencyRequirement, UpdatedResourceItem,
 };
 use crate::modrinth::model::{HashAlgorithmKind, LatestVersionsRequest};
 use crate::store::{
@@ -278,49 +277,5 @@ impl ModrinthInstaller {
             installed.push(item);
         }
         Ok(installed)
-    }
-
-    /// 批量检查并立即更新指定实例内的全部可更新资源（含自动预检并补装新增 `required` 前置依赖）。
-    pub async fn update_instance_resources(
-        &self,
-        instance_id: &str,
-        kind: Option<ResourceKind>,
-        game_version: &str,
-        loader: Option<&str>,
-        cancel: CancellationToken,
-    ) -> Result<BatchUpdateReport> {
-        let total = self
-            .resources
-            .list_instance_resources(instance_id, kind)?
-            .len();
-        let candidates = self
-            .check_instance_updates(instance_id, kind, game_version, loader, cancel.clone())
-            .await?;
-
-        let dep_plan = self
-            .plan_update_dependencies(
-                instance_id,
-                &candidates,
-                game_version,
-                loader,
-                cancel.clone(),
-            )
-            .await?;
-        let installed_dependencies = self
-            .install_update_dependencies(instance_id, &dep_plan, cancel.clone())
-            .await?;
-
-        let mut updated = Vec::with_capacity(candidates.len());
-        for candidate in &candidates {
-            updated.push(self.apply_update(candidate, cancel.clone()).await?);
-        }
-
-        let up_to_date = total.saturating_sub(updated.len());
-        Ok(BatchUpdateReport {
-            checked: total,
-            updated,
-            installed_dependencies,
-            up_to_date,
-        })
     }
 }

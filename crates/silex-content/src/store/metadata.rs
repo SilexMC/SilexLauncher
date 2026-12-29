@@ -15,7 +15,9 @@ mod mod_formats;
 mod pack_formats;
 
 use std::fs::File;
-use std::io::{Cursor, Read, Seek};
+#[cfg(test)]
+use std::io::Cursor;
+use std::io::{Read, Seek};
 use std::path::Path;
 
 use zip::ZipArchive;
@@ -30,7 +32,7 @@ use pack_formats::{detect_shader_pack, parse_pack_mcmeta};
 const MAX_METADATA_ENTRY_BYTES: u64 = 2 * 1024 * 1024;
 
 /// 从文件名推导出人类可读的回退展示名（自动剥离 `.disabled` 及 `.jar`/`.zip` 后缀）。
-pub fn fallback_display_name(file_name: &str) -> String {
+pub(crate) fn fallback_display_name(file_name: &str) -> String {
     let trimmed = file_name.trim();
     let without_disabled = trimmed.strip_suffix(DISABLED_SUFFIX).unwrap_or(trimmed);
     let stem = without_disabled
@@ -45,17 +47,8 @@ pub fn fallback_display_name(file_name: &str) -> String {
     }
 }
 
-/// 从本地文件路径解析资源元数据；文件无法打开或损坏时安全回退为文件名元数据。
-pub fn parse_metadata_from_path(path: &Path) -> ResourceMetadata {
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("unknown");
-    parse_metadata_from_path_with_name(path, file_name)
-}
-
 /// 从本地文件路径解析资源元数据，并显式指定用于回退展示的文件名（适用于 CAS blob 路径）。
-pub fn parse_metadata_from_path_with_name(path: &Path, file_name: &str) -> ResourceMetadata {
+pub(crate) fn parse_metadata_from_path_with_name(path: &Path, file_name: &str) -> ResourceMetadata {
     let Ok(file) = File::open(path) else {
         return ResourceMetadata::fallback(ResourceKind::Unknown, fallback_display_name(file_name));
     };
@@ -63,12 +56,16 @@ pub fn parse_metadata_from_path_with_name(path: &Path, file_name: &str) -> Resou
 }
 
 /// 从内存字节切片解析资源元数据。
-pub fn parse_metadata_from_bytes(bytes: &[u8], file_name: &str) -> ResourceMetadata {
+#[cfg(test)]
+pub(crate) fn parse_metadata_from_bytes(bytes: &[u8], file_name: &str) -> ResourceMetadata {
     parse_metadata_from_reader(Cursor::new(bytes), file_name)
 }
 
 /// 从支持随机读取的归档流解析资源元数据。
-pub fn parse_metadata_from_reader<R: Read + Seek>(reader: R, file_name: &str) -> ResourceMetadata {
+pub(crate) fn parse_metadata_from_reader<R: Read + Seek>(
+    reader: R,
+    file_name: &str,
+) -> ResourceMetadata {
     let fallback_name = fallback_display_name(file_name);
     let Ok(mut archive) = ZipArchive::new(reader) else {
         return ResourceMetadata::fallback(ResourceKind::Unknown, fallback_name);

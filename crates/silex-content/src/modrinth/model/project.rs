@@ -2,8 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::ResourceKind;
-
 /// Modrinth 社区资源项目类型（覆盖 v0.2 必做的 5 类资源）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,17 +31,6 @@ impl ProjectType {
             Self::Shader => "shader",
             Self::DataPack => "datapack",
             Self::Unknown => "unknown",
-        }
-    }
-
-    /// 映射为本地全局资源库的 [`ResourceKind`]（整合包与未知类型返回 `None`）。
-    pub const fn to_resource_kind(self) -> Option<ResourceKind> {
-        match self {
-            Self::Mod => Some(ResourceKind::Mod),
-            Self::ResourcePack => Some(ResourceKind::ResourcePack),
-            Self::Shader => Some(ResourceKind::ShaderPack),
-            Self::DataPack => Some(ResourceKind::DataPack),
-            Self::Modpack | Self::Unknown => None,
         }
     }
 }

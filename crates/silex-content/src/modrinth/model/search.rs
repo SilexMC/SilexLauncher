@@ -75,7 +75,7 @@ impl Default for SearchQuery {
 
 impl SearchQuery {
     /// 构造规范化后的 Modrinth facets 二维数组（组内 OR、组间 AND）。
-    pub fn build_facets(&self) -> Vec<Vec<String>> {
+    pub(crate) fn build_facets(&self) -> Vec<Vec<String>> {
         let mut facets = Vec::new();
 
         if let Some(project_type) = self.project_type
@@ -129,7 +129,7 @@ impl SearchQuery {
     }
 
     /// 将 facets 序列化为 JSON 字符串（无有效筛选条件时返回 `None`）。
-    pub fn build_facets_json(&self) -> Option<String> {
+    pub(crate) fn build_facets_json(&self) -> Option<String> {
         let facets = self.build_facets();
         if facets.is_empty() {
             return None;

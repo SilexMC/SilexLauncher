@@ -12,28 +12,38 @@ mod remote;
 mod storage;
 mod types;
 
-pub(crate) use image::transcode_icon_preserving_animation_with_budget;
+#[cfg(test)]
+pub(crate) use image::{
+    ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, ICON_MAX_DIMENSION,
+    MAX_ANIMATED_DECODED_BYTES, MAX_REENCODED_ANIMATED_BYTES, icon_needs_light_backdrop,
+    transcode_icon_preserving_animation_with_backdrop,
+    transcode_icon_preserving_animation_with_budget, transcode_icon_to_webp_128,
+};
 pub use image::{
-    ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, CachedImage, DEFAULT_IMAGE_CONCURRENCY,
-    DEFAULT_IMAGE_REQUEST_TIMEOUT, DEFAULT_IMAGE_SOFT_TTL, ICON_MAX_DIMENSION, ImageCache,
-    MAX_ANIMATED_DECODED_BYTES, MAX_REENCODED_ANIMATED_BYTES, UrlCandidateResolver,
-    icon_needs_light_backdrop, transcode_icon_preserving_animation,
-    transcode_icon_preserving_animation_with_backdrop, transcode_icon_to_webp_128,
+    CachedImage, DEFAULT_IMAGE_CONCURRENCY, ImageCache, UrlCandidateResolver,
     transcode_icon_to_webp_128_with_backdrop, url_hash,
 };
-pub use policy::{
+#[cfg(test)]
+pub(crate) use policy::{
     CATEGORY_HASH_MISS, CATEGORY_LOADER_LIST, CATEGORY_PROJECT, CATEGORY_SEARCH, CATEGORY_VERSIONS,
-    CategoryPolicy, EVICTION_LOW_WATERMARK_PERCENT, EvictionPriority, HARD_TTL_DEFAULT,
-    HARD_TTL_HASH_MISS, HARD_TTL_LOADER_LIST, HARD_TTL_PROJECT, HARD_TTL_SEARCH, HARD_TTL_VERSIONS,
-    KNOWN_METADATA_CATEGORIES, MAX_SINGLE_METADATA_ENTRY_BYTES, MAX_VERSIONS_ENTRIES,
+    EvictionPriority, HARD_TTL_DEFAULT, HARD_TTL_HASH_MISS, HARD_TTL_LOADER_LIST, HARD_TTL_PROJECT,
+    HARD_TTL_SEARCH, HARD_TTL_VERSIONS, MAX_SINGLE_METADATA_ENTRY_BYTES, MAX_VERSIONS_ENTRIES,
     SOFT_TTL_HASH_MISS, policy_for_category,
 };
 pub use remote::RemoteCache;
-pub use storage::REMOTE_CACHE_SCHEMA_VERSION;
+#[cfg(test)]
 pub(crate) use storage::codec::{ENCODING_PLAIN_UTF8, ENCODING_RAW_DEFLATE};
-pub(crate) use storage::schema::unix_timestamp_secs;
+#[cfg(test)]
+pub(crate) use storage::schema::{REMOTE_CACHE_SCHEMA_VERSION, unix_timestamp_secs};
 pub use types::{
-    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_IMAGE_CACHE_BYTES,
-    DEFAULT_MAX_METADATA_CACHE_BYTES, EvictionReport, ImageCacheRecord, MetadataEntry,
-    MetadataMeta, MetadataWriteItem,
+    CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, MetadataEntry, MetadataMeta,
+    MetadataWriteItem,
 };
+#[cfg(test)]
+pub(crate) use types::{
+    DEFAULT_MAX_IMAGE_CACHE_BYTES, DEFAULT_MAX_METADATA_CACHE_BYTES, ImageCacheRecord,
+};
+
+#[cfg(test)]
+#[path = "../tests/unit/cache.rs"]
+mod tests;

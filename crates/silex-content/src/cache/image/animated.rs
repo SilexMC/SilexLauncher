@@ -247,7 +247,8 @@ fn encode_streamed_animation(
     }
 }
 
-/// 内部带自定义重编码上限的动图规范化入口（供集成测试验证超 512 KiB 降级分支）。
+/// 内部带自定义重编码上限的动图规范化入口（供单元测试验证超 512 KiB 降级分支）。
+#[cfg(test)]
 pub(crate) fn transcode_icon_preserving_animation_with_budget(
     raw_bytes: &[u8],
     max_reencoded_bytes: usize,
@@ -297,18 +298,8 @@ fn transcode_icon_preserving_animation_inner(
 /// - 超尺寸/超内存护栏、重编码失败或体积 `> 512 KiB` 时降级为静态 128x128 WebP。
 ///
 /// 返回 `(bytes, width, height, extension, light_backdrop)`，其中 `extension` 为 `"gif"` 或 `"webp"`。
-pub fn transcode_icon_preserving_animation_with_backdrop(
+pub(crate) fn transcode_icon_preserving_animation_with_backdrop(
     raw_bytes: &[u8],
 ) -> Result<(Vec<u8>, u32, u32, &'static str, bool)> {
     transcode_icon_preserving_animation_inner(raw_bytes, MAX_REENCODED_ANIMATED_BYTES)
-}
-
-/// 将图标字节转换为可落盘的缓存格式；多帧 GIF / 动图 WebP 按流式解码与体积预算规范化后保留动画。
-///
-/// 返回 `(bytes, width, height, extension)`，其中 `extension` 为 `"gif"` 或 `"webp"`。
-pub fn transcode_icon_preserving_animation(
-    raw_bytes: &[u8],
-) -> Result<(Vec<u8>, u32, u32, &'static str)> {
-    let (bytes, w, h, ext, _light) = transcode_icon_preserving_animation_with_backdrop(raw_bytes)?;
-    Ok((bytes, w, h, ext))
 }

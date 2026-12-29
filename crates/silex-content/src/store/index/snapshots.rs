@@ -12,7 +12,7 @@ impl ResourceIndex {
     /// 为指定实例创建一份资源快照，并按 `max_keep` 滚动淘汰最旧快照。
     ///
     /// 若 `max_keep == 0`，则不执行自动淘汰。
-    pub fn create_instance_snapshot(
+    pub(crate) fn create_instance_snapshot(
         &self,
         instance_id: &str,
         reason: &SnapshotReason,
@@ -80,7 +80,10 @@ impl ResourceIndex {
     }
 
     /// 按创建时间倒序（最新在前）列出指定实例的全部活跃快照。
-    pub fn list_instance_snapshots(&self, instance_id: &str) -> Result<Vec<InstanceSnapshot>> {
+    pub(crate) fn list_instance_snapshots(
+        &self,
+        instance_id: &str,
+    ) -> Result<Vec<InstanceSnapshot>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             r#"
@@ -113,7 +116,7 @@ impl ResourceIndex {
     }
 
     /// 读取指定快照的元数据及其包含的全部受管资源清单。
-    pub fn get_instance_snapshot(
+    pub(crate) fn get_instance_snapshot(
         &self,
         snapshot_id: &str,
     ) -> Result<Option<(InstanceSnapshot, Vec<InstanceSnapshotEntry>)>> {
@@ -170,7 +173,7 @@ impl ResourceIndex {
     }
 
     /// 删除单条指定快照（级联清理其条目，释放仅被该快照保护的 blob）。
-    pub fn delete_instance_snapshot(&self, snapshot_id: &str) -> Result<bool> {
+    pub(crate) fn delete_instance_snapshot(&self, snapshot_id: &str) -> Result<bool> {
         let conn = self.lock_conn()?;
         let affected = conn.execute(
             "DELETE FROM instance_snapshots WHERE id = ?1",
@@ -180,7 +183,7 @@ impl ResourceIndex {
     }
 
     /// 删除指定实例的全部快照。
-    pub fn delete_all_instance_snapshots(&self, instance_id: &str) -> Result<usize> {
+    pub(crate) fn delete_all_instance_snapshots(&self, instance_id: &str) -> Result<usize> {
         let conn = self.lock_conn()?;
         let affected = conn.execute(
             "DELETE FROM instance_snapshots WHERE instance_id = ?1",

@@ -4,6 +4,7 @@ use std::io::Read;
 
 use flate2::read::GzDecoder;
 
+#[cfg(test)]
 use super::McModEntry;
 
 /// 内嵌 GZip 压缩的离线 MC 百科索引数据库。
@@ -13,7 +14,9 @@ const EMBEDDED_MCMOD_BUF: &[u8] = include_bytes!("../../assets/mcmod.buf");
 #[derive(Clone, Copy)]
 pub(super) struct CompactEntry {
     pub(super) wiki_id: u32,
+    #[cfg(test)]
     pub(super) name_offset: u32,
+    #[cfg(test)]
     pub(super) name_len: u16,
 }
 
@@ -59,6 +62,7 @@ impl McModDatabase {
     }
 
     /// 根据条目下标还原对外 [`McModEntry`]。
+    #[cfg(test)]
     pub(super) fn entry_at(&self, idx: usize) -> Option<McModEntry> {
         let compact = self.entries.get(idx)?;
         Some(McModEntry {
@@ -73,6 +77,7 @@ impl McModDatabase {
     }
 
     /// 计算 Arena 与各索引表的常驻堆内存字节总数。
+    #[cfg(test)]
     pub(super) fn footprint_bytes(&self) -> usize {
         self.arena.len()
             + std::mem::size_of_val(self.entries.as_ref())
@@ -152,14 +157,21 @@ fn load_database(gz_bytes: &[u8]) -> McModDatabase {
                 let Ok(entry_idx) = u32::try_from(entries.len()) else {
                     break;
                 };
+                #[cfg(test)]
                 let (name_offset, name_len) = if chinese_name.is_empty() {
                     (0, 0)
                 } else {
                     push_arena_str(&mut arena, chinese_name).unwrap_or((0, 0))
                 };
+                #[cfg(not(test))]
+                if !chinese_name.is_empty() {
+                    let _ = push_arena_str(&mut arena, chinese_name);
+                }
                 entries.push(CompactEntry {
                     wiki_id,
+                    #[cfg(test)]
                     name_offset,
+                    #[cfg(test)]
                     name_len,
                 });
 

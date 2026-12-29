@@ -12,41 +12,41 @@ use silex_core::net::{DownloaderConfig, MirrorProvider};
 use crate::error::{ContentError, Result};
 
 /// `.mrpack` 根清单 `modrinth.index.json` 标准文件名。
-pub const MRPACK_INDEX_FILE_NAME: &str = "modrinth.index.json";
+pub(crate) const MRPACK_INDEX_FILE_NAME: &str = "modrinth.index.json";
 
 /// 默认允许从 `overrides/` 与 `client-overrides/` 累计解压的最大字节数（512 MiB）。
-pub const DEFAULT_MAX_OVERRIDE_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_OVERRIDE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// 默认整合包文件并发下载上限。
-pub const DEFAULT_MRPACK_CONCURRENCY: usize = 8;
+pub(crate) const DEFAULT_MRPACK_CONCURRENCY: usize = 8;
 
 /// `modrinth.index.json` 完整清单结构。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MrpackIndex {
+pub(crate) struct MrpackIndex {
     /// 格式版本（当前标准恒为 `1`）。
-    pub format_version: u32,
+    pub(crate) format_version: u32,
     /// 目标游戏标识（必须为 `"minecraft"`）。
-    pub game: String,
+    pub(crate) game: String,
     /// 整合包版本号。
-    pub version_id: String,
+    pub(crate) version_id: String,
     /// 整合包显示名称。
-    pub name: String,
+    pub(crate) name: String,
     /// 可选整合包简介。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
+    pub(crate) summary: Option<String>,
     /// 远程下载文件条目列表。
     #[serde(default)]
-    pub files: Vec<MrpackFile>,
+    pub(crate) files: Vec<MrpackFile>,
     /// 目标 Minecraft 与 Mod Loader 依赖映射。
     #[serde(default)]
-    pub dependencies: BTreeMap<String, String>,
+    pub(crate) dependencies: BTreeMap<String, String>,
 }
 
 /// `.mrpack` 环境支持枚举。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum MrpackEnvSupport {
+pub(crate) enum MrpackEnvSupport {
     /// 必需。
     #[default]
     Required,
@@ -61,56 +61,56 @@ pub enum MrpackEnvSupport {
 
 /// `.mrpack` 单文件客户端/服务端环境声明。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct MrpackFileEnv {
+pub(crate) struct MrpackFileEnv {
     /// 客户端支持状态。
     #[serde(default)]
-    pub client: MrpackEnvSupport,
+    pub(crate) client: MrpackEnvSupport,
     /// 服务端支持状态。
     #[serde(default)]
-    pub server: MrpackEnvSupport,
+    pub(crate) server: MrpackEnvSupport,
 }
 
 /// `.mrpack` 单文件完整性哈希。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct MrpackHashes {
+pub(crate) struct MrpackHashes {
     /// 小写十六进制 SHA-1。
     #[serde(default)]
-    pub sha1: String,
+    pub(crate) sha1: String,
     /// 小写十六进制 SHA-512。
     #[serde(default)]
-    pub sha512: String,
+    pub(crate) sha512: String,
 }
 
 /// `.mrpack` 远程下载文件清单条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MrpackFile {
+pub(crate) struct MrpackFile {
     /// 相对于实例根目录的安装路径（统一 `/` 分隔）。
-    pub path: String,
+    pub(crate) path: String,
     /// 完整性校验哈希。
-    pub hashes: MrpackHashes,
+    pub(crate) hashes: MrpackHashes,
     /// 可选客户端/服务端环境声明。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub env: Option<MrpackFileEnv>,
+    pub(crate) env: Option<MrpackFileEnv>,
     /// 候选远程下载 URL 列表（按顺序回退）。
     #[serde(default)]
-    pub downloads: Vec<String>,
+    pub(crate) downloads: Vec<String>,
     /// 预期文件字节大小。
     #[serde(default)]
-    pub file_size: u64,
+    pub(crate) file_size: u64,
 }
 
 /// 从 `dependencies` 字段解析出的强类型 Minecraft 与 Mod Loader 依赖。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedPackDependencies {
+pub(crate) struct ParsedPackDependencies {
     /// 目标 Minecraft 原版版本号。
-    pub mc_version: String,
+    pub(crate) mc_version: String,
     /// 目标 Mod Loader 规格（原版 / Fabric / NeoForge / Forge）。
-    pub loader: LoaderSpec,
+    pub(crate) loader: LoaderSpec,
 }
 
 /// 校验 [`MrpackIndex`] 头字段与依赖映射，并解析为 [`ParsedPackDependencies`]。
-pub fn parse_pack_dependencies(index: &MrpackIndex) -> Result<ParsedPackDependencies> {
+pub(crate) fn parse_pack_dependencies(index: &MrpackIndex) -> Result<ParsedPackDependencies> {
     if index.format_version != 1 {
         return Err(ContentError::Modpack {
             detail: format!("unsupported mrpack formatVersion: {}", index.format_version),

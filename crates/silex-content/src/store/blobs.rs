@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Read};
+#[cfg(test)]
+use std::io;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use silex_core::config::StorageLayout;
@@ -23,43 +25,43 @@ const TEMP_SUBDIR: &str = ".tmp";
 /// 所有原始资源文件按 `SHA-256` 前两位分桶存放于 `<blobs_dir>/<sha256[0..2]>/<sha256>`，
 /// 落盘采用“同目录临时文件 + `sync_all` + 原子重命名 + 只读属性保护”流程，防止共享内容被原地篡改。
 #[derive(Debug, Clone)]
-pub struct BlobStore {
+pub(crate) struct BlobStore {
     blobs_dir: PathBuf,
 }
 
 impl BlobStore {
     /// 基于指定 `blobs` 目录构造仓库实例。
-    pub fn new(blobs_dir: impl Into<PathBuf>) -> Self {
+    pub(crate) fn new(blobs_dir: impl Into<PathBuf>) -> Self {
         Self {
             blobs_dir: blobs_dir.into(),
         }
     }
 
     /// 基于方案 A [`StorageLayout`] 构造仓库实例（指向 `resources/blobs`）。
-    pub fn from_layout(layout: &StorageLayout) -> Self {
+    pub(crate) fn from_layout(layout: &StorageLayout) -> Self {
         Self::new(layout.resources_blobs_dir())
     }
 
     /// 返回底层 `blobs` 根目录。
-    pub fn blobs_dir(&self) -> &Path {
+    pub(crate) fn blobs_dir(&self) -> &Path {
         &self.blobs_dir
     }
 
     /// 计算指定 SHA-256 在仓库中的分桶规范路径（校验 64 位十六进制以防路径穿越）。
-    pub fn blob_path(&self, sha256: &str) -> Result<PathBuf> {
+    pub(crate) fn blob_path(&self, sha256: &str) -> Result<PathBuf> {
         let normalized = normalize_sha256(sha256)?;
         let bucket = &normalized[..2];
         Ok(self.blobs_dir.join(bucket).join(&normalized))
     }
 
     /// 检查指定 SHA-256 对应的 blob 是否已存在于仓库中。
-    pub fn contains(&self, sha256: &str) -> Result<bool> {
+    pub(crate) fn contains(&self, sha256: &str) -> Result<bool> {
         let path = self.blob_path(sha256)?;
         Ok(path.is_file())
     }
 
     /// 若指定 SHA-256 对应的 blob 存在，则返回其规范路径。
-    pub fn get_path(&self, sha256: &str) -> Result<Option<PathBuf>> {
+    pub(crate) fn get_path(&self, sha256: &str) -> Result<Option<PathBuf>> {
         let path = self.blob_path(sha256)?;
         if path.is_file() {
             Ok(Some(path))
@@ -69,7 +71,7 @@ impl BlobStore {
     }
 
     /// 从任意只读字节流单遍计算三哈希并原子写入仓库，重复内容自动去重。
-    pub fn put_reader<R: Read>(&self, reader: &mut R) -> Result<StoredBlob> {
+    pub(crate) fn put_reader<R: Read>(&self, reader: &mut R) -> Result<StoredBlob> {
         let tmp_dir = self.blobs_dir.join(TEMP_SUBDIR);
         fs::create_dir_all(&tmp_dir).map_err(|source| io_err(&tmp_dir, source))?;
 
@@ -87,13 +89,14 @@ impl BlobStore {
     }
 
     /// 将内存字节切片写入仓库并自动去重。
-    pub fn put_bytes(&self, data: &[u8]) -> Result<StoredBlob> {
+    #[cfg(test)]
+    pub(crate) fn put_bytes(&self, data: &[u8]) -> Result<StoredBlob> {
         let mut cursor = io::Cursor::new(data);
         self.put_reader(&mut cursor)
     }
 
     /// 将本地文件内容写入仓库（不修改源文件权限；若同内容已存在则跳过拷贝直接去重）。
-    pub fn put_file(&self, source_path: &Path) -> Result<StoredBlob> {
+    pub(crate) fn put_file(&self, source_path: &Path) -> Result<StoredBlob> {
         let hashes = compute_hashes_from_file(source_path)?;
         let target_path = self.blob_path(&hashes.sha256)?;
         if let Ok(meta) = fs::metadata(&target_path)
@@ -116,7 +119,7 @@ impl BlobStore {
     ///
     /// 仅当某 blob 不在 `referenced_sha256` 集合中且不存在额外外部硬链接（Unix `nlink > 1`）时才予以清理；
     /// 清理后顺带移除空分桶目录。
-    pub fn collect_garbage(&self, referenced_sha256: &HashSet<String>) -> Result<GcReport> {
+    pub(crate) fn collect_garbage(&self, referenced_sha256: &HashSet<String>) -> Result<GcReport> {
         let mut report = GcReport::default();
         if !self.blobs_dir.is_dir() {
             return Ok(report);

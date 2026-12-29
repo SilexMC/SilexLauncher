@@ -4,17 +4,14 @@ use std::collections::HashSet;
 use std::fs;
 use std::time::Duration;
 
+use crate::cache::{
+    CacheStats, DEFAULT_MAX_CACHE_BYTES, ENCODING_PLAIN_UTF8, ENCODING_RAW_DEFLATE,
+    ImageCacheRecord, MAX_VERSIONS_ENTRIES, MetadataWriteItem, REMOTE_CACHE_SCHEMA_VERSION,
+    RemoteCache, SOFT_TTL_HASH_MISS, unix_timestamp_secs,
+};
 use rusqlite::{Connection, params};
-use silex_content::cache::{
-    CacheStats, DEFAULT_MAX_CACHE_BYTES, ImageCacheRecord, MAX_VERSIONS_ENTRIES, MetadataWriteItem,
-    REMOTE_CACHE_SCHEMA_VERSION, RemoteCache, SOFT_TTL_HASH_MISS,
-};
-use silex_content::test_support::{
-    ENCODING_PLAIN_UTF8, ENCODING_RAW_DEFLATE, lock_read_conn, lock_write_conn,
-    unix_timestamp_secs, upsert_image_record,
-};
 
-use crate::integration::common::{TempDirGuard, make_incompressible_utf8, set_metadata_timestamps};
+use crate::test_common::{TempDirGuard, make_incompressible_utf8, set_metadata_timestamps};
 
 #[test]
 fn metadata_swr_304_stats_and_clear() {
@@ -252,9 +249,8 @@ fn category_budget_eviction_enforces_metadata_and_image_caps_separately() {
             now,
         ),
     ] {
-        upsert_image_record(
-            &cache,
-            &ImageCacheRecord {
+        cache
+            .upsert_image_record(&ImageCacheRecord {
                 url_hash: hash.to_owned(),
                 source_url: url.to_owned(),
                 rel_path: rel.to_owned(),
@@ -265,9 +261,8 @@ fn category_budget_eviction_enforces_metadata_and_image_caps_separately() {
                 fetched_at: ts,
                 last_accessed_at: ts,
                 light_backdrop: Some(false),
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
     }
 
     assert!(cache.get_image_record("aa_hash").unwrap().is_none());
@@ -372,7 +367,7 @@ fn schema_v2_to_v3_migration_adds_columns_index_prunes_versions_and_vacuums() {
     assert_eq!(project.etag.as_deref(), Some("\"v2\""));
 
     {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         let mut stmt = conn.prepare("PRAGMA table_info(metadata_cache)").unwrap();
         let cols: HashSet<String> = stmt
             .query_map([], |row| row.get::<_, String>(1))
@@ -420,7 +415,7 @@ fn adaptive_compression_handles_small_compressible_and_incompressible_payloads()
         .unwrap();
 
     {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         let inspect = |key: &str| -> (i64, i64, i64, String) {
             conn.query_row(
                 "SELECT encoding, size_bytes, raw_size_bytes, typeof(payload) FROM metadata_cache WHERE cache_key = ?1",
@@ -482,7 +477,7 @@ fn corrupted_deflate_blob_self_heals_on_read() {
     let now = unix_timestamp_secs();
     let garbage: &[u8] = &[0xFF, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0x13, 0x37];
     {
-        let conn = lock_write_conn(&cache).unwrap();
+        let conn = cache.lock_write_conn().unwrap();
         conn.execute(
             r#"
             INSERT INTO metadata_cache (
@@ -502,7 +497,7 @@ fn corrupted_deflate_blob_self_heals_on_read() {
             .is_miss()
     );
     let remaining: i64 = {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row(
             "SELECT COUNT(*) FROM metadata_cache WHERE cache_key = 'k_corrupt'",
             [],
@@ -552,7 +547,7 @@ fn peek_metadata_meta_returns_fresh_stale_miss_without_updating_lru() {
     );
 
     let accessed_after: i64 = {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row(
             "SELECT last_accessed_at FROM metadata_cache WHERE cache_key = 'k_peek'",
             [],

@@ -13,10 +13,10 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use silex_core::config::StorageLayout;
 
 use crate::error::{ContentError, Result};
+#[cfg(test)]
+pub(crate) use crate::store::index::schema::SCHEMA_VERSION;
 use crate::store::index::schema::{row_to_blob, run_migrations, unix_timestamp_secs};
 use crate::store::model::{BlobSearchQuery, IndexedBlob, ResourceKind};
-
-pub use schema::SCHEMA_VERSION;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 const BUSY_TIMEOUT_MS: u64 = 5_000;
@@ -29,7 +29,7 @@ pub struct ResourceIndex {
 
 impl ResourceIndex {
     /// 打开或创建指定路径的 SQLite 索引库并自动执行版本化 Schema 迁移。
-    pub fn open(db_path: &Path) -> Result<Self> {
+    pub(crate) fn open(db_path: &Path) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             fs::create_dir_all(parent).map_err(|source| ContentError::Io {
                 path: parent.to_path_buf(),
@@ -41,25 +41,27 @@ impl ResourceIndex {
     }
 
     /// 基于方案 A [`StorageLayout`] 打开 `resources/index.db`。
-    pub fn from_layout(layout: &StorageLayout) -> Result<Self> {
+    pub(crate) fn from_layout(layout: &StorageLayout) -> Result<Self> {
         Self::open(&layout.resources_index_db())
     }
 
     /// 打开内存模式 SQLite 索引库（用于自动化单元测试）。
-    pub fn open_in_memory() -> Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         Self::initialize_connection(conn, false)
     }
 
     /// 查询当前数据库记录的 `PRAGMA user_version` 版本号。
-    pub fn schema_version(&self) -> Result<u32> {
+    #[cfg(test)]
+    pub(crate) fn schema_version(&self) -> Result<u32> {
         let conn = self.lock_conn()?;
         let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         Ok(version)
     }
 
     /// 幂等写入或更新全局 blob 记录（保留已有非空 Modrinth 缓存字段）。
-    pub fn upsert_blob(&self, record: &IndexedBlob) -> Result<()> {
+    pub(crate) fn upsert_blob(&self, record: &IndexedBlob) -> Result<()> {
         let conn = self.lock_conn()?;
         let now = unix_timestamp_secs();
         let created_at = if record.created_at > 0 {
@@ -149,7 +151,7 @@ impl ResourceIndex {
     }
 
     /// 按 SHA-256 精确查询全局 blob 记录。
-    pub fn get_blob_by_sha256(&self, sha256: &str) -> Result<Option<IndexedBlob>> {
+    pub(crate) fn get_blob_by_sha256(&self, sha256: &str) -> Result<Option<IndexedBlob>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             r#"
@@ -167,7 +169,7 @@ impl ResourceIndex {
     }
 
     /// 按 SHA-512 精确查询全局 blob 记录（供 Modrinth 批量反查使用）。
-    pub fn get_blob_by_sha512(&self, sha512: &str) -> Result<Option<IndexedBlob>> {
+    pub(crate) fn get_blob_by_sha512(&self, sha512: &str) -> Result<Option<IndexedBlob>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             r#"
@@ -185,7 +187,7 @@ impl ResourceIndex {
     }
 
     /// 按类型与关键词检索全局资源库。
-    pub fn search_blobs(&self, query: &BlobSearchQuery) -> Result<Vec<IndexedBlob>> {
+    pub(crate) fn search_blobs(&self, query: &BlobSearchQuery) -> Result<Vec<IndexedBlob>> {
         let conn = self.lock_conn()?;
         let kind_filter = query.kind.map(ResourceKind::as_str);
         let like_pattern = query
@@ -224,7 +226,7 @@ impl ResourceIndex {
     }
 
     /// 批量删除已完成物理清理的 blob 索引记录。
-    pub fn delete_blobs(&self, sha256_list: &[String]) -> Result<usize> {
+    pub(crate) fn delete_blobs(&self, sha256_list: &[String]) -> Result<usize> {
         if sha256_list.is_empty() {
             return Ok(0);
         }

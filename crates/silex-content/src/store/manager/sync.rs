@@ -144,7 +144,7 @@ impl ResourceManager {
     }
 
     /// 确保已落盘的 blob 解析元数据写入 `index.db`，并可选写入 Modrinth 项目/版本映射缓存。
-    pub fn register_stored_blob(
+    pub(crate) fn register_stored_blob(
         &self,
         stored: &StoredBlob,
         display_name_hint: &Path,
@@ -167,7 +167,7 @@ impl ResourceManager {
     }
 
     /// 将仓库内指定 SHA-256 的 blob 硬链接挂载至实例内的任意合法相对路径（如 `mods/a.jar` 或 `saves/<world>/datapacks/b.zip`）。
-    pub fn link_blob_to_relative_path(
+    pub(crate) fn link_blob_to_relative_path(
         &self,
         instance_id: &str,
         sha256: &str,

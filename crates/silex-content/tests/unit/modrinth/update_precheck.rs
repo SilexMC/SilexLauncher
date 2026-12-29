@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 
-use silex_content::store::{ResourceKind, SnapshotReason, compute_hashes_from_bytes};
+use crate::store::{ResourceKind, SnapshotReason, compute_hashes_from_bytes};
 use silex_core::instance::CreateInstanceRequest;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::integration::common::{
+use crate::test_common::{
     TempDirGuard, make_modrinth_installer, make_project_version, required_dep,
 };
 
@@ -154,18 +154,21 @@ async fn precheck_batch_update_and_rollback_restore_files_disabled_state_and_cle
         vec!["proj-existing-lib".to_owned()]
     );
 
-    let report = installer
-        .update_instance_resources(
-            "inst-main",
-            Some(ResourceKind::Mod),
-            "1.21.1",
-            Some("fabric"),
-            CancellationToken::new(),
-        )
+    let installed_dependencies = installer
+        .install_update_dependencies("inst-main", &dep_plan, CancellationToken::new())
         .await?;
-    assert_eq!(report.updated.len(), 2);
-    assert_eq!(report.installed_dependencies.len(), 1);
-    assert_eq!(report.installed_dependencies[0].project_id, "proj-new-lib");
+    assert_eq!(installed_dependencies.len(), 1);
+    assert_eq!(installed_dependencies[0].project_id, "proj-new-lib");
+
+    let mut updated = Vec::with_capacity(candidates.len());
+    for candidate in &candidates {
+        updated.push(
+            installer
+                .apply_update(candidate, CancellationToken::new())
+                .await?,
+        );
+    }
+    assert_eq!(updated.len(), 2);
 
     assert!(!mods_dir.join("core-mod-1.0.jar").exists());
     assert!(!mods_dir.join("opt-mod-1.0.jar.disabled").exists());

@@ -10,10 +10,10 @@ use crate::error::{ContentError, Result};
 use crate::store::model::LinkMode;
 
 /// 资源禁用状态使用的标准文件后缀。
-pub const DISABLED_SUFFIX: &str = ".disabled";
+pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 
 /// 设置或取消文件的操作系统只读属性。
-pub fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
+pub(crate) fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
     let metadata = fs::metadata(path).map_err(|source| io_err(path, source))?;
     let mut permissions = metadata.permissions();
     if permissions.readonly() != readonly {
@@ -28,7 +28,7 @@ pub fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
 /// 同卷优先调用 `std::fs::hard_link` 实现零双倍空间；若跨卷或底层文件系统不支持硬链接，
 /// 自动回退为临时文件原子复制并返回 [`LinkMode::CopiedFallback`]。
 /// 链接完成后会保持 `blob_path` 处于只读保护状态，防止原地误改污染共享资产。
-pub fn link_blob_to_target(blob_path: &Path, target_path: &Path) -> Result<LinkMode> {
+pub(crate) fn link_blob_to_target(blob_path: &Path, target_path: &Path) -> Result<LinkMode> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
     }
@@ -52,7 +52,7 @@ pub fn link_blob_to_target(blob_path: &Path, target_path: &Path) -> Result<LinkM
 }
 
 /// 判断目标路径当前是否处于 `.disabled` 禁用状态。
-pub fn is_disabled_path(path: &Path) -> bool {
+pub(crate) fn is_disabled_path(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.ends_with(DISABLED_SUFFIX))
@@ -61,7 +61,7 @@ pub fn is_disabled_path(path: &Path) -> bool {
 /// 切换实例内资源文件的启用/禁用状态（增删 `.disabled` 后缀），返回切换后的路径。
 ///
 /// 若当前状态已与 `enabled` 一致则幂等返回原路径，不触发多余磁盘操作。
-pub fn toggle_disabled(path: &Path, enabled: bool) -> Result<PathBuf> {
+pub(crate) fn toggle_disabled(path: &Path, enabled: bool) -> Result<PathBuf> {
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -95,7 +95,10 @@ pub fn toggle_disabled(path: &Path, enabled: bool) -> Result<PathBuf> {
 ///
 /// 在 Windows NTFS 上删除带只读属性的硬链接前需要先临时移除只读标记；
 /// 若传入了 `preserve_readonly_blob` 且对应 blob 仍存在，会在解除链接后恢复其只读保护。
-pub fn unlink_resource(target_path: &Path, preserve_readonly_blob: Option<&Path>) -> Result<bool> {
+pub(crate) fn unlink_resource(
+    target_path: &Path,
+    preserve_readonly_blob: Option<&Path>,
+) -> Result<bool> {
     if !path_exists_or_symlink(target_path) {
         return Ok(false);
     }

@@ -5,17 +5,16 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
-use rusqlite::params;
-use silex_content::cache::{
+use crate::cache::{
     CATEGORY_PROJECT, CATEGORY_SEARCH, DEFAULT_MAX_CACHE_BYTES, ImageCache,
-    REMOTE_CACHE_SCHEMA_VERSION, RemoteCache, url_hash,
+    REMOTE_CACHE_SCHEMA_VERSION, RemoteCache, unix_timestamp_secs, url_hash,
 };
-use silex_content::test_support::{lock_read_conn, lock_write_conn, unix_timestamp_secs};
+use rusqlite::params;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::integration::common::{
+use crate::test_common::{
     TempDirGuard, make_png_bytes, set_image_timestamps, set_metadata_timestamps,
 };
 
@@ -29,7 +28,7 @@ fn file_mode_wal_read_write_separation_and_concurrent_access() {
 
     // 1. 验证只读连接已启用 query_only = 1 且拒绝写 SQL
     {
-        let read_conn = lock_read_conn(&cache).unwrap();
+        let read_conn = cache.lock_read_conn().unwrap();
         let query_only: i64 = read_conn
             .query_row("PRAGMA query_only", [], |row| row.get(0))
             .unwrap();
@@ -57,7 +56,7 @@ fn file_mode_wal_read_write_separation_and_concurrent_access() {
         .unwrap();
 
     {
-        let _write_guard = lock_write_conn(&cache).unwrap();
+        let _write_guard = cache.lock_write_conn().unwrap();
         let cache_for_reader = cache.clone();
         let handle = thread::spawn(move || {
             let lookup = cache_for_reader
@@ -133,7 +132,7 @@ fn file_mode_wal_read_write_separation_and_concurrent_access() {
 
     let _ = cache.flush_pending_touches().unwrap();
     let total_seed_hits: i64 = {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row(
             "SELECT COALESCE(SUM(hit_count), 0) FROM metadata_cache WHERE cache_key LIKE 'modrinth:project:seed_%'",
             [],
@@ -151,7 +150,7 @@ fn pending_touches_coalesce_in_memory_and_flush_on_demand_write_evict_and_drop()
     let images_dir = tmp.path().join("images");
 
     let query_hit_and_accessed = |cache: &RemoteCache, key: &str| -> (i64, i64) {
-        let conn = lock_read_conn(cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row(
             "SELECT hit_count, last_accessed_at FROM metadata_cache WHERE cache_key = ?1",
             params![key],

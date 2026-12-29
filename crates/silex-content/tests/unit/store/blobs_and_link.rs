@@ -4,13 +4,13 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::fs::{self, OpenOptions};
 
-use silex_content::store::{
+use crate::store::{
     BlobStore, DISABLED_SUFFIX, LinkMode, compute_hashes_from_bytes, compute_hashes_from_file,
     is_disabled_path, link_blob_to_target, set_readonly, toggle_disabled, unlink_resource,
 };
 use silex_core::config::StorageLayout;
 
-use crate::integration::common::TempDirGuard;
+use crate::test_common::TempDirGuard;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

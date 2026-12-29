@@ -9,7 +9,7 @@ use crate::error::Result;
 
 impl RemoteCache {
     /// 按 `url_hash` 查询 `image_cache` 表中的图片记录（走只读连接）。
-    pub fn get_image_record(&self, url_hash: &str) -> Result<Option<ImageCacheRecord>> {
+    pub(crate) fn get_image_record(&self, url_hash: &str) -> Result<Option<ImageCacheRecord>> {
         let conn = self.lock_read_conn()?;
         let record = conn
             .query_row(

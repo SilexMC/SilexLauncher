@@ -3,11 +3,11 @@
 use std::fs::{self, File};
 use std::time::Duration;
 
-use silex_content::modpack::{
+use crate::modpack::{
     ExportIncludeOptions, MrpackExportOptions, MrpackImportOptions, export_mrpack, import_mrpack,
 };
-use silex_content::modrinth::{ModrinthClient, ModrinthClientConfig};
-use silex_content::store::{ResourceManager, compute_hashes_from_bytes};
+use crate::modrinth::{ModrinthClient, ModrinthClientConfig};
+use crate::store::{ResourceManager, compute_hashes_from_bytes};
 use silex_core::instance::{CreateInstanceRequest, LoaderKind, LoaderSpec};
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +15,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 use zip::ZipArchive;
 
-use crate::integration::common::TempDirGuard;
+use crate::test_common::TempDirGuard;
 
 #[tokio::test]
 async fn export_then_import_roundtrip_slims_modrinth_and_restores_all_files() {

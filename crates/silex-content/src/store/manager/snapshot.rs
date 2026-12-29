@@ -26,7 +26,7 @@ impl ResourceManager {
     }
 
     /// 为指定实例创建一份资源快照，并显式指定滚动保留上限。
-    pub fn create_instance_snapshot_with_limit(
+    pub(crate) fn create_instance_snapshot_with_limit(
         &self,
         instance_id: &str,
         reason: SnapshotReason,
@@ -59,7 +59,8 @@ impl ResourceManager {
     }
 
     /// 删除指定实例的全部快照。
-    pub fn delete_all_instance_snapshots(&self, instance_id: &str) -> Result<usize> {
+    #[cfg(test)]
+    pub(crate) fn delete_all_instance_snapshots(&self, instance_id: &str) -> Result<usize> {
         self.index.delete_all_instance_snapshots(instance_id)
     }
 

@@ -10,7 +10,7 @@ use crate::store::model::{
 };
 
 /// 当前资源索引数据库 Schema 版本号。
-pub const SCHEMA_VERSION: u32 = 2;
+pub(crate) const SCHEMA_VERSION: u32 = 2;
 
 /// v1 初始建表与索引 SQL。
 const MIGRATION_V1_SQL: &str = r#"

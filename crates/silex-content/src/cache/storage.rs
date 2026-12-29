@@ -4,5 +4,3 @@ pub(crate) mod codec;
 pub(crate) mod counters;
 pub(crate) mod schema;
 pub(crate) mod touches;
-
-pub use schema::REMOTE_CACHE_SCHEMA_VERSION;

@@ -6,10 +6,10 @@ use std::time::Duration;
 pub const DEFAULT_MAX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// 元数据缓存默认分项容量上限（32 MiB）。
-pub const DEFAULT_MAX_METADATA_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_METADATA_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// 图片缓存默认分项容量上限（96 MiB）。
-pub const DEFAULT_MAX_IMAGE_CACHE_BYTES: u64 = 96 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_IMAGE_CACHE_BYTES: u64 = 96 * 1024 * 1024;
 
 /// SWR（Stale-While-Revalidate）缓存查询结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,27 +106,27 @@ pub struct MetadataWriteItem<'a> {
 
 /// `image_cache` 表中的单条图片元数据记录（仅存相对路径与尺寸，不存二进制 BLOB）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImageCacheRecord {
+pub(crate) struct ImageCacheRecord {
     /// 源 URL 的 SHA-256 十六进制小写摘要。
-    pub url_hash: String,
+    pub(crate) url_hash: String,
     /// 原始图片 URL。
-    pub source_url: String,
+    pub(crate) source_url: String,
     /// 相对于 `images_dir` 的落盘路径（如 `ab/<hash>.webp`）。
-    pub rel_path: String,
+    pub(crate) rel_path: String,
     /// 转码后的图片宽度（像素）。
-    pub width: u32,
+    pub(crate) width: u32,
     /// 转码后的图片高度（像素）。
-    pub height: u32,
+    pub(crate) height: u32,
     /// 落盘 WebP 文件字节大小。
-    pub size_bytes: u64,
+    pub(crate) size_bytes: u64,
     /// 可选的 HTTP `ETag` 响应头。
-    pub etag: Option<String>,
+    pub(crate) etag: Option<String>,
     /// 最近一次拉取成功的 Unix 秒级时间戳。
-    pub fetched_at: i64,
+    pub(crate) fetched_at: i64,
     /// 最近一次访问的 Unix 秒级时间戳（供 LRU 淘汰使用）。
-    pub last_accessed_at: i64,
+    pub(crate) last_accessed_at: i64,
     /// 图标是否需要纯白底色衬托（`None` 表示 v1 存量记录尚未计算）。
-    pub light_backdrop: Option<bool>,
+    pub(crate) light_backdrop: Option<bool>,
 }
 
 /// 远程缓存占用统计快照。

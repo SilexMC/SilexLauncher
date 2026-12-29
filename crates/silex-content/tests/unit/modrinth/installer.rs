@@ -2,16 +2,16 @@
 
 use std::fs;
 
-use silex_content::error::ContentError;
-use silex_content::modrinth::{InstallTarget, ModrinthInstallOptions, ModrinthInstallReport};
-use silex_content::store::{ResourceKind, compute_hashes_from_bytes};
+use crate::error::ContentError;
+use crate::modrinth::{InstallTarget, ModrinthInstallOptions, ModrinthInstallReport};
+use crate::store::{ResourceKind, compute_hashes_from_bytes};
 use silex_core::CoreError;
 use silex_core::instance::CreateInstanceRequest;
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::integration::common::{
+use crate::test_common::{
     TempDirGuard, make_modrinth_installer, make_project_version, required_dep,
 };
 
@@ -373,8 +373,8 @@ async fn installs_datapack_to_world_and_cow_update_preserves_other_instance() {
     mgr.set_resource_enabled(&inst1.manifest.id, "mods/mymod-1.0.jar", false)
         .unwrap();
 
-    let update_report = installer
-        .update_instance_resources(
+    let candidates = installer
+        .check_instance_updates(
             &inst1.manifest.id,
             Some(ResourceKind::Mod),
             "1.20.1",
@@ -384,8 +384,11 @@ async fn installs_datapack_to_world_and_cow_update_preserves_other_instance() {
         .await
         .unwrap();
 
-    assert_eq!(update_report.updated.len(), 1);
-    let updated_item = &update_report.updated[0];
+    assert_eq!(candidates.len(), 1);
+    let updated_item = installer
+        .apply_update(&candidates[0], CancellationToken::new())
+        .await
+        .unwrap();
     assert_eq!(
         updated_item.new_reference.relative_path,
         "mods/mymod-2.0.jar.disabled"

@@ -13,12 +13,13 @@ use crate::modrinth::ProjectType;
 use wire::{McModDatabase, load_embedded_database};
 
 /// 单条 MC 百科离线条目。
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McModEntry {
+pub(crate) struct McModEntry {
     /// MC 百科数字编号（对应 `https://www.mcmod.cn/class/{wiki_id}.html`）。
-    pub wiki_id: u32,
+    pub(crate) wiki_id: u32,
     /// 中文译名（若无译名则为空字符串）。
-    pub chinese_name: String,
+    pub(crate) chinese_name: String,
 }
 
 static MCMOD_DB: OnceLock<McModDatabase> = OnceLock::new();
@@ -27,13 +28,15 @@ fn database() -> &'static McModDatabase {
     MCMOD_DB.get_or_init(load_embedded_database)
 }
 
-/// 返回离线数据库常驻内存占用估算字节数，供集成测试校验紧凑度。
+/// 返回离线数据库常驻内存占用估算字节数，供单元测试校验紧凑度。
+#[cfg(test)]
 pub(crate) fn database_footprint_bytes() -> usize {
     database().footprint_bytes()
 }
 
 /// 按 Modrinth slug 查询对应的 MC 百科条目（大小写不敏感，未命中时回退匹配 CurseForge slug）。
-pub fn lookup_by_slug(slug: &str) -> Option<McModEntry> {
+#[cfg(test)]
+pub(crate) fn lookup_by_slug(slug: &str) -> Option<McModEntry> {
     let trimmed = slug.trim();
     if trimmed.is_empty() {
         return None;
@@ -76,7 +79,7 @@ fn lookup_index_case_insensitive(db: &McModDatabase, trimmed: &str) -> Option<us
 }
 
 /// 构造 MC 百科站内搜索页 URL。
-pub fn build_search_url(query: &str) -> String {
+pub(crate) fn build_search_url(query: &str) -> String {
     let mut encoded = String::with_capacity(query.len() * 2);
     for b in query.trim().bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
@@ -98,3 +101,7 @@ const fn hex_upper(n: u8) -> char {
         _ => (b'A' + (n - 10)) as char,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/mcmod.rs"]
+mod tests;

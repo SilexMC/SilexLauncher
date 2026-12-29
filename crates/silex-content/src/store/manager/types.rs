@@ -58,12 +58,6 @@ impl DuplicateInstanceRequest {
         self.include_saves = include_saves;
         self
     }
-
-    /// 指定自定义新实例 ID。
-    pub fn with_custom_id(mut self, custom_id: impl Into<String>) -> Self {
-        self.custom_id = Some(custom_id.into());
-        self
-    }
 }
 
 /// 快速复制实例的执行报告。
@@ -133,12 +127,6 @@ impl ImportExternalRequest {
     /// 指定是否导入 `saves/` 存档目录。
     pub fn with_saves(mut self, include_saves: bool) -> Self {
         self.include_saves = include_saves;
-        self
-    }
-
-    /// 指定自定义新实例 ID。
-    pub fn with_custom_id(mut self, custom_id: impl Into<String>) -> Self {
-        self.custom_id = Some(custom_id.into());
         self
     }
 }

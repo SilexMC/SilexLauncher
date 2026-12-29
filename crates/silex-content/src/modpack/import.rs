@@ -40,7 +40,8 @@ pub enum MrpackImportProgress {
 }
 
 /// 导入标准 `.mrpack` 整合包为方案 A 独立实例。
-pub async fn import_mrpack(
+#[cfg(test)]
+pub(crate) async fn import_mrpack(
     mrpack_path: &Path,
     resources: &ResourceManager,
     http_client: &reqwest::Client,

@@ -3,13 +3,13 @@
 use std::error::Error;
 use std::thread;
 
-use silex_content::store::{
+use crate::store::{
     BlobSearchQuery, IndexedBlob, InstanceResourceRef, LinkMode, ResourceIndex, ResourceKind,
     ResourceMetadata, SCHEMA_VERSION, compute_hashes_from_bytes,
 };
 use silex_core::config::StorageLayout;
 
-use crate::integration::common::TempDirGuard;
+use crate::test_common::TempDirGuard;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

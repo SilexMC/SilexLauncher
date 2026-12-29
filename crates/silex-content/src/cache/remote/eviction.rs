@@ -112,7 +112,11 @@ impl RemoteCache {
     /// 在单个事务中同步指定分类下的保活（Pinning）缓存键集合：
     /// 将 `keys` 中命中的记录设为 `pinned = 1`，其余同分类记录重置为 `pinned = 0`，
     /// 返回当前实际处于 `pinned = 1` 状态的条目数量。
-    pub fn sync_pinned_metadata_keys(&self, category: &str, keys: &[String]) -> Result<usize> {
+    pub(crate) fn sync_pinned_metadata_keys(
+        &self,
+        category: &str,
+        keys: &[String],
+    ) -> Result<usize> {
         let unique_keys: HashSet<&str> = keys
             .iter()
             .map(|k| k.as_str())

@@ -279,7 +279,7 @@ impl RemoteCache {
     }
 
     /// 构造 Modrinth 哈希反查短时负缓存主键。
-    pub fn hash_miss_cache_key(algorithm: &str, hash: &str) -> String {
+    pub(crate) fn hash_miss_cache_key(algorithm: &str, hash: &str) -> String {
         format!(
             "{CATEGORY_HASH_MISS}:{}:{}",
             algorithm.trim().to_ascii_lowercase(),
@@ -288,7 +288,8 @@ impl RemoteCache {
     }
 
     /// 写入单条哈希反查未命中（404）短时负缓存记录。
-    pub fn put_hash_miss(&self, algorithm: &str, hash: &str) -> Result<()> {
+    #[cfg(test)]
+    pub(crate) fn put_hash_miss(&self, algorithm: &str, hash: &str) -> Result<()> {
         let key = Self::hash_miss_cache_key(algorithm, hash);
         self.put_metadata(&key, CATEGORY_HASH_MISS, "{}", None, None)
     }

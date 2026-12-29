@@ -22,7 +22,7 @@ use crate::modrinth::model::{
 };
 
 /// Modrinth v2 官方 API 默认基址。
-pub const DEFAULT_MODRINTH_API_BASE: &str = "https://api.modrinth.com/v2";
+const DEFAULT_MODRINTH_API_BASE: &str = "https://api.modrinth.com/v2";
 
 /// 默认响应体最大允许字节数（16 MiB）。
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
@@ -145,13 +145,8 @@ impl ModrinthClient {
     }
 
     /// 返回底层共享 HTTP 客户端引用。
-    pub fn http_client(&self) -> &reqwest::Client {
+    pub(crate) fn http_client(&self) -> &reqwest::Client {
         &self.client
-    }
-
-    /// 返回规范化后的 API 基址。
-    pub fn base_url(&self) -> &str {
-        &self.config.base_url
     }
 
     /// 搜索 Modrinth 社区资源（支持 5 类项目筛选、facets 与分页）。
@@ -223,7 +218,7 @@ impl ModrinthClient {
     }
 
     /// 查询单个版本详情。
-    pub async fn get_version(
+    pub(crate) async fn get_version(
         &self,
         version_id: &str,
         cancel: CancellationToken,

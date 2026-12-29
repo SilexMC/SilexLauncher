@@ -5,20 +5,17 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
-use silex_content::cache::{
+use crate::cache::{
     ANIMATED_ICON_MAX_FRAMES, CATEGORY_HASH_MISS, CATEGORY_LOADER_LIST, CATEGORY_PROJECT,
     CATEGORY_SEARCH, CATEGORY_VERSIONS, DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_IMAGE_CACHE_BYTES,
     DEFAULT_MAX_METADATA_CACHE_BYTES, EvictionPriority, HARD_TTL_DEFAULT, HARD_TTL_HASH_MISS,
     HARD_TTL_LOADER_LIST, HARD_TTL_PROJECT, HARD_TTL_SEARCH, HARD_TTL_VERSIONS, ImageCacheRecord,
     MAX_ANIMATED_DECODED_BYTES, MAX_SINGLE_METADATA_ENTRY_BYTES, MAX_VERSIONS_ENTRIES,
-    MetadataWriteItem, RemoteCache, policy_for_category,
+    MetadataWriteItem, RemoteCache, policy_for_category, unix_timestamp_secs,
 };
-use silex_content::test_support::{
-    lock_read_conn, lock_write_conn, unix_timestamp_secs, upsert_image_record,
-};
+use rusqlite::{Connection, params};
 
-use crate::integration::common::{TempDirGuard, make_incompressible_utf8, set_metadata_timestamps};
+use crate::test_common::{TempDirGuard, make_incompressible_utf8, set_metadata_timestamps};
 
 fn actual_db_disk_bytes(db_path: &Path) -> u64 {
     let mut total = fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
@@ -387,7 +384,7 @@ fn category_isolation_hysteresis_evicts_only_oversized_category_to_85_percent() 
         set_metadata_timestamps(&cache, &key, now - 100 + i as i64, now - 100 + i as i64);
     }
     let unknown_bytes: i64 = {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row(
             "SELECT COALESCE(SUM(size_bytes), 0) FROM metadata_cache WHERE category = 'custom:blob'",
             [],
@@ -507,7 +504,7 @@ fn compact_storage_reclaims_space_on_high_hole_ratio() {
 
     assert!(!cache.compact_storage().unwrap());
     {
-        let conn = lock_write_conn(&cache).unwrap();
+        let conn = cache.lock_write_conn().unwrap();
         conn.execute(
             "DELETE FROM metadata_cache WHERE cache_key != ?1",
             params![format!("{CATEGORY_PROJECT}:blob_0")],
@@ -519,7 +516,7 @@ fn compact_storage_reclaims_space_on_high_hole_ratio() {
     assert!(cache.compact_storage().unwrap());
     let after_bytes = actual_db_disk_bytes(&db_path);
     let free_after: i64 = {
-        let conn = lock_read_conn(&cache).unwrap();
+        let conn = cache.lock_read_conn().unwrap();
         conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))
             .unwrap()
     };
@@ -550,9 +547,8 @@ fn honest_cache_stats_reports_raw_bytes_and_disk_bytes() {
         .unwrap();
 
     let now = unix_timestamp_secs();
-    upsert_image_record(
-        &cache,
-        &ImageCacheRecord {
+    cache
+        .upsert_image_record(&ImageCacheRecord {
             url_hash: "img_hash_01".to_owned(),
             source_url: "https://example.test/icon.webp".to_owned(),
             rel_path: "im/img_hash_01.webp".to_owned(),
@@ -563,9 +559,8 @@ fn honest_cache_stats_reports_raw_bytes_and_disk_bytes() {
             fetched_at: now,
             last_accessed_at: now,
             light_backdrop: Some(false),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     let stats = cache.stats().unwrap();
     assert_eq!(stats.metadata_count, 1);

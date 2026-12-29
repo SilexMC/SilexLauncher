@@ -1,8 +1,7 @@
 //! `silex-content::mcmod` 离线索引与 URL 构造集成测试。
 
-use silex_content::mcmod::{build_search_url, lookup_by_slug, project_wiki_url};
-use silex_content::modrinth::ProjectType;
-use silex_content::test_support::database_footprint_bytes;
+use crate::mcmod::{build_search_url, database_footprint_bytes, lookup_by_slug, project_wiki_url};
+use crate::modrinth::ProjectType;
 
 #[test]
 fn decodes_embedded_database_and_resolves_known_modrinth_slugs() {

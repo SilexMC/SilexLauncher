@@ -95,7 +95,7 @@ impl ModrinthClient {
     }
 
     /// 按文件哈希批量检测目标游戏版本与加载器下的最新可用版本（返回键统一为小写十六进制）。
-    pub async fn get_latest_versions_by_hashes(
+    pub(crate) async fn get_latest_versions_by_hashes(
         &self,
         request: &LatestVersionsRequest,
         cancel: CancellationToken,

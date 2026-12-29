@@ -16,7 +16,9 @@ use crate::store::normalize_rel_path;
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// 读取并校验 `.mrpack` 内的 `modrinth.index.json` 与全部声明路径。
-pub fn read_mrpack_index(mrpack_path: &Path) -> Result<(MrpackIndex, ParsedPackDependencies)> {
+pub(crate) fn read_mrpack_index(
+    mrpack_path: &Path,
+) -> Result<(MrpackIndex, ParsedPackDependencies)> {
     let file = File::open(mrpack_path).map_err(|source| ContentError::Io {
         path: mrpack_path.to_path_buf(),
         source,

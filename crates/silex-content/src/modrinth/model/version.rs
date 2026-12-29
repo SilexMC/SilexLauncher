@@ -172,25 +172,13 @@ impl HashAlgorithmKind {
 
 /// `POST /version_files/update` 批量更新检测请求参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LatestVersionsRequest {
+pub(crate) struct LatestVersionsRequest {
     /// 本地资源文件摘要列表。
-    pub hashes: Vec<String>,
+    pub(crate) hashes: Vec<String>,
     /// 摘要算法（推荐使用 [`HashAlgorithmKind::Sha512`]）。
-    pub algorithm: HashAlgorithmKind,
+    pub(crate) algorithm: HashAlgorithmKind,
     /// 可选目标加载器筛选列表。
-    pub loaders: Vec<String>,
+    pub(crate) loaders: Vec<String>,
     /// 可选目标游戏版本筛选列表。
-    pub game_versions: Vec<String>,
-}
-
-impl LatestVersionsRequest {
-    /// 使用 SHA-512 构造默认更新检测请求。
-    pub fn sha512(hashes: Vec<String>) -> Self {
-        Self {
-            hashes,
-            algorithm: HashAlgorithmKind::Sha512,
-            loaders: Vec::new(),
-            game_versions: Vec::new(),
-        }
-    }
+    pub(crate) game_versions: Vec<String>,
 }

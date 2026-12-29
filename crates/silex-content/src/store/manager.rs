@@ -7,7 +7,9 @@ mod transfer;
 mod types;
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+#[cfg(test)]
+use std::path::PathBuf;
+use std::path::{Component, Path};
 
 use silex_core::config::StorageLayout;
 use silex_core::instance::InstanceManager;
@@ -59,17 +61,18 @@ impl ResourceManager {
     }
 
     /// 基于存储根目录打开资源管理器。
-    pub fn from_root(root: impl Into<PathBuf>) -> Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn from_root(root: impl Into<PathBuf>) -> Result<Self> {
         Self::open(StorageLayout::new(root))
     }
 
     /// 返回当前绑定的方案 A 路径布局。
-    pub fn layout(&self) -> &StorageLayout {
+    pub(crate) fn layout(&self) -> &StorageLayout {
         &self.layout
     }
 
     /// 返回底层 CAS 文件仓库句柄。
-    pub fn blobs(&self) -> &BlobStore {
+    pub(crate) fn blobs(&self) -> &BlobStore {
         &self.blobs
     }
 
@@ -79,7 +82,7 @@ impl ResourceManager {
     }
 
     /// 返回方案 A 独立实例管理器句柄。
-    pub fn instances(&self) -> &InstanceManager {
+    pub(crate) fn instances(&self) -> &InstanceManager {
         &self.instances
     }
 

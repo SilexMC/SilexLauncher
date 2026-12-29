@@ -3,14 +3,11 @@
 use std::error::Error;
 use std::fs;
 
-use silex_content::error::ContentError;
-use silex_content::store::{
-    DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE, ResourceManager, SnapshotReason, compute_hashes_from_bytes,
-    set_readonly,
-};
+use crate::error::ContentError;
+use crate::store::{ResourceManager, SnapshotReason, compute_hashes_from_bytes, set_readonly};
 use silex_core::instance::CreateInstanceRequest;
 
-use crate::integration::common::TempDirGuard;
+use crate::test_common::TempDirGuard;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -32,7 +29,6 @@ fn snapshot_rolling_retention_and_gc_protection_work_end_to_end() -> TestResult 
     let v1_sha256 = compute_hashes_from_bytes(b"alpha-v1-payload").sha256;
 
     // 连续创建 4 份快照（默认上限 3），验证最旧的第 1 份被自动滚动淘汰
-    assert_eq!(DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE, 3);
     let snap1 = mgr.create_instance_snapshot("inst-snap", SnapshotReason::Manual)?;
     let snap2 = mgr.create_instance_snapshot("inst-snap", SnapshotReason::VersionSwitch)?;
     let snap3 = mgr.create_instance_snapshot("inst-snap", SnapshotReason::BatchUpdate)?;

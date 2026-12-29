@@ -4,14 +4,14 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use silex_content::store::{
+use crate::store::{
     IndexedBlob, ResourceKind, ResourceManager, ResourceMetadata, fallback_display_name,
     parse_metadata_from_bytes,
 };
 use silex_core::config::StorageLayout;
 use silex_core::instance::CreateInstanceRequest;
 
-use crate::integration::common::{TempDirGuard, build_zip};
+use crate::test_common::{TempDirGuard, build_zip};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

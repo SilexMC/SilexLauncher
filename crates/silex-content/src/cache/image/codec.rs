@@ -11,22 +11,22 @@ use sha2::{Digest as _, Sha256};
 use crate::error::{ContentError, Result};
 
 /// 图标转码后的最大边长（像素）。
-pub const ICON_MAX_DIMENSION: u32 = 128;
+pub(crate) const ICON_MAX_DIMENSION: u32 = 128;
 
 /// 动图图标原始字节保留上限（超过则进入缩放/截断或静态降级）。
 pub(super) const MAX_ANIMATED_ICON_BYTES: usize = 5 * 1024 * 1024;
 
 /// 动图图标规范化后的最大边长（像素）。
-pub const ANIMATED_ICON_MAX_DIMENSION: u32 = 128;
+pub(crate) const ANIMATED_ICON_MAX_DIMENSION: u32 = 128;
 
 /// 动图图标规范化后的最大帧数上限（收紧至 16 帧）。
-pub const ANIMATED_ICON_MAX_FRAMES: usize = 16;
+pub(crate) const ANIMATED_ICON_MAX_FRAMES: usize = 16;
 
 /// 单张动图解码为 RGBA 帧后的内存体积上限（1 MiB）。
-pub const MAX_ANIMATED_DECODED_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_ANIMATED_DECODED_BYTES: usize = 1024 * 1024;
 
 /// 重编码后的紧凑动图落盘字节上限（512 KiB；超出则降级为静态 128x128 WebP）。
-pub const MAX_REENCODED_ANIMATED_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_REENCODED_ANIMATED_BYTES: usize = 512 * 1024;
 
 /// 拒绝尝试动图逐帧解码的极端超大原始输入上限（8 MiB），超过直接降级静态首帧。
 pub(super) const MAX_ANIMATED_DECODE_INPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -92,7 +92,8 @@ pub fn transcode_icon_to_webp_128_with_backdrop(
 /// 将任意受支持格式（PNG / JPEG / WebP / GIF 首帧）的图片字节解码、等比缩放至 `<= 128x128` 并编码为 WebP。
 ///
 /// 返回 `(webp_bytes, width, height)`。
-pub fn transcode_icon_to_webp_128(raw_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+#[cfg(test)]
+pub(crate) fn transcode_icon_to_webp_128(raw_bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
     let (bytes, w, h, _light) = transcode_icon_to_webp_128_with_backdrop(raw_bytes)?;
     Ok((bytes, w, h))
 }
@@ -153,7 +154,7 @@ pub(super) fn image_needs_light_backdrop(img: &DynamicImage) -> bool {
 ///
 /// 仅采样四条边中间 50% 区域（避开圆角矩形或圆形图标的四角透明区），
 /// 避免给本身不透明的方形/圆角方形图标误加白底与白边。
-pub fn icon_needs_light_backdrop(bytes: &[u8]) -> bool {
+pub(crate) fn icon_needs_light_backdrop(bytes: &[u8]) -> bool {
     let Ok(img) = image::load_from_memory(bytes) else {
         return false;
     };

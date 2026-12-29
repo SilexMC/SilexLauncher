@@ -20,7 +20,7 @@ const TEMP_SUBDIR: &str = ".tmp";
 
 impl ModrinthInstaller {
     /// 下载单个 [`VersionFile`] 至全局 `resources/blobs/` 并登记索引（已存在同 SHA-512 则秒跳过）。
-    pub async fn download_file_to_blob(
+    pub(crate) async fn download_file_to_blob(
         &self,
         file: &VersionFile,
         hint_kind: ResourceKind,

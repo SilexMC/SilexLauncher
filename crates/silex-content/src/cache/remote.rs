@@ -132,7 +132,12 @@ impl RemoteCache {
     }
 
     /// 自定义元数据与图片的分项容量配额上限（单项目配额不会超过总上限 `max_bytes`）。
-    pub fn with_category_budgets(mut self, max_metadata_bytes: u64, max_image_bytes: u64) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_category_budgets(
+        mut self,
+        max_metadata_bytes: u64,
+        max_image_bytes: u64,
+    ) -> Self {
         self.max_metadata_bytes = max_metadata_bytes.min(self.max_bytes);
         self.max_image_bytes = max_image_bytes.min(self.max_bytes);
         self
@@ -143,28 +148,23 @@ impl RemoteCache {
         &self.inner.images_dir
     }
 
-    /// 返回可选的 SQLite 数据库文件路径（内存模式返回 `None`）。
-    pub fn db_path(&self) -> Option<&Path> {
-        self.inner.db_path.as_deref()
-    }
-
     /// 返回当前缓存总字节数配额上限。
     pub fn max_bytes(&self) -> u64 {
         self.max_bytes
     }
 
     /// 返回当前元数据缓存分项字节数配额上限。
-    pub fn max_metadata_bytes(&self) -> u64 {
+    pub(crate) fn max_metadata_bytes(&self) -> u64 {
         self.max_metadata_bytes
     }
 
     /// 返回当前图片缓存分项字节数配额上限。
-    pub fn max_image_bytes(&self) -> u64 {
+    pub(crate) fn max_image_bytes(&self) -> u64 {
         self.max_image_bytes
     }
 
     /// 将内存中合并积攒的元数据与图片 LRU 访问热度一次性刷入 SQLite，返回实际更新的行数。
-    pub fn flush_pending_touches(&self) -> Result<usize> {
+    pub(crate) fn flush_pending_touches(&self) -> Result<usize> {
         flush_pending_touches_inner(
             &self.inner.write_conn,
             &self.inner.pending_touches,
@@ -173,7 +173,8 @@ impl RemoteCache {
     }
 
     /// 查询当前数据库记录的 `PRAGMA user_version` 版本号（走只读连接）。
-    pub fn schema_version(&self) -> Result<u32> {
+    #[cfg(test)]
+    pub(crate) fn schema_version(&self) -> Result<u32> {
         let conn = self.lock_read_conn()?;
         let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         Ok(version)

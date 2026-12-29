@@ -19,10 +19,9 @@ use crate::modrinth::model::{HashAlgorithmKind, ProjectVersion};
 use crate::store::{ResourceKind, ResourceManager};
 
 pub use types::{
-    BatchUpdateReport, DependencyPlan, InstallTarget, InstalledModrinthItem,
-    ModrinthInstallOptions, ModrinthInstallProgress, ModrinthInstallReport,
-    ResourceUpdateCandidate, UpdateDependencyPlan, UpdateDependencyRequirement,
-    UpdatedResourceItem,
+    DependencyPlan, InstallTarget, InstalledModrinthItem, ModrinthInstallOptions,
+    ModrinthInstallProgress, ModrinthInstallReport, ResourceUpdateCandidate, UpdateDependencyPlan,
+    UpdateDependencyRequirement, UpdatedResourceItem,
 };
 
 /// Modrinth 资源安装与更新编排器。
@@ -38,18 +37,8 @@ impl ModrinthInstaller {
         Self { client, resources }
     }
 
-    /// 返回内部 Modrinth API 客户端引用。
-    pub fn client(&self) -> &ModrinthClient {
-        &self.client
-    }
-
-    /// 返回内部全局资源管理器引用。
-    pub fn resources(&self) -> &ResourceManager {
-        &self.resources
-    }
-
     /// 预解析指定版本所需的 `required` 前置依赖（不执行下载与落盘）。
-    pub async fn plan_dependencies(
+    async fn plan_dependencies(
         &self,
         version: &ProjectVersion,
         target: &InstallTarget,

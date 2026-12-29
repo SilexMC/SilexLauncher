@@ -33,7 +33,7 @@ impl InstallTarget {
     }
 
     /// 返回目标资源类别。
-    pub const fn resource_kind(&self) -> ResourceKind {
+    pub(crate) const fn resource_kind(&self) -> ResourceKind {
         match self {
             Self::InstanceDir { kind, .. } => *kind,
             Self::WorldDataPack { .. } => ResourceKind::DataPack,
@@ -211,17 +211,4 @@ pub struct UpdateDependencyPlan {
     pub missing_dependencies: Vec<UpdateDependencyRequirement>,
     /// 因实例已安装而跳过的依赖项目 ID 列表（去重）。
     pub skipped_existing_projects: Vec<String>,
-}
-
-/// 批量检查并更新实例资源的统计报告。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BatchUpdateReport {
-    /// 纳入检查的本地资源数。
-    pub checked: usize,
-    /// 实际完成更新的资源列表。
-    pub updated: Vec<UpdatedResourceItem>,
-    /// 更新期间自动补装的新增 `required` 前置依赖列表。
-    pub installed_dependencies: Vec<InstalledModrinthItem>,
-    /// 已是最新无需更新的资源数。
-    pub up_to_date: usize,
 }

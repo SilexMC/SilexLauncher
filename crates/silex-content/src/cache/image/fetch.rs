@@ -26,7 +26,8 @@ impl ImageCache {
     /// - 同一 `source_url` 并发调用自动执行单飞去重；
     /// - 本地已有带 `ETag` 的缓存文件时自动附加 `If-None-Match`，命中 `304 Not Modified` 直接复用本地文件；
     /// - 拉取或转码失败时绝不删除磁盘上已有的旧缓存文件。
-    pub async fn fetch_and_cache(
+    #[cfg(test)]
+    pub(crate) async fn fetch_and_cache(
         &self,
         source_url: &str,
         cancel: CancellationToken,

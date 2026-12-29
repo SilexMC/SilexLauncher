@@ -11,7 +11,7 @@ use crate::cache::types::{ImageCacheRecord, MetadataEntry};
 use crate::error::Result;
 
 /// 远程缓存数据库当前 Schema 版本号。
-pub const REMOTE_CACHE_SCHEMA_VERSION: u32 = 3;
+pub(crate) const REMOTE_CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 pub(in crate::cache) const BUSY_TIMEOUT_MS: u64 = 5_000;

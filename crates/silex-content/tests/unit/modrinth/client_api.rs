@@ -2,12 +2,11 @@
 
 use std::time::Duration;
 
-use silex_content::error::ContentError;
-use silex_content::modrinth::{
+use crate::error::ContentError;
+use crate::modrinth::{
     HashAlgorithmKind, LatestVersionsRequest, ListVersionsQuery, ModrinthClient,
     ModrinthClientConfig, ProjectType, SearchQuery, SearchSort, strip_versions_changelog,
 };
-use silex_content::store::ResourceKind;
 use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{header, method, path, query_param};
@@ -56,11 +55,6 @@ fn facets_and_limit_are_built_correctly() {
             vec!["license:MIT".to_owned()],
         ]
     );
-    assert_eq!(
-        ProjectType::DataPack.to_resource_kind(),
-        Some(ResourceKind::DataPack)
-    );
-    assert_eq!(ProjectType::Modpack.to_resource_kind(), None);
 }
 
 #[tokio::test]

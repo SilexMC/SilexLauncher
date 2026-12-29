@@ -13,7 +13,7 @@ use crate::store::model::{IndexedBlob, InstanceResourceRef, ResourceKind};
 
 impl ResourceIndex {
     /// 幂等登记或更新实例与 blob 的引用关联。
-    pub fn upsert_instance_resource(&self, entry: &InstanceResourceRef) -> Result<()> {
+    pub(crate) fn upsert_instance_resource(&self, entry: &InstanceResourceRef) -> Result<()> {
         let conn = self.lock_conn()?;
         let updated_at = if entry.updated_at > 0 {
             entry.updated_at
@@ -46,7 +46,11 @@ impl ResourceIndex {
     }
 
     /// 删除单条实例资源引用记录。
-    pub fn remove_instance_resource(&self, instance_id: &str, relative_path: &str) -> Result<bool> {
+    pub(crate) fn remove_instance_resource(
+        &self,
+        instance_id: &str,
+        relative_path: &str,
+    ) -> Result<bool> {
         let conn = self.lock_conn()?;
         let affected = conn.execute(
             "DELETE FROM instance_resources WHERE instance_id = ?1 AND relative_path = ?2",
@@ -56,7 +60,7 @@ impl ResourceIndex {
     }
 
     /// 删除指定实例的全部资源引用记录（用于实例删除或全量重扫）。
-    pub fn remove_all_instance_resources(&self, instance_id: &str) -> Result<usize> {
+    pub(crate) fn remove_all_instance_resources(&self, instance_id: &str) -> Result<usize> {
         let conn = self.lock_conn()?;
         let affected = conn.execute(
             "DELETE FROM instance_resources WHERE instance_id = ?1",
@@ -66,7 +70,7 @@ impl ResourceIndex {
     }
 
     /// 列出指定实例下已登记的资源引用（可选按资源类别过滤）。
-    pub fn list_instance_resources(
+    pub(crate) fn list_instance_resources(
         &self,
         instance_id: &str,
         kind: Option<ResourceKind>,
@@ -91,7 +95,8 @@ impl ResourceIndex {
     }
 
     /// 查询指定 blob 当前被引用的实例条目总数。
-    pub fn blob_reference_count(&self, sha256: &str) -> Result<usize> {
+    #[cfg(test)]
+    pub(crate) fn blob_reference_count(&self, sha256: &str) -> Result<usize> {
         let conn = self.lock_conn()?;
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM instance_resources WHERE blob_sha256 = ?1",
@@ -102,7 +107,7 @@ impl ResourceIndex {
     }
 
     /// 返回当前所有仍在被至少一个实例或活跃快照引用的 blob SHA-256 集合（供 GC 保护使用）。
-    pub fn list_referenced_sha256(&self) -> Result<HashSet<String>> {
+    pub(crate) fn list_referenced_sha256(&self) -> Result<HashSet<String>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             r#"
@@ -120,7 +125,7 @@ impl ResourceIndex {
     }
 
     /// 返回当前仅被活跃实例直接引用的 blob SHA-256 集合（不含快照引用）。
-    pub fn list_active_instance_sha256(&self) -> Result<HashSet<String>> {
+    pub(crate) fn list_active_instance_sha256(&self) -> Result<HashSet<String>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare("SELECT DISTINCT blob_sha256 FROM instance_resources")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -132,7 +137,7 @@ impl ResourceIndex {
     }
 
     /// 返回当前被任意实例快照引用的 blob SHA-256 集合。
-    pub fn list_snapshot_referenced_sha256(&self) -> Result<HashSet<String>> {
+    pub(crate) fn list_snapshot_referenced_sha256(&self) -> Result<HashSet<String>> {
         let conn = self.lock_conn()?;
         let mut stmt =
             conn.prepare("SELECT DISTINCT blob_sha256 FROM instance_snapshot_entries")?;
@@ -145,7 +150,7 @@ impl ResourceIndex {
     }
 
     /// 查询所有未被任何实例或活跃快照引用的孤儿 blob 记录。
-    pub fn list_orphan_blobs(&self) -> Result<Vec<IndexedBlob>> {
+    pub(crate) fn list_orphan_blobs(&self) -> Result<Vec<IndexedBlob>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             r#"

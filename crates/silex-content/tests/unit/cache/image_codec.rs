@@ -4,23 +4,21 @@ use std::fs;
 use std::io::Cursor;
 use std::sync::Arc;
 
-use image::codecs::gif::{GifDecoder, GifEncoder, Repeat};
-use image::{AnimationDecoder as _, Delay, Frame, ImageFormat, Rgba, RgbaImage};
-use silex_content::cache::{
+use crate::cache::{
     ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, DEFAULT_MAX_CACHE_BYTES,
     ICON_MAX_DIMENSION, ImageCache, ImageCacheRecord, MAX_ANIMATED_DECODED_BYTES,
     MAX_REENCODED_ANIMATED_BYTES, REMOTE_CACHE_SCHEMA_VERSION, RemoteCache,
     icon_needs_light_backdrop, transcode_icon_preserving_animation_with_backdrop,
-    transcode_icon_to_webp_128, url_hash,
+    transcode_icon_preserving_animation_with_budget, transcode_icon_to_webp_128,
+    unix_timestamp_secs, url_hash,
 };
-use silex_content::test_support::{
-    transcode_icon_preserving_animation_with_budget, unix_timestamp_secs, upsert_image_record,
-};
+use image::codecs::gif::{GifDecoder, GifEncoder, Repeat};
+use image::{AnimationDecoder as _, Delay, Frame, ImageFormat, Rgba, RgbaImage};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::integration::common::{
+use crate::test_common::{
     TempDirGuard, make_animated_gif_bytes, make_png_bytes, set_image_timestamps,
 };
 
@@ -423,9 +421,8 @@ fn oversized_legacy_cached_icon_self_heals_on_read() {
     fs::write(&old_abs, &oversized_gif).unwrap();
 
     let now = unix_timestamp_secs();
-    upsert_image_record(
-        &remote,
-        &ImageCacheRecord {
+    remote
+        .upsert_image_record(&ImageCacheRecord {
             url_hash: hash.clone(),
             source_url: source_url.to_owned(),
             rel_path: old_rel,
@@ -436,9 +433,8 @@ fn oversized_legacy_cached_icon_self_heals_on_read() {
             fetched_at: now,
             last_accessed_at: now,
             light_backdrop: None,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
 
     let image_cache = ImageCache::new(
         Arc::clone(&remote),

@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use silex_content::modrinth::{
-    CacheValidators, ConditionalResponse, ModrinthClient, ModrinthClientConfig,
-};
+use crate::modrinth::{CacheValidators, ConditionalResponse, ModrinthClient, ModrinthClientConfig};
 use silex_core::net::{MirrorProvider, ResourceKind};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{header, method, path};

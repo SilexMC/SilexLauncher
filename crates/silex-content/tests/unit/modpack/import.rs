@@ -5,19 +5,19 @@ use std::fs::File;
 use std::io::Read;
 use std::sync::Arc;
 
-use silex_content::error::ContentError;
-use silex_content::modpack::{
+use crate::error::ContentError;
+use crate::modpack::{
     MRPACK_INDEX_FILE_NAME, MrpackEnvSupport, MrpackFile, MrpackFileEnv, MrpackHashes,
     MrpackImportOptions, MrpackIndex, import_mrpack, read_mrpack_index,
 };
-use silex_content::store::{ResourceManager, compute_hashes_from_bytes};
+use crate::store::{ResourceManager, compute_hashes_from_bytes};
 use silex_core::minecraft::InstallOptions;
 use silex_core::net::{HttpClientOptions, MirrorProvider, ResourceKind, build_http_client};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::integration::common::{TempDirGuard, write_zip_file};
+use crate::test_common::{TempDirGuard, write_zip_file};
 
 struct MockMirror {
     base_url: String,

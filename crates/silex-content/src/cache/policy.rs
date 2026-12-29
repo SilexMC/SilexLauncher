@@ -3,52 +3,52 @@
 use std::time::Duration;
 
 /// 单条元数据载荷压缩后允许落盘的最大字节数（2 MiB）。
-pub const MAX_SINGLE_METADATA_ENTRY_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_SINGLE_METADATA_ENTRY_BYTES: u64 = 2 * 1024 * 1024;
 
 /// 滞后淘汰低水位收口比例（85%）。
-pub const EVICTION_LOW_WATERMARK_PERCENT: u64 = 85;
+pub(crate) const EVICTION_LOW_WATERMARK_PERCENT: u64 = 85;
 
 /// Modrinth 项目元数据分类名。
-pub const CATEGORY_PROJECT: &str = "modrinth:project";
+pub(crate) const CATEGORY_PROJECT: &str = "modrinth:project";
 
 /// 加载器版本列表分类名。
-pub const CATEGORY_LOADER_LIST: &str = "loader:list";
+pub(crate) const CATEGORY_LOADER_LIST: &str = "loader:list";
 
 /// Modrinth 项目版本列表分类名。
-pub const CATEGORY_VERSIONS: &str = "modrinth:versions";
+pub(crate) const CATEGORY_VERSIONS: &str = "modrinth:versions";
 
 /// Modrinth 搜索结果分类名。
-pub const CATEGORY_SEARCH: &str = "modrinth:search";
+pub(crate) const CATEGORY_SEARCH: &str = "modrinth:search";
 
 /// Modrinth 哈希反查未命中（HTTP 404）短时负缓存分类名。
-pub const CATEGORY_HASH_MISS: &str = "modrinth:hash_miss";
+pub(crate) const CATEGORY_HASH_MISS: &str = "modrinth:hash_miss";
 
 /// `modrinth:versions` 分类默认最大条目上限。
-pub const MAX_VERSIONS_ENTRIES: usize = 200;
+pub(crate) const MAX_VERSIONS_ENTRIES: usize = 200;
 
 /// `modrinth:search` 分类硬过期时长（7 天）。
-pub const HARD_TTL_SEARCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub(crate) const HARD_TTL_SEARCH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// `modrinth:versions` 分类硬过期时长（14 天）。
-pub const HARD_TTL_VERSIONS: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+pub(crate) const HARD_TTL_VERSIONS: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// `modrinth:project` 分类硬过期时长（30 天）。
-pub const HARD_TTL_PROJECT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+pub(crate) const HARD_TTL_PROJECT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// `loader:list` 分类硬过期时长（14 天）。
-pub const HARD_TTL_LOADER_LIST: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+pub(crate) const HARD_TTL_LOADER_LIST: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// `modrinth:hash_miss` 分类硬过期时长（12 小时）。
-pub const HARD_TTL_HASH_MISS: Duration = Duration::from_secs(12 * 60 * 60);
+pub(crate) const HARD_TTL_HASH_MISS: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// `modrinth:hash_miss` 分类软过期时长（6 小时）。
-pub const SOFT_TTL_HASH_MISS: Duration = Duration::from_secs(6 * 60 * 60);
+pub(crate) const SOFT_TTL_HASH_MISS: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// 兜底未知分类硬过期时长（14 天）。
-pub const HARD_TTL_DEFAULT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+pub(crate) const HARD_TTL_DEFAULT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// 所有已显式注册策略的元数据分类列表。
-pub const KNOWN_METADATA_CATEGORIES: [&str; 5] = [
+pub(crate) const KNOWN_METADATA_CATEGORIES: [&str; 5] = [
     CATEGORY_PROJECT,
     CATEGORY_LOADER_LIST,
     CATEGORY_VERSIONS,
@@ -58,7 +58,7 @@ pub const KNOWN_METADATA_CATEGORIES: [&str; 5] = [
 
 /// 元数据缓存分类淘汰优先级（优先级越高越先被淘汰）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum EvictionPriority {
+pub(crate) enum EvictionPriority {
     /// 高优先级淘汰（临时搜索与负缓存，最先淘汰）。
     High = 0,
     /// 中等优先级淘汰（版本列表与兜底未知分类）。
@@ -69,15 +69,15 @@ pub enum EvictionPriority {
 
 /// 单个元数据缓存分类的隔离配额、硬过期时长与淘汰优先级策略。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CategoryPolicy {
+pub(crate) struct CategoryPolicy {
     /// 该分类允许占用的最大落盘字节数（按实际 `size_bytes` 计）。
-    pub max_bytes: u64,
+    pub(crate) max_bytes: u64,
     /// 该分类允许保留的最大条目数。
-    pub max_entries: usize,
+    pub(crate) max_entries: usize,
     /// 该分类的硬过期时长（超过后由过期清理任务删除）。
-    pub hard_ttl: Duration,
+    pub(crate) hard_ttl: Duration,
     /// 该分类在总预算超限时的淘汰优先级。
-    pub eviction_priority: EvictionPriority,
+    pub(crate) eviction_priority: EvictionPriority,
 }
 
 /// `modrinth:project` 分类策略（8 MiB / 2,500 条 / 30 天 / 保护）。
@@ -129,7 +129,7 @@ const POLICY_DEFAULT: CategoryPolicy = CategoryPolicy {
 };
 
 /// 查询指定元数据分类的治理策略；未显式注册的分类返回兜底默认策略。
-pub fn policy_for_category(category: &str) -> CategoryPolicy {
+pub(crate) fn policy_for_category(category: &str) -> CategoryPolicy {
     match category {
         CATEGORY_PROJECT => POLICY_PROJECT,
         CATEGORY_LOADER_LIST => POLICY_LOADER_LIST,

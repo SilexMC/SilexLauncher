@@ -2,13 +2,13 @@
 
 use std::fs;
 
-use silex_content::store::{
+use crate::store::{
     DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalRequest, LinkMode, ResourceKind,
     ResourceManager,
 };
 use silex_core::instance::CreateInstanceRequest;
 
-use crate::integration::common::{TempDirGuard, build_zip};
+use crate::test_common::{TempDirGuard, build_zip};
 
 fn sample_fabric_mod_bytes(id: &str, name: &str, version: &str) -> Vec<u8> {
     let json = format!(
@@ -170,13 +170,10 @@ fn duplicate_instance_shares_blobs_and_isolates_exclusive_config() {
     )
     .expect("write save");
 
+    let mut dup_req = DuplicateInstanceRequest::new("Clone").with_saves(false);
+    dup_req.custom_id = Some("clone".to_owned());
     let dup = mgr
-        .duplicate_instance(
-            "origin",
-            DuplicateInstanceRequest::new("Clone")
-                .with_custom_id("clone")
-                .with_saves(false),
-        )
+        .duplicate_instance("origin", dup_req)
         .expect("duplicate");
 
     assert_eq!(dup.linked_resources, 1);
@@ -251,12 +248,11 @@ fn import_external_minecraft_and_gc_closure() {
     )
     .expect("save");
 
+    let mut import_req =
+        ImportExternalRequest::new(external.path(), "Imported MC", "1.21.4").with_saves(true);
+    import_req.custom_id = Some("imported".to_owned());
     let report = mgr
-        .import_external_instance(
-            ImportExternalRequest::new(external.path(), "Imported MC", "1.21.4")
-                .with_custom_id("imported")
-                .with_saves(true),
-        )
+        .import_external_instance(import_req)
         .expect("import external");
 
     assert_eq!(
