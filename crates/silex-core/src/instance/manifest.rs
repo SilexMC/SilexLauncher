@@ -168,7 +168,7 @@ impl InstanceManifest {
                     detail: format!("instance manifest is not valid utf-8: {err}"),
                 });
             }
-            Err(source) => return Err(io_err(&manifest_path, source)),
+            Err(source) => return Err(CoreError::io(&manifest_path, source)),
         };
         Self::from_toml_str(&raw)
     }
@@ -230,12 +230,4 @@ where
     let mut normalized = overrides.clone();
     normalized.isolation = crate::config::InstanceIsolationOverride::Inherit;
     normalized.serialize(serializer)
-}
-
-/// 包装路径相关的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

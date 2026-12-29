@@ -8,20 +8,14 @@ use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
-use crate::instance::{InstanceRecord, LoaderKind};
-use crate::loader::common::{
-    bind_instance_loader, prepare_version_metadata, unpack_modern_installer_archive,
-    write_version_metadata_atomic,
-};
-use crate::loader::io_err;
+use crate::loader::common::{unpack_modern_installer_archive, wrap_processor_cb};
 use crate::loader::processor::{
     InstallProfile, ProcessorExecutionReport, ProcessorRunOptions, ProcessorRunner,
     read_zip_entry_string,
 };
 use crate::loader::providers::forge::legacy;
 use crate::loader::providers::forge::{
-    ForgeInstallEvent, ForgeInstallMode, ForgeInstallOptions, ForgeProgressCallback, emit_event,
-    wrap_processor_cb,
+    ForgeInstallEvent, ForgeInstallMode, ForgeInstallOptions, ForgeProgressCallback,
 };
 use crate::minecraft::VersionMetadata;
 
@@ -47,7 +41,7 @@ pub(super) fn unpack_forge_installer(
     installer_jar: &Path,
     libraries_dir: &Path,
 ) -> Result<UnpackedForgeInstaller> {
-    let file = File::open(installer_jar).map_err(|source| io_err(installer_jar, source))?;
+    let file = File::open(installer_jar).map_err(|source| CoreError::io(installer_jar, source))?;
     let mut archive = ZipArchive::new(file).map_err(|err| CoreError::InvalidMetadata {
         detail: format!("failed to open forge installer jar: {err}"),
     })?;
@@ -103,7 +97,13 @@ pub(super) async fn run_forge_processors(
                 java_executable: ctx.options.java_executable.clone(),
                 sanitizer: ctx.options.sanitizer.clone(),
             };
-            ProcessorRunner::run(&profile, &proc_opts, cancel, wrap_processor_cb(progress)).await
+            ProcessorRunner::run(
+                &profile,
+                &proc_opts,
+                cancel,
+                wrap_processor_cb(progress, ForgeInstallEvent::Processor),
+            )
+            .await
         }
         None => Ok(ProcessorExecutionReport {
             total_steps: 0,
@@ -111,37 +111,4 @@ pub(super) async fn run_forge_processors(
             skipped_steps: 0,
         }),
     }
-}
-
-/// 异步原子写入 Forge 版本元数据 JSON 并可选绑定至目标独立实例。
-pub(super) async fn finalize_forge_metadata(
-    mut version_meta: VersionMetadata,
-    mc_version: &str,
-    forge_version: &str,
-    options: &ForgeInstallOptions,
-    progress: Option<&ForgeProgressCallback>,
-) -> Result<(String, PathBuf, Option<InstanceRecord>)> {
-    let version_id = prepare_version_metadata(
-        &mut version_meta,
-        mc_version,
-        options.custom_version_id.as_deref(),
-        "forge",
-    )?;
-    emit_event(
-        progress,
-        ForgeInstallEvent::WritingVersionMetadata {
-            version_id: version_id.clone(),
-        },
-    );
-    let version_json_path =
-        write_version_metadata_atomic(&options.shared_dir, &version_id, &version_meta, "forge")
-            .await?;
-    let instance = bind_instance_loader(
-        options.bind_instance.as_ref(),
-        LoaderKind::Forge,
-        forge_version,
-        &version_id,
-    )
-    .await?;
-    Ok((version_id, version_json_path, instance))
 }

@@ -207,11 +207,3 @@ pub(super) fn backoff_duration(initial: Duration, max: Duration, round: usize) -
     let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
     initial.saturating_mul(factor).min(max)
 }
-
-/// 包装路径相关的标准 I/O 错误。
-pub(super) fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}

@@ -11,20 +11,13 @@ use silex_core::error::{CoreError, Result};
 use silex_core::net::MirrorPolicy;
 use uuid::Uuid;
 
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}
-
 /// 临时测试目录 RAII 清理守卫。
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
     fn new(prefix: &str) -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
-        fs::create_dir_all(&dir).map_err(|source| io_err(&dir, source))?;
+        fs::create_dir_all(&dir).map_err(|source| CoreError::io(&dir, source))?;
         Ok(Self(dir))
     }
 
@@ -167,8 +160,8 @@ fn save_and_load_roundtrip_and_overwrite_without_tmp_residue() -> Result<()> {
     assert_eq!(second.status, ConfigLoadStatus::Loaded);
     assert_eq!(second.config, cfg);
 
-    for entry in fs::read_dir(&paths.config_dir).map_err(|s| io_err(&paths.config_dir, s))? {
-        let entry = entry.map_err(|s| io_err(&paths.config_dir, s))?;
+    for entry in fs::read_dir(&paths.config_dir).map_err(|s| CoreError::io(&paths.config_dir, s))? {
+        let entry = entry.map_err(|s| CoreError::io(&paths.config_dir, s))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
         assert!(!name.ends_with(".tmp"), "unexpected tmp file: {name}");
@@ -182,9 +175,10 @@ fn load_recovers_from_corrupted_toml_and_creates_backup() -> Result<()> {
     let paths = LauncherPaths::from_root(guard.path());
     let store = ConfigStore::from_paths(&paths);
 
-    fs::create_dir_all(&paths.config_dir).map_err(|s| io_err(&paths.config_dir, s))?;
+    fs::create_dir_all(&paths.config_dir).map_err(|s| CoreError::io(&paths.config_dir, s))?;
     let broken_content = "minecraft_dir = [invalid toml";
-    fs::write(store.config_path(), broken_content).map_err(|s| io_err(store.config_path(), s))?;
+    fs::write(store.config_path(), broken_content)
+        .map_err(|s| CoreError::io(store.config_path(), s))?;
 
     let outcome = store.load()?;
     assert_eq!(
@@ -200,7 +194,7 @@ fn load_recovers_from_corrupted_toml_and_creates_backup() -> Result<()> {
             assert!(!reason.is_empty());
             assert!(backup_path.exists());
             let backed_up =
-                fs::read_to_string(&backup_path).map_err(|s| io_err(&backup_path, s))?;
+                fs::read_to_string(&backup_path).map_err(|s| CoreError::io(&backup_path, s))?;
             assert_eq!(backed_up, broken_content);
         }
         other => {

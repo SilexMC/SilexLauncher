@@ -1,37 +1,31 @@
 //! NeoForge 安装器（支持 1.20.1 过渡版与 1.20.2+ 现代版）。
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
+use crate::instance::LoaderKind;
 use crate::loader::common::{
-    UnpackedModernInstaller, download_installer_libraries, join_io_err,
-    unpack_modern_installer_archive,
+    FinalizeMetadataRequest, UnpackedModernInstaller, create_temp_work_dir, download_installer_jar,
+    download_installer_libraries, emit_event, finalize_loader_metadata,
+    unpack_modern_installer_archive, wrap_download_cb, wrap_processor_cb,
 };
-use crate::loader::exec::TempWorkDirGuard;
 use crate::loader::processor::{
-    InstallProfile, ProcessorEvent, ProcessorProgressCallback, ProcessorRunOptions,
-    ProcessorRunner, read_zip_entry_string,
+    InstallProfile, ProcessorRunOptions, ProcessorRunner, read_zip_entry_string,
 };
-use crate::loader::providers::neoforge::steps::{
-    finalize_neoforge_metadata, validate_and_locate_parent_jar,
-};
+use crate::loader::providers::neoforge::steps::validate_and_locate_parent_jar;
 use crate::loader::providers::neoforge::types::{
     NEOFORGE_API_BASE_URL, NEOFORGE_MAVEN_BASE_URL, NeoForgeInstallEvent, NeoForgeInstallOptions,
     NeoForgeInstallReport, NeoForgeProgressCallback, NeoForgeVersionEntry, build_installer_url,
     filter_neoforge_versions,
 };
-use crate::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
-use crate::net::{
-    DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
-    ProgressCallback, ResourceKind,
-};
+use crate::loader::{fetch_text_with_mirror, validate_safe_id};
+use crate::net::{Downloader, DownloaderConfig, MirrorProvider, ResourceKind};
 
 /// NeoForge 安装器。
 #[derive(Clone)]
@@ -128,23 +122,27 @@ impl NeoForgeInstaller {
             return Err(CoreError::Cancelled);
         }
 
-        let work_dir =
-            std::env::temp_dir().join(format!("silex-neoforge-{}", Uuid::new_v4().simple()));
-        tokio::fs::create_dir_all(&work_dir)
-            .await
-            .map_err(|source| io_err(&work_dir, source))?;
-        let _cleanup = TempWorkDirGuard(work_dir.clone());
+        let (work_dir, _cleanup) = create_temp_work_dir("silex-neoforge").await?;
 
-        let installer_jar_path = self
-            .download_installer(
-                mc_version,
-                neoforge_version,
-                options,
-                &work_dir,
-                &cancel,
-                progress.as_ref(),
-            )
-            .await?;
+        let installer_url = build_installer_url(
+            mc_version,
+            neoforge_version,
+            options.maven_base_url.trim_end_matches('/'),
+        );
+        emit_event(
+            progress.as_ref(),
+            NeoForgeInstallEvent::DownloadingInstaller {
+                version: neoforge_version.to_owned(),
+            },
+        );
+        let installer_jar_path = download_installer_jar(
+            &self.downloader,
+            installer_url,
+            &work_dir,
+            &cancel,
+            wrap_download_cb(progress.as_ref(), NeoForgeInstallEvent::DownloadProgress),
+        )
+        .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
         let jar_for_unpack = installer_jar_path.clone();
@@ -153,7 +151,7 @@ impl NeoForgeInstaller {
             unpack_neoforge_installer(&jar_for_unpack, &libs_for_unpack)
         })
         .await
-        .map_err(|err| join_io_err(&installer_jar_path, err))??;
+        .map_err(|err| CoreError::join_io(&installer_jar_path, err))??;
         let extracted_maven_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),
@@ -172,7 +170,7 @@ impl NeoForgeInstaller {
                 &libraries_root,
                 &options.rule_context,
                 &cancel,
-                wrap_download_cb(progress.as_ref()),
+                wrap_download_cb(progress.as_ref(), NeoForgeInstallEvent::DownloadProgress),
                 |total| {
                     emit_event(
                         progress.as_ref(),
@@ -197,16 +195,29 @@ impl NeoForgeInstaller {
             &unpacked.profile,
             &proc_opts,
             cancel,
-            wrap_processor_cb(progress.as_ref()),
+            wrap_processor_cb(progress.as_ref(), NeoForgeInstallEvent::Processor),
         )
         .await?;
 
-        let (version_id, version_json_path, instance) = finalize_neoforge_metadata(
+        let (version_id, version_json_path, instance) = finalize_loader_metadata(
             unpacked.version_meta,
-            mc_version,
-            neoforge_version,
-            options,
-            progress.as_ref(),
+            FinalizeMetadataRequest {
+                shared_dir: &options.shared_dir,
+                mc_version,
+                loader_version: neoforge_version,
+                custom_version_id: options.custom_version_id.as_deref(),
+                bind_instance: options.bind_instance.as_ref(),
+                kind: LoaderKind::NeoForge,
+                loader_label: "neoforge",
+            },
+            |version_id| {
+                emit_event(
+                    progress.as_ref(),
+                    NeoForgeInstallEvent::WritingVersionMetadata {
+                        version_id: version_id.to_owned(),
+                    },
+                );
+            },
         )
         .await?;
 
@@ -231,71 +242,17 @@ impl NeoForgeInstaller {
             instance,
         })
     }
-
-    async fn download_installer(
-        &self,
-        mc_version: &str,
-        neoforge_version: &str,
-        options: &NeoForgeInstallOptions,
-        work_dir: &Path,
-        cancel: &CancellationToken,
-        progress: Option<&NeoForgeProgressCallback>,
-    ) -> Result<PathBuf> {
-        let installer_url = build_installer_url(
-            mc_version,
-            neoforge_version,
-            options.maven_base_url.trim_end_matches('/'),
-        );
-        let installer_jar_path = work_dir.join("installer.jar");
-        emit_event(
-            progress,
-            NeoForgeInstallEvent::DownloadingInstaller {
-                version: neoforge_version.to_owned(),
-            },
-        );
-        let task = DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
-        self.downloader
-            .download_file(&task, cancel.clone(), wrap_download_cb(progress))
-            .await?;
-        Ok(installer_jar_path)
-    }
 }
 
 fn unpack_neoforge_installer(
     installer_jar: &Path,
     libraries_dir: &Path,
 ) -> Result<UnpackedModernInstaller> {
-    let file = File::open(installer_jar).map_err(|source| io_err(installer_jar, source))?;
+    let file = File::open(installer_jar).map_err(|source| CoreError::io(installer_jar, source))?;
     let mut archive = ZipArchive::new(file).map_err(|err| CoreError::InvalidMetadata {
         detail: format!("failed to open neoforge installer jar: {err}"),
     })?;
     let profile_raw = read_zip_entry_string(&mut archive, "install_profile.json")?;
     let profile = InstallProfile::from_json_str(&profile_raw)?;
     unpack_modern_installer_archive(&mut archive, profile, libraries_dir)
-}
-
-pub(super) fn emit_event(callback: Option<&NeoForgeProgressCallback>, event: NeoForgeInstallEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-fn wrap_download_cb(callback: Option<&NeoForgeProgressCallback>) -> Option<ProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: DownloadProgressEvent| {
-            cb(NeoForgeInstallEvent::DownloadProgress(event));
-        }) as ProgressCallback
-    })
-}
-
-fn wrap_processor_cb(
-    callback: Option<&NeoForgeProgressCallback>,
-) -> Option<ProcessorProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: ProcessorEvent| {
-            cb(NeoForgeInstallEvent::Processor(event));
-        }) as ProcessorProgressCallback
-    })
 }

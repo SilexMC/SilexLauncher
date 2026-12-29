@@ -10,19 +10,12 @@ use silex_core::instance::{
 };
 use uuid::Uuid;
 
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}
-
 struct TempDirGuard(PathBuf);
 
 impl TempDirGuard {
     fn new(prefix: &str) -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
-        fs::create_dir_all(&dir).map_err(|source| io_err(&dir, source))?;
+        fs::create_dir_all(&dir).map_err(|source| CoreError::io(&dir, source))?;
         Ok(Self(dir))
     }
 
@@ -134,15 +127,15 @@ fn list_sorts_by_last_played_desc_and_skips_corrupted_manifests() -> Result<()> 
 
     // 制造两个异常目录：损坏的 instance.toml 与缺失 instance.toml
     let broken_dir = mgr.layout().instance_dir("broken-toml");
-    fs::create_dir_all(&broken_dir).map_err(|s| io_err(&broken_dir, s))?;
+    fs::create_dir_all(&broken_dir).map_err(|s| CoreError::io(&broken_dir, s))?;
     fs::write(
         broken_dir.join(INSTANCE_MANIFEST_FILE_NAME),
         "id = [broken toml",
     )
-    .map_err(|s| io_err(&broken_dir, s))?;
+    .map_err(|s| CoreError::io(&broken_dir, s))?;
 
     let missing_dir = mgr.layout().instance_dir("missing-manifest");
-    fs::create_dir_all(&missing_dir).map_err(|s| io_err(&missing_dir, s))?;
+    fs::create_dir_all(&missing_dir).map_err(|s| CoreError::io(&missing_dir, s))?;
 
     let report = mgr.list()?;
     let ids: Vec<&str> = report

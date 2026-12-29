@@ -86,7 +86,7 @@ impl ProcessHandle {
         match self.wait_task.await {
             Ok(result) => result,
             Err(err) if err.is_cancelled() => Err(CoreError::Cancelled),
-            Err(err) => Err(io_err(
+            Err(err) => Err(CoreError::io(
                 Path::new("process"),
                 io::Error::other(format!("process supervisor task failed: {err}")),
             )),
@@ -194,7 +194,7 @@ fn spawn_managed_process_with_session(
     log_channel_capacity: usize,
     play_session: Option<PlaySessionTracker>,
 ) -> Result<SpawnedGameProcess> {
-    fs::create_dir_all(working_dir).map_err(|source| io_err(working_dir, source))?;
+    fs::create_dir_all(working_dir).map_err(|source| CoreError::io(working_dir, source))?;
     let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(working_dir)
@@ -204,16 +204,18 @@ fn spawn_managed_process_with_session(
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let mut child = cmd.spawn().map_err(|source| io_err(program, source))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|source| CoreError::io(program, source))?;
     let pid = child.id();
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| io_err(program, io::Error::other("child stdout pipe unavailable")))?;
+        .ok_or_else(|| CoreError::io(program, io::Error::other("child stdout pipe unavailable")))?;
     let stderr = child
         .stderr
         .take()
-        .ok_or_else(|| io_err(program, io::Error::other("child stderr pipe unavailable")))?;
+        .ok_or_else(|| CoreError::io(program, io::Error::other("child stderr pipe unavailable")))?;
 
     let (tx, rx) = mpsc::channel(log_channel_capacity.max(1));
     let san = Arc::new(sanitizer);
@@ -320,7 +322,7 @@ async fn supervise_child(
     }
     control.running.store(false, Ordering::Release);
 
-    let (status, killed) = outcome.map_err(|e| io_err(&program, e))?;
+    let (status, killed) = outcome.map_err(|e| CoreError::io(&program, e))?;
     Ok(ProcessExitStatus {
         exit_code: status.code(),
         success: status.success() && !killed,
@@ -332,13 +334,5 @@ async fn supervise_child(
 async fn kill_child_logged(child: &mut Child, program: &Path) {
     if let Err(err) = child.kill().await {
         warn!(pid = child.id(), program = %program.display(), error = %err, "强杀游戏子进程失败");
-    }
-}
-
-/// 构造路径关联的标准 I/O 核心错误。
-fn io_err(path: &Path, source: io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
     }
 }

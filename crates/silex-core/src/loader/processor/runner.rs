@@ -18,8 +18,8 @@ use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
+use crate::loader::common::emit_event;
 use crate::loader::exec::{DEFAULT_JAVA_EXEC_TIMEOUT, run_monitored_java_with_timeout};
-use crate::loader::io_err;
 use crate::loader::processor::archive::validate_output_path_within_roots;
 use crate::loader::processor::profile::{
     BuiltinDataVars, InstallProfile, ProcessorSpec, expand_processor_token, read_jar_main_class,
@@ -159,7 +159,7 @@ impl ProcessorRunner {
                 )
             })
             .await
-            .map_err(|err| join_io_err(&options.shared_dir, err))??;
+            .map_err(|err| CoreError::join_io(&options.shared_dir, err))??;
 
             if !expected_outputs.is_empty() && all_outputs_valid(&expected_outputs).await? {
                 skipped_steps += 1;
@@ -227,7 +227,7 @@ async fn resolve_data_map_blocking(
     let libs_clone = libraries_dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let installer_file = File::open(&installer_jar_path)
-            .map_err(|source| io_err(&installer_jar_path, source))?;
+            .map_err(|source| CoreError::io(&installer_jar_path, source))?;
         let mut archive =
             ZipArchive::new(installer_file).map_err(|err| CoreError::InvalidMetadata {
                 detail: format!(
@@ -245,7 +245,7 @@ async fn resolve_data_map_blocking(
         resolve_data_map(&profile_clone, &mut archive, &work_dir, &builtins)
     })
     .await
-    .map_err(|err| join_io_err(&options.installer_jar_path, err))?
+    .map_err(|err| CoreError::join_io(&options.installer_jar_path, err))?
 }
 
 async fn run_single_processor(
@@ -263,7 +263,7 @@ async fn run_single_processor(
         prepare_processor_args(&proc_clone, &data_clone, &libs_clone)
     })
     .await
-    .map_err(|err| join_io_err(libraries_dir, err))??;
+    .map_err(|err| CoreError::join_io(libraries_dir, err))??;
 
     run_monitored_java_with_timeout(
         &options.java_executable,
@@ -358,7 +358,7 @@ async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
                     detail: format!("processor expected output missing: {}", path.display()),
                 });
             }
-            Err(source) => return Err(io_err(path, source)),
+            Err(source) => return Err(CoreError::io(path, source)),
         }
         let actual_sha1 = hash_file(path, HashAlgorithm::Sha1).await?;
         if !actual_sha1.eq_ignore_ascii_case(expected_sha1) {
@@ -370,14 +370,4 @@ async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn emit_event(callback: Option<&ProcessorProgressCallback>, event: ProcessorEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
-    io_err(path, std::io::Error::other(err.to_string()))
 }

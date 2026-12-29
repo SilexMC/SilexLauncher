@@ -42,7 +42,7 @@ pub fn write_bytes_atomic(path: &Path, content: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
+        fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
     }
 
     let tmp_path = temp_file_path(path);
@@ -60,12 +60,12 @@ pub fn write_bytes_atomic(path: &Path, content: &[u8]) -> Result<()> {
 
     if let Err(source) = write_result {
         let _ = fs::remove_file(&tmp_path);
-        return Err(io_err(&tmp_path, source));
+        return Err(CoreError::io(&tmp_path, source));
     }
 
     if let Err(source) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(io_err(path, source));
+        return Err(CoreError::io(path, source));
     }
 
     Ok(())
@@ -90,10 +90,10 @@ pub fn backup_corrupted_file(path: &Path) -> Result<PathBuf> {
     if let Err(source) = fs::remove_file(&backup_path)
         && source.kind() != ErrorKind::NotFound
     {
-        return Err(io_err(&backup_path, source));
+        return Err(CoreError::io(&backup_path, source));
     }
 
-    fs::rename(path, &backup_path).map_err(|source| io_err(path, source))?;
+    fs::rename(path, &backup_path).map_err(|source| CoreError::io(path, source))?;
     Ok(backup_path)
 }
 
@@ -125,7 +125,7 @@ where
                 reason: err.to_string(),
             });
         }
-        Err(source) => return Err(io_err(path, source)),
+        Err(source) => return Err(CoreError::io(path, source)),
     };
 
     match parse(&raw) {
@@ -162,7 +162,7 @@ fn quarantine_sensitive_file(path: &Path, reason: &str) -> Result<PathBuf> {
     if let Err(source) = fs::remove_file(path)
         && source.kind() != ErrorKind::NotFound
     {
-        return Err(io_err(path, source));
+        return Err(CoreError::io(path, source));
     }
     Ok(backup_path)
 }
@@ -177,13 +177,5 @@ fn temp_file_path(path: &Path) -> PathBuf {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
         _ => PathBuf::from(tmp_name),
-    }
-}
-
-/// 包装路径关联的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
     }
 }

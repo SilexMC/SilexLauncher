@@ -5,7 +5,6 @@ mod steps;
 mod types;
 
 pub use installer::NeoForgeInstaller;
-use installer::emit_event;
 pub use types::{
     NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeInstallReport, NeoForgeProgressCallback,
     NeoForgeVersionEntry, filter_neoforge_versions, neoforge_version_prefix,

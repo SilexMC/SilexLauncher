@@ -1,30 +1,26 @@
 //! Forge 安装器（兼容现代 1.13+ Processor 协议与经典 1.12.2 及以下 `versionInfo` 协议）。
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
+use crate::instance::LoaderKind;
 use crate::loader::common::{
-    download_installer_libraries, ensure_parent_minecraft_jar, join_io_err,
+    FinalizeMetadataRequest, create_temp_work_dir, download_installer_jar,
+    download_installer_libraries, emit_event, ensure_parent_minecraft_jar,
+    finalize_loader_metadata, wrap_download_cb,
 };
-use crate::loader::exec::TempWorkDirGuard;
-use crate::loader::processor::{ProcessorEvent, ProcessorProgressCallback};
 use crate::loader::providers::forge::steps::{
-    ForgeProcessorCtx, finalize_forge_metadata, run_forge_processors, unpack_forge_installer,
+    ForgeProcessorCtx, run_forge_processors, unpack_forge_installer,
 };
 use crate::loader::providers::forge::types::{
     FORGE_MAVEN_BASE_URL, FORGE_METADATA_URL, ForgeInstallEvent, ForgeInstallOptions,
     ForgeInstallReport, ForgeProgressCallback, ForgeVersionEntry, build_forge_installer_url,
     parse_forge_version_list,
 };
-use crate::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
-use crate::net::{
-    DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
-    ProgressCallback, ResourceKind,
-};
+use crate::loader::{fetch_text_with_mirror, validate_safe_id};
+use crate::net::{Downloader, DownloaderConfig, MirrorProvider, ResourceKind};
 
 /// Minecraft Forge 安装器。
 #[derive(Clone)]
@@ -110,23 +106,28 @@ impl ForgeInstaller {
 
         let minecraft_jar_path =
             ensure_parent_minecraft_jar(&options.shared_dir, mc_version).await?;
-        let work_dir =
-            std::env::temp_dir().join(format!("silex-forge-{}", Uuid::new_v4().simple()));
-        tokio::fs::create_dir_all(&work_dir)
-            .await
-            .map_err(|source| io_err(&work_dir, source))?;
-        let _cleanup = TempWorkDirGuard(work_dir.clone());
+        let (work_dir, _cleanup) = create_temp_work_dir("silex-forge").await?;
 
-        let installer_jar_path = self
-            .download_installer(
-                mc_version,
-                forge_version,
-                options,
-                &work_dir,
-                &cancel,
-                progress.as_ref(),
-            )
-            .await?;
+        let installer_url = build_forge_installer_url(
+            mc_version,
+            forge_version,
+            options.branch.as_deref(),
+            &options.maven_base_url,
+        );
+        emit_event(
+            progress.as_ref(),
+            ForgeInstallEvent::DownloadingInstaller {
+                version: forge_version.to_owned(),
+            },
+        );
+        let installer_jar_path = download_installer_jar(
+            &self.downloader,
+            installer_url,
+            &work_dir,
+            &cancel,
+            wrap_download_cb(progress.as_ref(), ForgeInstallEvent::DownloadProgress),
+        )
+        .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
         let jar_for_unpack = installer_jar_path.clone();
@@ -135,7 +136,7 @@ impl ForgeInstaller {
             unpack_forge_installer(&jar_for_unpack, &libs_for_unpack)
         })
         .await
-        .map_err(|err| join_io_err(&installer_jar_path, err))??;
+        .map_err(|err| CoreError::join_io(&installer_jar_path, err))??;
         let extracted_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),
@@ -158,7 +159,7 @@ impl ForgeInstaller {
                 &libraries_root,
                 &options.rule_context,
                 &cancel,
-                wrap_download_cb(progress.as_ref()),
+                wrap_download_cb(progress.as_ref(), ForgeInstallEvent::DownloadProgress),
                 |total| {
                     emit_event(
                         progress.as_ref(),
@@ -184,12 +185,25 @@ impl ForgeInstaller {
         )
         .await?;
 
-        let (version_id, version_json_path, instance) = finalize_forge_metadata(
+        let (version_id, version_json_path, instance) = finalize_loader_metadata(
             unpacked.version_meta,
-            mc_version,
-            forge_version,
-            options,
-            progress.as_ref(),
+            FinalizeMetadataRequest {
+                shared_dir: &options.shared_dir,
+                mc_version,
+                loader_version: forge_version,
+                custom_version_id: options.custom_version_id.as_deref(),
+                bind_instance: options.bind_instance.as_ref(),
+                kind: LoaderKind::Forge,
+                loader_label: "forge",
+            },
+            |version_id| {
+                emit_event(
+                    progress.as_ref(),
+                    ForgeInstallEvent::WritingVersionMetadata {
+                        version_id: version_id.to_owned(),
+                    },
+                );
+            },
         )
         .await?;
 
@@ -216,59 +230,4 @@ impl ForgeInstaller {
             instance,
         })
     }
-
-    async fn download_installer(
-        &self,
-        mc_version: &str,
-        forge_version: &str,
-        options: &ForgeInstallOptions,
-        work_dir: &Path,
-        cancel: &CancellationToken,
-        progress: Option<&ForgeProgressCallback>,
-    ) -> Result<PathBuf> {
-        let installer_url = build_forge_installer_url(
-            mc_version,
-            forge_version,
-            options.branch.as_deref(),
-            &options.maven_base_url,
-        );
-        let installer_jar_path = work_dir.join("installer.jar");
-        emit_event(
-            progress,
-            ForgeInstallEvent::DownloadingInstaller {
-                version: forge_version.to_owned(),
-            },
-        );
-        let task = DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
-        self.downloader
-            .download_file(&task, cancel.clone(), wrap_download_cb(progress))
-            .await?;
-        Ok(installer_jar_path)
-    }
-}
-
-pub(super) fn emit_event(callback: Option<&ForgeProgressCallback>, event: ForgeInstallEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-fn wrap_download_cb(callback: Option<&ForgeProgressCallback>) -> Option<ProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: DownloadProgressEvent| {
-            cb(ForgeInstallEvent::DownloadProgress(event));
-        }) as ProgressCallback
-    })
-}
-
-pub(super) fn wrap_processor_cb(
-    callback: Option<&ForgeProgressCallback>,
-) -> Option<ProcessorProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: ProcessorEvent| {
-            cb(ForgeInstallEvent::Processor(event));
-        }) as ProcessorProgressCallback
-    })
 }

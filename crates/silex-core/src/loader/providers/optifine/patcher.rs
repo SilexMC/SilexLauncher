@@ -6,7 +6,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::loader::exec::run_monitored_java;
-use crate::loader::io_err;
 use crate::sys::sanitizer::LogSanitizer;
 
 /// 调用 Java 执行 `optifine.Patcher`，生成独立运行所需的 OptiFine 库 JAR。
@@ -22,7 +21,7 @@ pub(super) async fn run_optifine_patcher(
     if let Some(parent) = output_jar.parent() {
         tokio::fs::create_dir_all(parent)
             .await
-            .map_err(|source| io_err(parent, source))?;
+            .map_err(|source| CoreError::io(parent, source))?;
     }
 
     let args = vec![
@@ -46,7 +45,7 @@ pub(super) async fn run_optifine_patcher(
 
     let meta = tokio::fs::metadata(output_jar)
         .await
-        .map_err(|source| io_err(output_jar, source))?;
+        .map_err(|source| CoreError::io(output_jar, source))?;
     if !meta.is_file() || meta.len() == 0 {
         return Err(CoreError::InvalidMetadata {
             detail: format!(

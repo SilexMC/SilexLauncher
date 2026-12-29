@@ -111,7 +111,7 @@ impl VersionManifest {
 
     /// 从本地缓存文件读取并解析版本总清单。
     pub fn load_from_file(path: &Path) -> Result<Self> {
-        let raw = fs::read_to_string(path).map_err(|source| io_err(path, source))?;
+        let raw = fs::read_to_string(path).map_err(|source| CoreError::io(path, source))?;
         Self::from_json_str(&raw)
     }
 
@@ -270,7 +270,7 @@ pub async fn fetch_version_manifest_with_cache_and_cancel(
             let target = cache_path.to_path_buf();
             tokio::task::spawn_blocking(move || saved.save_to_file(&target))
                 .await
-                .map_err(|err| join_io_err(cache_path, err))??;
+                .map_err(|err| CoreError::join_io(cache_path, err))??;
             Ok(manifest)
         }
         Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
@@ -284,27 +284,11 @@ pub async fn fetch_version_manifest_with_cache_and_cancel(
                 }
             })
             .await
-            .map_err(|err| join_io_err(cache_path, err))?;
+            .map_err(|err| CoreError::join_io(cache_path, err))?;
             match cached {
                 Some(result) => result,
                 None => Err(remote_err),
             }
         }
-    }
-}
-
-/// 包装路径相关的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}
-
-/// 将阻塞任务 Join 错误映射为 [`CoreError::Io`]。
-fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source: std::io::Error::other(format!("blocking task join error: {err}")),
     }
 }

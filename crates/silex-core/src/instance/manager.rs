@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::{StorageLayout, validate_safe_id};
@@ -112,7 +112,8 @@ impl InstanceManager {
         req.overrides.validate()?;
 
         let instances_dir = self.layout.instances_dir();
-        fs::create_dir_all(&instances_dir).map_err(|source| io_err(&instances_dir, source))?;
+        fs::create_dir_all(&instances_dir)
+            .map_err(|source| CoreError::io(&instances_dir, source))?;
 
         let (id, instance_dir) = match req.custom_id {
             Some(custom) => {
@@ -125,7 +126,7 @@ impl InstanceManager {
                             detail: format!("instance id already exists: {custom}"),
                         });
                     }
-                    Err(source) => return Err(io_err(&dir, source)),
+                    Err(source) => return Err(CoreError::io(&dir, source)),
                 }
             }
             None => allocate_and_create_dir(&self.layout, trimmed_name, &req.mc_version)?,
@@ -134,7 +135,7 @@ impl InstanceManager {
         let setup = (|| -> Result<InstanceRecord> {
             for sub in INSTANCE_SUBDIRS {
                 let sub_path = instance_dir.join(sub);
-                fs::create_dir_all(&sub_path).map_err(|source| io_err(&sub_path, source))?;
+                fs::create_dir_all(&sub_path).map_err(|source| CoreError::io(&sub_path, source))?;
             }
 
             let manifest = InstanceManifest {
@@ -170,13 +171,13 @@ impl InstanceManager {
             Err(err) if err.kind() == ErrorKind::NotFound => {
                 return Ok(ManagedInstancesReport::default());
             }
-            Err(source) => return Err(io_err(&instances_dir, source)),
+            Err(source) => return Err(CoreError::io(&instances_dir, source)),
         };
 
         let mut report = ManagedInstancesReport::default();
 
         for entry in entries {
-            let entry = entry.map_err(|source| io_err(&instances_dir, source))?;
+            let entry = entry.map_err(|source| CoreError::io(&instances_dir, source))?;
             let path = entry.path();
             if !path.is_dir() {
                 continue;
@@ -296,12 +297,12 @@ impl InstanceManager {
         let instance_dir = self.layout.instance_dir(id);
         with_instance_lock(&instance_dir, || {
             if !instance_dir.is_dir() {
-                return Err(io_err(
+                return Err(CoreError::io(
                     &instance_dir,
                     std::io::Error::new(ErrorKind::NotFound, "instance directory not found"),
                 ));
             }
-            fs::remove_dir_all(&instance_dir).map_err(|source| io_err(&instance_dir, source))
+            fs::remove_dir_all(&instance_dir).map_err(|source| CoreError::io(&instance_dir, source))
         })
     }
 
@@ -337,12 +338,4 @@ fn now_unix_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-/// 包装路径相关的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

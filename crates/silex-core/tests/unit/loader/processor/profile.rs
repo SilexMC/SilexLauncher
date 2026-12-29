@@ -31,11 +31,11 @@ fn resolve_data_map_enforces_cumulative_budget_and_cleans_up() -> Result<()> {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let dir = std::env::temp_dir().join(format!("silex-data-budget-{nanos}"));
-    fs::create_dir_all(&dir).map_err(|source| io_err(&dir, source))?;
+    fs::create_dir_all(&dir).map_err(|source| CoreError::io(&dir, source))?;
     let zip_path = dir.join("installer.jar");
     let work_dir = dir.join("work");
     let res = (|| -> Result<()> {
-        let file = File::create(&zip_path).map_err(|source| io_err(&zip_path, source))?;
+        let file = File::create(&zip_path).map_err(|source| CoreError::io(&zip_path, source))?;
         let mut writer = ZipWriter::new(file);
         for name in ["data/a.bin", "data/b.bin", "data/c.bin"] {
             writer
@@ -45,7 +45,7 @@ fn resolve_data_map_enforces_cumulative_budget_and_cleans_up() -> Result<()> {
                 })?;
             writer
                 .write_all(b"12345678")
-                .map_err(|source| io_err(&zip_path, source))?;
+                .map_err(|source| CoreError::io(&zip_path, source))?;
         }
         writer.finish().map_err(|e| CoreError::InvalidMetadata {
             detail: e.to_string(),
@@ -53,10 +53,11 @@ fn resolve_data_map_enforces_cumulative_budget_and_cleans_up() -> Result<()> {
         let profile = InstallProfile::from_json_str(
             r#"{"data":{"A":{"client":"/data/a.bin"},"B":{"client":"/data/b.bin"},"C":{"client":"/data/c.bin"}}}"#,
         )?;
-        let mut archive = ZipArchive::new(File::open(&zip_path).map_err(|s| io_err(&zip_path, s))?)
-            .map_err(|e| CoreError::InvalidMetadata {
-                detail: e.to_string(),
-            })?;
+        let mut archive =
+            ZipArchive::new(File::open(&zip_path).map_err(|s| CoreError::io(&zip_path, s))?)
+                .map_err(|e| CoreError::InvalidMetadata {
+                    detail: e.to_string(),
+                })?;
         let builtins = BuiltinDataVars {
             minecraft_jar: &dir,
             minecraft_version: "1.21.1",

@@ -7,7 +7,6 @@ use std::path::{Component, Path, PathBuf};
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
-use crate::loader::io_err;
 
 /// 归档内文本元数据读取上限（16 MiB）。
 pub(crate) const MAX_ARCHIVE_TEXT_BYTES: u64 = 16 * 1024 * 1024;
@@ -123,12 +122,12 @@ pub(crate) fn copy_zip_entry_to_file_bounded<R: Read>(
     if let Some(parent) = target.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
+        fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
     }
-    let mut out = File::create(target).map_err(|source| io_err(target, source))?;
+    let mut out = File::create(target).map_err(|source| CoreError::io(target, source))?;
     let limit = max_bytes.saturating_add(1);
-    let copied =
-        io::copy(&mut entry.take(limit), &mut out).map_err(|source| io_err(target, source))?;
+    let copied = io::copy(&mut entry.take(limit), &mut out)
+        .map_err(|source| CoreError::io(target, source))?;
     if copied > max_bytes {
         let _ = fs::remove_file(target);
         return Err(CoreError::InvalidMetadata {
@@ -138,7 +137,8 @@ pub(crate) fn copy_zip_entry_to_file_bounded<R: Read>(
             ),
         });
     }
-    out.sync_all().map_err(|source| io_err(target, source))?;
+    out.sync_all()
+        .map_err(|source| CoreError::io(target, source))?;
     Ok(copied)
 }
 
@@ -181,7 +181,7 @@ fn canonicalize_best_effort(path: &Path) -> Result<PathBuf> {
         path.to_path_buf()
     } else {
         std::env::current_dir()
-            .map_err(|source| io_err(path, source))?
+            .map_err(|source| CoreError::io(path, source))?
             .join(path)
     };
     let normalized: PathBuf = abs
@@ -211,12 +211,12 @@ fn canonicalize_best_effort(path: &Path) -> Result<PathBuf> {
                     });
                 }
                 let (Some(name), Some(parent)) = (cur.file_name(), cur.parent()) else {
-                    return Err(io_err(path, err));
+                    return Err(CoreError::io(path, err));
                 };
                 trailing.push(name.to_os_string());
                 cur = parent;
             }
-            Err(err) => return Err(io_err(cur, err)),
+            Err(err) => return Err(CoreError::io(cur, err)),
         }
     }
 }

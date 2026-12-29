@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use uuid::Uuid;
 
@@ -42,7 +42,7 @@ fn try_create_candidate(layout: &StorageLayout, id: &str) -> Result<Option<(Stri
     match fs::create_dir(&dir) {
         Ok(()) => Ok(Some((id.to_owned(), dir))),
         Err(err) if err.kind() == ErrorKind::AlreadyExists => Ok(None),
-        Err(source) => Err(io_err(&dir, source)),
+        Err(source) => Err(CoreError::io(&dir, source)),
     }
 }
 
@@ -86,11 +86,4 @@ fn slugify(input: &str) -> String {
         }
     }
     out.trim_matches('-').to_owned()
-}
-
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

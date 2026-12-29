@@ -3,20 +3,24 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::instance::{InstanceManager, InstanceRecord, LoaderKind, LoaderSpec};
+use crate::loader::exec::TempWorkDirGuard;
 use crate::loader::processor::{
-    InstallProfile, extract_embedded_maven_paths, read_zip_entry_string,
+    InstallProfile, ProcessorEvent, ProcessorProgressCallback, extract_embedded_maven_paths,
+    read_zip_entry_string,
 };
 use crate::loader::write_text_atomic;
 use crate::minecraft::{
     Library, RuleContext, VersionMetadata, extract_library_download_tasks, resolve_libraries,
 };
-use crate::net::{DownloadTask, Downloader, ProgressCallback};
+use crate::net::{DownloadProgressEvent, DownloadTask, Downloader, ProgressCallback, ResourceKind};
 
 /// 将安装完成的 Mod Loader 绑定到目标方案 A 独立实例的规格。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,14 +59,6 @@ pub(crate) fn validate_safe_id(label: &str, value: &str) -> Result<()> {
         });
     }
     Ok(())
-}
-
-/// 构造路径关联的标准 I/O 错误。
-pub(crate) fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }
 
 /// 现代 Forge / NeoForge 安装包解包结果。
@@ -138,7 +134,7 @@ pub(super) async fn write_version_metadata_atomic(
     let target = version_json_path.clone();
     tokio::task::spawn_blocking(move || write_text_atomic(&target, &serialized))
         .await
-        .map_err(|err| join_io_err(&version_json_path, err))??;
+        .map_err(|err| CoreError::join_io(&version_json_path, err))??;
     Ok(version_json_path)
 }
 
@@ -164,7 +160,7 @@ pub(super) async fn bind_instance_loader(
         manager.update_loader(&instance_id, spec)
     })
     .await
-    .map_err(|err| join_io_err(&err_path, err))??;
+    .map_err(|err| CoreError::join_io(&err_path, err))??;
     Ok(Some(record))
 }
 
@@ -221,10 +217,96 @@ where
     Ok((total, outcomes.len() - skipped, skipped))
 }
 
-/// 将 `tokio::task::JoinError` 包装为路径关联的 [`CoreError::Io`]。
-pub(super) fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
-    io_err(
-        path,
-        std::io::Error::other(format!("blocking task failed: {err}")),
-    )
+/// 若存在进度回调则派发一条强类型事件。
+pub(super) fn emit_event<E>(callback: Option<&Arc<dyn Fn(E) + Send + Sync>>, event: E) {
+    if let Some(cb) = callback {
+        cb(event);
+    }
+}
+
+/// 将下载器进度事件映射并转发到上层 Loader 进度回调。
+pub(super) fn wrap_download_cb<E: 'static>(
+    callback: Option<&Arc<dyn Fn(E) + Send + Sync>>,
+    map: fn(DownloadProgressEvent) -> E,
+) -> Option<ProgressCallback> {
+    callback.map(|cb| {
+        let cb = Arc::clone(cb);
+        Arc::new(move |event: DownloadProgressEvent| {
+            cb(map(event));
+        }) as ProgressCallback
+    })
+}
+
+/// 将 Processor 执行进度事件映射并转发到上层 Loader 进度回调。
+pub(super) fn wrap_processor_cb<E: 'static>(
+    callback: Option<&Arc<dyn Fn(E) + Send + Sync>>,
+    map: fn(ProcessorEvent) -> E,
+) -> Option<ProcessorProgressCallback> {
+    callback.map(|cb| {
+        let cb = Arc::clone(cb);
+        Arc::new(move |event: ProcessorEvent| {
+            cb(map(event));
+        }) as ProcessorProgressCallback
+    })
+}
+
+/// 创建带有自动清理守卫的临时工作目录。
+pub(super) async fn create_temp_work_dir(prefix: &str) -> Result<(PathBuf, TempWorkDirGuard)> {
+    let work_dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4().simple()));
+    tokio::fs::create_dir_all(&work_dir)
+        .await
+        .map_err(|source| CoreError::io(&work_dir, source))?;
+    let guard = TempWorkDirGuard(work_dir.clone());
+    Ok((work_dir, guard))
+}
+
+/// 将 Loader 安装器 JAR 下载到临时工作目录下的 `installer.jar`。
+pub(super) async fn download_installer_jar(
+    downloader: &Downloader,
+    installer_url: String,
+    work_dir: &Path,
+    cancel: &CancellationToken,
+    dl_cb: Option<ProgressCallback>,
+) -> Result<PathBuf> {
+    let installer_jar_path = work_dir.join("installer.jar");
+    let task = DownloadTask::new(ResourceKind::Library, installer_url, &installer_jar_path);
+    downloader
+        .download_file(&task, cancel.clone(), dl_cb)
+        .await?;
+    Ok(installer_jar_path)
+}
+
+/// Loader 版本元数据落盘与实例绑定请求参数。
+pub(super) struct FinalizeMetadataRequest<'a> {
+    pub(super) shared_dir: &'a Path,
+    pub(super) mc_version: &'a str,
+    pub(super) loader_version: &'a str,
+    pub(super) custom_version_id: Option<&'a str>,
+    pub(super) bind_instance: Option<&'a InstanceBinding>,
+    pub(super) kind: LoaderKind,
+    pub(super) loader_label: &'a str,
+}
+
+/// 异步校验、原子写入 Loader 版本元数据 JSON 并可选绑定至目标独立实例。
+pub(super) async fn finalize_loader_metadata<F>(
+    mut version_meta: VersionMetadata,
+    req: FinalizeMetadataRequest<'_>,
+    on_writing: F,
+) -> Result<(String, PathBuf, Option<InstanceRecord>)>
+where
+    F: FnOnce(&str),
+{
+    let version_id = prepare_version_metadata(
+        &mut version_meta,
+        req.mc_version,
+        req.custom_version_id,
+        req.loader_label,
+    )?;
+    on_writing(&version_id);
+    let version_json_path =
+        write_version_metadata_atomic(req.shared_dir, &version_id, &version_meta, req.loader_label)
+            .await?;
+    let instance =
+        bind_instance_loader(req.bind_instance, req.kind, req.loader_version, &version_id).await?;
+    Ok((version_id, version_json_path, instance))
 }

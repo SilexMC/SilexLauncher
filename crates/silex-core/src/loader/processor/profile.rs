@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
-use crate::loader::io_err;
 use crate::loader::processor::archive::{
     MAX_ARCHIVE_ENTRY_BYTES, MAX_ARCHIVE_TOTAL_BYTES, copy_zip_entry_to_file_bounded,
     join_safe_relative_path, read_zip_entry_string,
@@ -202,7 +201,7 @@ pub(crate) fn resolve_maven_local_path(coord_raw: &str, libraries_dir: &Path) ->
 
 /// 读取 JAR 文件内 `META-INF/MANIFEST.MF` 的 `Main-Class`（遵循 Manifest 续行折叠规范）。
 pub fn read_jar_main_class(jar_path: &Path) -> Result<String> {
-    let file = File::open(jar_path).map_err(|source| io_err(jar_path, source))?;
+    let file = File::open(jar_path).map_err(|source| CoreError::io(jar_path, source))?;
     let mut archive = ZipArchive::new(file).map_err(|err| CoreError::InvalidMetadata {
         detail: format!(
             "failed to open processor jar '{}': {err}",

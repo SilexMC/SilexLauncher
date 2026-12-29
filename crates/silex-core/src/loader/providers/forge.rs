@@ -6,7 +6,6 @@ mod steps;
 mod types;
 
 pub use installer::ForgeInstaller;
-use installer::{emit_event, wrap_processor_cb};
 pub use types::{
     ForgeInstallEvent, ForgeInstallMode, ForgeInstallOptions, ForgeInstallReport,
     ForgeProgressCallback, ForgeVersionEntry, build_forge_installer_url, parse_forge_version_list,

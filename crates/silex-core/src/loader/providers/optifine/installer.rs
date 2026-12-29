@@ -4,11 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
-use crate::loader::common::ensure_parent_minecraft_jar;
-use crate::loader::exec::TempWorkDirGuard;
+use crate::loader::common::{
+    create_temp_work_dir, download_installer_jar, emit_event, ensure_parent_minecraft_jar,
+    wrap_download_cb,
+};
 use crate::loader::processor::join_safe_relative_path;
 use crate::loader::providers::optifine::metadata::{
     finalize_standalone_metadata, prepare_launchwrapper,
@@ -19,10 +20,9 @@ use crate::loader::providers::optifine::types::{
     OptiFineInstallReport, OptiFineProgressCallback, OptiFineVersionEntry,
     parse_optifine_version_list,
 };
-use crate::loader::{fetch_text_with_mirror, io_err, validate_safe_id};
+use crate::loader::{fetch_text_with_mirror, validate_safe_id};
 use crate::net::{
-    DownloadProgressEvent, DownloadTask, Downloader, DownloaderConfig, MirrorProvider,
-    ProgressCallback, ResourceKind,
+    DownloadTask, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback, ResourceKind,
 };
 
 /// OptiFine 安装器。
@@ -104,7 +104,7 @@ impl OptiFineInstaller {
         let api_base = options.api_base_url.trim_end_matches('/');
         let download_url = format!("{api_base}/optifine/{mc_version}/{optifine_type}/{patch}");
         let version_label = format!("{optifine_type}_{patch}");
-        let dl_cb = wrap_download_cb(progress.as_ref());
+        let dl_cb = wrap_download_cb(progress.as_ref(), OptiFineInstallEvent::DownloadProgress);
 
         emit_event(
             progress.as_ref(),
@@ -142,7 +142,7 @@ impl OptiFineInstaller {
     ) -> Result<OptiFineInstallReport> {
         tokio::fs::create_dir_all(mods_dir)
             .await
-            .map_err(|source| io_err(mods_dir, source))?;
+            .map_err(|source| CoreError::io(mods_dir, source))?;
         let file_name = format!(
             "OptiFine_{}_{}_{}.jar",
             ctx.mc_version, ctx.optifine_type, ctx.patch
@@ -184,19 +184,16 @@ impl OptiFineInstaller {
         let minecraft_jar_path =
             ensure_parent_minecraft_jar(&options.shared_dir, ctx.mc_version).await?;
 
-        let work_dir =
-            std::env::temp_dir().join(format!("silex-optifine-{}", Uuid::new_v4().simple()));
-        tokio::fs::create_dir_all(&work_dir)
-            .await
-            .map_err(|source| io_err(&work_dir, source))?;
-        let _cleanup = TempWorkDirGuard(work_dir.clone());
+        let (work_dir, _cleanup) = create_temp_work_dir("silex-optifine").await?;
 
-        let installer_jar_path = work_dir.join("optifine-installer.jar");
-        let pkg_task =
-            DownloadTask::new(ResourceKind::Library, ctx.download_url, &installer_jar_path);
-        self.downloader
-            .download_file(&pkg_task, ctx.cancel.clone(), ctx.dl_cb.clone())
-            .await?;
+        let installer_jar_path = download_installer_jar(
+            &self.downloader,
+            ctx.download_url.to_owned(),
+            &work_dir,
+            &ctx.cancel,
+            ctx.dl_cb.clone(),
+        )
+        .await?;
 
         let libraries_dir = options.shared_dir.join("libraries");
         let launchwrapper_coord = prepare_launchwrapper(
@@ -282,19 +279,4 @@ struct OptiFineInstallCtx<'a> {
     cancel: CancellationToken,
     dl_cb: Option<ProgressCallback>,
     progress: Option<&'a OptiFineProgressCallback>,
-}
-
-pub(super) fn emit_event(callback: Option<&OptiFineProgressCallback>, event: OptiFineInstallEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-fn wrap_download_cb(callback: Option<&OptiFineProgressCallback>) -> Option<ProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: DownloadProgressEvent| {
-            cb(OptiFineInstallEvent::DownloadProgress(event));
-        }) as ProgressCallback
-    })
 }

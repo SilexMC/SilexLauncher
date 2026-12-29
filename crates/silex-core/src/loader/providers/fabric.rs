@@ -10,14 +10,13 @@ use crate::config::StorageLayout;
 use crate::error::{CoreError, Result};
 use crate::instance::{InstanceRecord, LoaderKind};
 use crate::loader::common::{
-    bind_instance_loader, download_installer_libraries, prepare_version_metadata,
-    write_version_metadata_atomic,
+    bind_instance_loader, download_installer_libraries, emit_event, prepare_version_metadata,
+    wrap_download_cb, write_version_metadata_atomic,
 };
 use crate::loader::{InstanceBinding, fetch_text_with_mirror, validate_safe_id};
 use crate::minecraft::{RuleContext, VersionMetadata};
 use crate::net::{
-    DownloadProgressEvent, Downloader, DownloaderConfig, MirrorProvider, ProgressCallback,
-    ResourceKind,
+    DownloadProgressEvent, Downloader, DownloaderConfig, MirrorProvider, ResourceKind,
 };
 
 /// Fabric 官方 Meta API 基址。
@@ -271,7 +270,7 @@ impl FabricInstaller {
                 &libraries_root,
                 &options.rule_context,
                 &cancel,
-                wrap_download_cb(progress.as_ref()),
+                wrap_download_cb(progress.as_ref(), FabricInstallEvent::DownloadProgress),
                 |total| {
                     emit_event(
                         progress.as_ref(),
@@ -322,19 +321,4 @@ impl FabricInstaller {
             instance,
         })
     }
-}
-
-fn emit_event(callback: Option<&FabricProgressCallback>, event: FabricInstallEvent) {
-    if let Some(cb) = callback {
-        cb(event);
-    }
-}
-
-fn wrap_download_cb(callback: Option<&FabricProgressCallback>) -> Option<ProgressCallback> {
-    callback.map(|cb| {
-        let cb = Arc::clone(cb);
-        Arc::new(move |event: DownloadProgressEvent| {
-            cb(FabricInstallEvent::DownloadProgress(event));
-        }) as ProgressCallback
-    })
 }

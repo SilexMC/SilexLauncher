@@ -178,7 +178,7 @@ impl VanillaInstaller {
         let metadata =
             tokio::task::spawn_blocking(move || VersionMetadata::load_from_file(&load_path))
                 .await
-                .map_err(|err| join_io_err(&version_json_path, err))??;
+                .map_err(|err| CoreError::join_io(&version_json_path, err))??;
         Ok((version_json_path, metadata))
     }
 
@@ -229,7 +229,7 @@ impl VanillaInstaller {
             let asset_index =
                 tokio::task::spawn_blocking(move || AssetIndex::load_from_file(&load_path))
                     .await
-                    .map_err(|err| join_io_err(&index_path, err))??;
+                    .map_err(|err| CoreError::join_io(&index_path, err))??;
             asset_index_id = Some(index_info.id.clone());
             is_virtual_assets = asset_index.is_virtual;
             map_to_resources = asset_index.map_to_resources;
@@ -245,13 +245,5 @@ impl VanillaInstaller {
                 map_to_resources,
             },
         ))
-    }
-}
-
-/// 将阻塞任务 Join 错误映射为 [`CoreError::Io`]。
-fn join_io_err(path: &Path, err: tokio::task::JoinError) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source: std::io::Error::other(format!("blocking task join error: {err}")),
     }
 }

@@ -117,7 +117,7 @@ impl InstanceConfig {
                     detail: format!("instance config is not valid utf-8: {err}"),
                 });
             }
-            Err(source) => return Err(io_err(&config_path, source)),
+            Err(source) => return Err(CoreError::io(&config_path, source)),
         };
 
         Self::from_toml_str(&raw)
@@ -199,12 +199,4 @@ pub struct SkippedInstance {
 /// 判断隔离覆写是否为默认值（用于方案 A 省略冗余 `isolation` 字段序列化）。
 fn is_default_isolation(value: &InstanceIsolationOverride) -> bool {
     *value == InstanceIsolationOverride::Inherit
-}
-
-/// 包装路径相关的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

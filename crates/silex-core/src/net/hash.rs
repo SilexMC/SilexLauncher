@@ -103,7 +103,7 @@ pub fn hash_bytes(algorithm: HashAlgorithm, data: &[u8]) -> String {
 pub async fn hash_file(path: &Path, algorithm: HashAlgorithm) -> Result<String> {
     let mut file = tokio::fs::File::open(path)
         .await
-        .map_err(|source| io_err(path, source))?;
+        .map_err(|source| CoreError::io(path, source))?;
     let mut hasher = StreamingHasher::new(algorithm);
     let mut buffer = vec![0u8; HASH_READ_BUFFER_SIZE];
 
@@ -111,7 +111,7 @@ pub async fn hash_file(path: &Path, algorithm: HashAlgorithm) -> Result<String> 
         let read = file
             .read(&mut buffer)
             .await
-            .map_err(|source| io_err(path, source))?;
+            .map_err(|source| CoreError::io(path, source))?;
         if read == 0 {
             break;
         }
@@ -137,7 +137,7 @@ pub async fn verify_file(
     let metadata = match tokio::fs::metadata(path).await {
         Ok(meta) => meta,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(source) => return Err(io_err(path, source)),
+        Err(source) => return Err(CoreError::io(path, source)),
     };
 
     if !metadata.is_file() {
@@ -167,12 +167,4 @@ fn encode_lower_hex(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
-}
-
-/// 包装路径相关的标准 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

@@ -9,16 +9,15 @@ use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::instance::{InstanceRecord, LoaderKind};
-use crate::loader::common::{bind_instance_loader, join_io_err, write_version_metadata_atomic};
+use crate::loader::common::{bind_instance_loader, emit_event, write_version_metadata_atomic};
 use crate::loader::processor::{
     MAX_ARCHIVE_TEXT_BYTES, copy_zip_entry_to_file, join_safe_relative_path,
 };
-use crate::loader::{io_err, validate_safe_id};
+use crate::loader::validate_safe_id;
 use crate::minecraft::manifest::VersionType;
 use crate::minecraft::version::{ArgumentEntry, Library, VersionArguments, VersionMetadata};
 use crate::net::{DownloadTask, Downloader, ProgressCallback, ResourceKind};
 
-use super::emit_event;
 use super::types::{
     LAUNCHWRAPPER_LEGACY_COORD, LAUNCHWRAPPER_LEGACY_REL_PATH, LAUNCHWRAPPER_LEGACY_VERSION,
     OptiFineInstallEvent, OptiFineInstallOptions, OptiFineProgressCallback,
@@ -31,7 +30,7 @@ pub(super) fn extract_embedded_launchwrapper(
     installer_jar: &Path,
     libraries_dir: &Path,
 ) -> Result<Option<String>> {
-    let file = File::open(installer_jar).map_err(|source| io_err(installer_jar, source))?;
+    let file = File::open(installer_jar).map_err(|source| CoreError::io(installer_jar, source))?;
     let mut archive = ZipArchive::new(file).map_err(|err| CoreError::InvalidMetadata {
         detail: format!("failed to open optifine installer jar: {err}"),
     })?;
@@ -100,7 +99,7 @@ pub(super) async fn prepare_launchwrapper(
         extract_embedded_launchwrapper(&jar_owned, &libs_owned)
     })
     .await
-    .map_err(|err| join_io_err(installer_jar, err))??;
+    .map_err(|err| CoreError::join_io(installer_jar, err))??;
     if let Some(coord) = embedded {
         emit_event(
             progress,

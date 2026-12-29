@@ -14,7 +14,6 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::loader::io_err;
 use crate::sys::encoding::decode_log_line;
 use crate::sys::sanitizer::LogSanitizer;
 
@@ -102,15 +101,15 @@ pub(crate) async fn run_monitored_java_with_timeout(
 
     let mut child = cmd
         .spawn()
-        .map_err(|source| io_err(java_executable, source))?;
+        .map_err(|source| CoreError::io(java_executable, source))?;
     let stdout = child.stdout.take().ok_or_else(|| {
-        io_err(
+        CoreError::io(
             java_executable,
             std::io::Error::other(format!("{label} stdout pipe unavailable")),
         )
     })?;
     let stderr = child.stderr.take().ok_or_else(|| {
-        io_err(
+        CoreError::io(
             java_executable,
             std::io::Error::other(format!("{label} stderr pipe unavailable")),
         )
@@ -162,7 +161,7 @@ pub(crate) async fn run_monitored_java_with_timeout(
                 Err(source) => {
                     out_task.abort();
                     err_task.abort();
-                    return Err(io_err(java_executable, source));
+                    return Err(CoreError::io(java_executable, source));
                 }
             };
             tokio::join!(

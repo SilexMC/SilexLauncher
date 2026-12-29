@@ -19,7 +19,7 @@ struct TempDirGuard(PathBuf);
 impl TempDirGuard {
     fn new(prefix: &str) -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
-        fs::create_dir_all(&dir).map_err(|source| io_err(&dir, source))?;
+        fs::create_dir_all(&dir).map_err(|source| CoreError::io(&dir, source))?;
         Ok(Self(dir))
     }
 
@@ -31,13 +31,6 @@ impl TempDirGuard {
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn io_err(path: &Path, source: std::io::Error) -> CoreError {
-    CoreError::Io {
-        path: path.to_path_buf(),
-        source,
     }
 }
 
@@ -71,8 +64,8 @@ fn save_and_load_roundtrip_atomically_without_tmp_residue() -> Result<()> {
     cfg.save_to_dir(guard.path())?;
     assert_eq!(InstanceConfig::load_from_dir(guard.path())?, cfg);
 
-    for entry in fs::read_dir(guard.path()).map_err(|s| io_err(guard.path(), s))? {
-        let entry = entry.map_err(|s| io_err(guard.path(), s))?;
+    for entry in fs::read_dir(guard.path()).map_err(|s| CoreError::io(guard.path(), s))? {
+        let entry = entry.map_err(|s| CoreError::io(guard.path(), s))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
         assert!(!name.ends_with(".tmp"), "unexpected tmp file: {name}");

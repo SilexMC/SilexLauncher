@@ -9,7 +9,7 @@ mod service;
 pub(crate) use crate::net::fetch_text_with_mirror;
 pub(crate) use crate::sys::fs::write_text_atomic;
 pub use common::InstanceBinding;
-pub(crate) use common::{io_err, validate_safe_id};
+pub(crate) use common::validate_safe_id;
 
 pub use processor::{
     InstallProfile, ProcessorEvent, ProcessorExecutionReport, ProcessorProgressCallback,

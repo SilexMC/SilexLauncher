@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{CoreError, Result};
 use crate::net::downloader::attempt::download_with_fallback;
 use crate::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
-use crate::net::downloader::types::{DownloadOutcome, DownloadTask, DownloaderConfig, io_err};
+use crate::net::downloader::types::{DownloadOutcome, DownloadTask, DownloaderConfig};
 use crate::net::hash::verify_file;
 use crate::net::mirror::MirrorProvider;
 
@@ -62,7 +62,7 @@ impl Downloader {
         {
             let bytes = tokio::fs::metadata(&task.destination)
                 .await
-                .map_err(|source| io_err(&task.destination, source))?
+                .map_err(|source| CoreError::io(&task.destination, source))?
                 .len();
             emit_progress(
                 progress.as_ref(),
