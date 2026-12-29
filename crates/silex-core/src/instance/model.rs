@@ -9,9 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{InstanceIsolationOverride, IsolationPolicy, resolve_game_dir};
+use crate::config::InstanceIsolationOverride;
 use crate::error::{CoreError, Result};
-use crate::minecraft::VersionType;
 use crate::sys::fs::write_text_atomic;
 
 /// 单版本覆写配置文件名（存放于 `<mc_root>/versions/<id>/` 目录下）。
@@ -163,40 +162,6 @@ impl InstanceConfig {
             custom_jvm_args: self.custom_jvm_args.clone(),
         })
     }
-
-    /// 合并全局隔离策略、默认启动参数与当前单版本覆写配置，生成最终生效设置。
-    ///
-    /// - 仅覆写 `min_memory_mb` 且大于默认最大值时，自动提升 `max_memory_mb` 至 `min_memory_mb`。
-    /// - 仅覆写 `max_memory_mb` 且小于默认最小值时，自动将 `min_memory_mb` 下调至 `max_memory_mb`。
-    pub fn resolve(
-        &self,
-        mc_root: &Path,
-        version_id: &str,
-        global_policy: IsolationPolicy,
-    ) -> Result<ResolvedInstanceSettings> {
-        self.validate()?;
-
-        let isolated = match self.isolation {
-            InstanceIsolationOverride::Inherit => {
-                matches!(global_policy, IsolationPolicy::Isolated)
-            }
-            InstanceIsolationOverride::ForceIsolated => true,
-            InstanceIsolationOverride::ForceShared => false,
-        };
-        let game_dir = resolve_game_dir(mc_root, version_id, global_policy, self.isolation);
-        let (min_memory_mb, max_memory_mb) = self.resolve_memory_bounds();
-
-        Ok(ResolvedInstanceSettings {
-            game_dir,
-            isolated,
-            java_path: self.java_path.clone(),
-            min_memory_mb,
-            max_memory_mb,
-            window_width: self.window_width.unwrap_or(DEFAULT_WINDOW_WIDTH),
-            window_height: self.window_height.unwrap_or(DEFAULT_WINDOW_HEIGHT),
-            custom_jvm_args: self.custom_jvm_args.clone(),
-        })
-    }
 }
 
 /// 合并全局策略、默认启动值与单版本覆写后的最终生效配置。
@@ -218,37 +183,6 @@ pub struct ResolvedInstanceSettings {
     pub window_height: u32,
     /// 最终生效的附加自定义 JVM 参数列表。
     pub custom_jvm_args: Vec<String>,
-}
-
-/// 本地已安装版本/实例的扫描摘要信息。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstanceSummary {
-    /// 版本目录名 / 实例唯一 ID。
-    pub id: String,
-    /// 版本目录路径（`<mc_root>/versions/<id>`）。
-    pub version_dir: PathBuf,
-    /// 版本元数据 JSON 路径（`<mc_root>/versions/<id>/<id>.json`）。
-    pub version_json_path: PathBuf,
-    /// 客户端本体 JAR 路径（`<mc_root>/versions/<id>/<id>.jar`）。
-    pub client_jar_path: PathBuf,
-    /// 客户端本体 JAR 文件是否已存在于本地。
-    pub has_client_jar: bool,
-    /// 版本发布类型（如 `release` / `snapshot`）。
-    pub version_type: Option<VersionType>,
-    /// 游戏主入口类名（如 `net.minecraft.client.main.Main`）。
-    pub main_class: String,
-    /// 继承的父版本 ID（若为 Mod Loader 派生版本）。
-    pub inherits_from: Option<String>,
-    /// 该版本要求的最低 Java 主版本号。
-    pub required_java_major: u32,
-    /// 版本发布时间（ISO-8601 字符串，用于实例列表排序）。
-    pub release_time: Option<String>,
-    /// 按全局策略与单版本覆写解析出的最终 `--gameDir`。
-    pub game_dir: PathBuf,
-    /// 按全局策略与单版本覆写解析出的最终隔离状态。
-    pub isolated: bool,
-    /// 从同目录加载的单版本覆写配置。
-    pub config: InstanceConfig,
 }
 
 /// 扫描过程中被跳过或损坏的实例/版本目录记录。

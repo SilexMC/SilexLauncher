@@ -15,11 +15,12 @@ use silex_core::instance::{
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LAUNCHER_NAME, LaunchAuthContext, LaunchOptions,
-    REDACTED_PLACEHOLDER, build_launch_command,
+    build_launch_command,
 };
 use silex_core::minecraft::{
     OsArch, OsName, RuleContext, VersionMetadata, version_supports_quick_play,
 };
+use silex_core::sys::REDACTED_PLACEHOLDER;
 use uuid::Uuid;
 
 /// 脱敏精简版 1.8.9 元数据夹具（老版 `minecraftArguments`、缺失 `javaVersion`、旧版 `natives`）。

@@ -90,7 +90,7 @@ impl AccountService {
 
     /// 在指定基准时间 `now` 下判定微软访问令牌是否需要静默续期。
     #[must_use]
-    pub fn microsoft_token_needs_refresh_at(
+    pub(crate) fn microsoft_token_needs_refresh_at(
         summary: &AccountSummary,
         now: Timestamp,
         leeway: Duration,

@@ -148,16 +148,6 @@ impl SystemMemoryInfo {
             constrained_by_available,
         }
     }
-
-    /// 自动配置模式下推荐分配给游戏的最大内存（`-Xmx`，MiB，使用默认基准画像）。
-    pub fn recommended_max_mb(&self) -> u32 {
-        self.recommend(None).max_mb
-    }
-
-    /// 自动配置模式下推荐的初始内存（`-Xms`，MiB，使用默认基准画像）。
-    pub fn recommended_min_mb(&self) -> u32 {
-        self.recommend(None).min_mb
-    }
 }
 
 /// 按物理总内存估算操作系统基础预留缓冲（MiB）。

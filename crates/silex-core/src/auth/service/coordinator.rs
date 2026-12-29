@@ -61,17 +61,6 @@ impl AccountService {
         }
     }
 
-    /// 以显式内存临时会话模式构造账号服务（仅驻留内存、绝不落盘）。
-    #[must_use]
-    pub fn in_memory_session(store: AccountStore) -> Self {
-        Self {
-            store,
-            vault: Arc::new(InMemoryVault::new()),
-            vault_mode: VaultMode::InMemorySession,
-            session_index: Some(AccountsIndex::default()),
-        }
-    }
-
     /// 返回当前运行模式（持久化 / 内存临时会话）。
     #[must_use]
     pub fn vault_mode(&self) -> VaultMode {

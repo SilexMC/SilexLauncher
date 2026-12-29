@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 use silex_core::Result;
 use silex_core::launch::{
     DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LOG_DRAIN_TIMEOUT, LogSanitizer,
-    LogStream, MAX_LOG_LINE_BYTES, REDACTED_PLACEHOLDER, spawn_managed_process,
+    LogStream, MAX_LOG_LINE_BYTES, spawn_managed_process,
 };
+use silex_core::sys::REDACTED_PLACEHOLDER;
 
 /// 构造跨平台测试命令（Windows 使用 PowerShell，Unix 使用 sh）。
 fn shell_command(windows_script: &str, unix_script: &str) -> (PathBuf, Vec<String>) {

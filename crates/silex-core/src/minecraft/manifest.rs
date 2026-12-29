@@ -12,7 +12,7 @@ use crate::net::{MirrorProvider, ResourceKind};
 use crate::sys::fs::write_text_atomic;
 
 /// Mojang 官方 `version_manifest_v2.json` 地址。
-pub const VERSION_MANIFEST_V2_URL: &str =
+pub(crate) const VERSION_MANIFEST_V2_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
 /// Minecraft 版本发布类型。

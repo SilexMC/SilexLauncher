@@ -6,8 +6,9 @@ use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::error::CoreError;
 use silex_core::launch::{
     AuthlibInjectorArtifact, AuthlibInjectorSpec, GameLogLevel, LogSanitizer, LogStream,
-    REDACTED_PLACEHOLDER, decode_log_line, infer_log_level,
+    infer_log_level,
 };
+use silex_core::sys::{REDACTED_PLACEHOLDER, decode_log_line};
 use uuid::Uuid;
 
 #[test]

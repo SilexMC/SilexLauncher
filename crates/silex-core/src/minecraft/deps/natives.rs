@@ -14,9 +14,9 @@ use crate::error::{CoreError, Result};
 use crate::minecraft::deps::libraries::{LibraryKind, ResolvedLibrary};
 
 /// 单个原生动态库归档条目的默认最大解压字节数（128 MiB）。
-pub const MAX_NATIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_NATIVE_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
 /// 单次或批量原生动态库解压的默认最大累计解压字节数（512 MiB）。
-pub const MAX_NATIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_NATIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
 /// 返回指定版本的原生动态库解压目录（`<mc_root>/versions/<version_id>/natives`）。
 pub fn natives_dir(mc_root: &Path, version_id: &str) -> PathBuf {

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub use crate::auth::SkinModelVariant;
+pub use crate::auth::model::SkinModelVariant;
 
 /// 皮肤库索引格式版本号。
 pub const SKIN_LIBRARY_SCHEMA_VERSION: u32 = 1;

@@ -48,12 +48,6 @@ impl SkinStore {
         Self::new(paths.skins_dir())
     }
 
-    /// 返回皮肤根目录路径。
-    #[must_use]
-    pub fn root_dir(&self) -> &Path {
-        &self.root_dir
-    }
-
     /// 返回皮肤索引文件路径（`<skins_dir>/skins.json`）。
     #[must_use]
     pub fn index_path(&self) -> PathBuf {

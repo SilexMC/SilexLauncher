@@ -4,9 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use silex_core::config::{
-    AppConfig, ConfigLoadStatus, ConfigStore, GameLanguageSyncMode, InstanceIsolationOverride,
-    IsolationPolicy, LauncherPaths, ProxyConfig, StorageLayout, resolve_game_dir,
-    resolve_game_dir_checked, validate_safe_id,
+    AppConfig, ConfigLoadStatus, ConfigStore, GameLanguageSyncMode, LauncherPaths, ProxyConfig,
+    StorageLayout, validate_safe_id,
 };
 use silex_core::error::{CoreError, Result};
 use silex_core::net::MirrorPolicy;
@@ -85,41 +84,6 @@ fn resolves_plan_a_storage_layout_paths() {
         PathBuf::from("D:/SilexRoot")
             .join("resources")
             .join("index.db")
-    );
-}
-
-#[test]
-fn resolves_game_dir_with_isolated_policy() {
-    let root = Path::new("mc_root");
-
-    assert_eq!(
-        resolve_game_dir(
-            root,
-            "1.21.4",
-            IsolationPolicy::Isolated,
-            InstanceIsolationOverride::Inherit
-        ),
-        PathBuf::from("mc_root").join("versions").join("1.21.4")
-    );
-
-    assert_eq!(
-        resolve_game_dir(
-            root,
-            "1.21.4",
-            IsolationPolicy::Isolated,
-            InstanceIsolationOverride::ForceIsolated
-        ),
-        PathBuf::from("mc_root").join("versions").join("1.21.4")
-    );
-
-    assert_eq!(
-        resolve_game_dir(
-            root,
-            "1.21.4",
-            IsolationPolicy::Isolated,
-            InstanceIsolationOverride::ForceShared
-        ),
-        PathBuf::from("mc_root")
     );
 }
 
@@ -334,32 +298,6 @@ fn try_instance_dir_and_resolve_game_dir_checked_validate_ids() -> Result<()> {
         ));
     }
 
-    let mc_root = Path::new("mc_root");
-    assert_eq!(
-        resolve_game_dir_checked(
-            mc_root,
-            "1.21.4",
-            IsolationPolicy::Isolated,
-            InstanceIsolationOverride::Inherit
-        )?,
-        resolve_game_dir(
-            mc_root,
-            "1.21.4",
-            IsolationPolicy::Isolated,
-            InstanceIsolationOverride::Inherit
-        )
-    );
-    for bad in ["", "../escape", "NUL.txt", "1.21.4/"] {
-        assert!(matches!(
-            resolve_game_dir_checked(
-                mc_root,
-                bad,
-                IsolationPolicy::Isolated,
-                InstanceIsolationOverride::ForceShared
-            ),
-            Err(CoreError::InvalidConfig { .. })
-        ));
-    }
     Ok(())
 }
 

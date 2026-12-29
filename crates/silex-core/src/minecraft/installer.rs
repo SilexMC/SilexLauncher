@@ -2,7 +2,7 @@
 
 mod plan;
 mod runner;
-pub mod types;
+mod types;
 
 pub use runner::VanillaInstaller;
 pub use types::{InstallEvent, InstallOptions, InstallProgressCallback, InstallReport};

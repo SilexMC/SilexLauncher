@@ -14,10 +14,10 @@ use crate::net::DownloadProgressEvent;
 use crate::sys::sanitizer::LogSanitizer;
 
 /// OptiFine 默认镜像列表与下载基址（BMCLAPI）。
-pub const OPTIFINE_BMCLAPI_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
+pub(super) const OPTIFINE_BMCLAPI_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
 
 /// 经典 LaunchWrapper 版本号（当 OptiFine 包内无 `launchwrapper-of.txt` 或等于 `1.12` 时使用）。
-pub const LAUNCHWRAPPER_LEGACY_VERSION: &str = "1.12";
+pub(super) const LAUNCHWRAPPER_LEGACY_VERSION: &str = "1.12";
 
 /// 经典 LaunchWrapper Maven 坐标。
 pub const LAUNCHWRAPPER_LEGACY_COORD: &str = "net.minecraft:launchwrapper:1.12";
@@ -133,12 +133,6 @@ impl OptiFineInstallOptions {
             bind_instance: None,
             sanitizer: LogSanitizer::new(),
         }
-    }
-
-    /// 覆盖独立模式输出版本 ID。
-    pub fn with_custom_version_id(mut self, version_id: impl Into<String>) -> Self {
-        self.custom_version_id = Some(version_id.into());
-        self
     }
 
     /// 覆盖 OptiFine API/下载基址。

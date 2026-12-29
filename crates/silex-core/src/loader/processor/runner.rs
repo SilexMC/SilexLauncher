@@ -29,7 +29,7 @@ use crate::net::{ExpectedHash, HashAlgorithm, hash_file, verify_file};
 use crate::sys::sanitizer::LogSanitizer;
 
 /// 受控 Java 后处理器默认单步执行超时上限。
-pub const DEFAULT_PROCESSOR_TIMEOUT: Duration = DEFAULT_JAVA_EXEC_TIMEOUT;
+const DEFAULT_PROCESSOR_TIMEOUT: Duration = DEFAULT_JAVA_EXEC_TIMEOUT;
 
 /// 处理器执行阶段事件。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,4 +4,4 @@ mod backend;
 mod meta;
 mod vault;
 
-pub use vault::{DEFAULT_MAX_CHUNK_BYTES, OsKeyringVault};
+pub(crate) use vault::OsKeyringVault;

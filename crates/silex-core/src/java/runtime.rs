@@ -4,7 +4,7 @@ mod adoptium;
 mod archive;
 mod manager;
 mod mojang;
-pub mod scan;
+mod scan;
 mod zulu;
 
 pub use manager::{

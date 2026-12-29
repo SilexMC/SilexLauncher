@@ -7,7 +7,7 @@ fn probes_host_memory() {
     if let Some(m) = info {
         assert!(m.total_mb > 0);
         assert!(m.available_mb <= m.total_mb);
-        assert!(m.recommended_max_mb() >= 512);
+        assert!(m.recommend(None).max_mb >= 512);
     }
 }
 

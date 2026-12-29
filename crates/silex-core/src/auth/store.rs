@@ -91,9 +91,7 @@ impl AccountsIndex {
 ///
 /// 命中 [`FORBIDDEN_SECRET_KEYS`] 时返回 [`TomlParseError::SensitiveViolation`]，
 /// 以便损坏恢复机制执行脱敏隔离并清除原文件，严禁原样备份明文密钥。
-pub fn parse_accounts_toml_classified(
-    raw: &str,
-) -> std::result::Result<AccountsIndex, TomlParseError> {
+fn parse_accounts_toml_classified(raw: &str) -> std::result::Result<AccountsIndex, TomlParseError> {
     let value: toml::Value = toml::from_str(raw).map_err(|err| {
         TomlParseError::Corrupted(format!("failed to parse accounts.toml: {err}"))
     })?;

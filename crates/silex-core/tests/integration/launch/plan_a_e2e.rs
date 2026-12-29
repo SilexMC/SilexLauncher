@@ -12,8 +12,7 @@ use silex_core::instance::InstanceManager;
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{
     DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions, LogSanitizer,
-    build_launch_command, resolve_instance_game_dir, resolve_instance_natives_dir,
-    spawn_managed_instance_process,
+    build_launch_command, spawn_managed_instance_process,
 };
 use silex_core::minecraft::{
     InstallOptions, OsArch, OsName, RuleContext, VanillaInstaller, VersionMetadata,
@@ -253,11 +252,11 @@ async fn plan_a_install_launch_args_and_playtime_writeback_e2e() -> silex_core::
     assert_eq!(record.manifest.mc_version, "1.21.4");
     assert_eq!(
         record.instance_dir,
-        resolve_instance_game_dir(&layout, &record.manifest.id)
+        layout.instance_dir(&record.manifest.id)
     );
     assert_eq!(
         record.natives_dir(),
-        resolve_instance_natives_dir(&layout, &record.manifest.id)
+        layout.instance_dir(&record.manifest.id).join("natives")
     );
 
     // 2. 方案 A 启动参数构造校验

@@ -1,15 +1,15 @@
 //! Layer 2 应用配置、代理策略、版本隔离策略与跨平台方案 A 目录布局域。
 
-pub mod isolation;
-pub mod model;
-pub mod paths;
-pub mod preferences;
-pub mod store;
+mod isolation;
+mod model;
+mod paths;
+mod preferences;
+mod store;
 
 pub use crate::sys::id::validate_safe_id;
-pub use isolation::{InstanceIsolationOverride, resolve_game_dir, resolve_game_dir_checked};
+pub use isolation::InstanceIsolationOverride;
 pub use model::{
-    AppConfig, CommunityFileNameFormat, GameLanguageSyncMode, GlobalLaunchConfig, IsolationPolicy,
+    AppConfig, CommunityFileNameFormat, GameLanguageSyncMode, GlobalLaunchConfig,
     LauncherVisibility, MirrorPolicy, ModListStyle, ProxyConfig, SourceMirrorMode,
     WindowSizePreset,
 };

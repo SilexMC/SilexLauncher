@@ -5,16 +5,13 @@
 
 pub use mc_authkit;
 
-pub mod keyring;
-pub mod model;
-pub mod service;
-pub mod store;
-pub mod vault;
+mod keyring;
+pub(crate) mod model;
+mod service;
+mod store;
+mod vault;
 
-pub use keyring::{DEFAULT_MAX_CHUNK_BYTES, OsKeyringVault};
-pub use model::{
-    AccountKind, AccountSummary, KEYRING_SERVICE_NAME, SkinModelVariant, StoredSecrets,
-};
+pub use model::{AccountKind, AccountSummary, StoredSecrets};
 pub use service::{
     AccountService, DEFAULT_TOKEN_REFRESH_LEEWAY, PendingYggdrasilSelection, VaultMode,
     YggdrasilLoginOutcome,

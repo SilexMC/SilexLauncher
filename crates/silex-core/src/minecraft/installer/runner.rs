@@ -83,18 +83,6 @@ impl VanillaInstaller {
         }
     }
 
-    /// 仅下载并安装指定版本 ID 的原版共享库文件（不负责创建独立实例记录）。
-    pub async fn install_shared(
-        &self,
-        version_id: &str,
-        options: &InstallOptions,
-        cancel: CancellationToken,
-        progress: Option<InstallProgressCallback>,
-    ) -> Result<InstallReport> {
-        self.install_shared_core(version_id, options, cancel, progress, true)
-            .await
-    }
-
     /// 下载并安装指定版本 ID 的全部原版文件到共享库，可选决定是否派发 `Completed` 事件。
     pub(crate) async fn install_shared_core(
         &self,

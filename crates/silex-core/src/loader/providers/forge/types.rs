@@ -16,11 +16,11 @@ use crate::net::DownloadProgressEvent;
 use crate::sys::sanitizer::LogSanitizer;
 
 /// Forge 官方全量版本元数据地址（配合 `#<mc_version>` 供镜像源精确路由至 BMCLAPI）。
-pub const FORGE_METADATA_URL: &str =
+pub(super) const FORGE_METADATA_URL: &str =
     "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json";
 
 /// Forge 官方 Maven 仓库基址。
-pub const FORGE_MAVEN_BASE_URL: &str = "https://maven.minecraftforge.net";
+pub(super) const FORGE_MAVEN_BASE_URL: &str = "https://maven.minecraftforge.net";
 
 /// Forge 安装协议模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,22 +134,6 @@ impl ForgeInstallOptions {
             bind_instance: None,
             sanitizer: LogSanitizer::new(),
         }
-    }
-
-    /// 覆盖输出版本 ID。
-    pub fn with_custom_version_id(mut self, version_id: impl Into<String>) -> Self {
-        self.custom_version_id = Some(version_id.into());
-        self
-    }
-
-    /// 指定 Forge 分支后缀（老版特殊构建需要）。
-    pub fn with_branch(mut self, branch: impl Into<String>) -> Self {
-        let raw = branch.into();
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            self.branch = Some(trimmed.to_owned());
-        }
-        self
     }
 
     /// 覆盖 Maven 仓库基址。

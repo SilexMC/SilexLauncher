@@ -45,7 +45,7 @@ impl From<SkinVariant> for SkinModelVariant {
 }
 
 /// OS Keyring 中注册的统一服务标识名。
-pub const KEYRING_SERVICE_NAME: &str = "org.silexmc.SilexLauncher";
+pub(crate) const KEYRING_SERVICE_NAME: &str = "org.silexmc.SilexLauncher";
 
 /// 账号类型分类。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

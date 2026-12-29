@@ -126,18 +126,6 @@ where
     }
 }
 
-/// 全局版本隔离策略。
-///
-/// v0.2 方案 A 已全面切换为独立实例仓完全隔离，移除全局不隔离策略；
-/// 保留该单变体枚举供过渡期接口平滑演进。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IsolationPolicy {
-    /// 强制隔离：每个实例恒定使用独立工作目录。
-    #[default]
-    Isolated,
-}
-
 /// 默认自定义启动信息（显示在游戏主界面左下角与 F3 调试左上角）。
 const DEFAULT_CUSTOM_INFO: &str = "SilexLauncher";
 /// 默认全局 JVM 参数头部。

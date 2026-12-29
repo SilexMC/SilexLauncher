@@ -203,16 +203,6 @@ impl InstanceRecord {
         self.instance_dir.join("mods")
     }
 
-    /// 返回实例 `resourcepacks/` 目录路径。
-    pub fn resourcepacks_dir(&self) -> PathBuf {
-        self.instance_dir.join("resourcepacks")
-    }
-
-    /// 返回实例 `shaderpacks/` 目录路径。
-    pub fn shaderpacks_dir(&self) -> PathBuf {
-        self.instance_dir.join("shaderpacks")
-    }
-
     /// 返回实例独占 `saves/` 目录路径。
     pub fn saves_dir(&self) -> PathBuf {
         self.instance_dir.join("saves")
@@ -221,11 +211,6 @@ impl InstanceRecord {
     /// 返回实例独占 `config/` 目录路径。
     pub fn config_dir(&self) -> PathBuf {
         self.instance_dir.join("config")
-    }
-
-    /// 返回实例独占 `logs/` 目录路径。
-    pub fn logs_dir(&self) -> PathBuf {
-        self.instance_dir.join("logs")
     }
 
     /// 返回实例启动解压使用的 `natives/` 目录路径。

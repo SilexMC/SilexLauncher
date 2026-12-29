@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// 默认字节进度事件最小上报间隔。
-pub const DEFAULT_PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
+pub(super) const DEFAULT_PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
 
 /// 下载进度回调函数类型。
 pub type ProgressCallback = Arc<dyn Fn(DownloadProgressEvent) + Send + Sync>;

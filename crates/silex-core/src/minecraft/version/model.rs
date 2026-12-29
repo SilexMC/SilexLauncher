@@ -16,7 +16,7 @@ use crate::minecraft::rules::{Rule, RuleContext, evaluate_rules};
 use crate::net::{MirrorProvider, ResourceKind};
 
 /// 远古版本缺失 `javaVersion` 字段时的默认 Java 主版本号（Java 8）。
-pub const DEFAULT_LEGACY_JAVA_MAJOR_VERSION: u32 = 8;
+const DEFAULT_LEGACY_JAVA_MAJOR_VERSION: u32 = 8;
 
 /// 单版本元数据 `<version>.json` 完整模型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

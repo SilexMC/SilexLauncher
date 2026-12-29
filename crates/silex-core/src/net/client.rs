@@ -11,10 +11,10 @@ use crate::error::{CoreError, Result};
 use crate::net::policy::ProxyConfig;
 
 /// 默认 TCP/TLS 连接超时时长。
-pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// 默认单次读取空闲超时时长。
-pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 共享客户端连接池空闲超时时长。
 const DEFAULT_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -59,7 +59,7 @@ impl Default for HttpClientOptions {
 
 impl HttpClientOptions {
     /// 使用指定代理策略构造默认 HTTP 客户端选项。
-    pub fn from_proxy(proxy: ProxyConfig) -> Self {
+    pub(crate) fn from_proxy(proxy: ProxyConfig) -> Self {
         Self {
             proxy,
             ..Self::default()
@@ -68,7 +68,7 @@ impl HttpClientOptions {
 }
 
 /// 将代理 URL 中的用户名与密码脱敏为 `[REDACTED]`，避免错误日志泄露凭据。
-pub fn redact_proxy_url(raw: &str) -> String {
+fn redact_proxy_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Ok(parsed) = Url::parse(trimmed) {
         if parsed.username().is_empty() && parsed.password().is_none() {
@@ -230,3 +230,7 @@ pub fn build_http_client_for_proxy(proxy: &ProxyConfig) -> Result<reqwest::Clien
     let options = HttpClientOptions::from_proxy(proxy.clone());
     build_http_client(&options)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/net/client.rs"]
+mod tests;

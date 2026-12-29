@@ -4,9 +4,9 @@
 //! 为全仓提供原子文件持久化、安全单段标识符校验、物理内存探测与自适应分配、
 //! 日志字节流解码及统一凭据脱敏管线。
 
-pub mod encoding;
-pub mod fs;
-pub mod id;
+pub(crate) mod encoding;
+pub(crate) mod fs;
+pub(crate) mod id;
 pub mod memory;
 pub mod sanitizer;
 

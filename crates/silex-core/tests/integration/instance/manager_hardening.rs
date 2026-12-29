@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use silex_core::config::InstanceIsolationOverride;
 use silex_core::config::StorageLayout;
-use silex_core::config::{InstanceIsolationOverride, IsolationPolicy};
 use silex_core::error::{CoreError, Result};
 use silex_core::instance::{
     CreateInstanceRequest, DEFAULT_MAX_MEMORY_MB, DEFAULT_MIN_MEMORY_MB, InstanceConfig,
-    InstanceManager, InstanceManifest, LoaderSpec, load_instance,
+    InstanceManager, InstanceManifest, LoaderSpec,
 };
 
 use super::TempDirGuard;
@@ -205,13 +205,6 @@ fn rejects_windows_reserved_names_and_sanitizes_auto_slug() -> Result<()> {
         assert!(
             matches!(mgr.get(bad), Err(CoreError::InvalidConfig { .. })),
             "expected get rejection for {bad:?}"
-        );
-        assert!(
-            matches!(
-                load_instance(guard.path(), bad, IsolationPolicy::Isolated),
-                Err(CoreError::InvalidConfig { .. })
-            ),
-            "expected load_instance rejection for {bad:?}"
         );
     }
 

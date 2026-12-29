@@ -23,7 +23,7 @@ use crate::auth::vault::CredentialVault;
 use crate::error::{CoreError, Result};
 
 /// 单个 Keyring 条目的默认最大分片字节数（Windows 凭据管理器上限 2560 字节，取 1024 保留安全余量）。
-pub const DEFAULT_MAX_CHUNK_BYTES: usize = 1024;
+pub(crate) const DEFAULT_MAX_CHUNK_BYTES: usize = 1024;
 
 /// 单个字段在两阶段提交中的写入计划与回滚快照。
 struct FieldWritePlan<'a> {
@@ -39,7 +39,7 @@ struct FieldWritePlan<'a> {
 /// 使用固定服务名 [`KEYRING_SERVICE_NAME`]（`org.silexmc.SilexLauncher`），
 /// 并通过“分字段 + 分代定长分片”机制规避 Windows 凭据管理器 2560 字节单条上限。
 #[derive(Clone)]
-pub struct OsKeyringVault {
+pub(crate) struct OsKeyringVault {
     service_name: String,
     max_chunk_bytes: usize,
     backend: Arc<dyn KeyringBackend>,
@@ -63,7 +63,7 @@ impl Default for OsKeyringVault {
 impl OsKeyringVault {
     /// 使用默认服务名与默认分片大小创建 OS Keyring 凭据库实例。
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             service_name: KEYRING_SERVICE_NAME.to_owned(),
             max_chunk_bytes: DEFAULT_MAX_CHUNK_BYTES,
@@ -72,14 +72,9 @@ impl OsKeyringVault {
     }
 
     /// 检查当前运行环境的操作系统凭据服务是否已初始化可用。
-    pub fn check_availability(&self) -> Result<()> {
+    #[cfg(test)]
+    pub(crate) fn check_availability(&self) -> Result<()> {
         self.backend.check_availability()
-    }
-
-    /// 返回当前使用的 Keyring 服务标识名。
-    #[must_use]
-    pub fn service_name(&self) -> &str {
-        &self.service_name
     }
 
     /// 预检各字段分片上限并读取旧 `meta` 快照（不读取明文分片）。

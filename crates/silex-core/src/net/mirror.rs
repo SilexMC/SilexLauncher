@@ -4,7 +4,4 @@ mod health;
 mod provider;
 mod rewrite;
 
-pub use crate::net::policy::MirrorPolicy;
-pub use provider::{
-    DEFAULT_BMCLAPI_BASE, DEFAULT_MCIM_BASE, DefaultMirrorProvider, MirrorProvider, ResourceKind,
-};
+pub use provider::{DefaultMirrorProvider, MirrorProvider, ResourceKind};

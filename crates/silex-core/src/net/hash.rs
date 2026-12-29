@@ -59,7 +59,7 @@ impl ExpectedHash {
 }
 
 /// 流式摘要计算器，可在网络下载写盘时同步增量更新。
-pub enum StreamingHasher {
+pub(crate) enum StreamingHasher {
     /// SHA-1 流式状态机。
     Sha1(Sha1),
     /// SHA-256 流式状态机。
@@ -68,7 +68,7 @@ pub enum StreamingHasher {
 
 impl StreamingHasher {
     /// 创建指定算法的流式摘要计算器。
-    pub fn new(algorithm: HashAlgorithm) -> Self {
+    pub(crate) fn new(algorithm: HashAlgorithm) -> Self {
         match algorithm {
             HashAlgorithm::Sha1 => Self::Sha1(Sha1::new()),
             HashAlgorithm::Sha256 => Self::Sha256(Sha256::new()),
@@ -76,7 +76,7 @@ impl StreamingHasher {
     }
 
     /// 增量写入字节分片。
-    pub fn update(&mut self, data: &[u8]) {
+    pub(crate) fn update(&mut self, data: &[u8]) {
         match self {
             Self::Sha1(hasher) => hasher.update(data),
             Self::Sha256(hasher) => hasher.update(data),
@@ -84,7 +84,7 @@ impl StreamingHasher {
     }
 
     /// 结束计算并返回小写十六进制摘要字符串。
-    pub fn finalize_hex(self) -> String {
+    pub(crate) fn finalize_hex(self) -> String {
         match self {
             Self::Sha1(hasher) => encode_lower_hex(&hasher.finalize()),
             Self::Sha256(hasher) => encode_lower_hex(&hasher.finalize()),

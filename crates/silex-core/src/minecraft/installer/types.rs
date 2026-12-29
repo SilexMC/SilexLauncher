@@ -102,12 +102,6 @@ impl InstallOptions {
         self
     }
 
-    /// 设置方案 A 自动初始化实例的自定义稳定 ID。
-    pub fn with_instance_id(mut self, id: impl Into<String>) -> Self {
-        self.instance_id = Some(id.into());
-        self
-    }
-
     /// 控制安装完成后是否自动在 `instances/` 初始化独立实例。
     pub fn with_auto_init_instance(mut self, enabled: bool) -> Self {
         self.auto_init_instance = enabled;

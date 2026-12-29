@@ -7,23 +7,21 @@ use reqwest::StatusCode;
 use uuid::Uuid;
 
 use crate::error::CoreError;
-pub use crate::net::downloader::progress::{
-    DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback,
-};
+use crate::net::downloader::progress::DEFAULT_PROGRESS_INTERVAL;
 use crate::net::hash::ExpectedHash;
 use crate::net::mirror::ResourceKind;
 
 /// 默认最大并发下载任务数。
-pub const DEFAULT_MAX_CONCURRENCY: usize = 32;
+const DEFAULT_MAX_CONCURRENCY: usize = 32;
 
 /// 默认最大重试轮数（总尝试轮数 = 1 + `max_retries`，默认共 3 轮）。
-pub const DEFAULT_MAX_RETRIES: usize = 2;
+const DEFAULT_MAX_RETRIES: usize = 2;
 
 /// 默认指数退避初始等待时长。
-pub const DEFAULT_INITIAL_BACKOFF: Duration = Duration::from_millis(200);
+const DEFAULT_INITIAL_BACKOFF: Duration = Duration::from_millis(200);
 
 /// 默认指数退避最大等待时长。
-pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(5);
+const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(5);
 
 /// 下载器运行配置。
 #[derive(Debug, Clone, PartialEq, Eq)]

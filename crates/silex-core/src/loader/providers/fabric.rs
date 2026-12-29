@@ -21,7 +21,7 @@ use crate::net::{
 };
 
 /// Fabric 官方 Meta API 基址。
-pub const FABRIC_META_BASE_URL: &str = "https://meta.fabricmc.net";
+const FABRIC_META_BASE_URL: &str = "https://meta.fabricmc.net";
 
 /// Fabric Loader 版本信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,12 +122,6 @@ impl FabricInstallOptions {
             meta_base_url: FABRIC_META_BASE_URL.to_owned(),
             bind_instance: None,
         }
-    }
-
-    /// 覆盖输出版本 ID。
-    pub fn with_custom_version_id(mut self, version_id: impl Into<String>) -> Self {
-        self.custom_version_id = Some(version_id.into());
-        self
     }
 
     /// 覆盖 Meta API 基址。

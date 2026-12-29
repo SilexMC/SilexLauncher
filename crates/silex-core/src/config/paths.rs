@@ -14,10 +14,10 @@ use crate::error::{CoreError, Result};
 use crate::sys::id::validate_safe_id;
 
 /// 便携模式下在可执行文件同级目录生成的默认数据文件夹名称。
-pub const PORTABLE_DATA_DIR_NAME: &str = "Silex";
+pub(crate) const PORTABLE_DATA_DIR_NAME: &str = "Silex";
 
 /// 可选的便携数据根目录覆写环境变量名。
-pub const DATA_DIR_ENV_VAR: &str = "SILEX_DATA_DIR";
+const DATA_DIR_ENV_VAR: &str = "SILEX_DATA_DIR";
 
 /// 方案 A 统一存储根布局（`<silex_root>/{shared,resources,instances}`）。
 #[derive(Debug, Clone, PartialEq, Eq)]

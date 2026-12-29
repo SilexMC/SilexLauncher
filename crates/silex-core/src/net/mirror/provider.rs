@@ -13,10 +13,10 @@ use crate::error::{CoreError, Result};
 use crate::net::policy::{MirrorPolicy, SourceMirrorMode};
 
 /// 默认 BMCLAPI 镜像基址。
-pub const DEFAULT_BMCLAPI_BASE: &str = "https://bmclapi2.bangbang93.com";
+pub(super) const DEFAULT_BMCLAPI_BASE: &str = "https://bmclapi2.bangbang93.com";
 
 /// 默认 MCIM（Modrinth 社区资源）镜像基址。
-pub const DEFAULT_MCIM_BASE: &str = "https://mod.mcimirror.top";
+pub(super) const DEFAULT_MCIM_BASE: &str = "https://mod.mcimirror.top";
 
 /// 下载资源类别，用于决定精确的域级镜像重写策略。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,11 +84,6 @@ impl DefaultMirrorProvider {
             community_mode: Some(community_mode),
             health: Arc::new(Mutex::new(MirrorHealthTracker::default())),
         }
-    }
-
-    /// 返回当前生效的文件下载镜像策略。
-    pub fn policy(&self) -> &MirrorPolicy {
-        &self.policy
     }
 
     /// 在指定时间点解析候选地址并应用健康排序（内部辅助与测试入口）。

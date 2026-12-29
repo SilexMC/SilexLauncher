@@ -109,14 +109,6 @@ pub(crate) fn extract_embedded_maven_paths(
     Ok(extracted)
 }
 
-/// 安全解压安装器 JAR 内 `maven/...` 预置依赖至 `libraries_dir`。
-pub fn extract_embedded_maven_files(
-    archive: &mut ZipArchive<File>,
-    libraries_dir: &Path,
-) -> Result<usize> {
-    Ok(extract_embedded_maven_paths(archive, libraries_dir)?.len())
-}
-
 /// 安全将 ZIP 条目流式写入目标文件（带单条目大小上限保护），返回实际写入字节数。
 pub(crate) fn copy_zip_entry_to_file<R: Read>(entry: &mut R, target: &Path) -> Result<u64> {
     copy_zip_entry_to_file_bounded(entry, target, MAX_ARCHIVE_ENTRY_BYTES)

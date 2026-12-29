@@ -42,11 +42,6 @@ impl Downloader {
         })
     }
 
-    /// 返回当前生效的下载器配置。
-    pub fn config(&self) -> &DownloaderConfig {
-        &self.config
-    }
-
     /// 下载单个文件：支持已校验文件秒跳过、多源自动回退重试、`.part` 原子写盘与取消清理。
     pub async fn download_file(
         &self,

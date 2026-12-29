@@ -14,9 +14,10 @@ use crate::net::DownloadProgressEvent;
 use crate::sys::sanitizer::LogSanitizer;
 
 /// NeoForge 官方版本元数据 API 基址。
-pub const NEOFORGE_API_BASE_URL: &str = "https://maven.neoforged.net/api/maven/versions/releases";
+pub(super) const NEOFORGE_API_BASE_URL: &str =
+    "https://maven.neoforged.net/api/maven/versions/releases";
 /// NeoForge 官方 Maven 仓库基址。
-pub const NEOFORGE_MAVEN_BASE_URL: &str = "https://maven.neoforged.net/releases";
+pub(super) const NEOFORGE_MAVEN_BASE_URL: &str = "https://maven.neoforged.net/releases";
 
 /// 已知损坏且不可下载的 1.20.1 NeoForge 过渡版本。
 pub(super) const BROKEN_LEGACY_VERSION: &str = "47.1.82";
@@ -112,12 +113,6 @@ impl NeoForgeInstallOptions {
             bind_instance: None,
             sanitizer: LogSanitizer::new(),
         }
-    }
-
-    /// 覆盖输出版本 ID。
-    pub fn with_custom_version_id(mut self, version_id: impl Into<String>) -> Self {
-        self.custom_version_id = Some(version_id.into());
-        self
     }
 
     /// 覆盖 Maven 仓库基址。

@@ -2,12 +2,12 @@
 //!
 //! 仅依赖 [`crate::error`] 与 [`crate::net`]，严禁反向依赖 `config` 或上层业务域。
 
-pub mod detect;
-pub mod model;
-pub mod runtime;
+mod detect;
+mod model;
+mod runtime;
 #[cfg(unix)]
 mod unix;
-pub mod version;
+mod version;
 #[cfg(windows)]
 mod windows;
 

@@ -2,12 +2,9 @@
 
 mod attempt;
 mod engine;
-pub mod progress;
-pub mod types;
+mod progress;
+mod types;
 
 pub use engine::Downloader;
-pub use progress::{DEFAULT_PROGRESS_INTERVAL, DownloadProgressEvent, ProgressCallback};
-pub use types::{
-    DEFAULT_INITIAL_BACKOFF, DEFAULT_MAX_BACKOFF, DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_RETRIES,
-    DownloadOutcome, DownloadTask, DownloaderConfig, part_file_path,
-};
+pub use progress::{DownloadProgressEvent, ProgressCallback};
+pub use types::{DownloadOutcome, DownloadTask, DownloaderConfig, part_file_path};

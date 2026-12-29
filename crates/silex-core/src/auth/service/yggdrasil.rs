@@ -35,12 +35,6 @@ pub struct PendingYggdrasilSelection {
 }
 
 impl PendingYggdrasilSelection {
-    /// 返回规范化后的 Yggdrasil API 根地址。
-    #[must_use]
-    pub fn api_url(&self) -> &str {
-        &self.pending.api_url
-    }
-
     /// 返回当前账号可选的游戏角色列表。
     #[must_use]
     pub fn available_profiles(&self) -> &[Profile] {
@@ -55,17 +49,6 @@ impl PendingYggdrasilSelection {
 }
 
 impl AccountService {
-    /// 通过 authlib-injector（ALI）规范探测指定认证服务器元数据。
-    ///
-    /// 返回规范化 API 根地址、原始 JSON 与用于 `-Dauthlibinjector.yggdrasil.prefetched` 的 Base64 原文。
-    pub async fn discover_yggdrasil_server(
-        client: &reqwest::Client,
-        server_url: &str,
-    ) -> Result<AliServerMetadata> {
-        let (_yggdrasil, metadata) = YggdrasilClient::discover(client.clone(), server_url).await?;
-        Ok(metadata)
-    }
-
     /// 执行 Yggdrasil / ALI 外置登录（自动执行 ALI 元数据探测与密码认证）。
     ///
     /// - 若服务器自动绑定角色，则直接将令牌写入凭据库、非敏感索引写入存储并返回 [`YggdrasilLoginOutcome::Authenticated`]；

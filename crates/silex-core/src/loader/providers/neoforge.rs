@@ -7,7 +7,6 @@ mod types;
 pub use installer::NeoForgeInstaller;
 use installer::emit_event;
 pub use types::{
-    NEOFORGE_API_BASE_URL, NEOFORGE_MAVEN_BASE_URL, NeoForgeInstallEvent, NeoForgeInstallOptions,
-    NeoForgeInstallReport, NeoForgeProgressCallback, NeoForgeVersionEntry,
-    filter_neoforge_versions, neoforge_version_prefix,
+    NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeInstallReport, NeoForgeProgressCallback,
+    NeoForgeVersionEntry, filter_neoforge_versions, neoforge_version_prefix,
 };

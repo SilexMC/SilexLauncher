@@ -11,7 +11,7 @@ use crate::minecraft::version::AssetIndexInfo;
 use crate::net::{DownloadTask, ExpectedHash, ResourceKind};
 
 /// Mojang 官方游戏资源对象下载基址。
-pub const MOJANG_RESOURCES_BASE_URL: &str = "https://resources.download.minecraft.net";
+const MOJANG_RESOURCES_BASE_URL: &str = "https://resources.download.minecraft.net";
 
 /// 资源索引 JSON（`assets/indexes/<id>.json`）数据模型。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
