@@ -16,9 +16,9 @@ pub const STANDARD_CAPE_HEIGHT: u32 = 32;
 /// - 高清正方形皮肤（如 `128×128`、`256×256`）原样保存，`is_standard_64x64() == false`（模型回退薄壳外层）。
 #[derive(Debug, Clone)]
 pub struct SkinTexture {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
 }
 
 impl SkinTexture {
@@ -119,9 +119,9 @@ impl SkinTexture {
 /// 规范化后的 Minecraft 披风 RGBA 纹理（标准 `64×32` 或等比例高清 `2:1` 纹理）。
 #[derive(Debug, Clone)]
 pub struct CapeTexture {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
 }
 
 impl CapeTexture {
