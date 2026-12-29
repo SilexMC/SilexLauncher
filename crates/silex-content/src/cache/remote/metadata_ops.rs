@@ -10,9 +10,10 @@ use crate::cache::policy::{
 };
 use crate::cache::remote::RemoteCache;
 use crate::cache::storage::codec::encode_payload;
-use crate::cache::storage::schema::{row_to_metadata_entry, unix_timestamp_secs};
+use crate::cache::storage::schema::row_to_metadata_entry;
 use crate::cache::types::{CacheLookup, MetadataEntry, MetadataMeta, MetadataWriteItem, is_fresh};
 use crate::error::Result;
+use crate::unix_timestamp_secs;
 
 /// 事务提交后应用到内存计数器的增量变更项。
 enum CounterDelta {

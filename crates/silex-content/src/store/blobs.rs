@@ -73,7 +73,7 @@ impl BlobStore {
     /// 从任意只读字节流单遍计算三哈希并原子写入仓库，重复内容自动去重。
     pub(crate) fn put_reader<R: Read>(&self, reader: &mut R) -> Result<StoredBlob> {
         let tmp_dir = self.blobs_dir.join(TEMP_SUBDIR);
-        fs::create_dir_all(&tmp_dir).map_err(|source| io_err(&tmp_dir, source))?;
+        fs::create_dir_all(&tmp_dir).map_err(|source| ContentError::io(&tmp_dir, source))?;
 
         let temp_path = tmp_dir.join(format!("{}.part", Uuid::new_v4()));
         let write_result = stream_to_temp_and_hash(reader, &temp_path);
@@ -111,7 +111,8 @@ impl BlobStore {
             });
         }
 
-        let mut file = File::open(source_path).map_err(|source| io_err(source_path, source))?;
+        let mut file =
+            File::open(source_path).map_err(|source| ContentError::io(source_path, source))?;
         self.put_reader(&mut file)
     }
 
@@ -130,11 +131,12 @@ impl BlobStore {
             .map(|item| item.trim().to_ascii_lowercase())
             .collect();
 
-        let bucket_entries =
-            fs::read_dir(&self.blobs_dir).map_err(|source| io_err(&self.blobs_dir, source))?;
+        let bucket_entries = fs::read_dir(&self.blobs_dir)
+            .map_err(|source| ContentError::io(&self.blobs_dir, source))?;
 
         for bucket_entry in bucket_entries {
-            let bucket_entry = bucket_entry.map_err(|source| io_err(&self.blobs_dir, source))?;
+            let bucket_entry =
+                bucket_entry.map_err(|source| ContentError::io(&self.blobs_dir, source))?;
             let bucket_path = bucket_entry.path();
             let bucket_name = bucket_entry.file_name();
             let Some(bucket_str) = bucket_name.to_str() else {
@@ -167,7 +169,8 @@ impl BlobStore {
         }
 
         if let Some(bucket_dir) = target_path.parent() {
-            fs::create_dir_all(bucket_dir).map_err(|source| io_err(bucket_dir, source))?;
+            fs::create_dir_all(bucket_dir)
+                .map_err(|source| ContentError::io(bucket_dir, source))?;
         }
 
         match fs::rename(temp_path, &target_path) {
@@ -194,7 +197,7 @@ impl BlobStore {
                     });
                 }
                 let _ = remove_file_forcing_writable(temp_path);
-                Err(io_err(&target_path, err))
+                Err(ContentError::io(&target_path, err))
             }
         }
     }
@@ -206,11 +209,12 @@ impl BlobStore {
         normalized_refs: &HashSet<String>,
         report: &mut GcReport,
     ) -> Result<()> {
-        let entries = fs::read_dir(bucket_path).map_err(|source| io_err(bucket_path, source))?;
+        let entries =
+            fs::read_dir(bucket_path).map_err(|source| ContentError::io(bucket_path, source))?;
         let mut remaining = 0usize;
 
         for entry in entries {
-            let entry = entry.map_err(|source| io_err(bucket_path, source))?;
+            let entry = entry.map_err(|source| ContentError::io(bucket_path, source))?;
             let path = entry.path();
             let file_name = entry.file_name();
             let Some(sha256) = file_name.to_str() else {
@@ -261,13 +265,5 @@ fn has_external_hard_links(meta: &fs::Metadata) -> bool {
     {
         let _ = meta;
         false
-    }
-}
-
-/// 包装路径相关的 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> ContentError {
-    ContentError::Io {
-        path: path.to_path_buf(),
-        source,
     }
 }

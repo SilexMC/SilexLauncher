@@ -5,8 +5,8 @@ use uuid::Uuid;
 
 use crate::error::Result;
 use crate::store::index::ResourceIndex;
-use crate::store::index::schema::{normalize_rel_path, unix_timestamp_secs};
 use crate::store::model::{InstanceSnapshot, InstanceSnapshotEntry, ResourceKind, SnapshotReason};
+use crate::{normalize_slashes, unix_timestamp_secs};
 
 impl ResourceIndex {
     /// 为指定实例创建一份资源快照，并按 `max_keep` 滚动淘汰最旧快照。
@@ -44,7 +44,7 @@ impl ResourceIndex {
             for entry in entries {
                 stmt.execute(params![
                     id,
-                    normalize_rel_path(&entry.relative_path),
+                    normalize_slashes(&entry.relative_path),
                     entry.blob_sha256.trim().to_ascii_lowercase(),
                     entry.kind.as_str(),
                     i64::from(entry.enabled),

@@ -3,9 +3,10 @@
 use rusqlite::{OptionalExtension as _, params};
 
 use crate::cache::remote::RemoteCache;
-use crate::cache::storage::schema::{normalize_rel_path, row_to_image_record, unix_timestamp_secs};
+use crate::cache::storage::schema::row_to_image_record;
 use crate::cache::types::ImageCacheRecord;
 use crate::error::Result;
+use crate::{normalize_slashes, unix_timestamp_secs};
 
 impl RemoteCache {
     /// 按 `url_hash` 查询 `image_cache` 表中的图片记录（走只读连接）。
@@ -96,7 +97,7 @@ impl RemoteCache {
                 params![
                     record.url_hash,
                     record.source_url,
-                    normalize_rel_path(&record.rel_path),
+                    normalize_slashes(&record.rel_path),
                     record.width as i64,
                     record.height as i64,
                     record.size_bytes as i64,

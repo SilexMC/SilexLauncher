@@ -13,6 +13,8 @@ mod storage;
 mod types;
 
 #[cfg(test)]
+pub(crate) use crate::unix_timestamp_secs;
+#[cfg(test)]
 pub(crate) use image::{
     ANIMATED_ICON_MAX_DIMENSION, ANIMATED_ICON_MAX_FRAMES, ICON_MAX_DIMENSION,
     MAX_ANIMATED_DECODED_BYTES, MAX_REENCODED_ANIMATED_BYTES, icon_needs_light_backdrop,
@@ -34,7 +36,7 @@ pub use remote::RemoteCache;
 #[cfg(test)]
 pub(crate) use storage::codec::{ENCODING_PLAIN_UTF8, ENCODING_RAW_DEFLATE};
 #[cfg(test)]
-pub(crate) use storage::schema::{REMOTE_CACHE_SCHEMA_VERSION, unix_timestamp_secs};
+pub(crate) use storage::schema::REMOTE_CACHE_SCHEMA_VERSION;
 pub use types::{
     CacheLookup, CacheStats, DEFAULT_MAX_CACHE_BYTES, EvictionReport, MetadataEntry, MetadataMeta,
     MetadataWriteItem,

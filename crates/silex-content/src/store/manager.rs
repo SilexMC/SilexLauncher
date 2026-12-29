@@ -259,8 +259,8 @@ fn clear_readonly_recursive(dir: &Path) -> Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
-    for entry in fs::read_dir(dir).map_err(|source| io_err(dir, source))? {
-        let entry = entry.map_err(|source| io_err(dir, source))?;
+    for entry in fs::read_dir(dir).map_err(|source| ContentError::io(dir, source))? {
+        let entry = entry.map_err(|source| ContentError::io(dir, source))?;
         let path = entry.path();
         if path.is_dir() {
             clear_readonly_recursive(&path)?;
@@ -341,12 +341,4 @@ fn relative_path_from_dir(base_dir: &Path, target: &Path) -> Result<String> {
             detail: format!("path escapes instance dir: {}", target.display()),
         })?;
     Ok(rel.to_string_lossy().replace('\\', "/"))
-}
-
-/// 包装路径相关的 I/O 错误。
-pub(super) fn io_err(path: &Path, source: std::io::Error) -> ContentError {
-    ContentError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

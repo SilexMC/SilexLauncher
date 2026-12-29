@@ -2,8 +2,6 @@
 //!
 //! 严格约定：SQLite 仅存储元数据文本与图片相对路径（`rel_path`），绝不存储图片二进制 BLOB。
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::{Connection, Row};
 
 use crate::cache::storage::codec::decode_payload;
@@ -197,19 +195,6 @@ pub(in crate::cache) fn run_migrations(conn: &mut Connection) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// 统一相对路径分隔符为 `/`。
-pub(in crate::cache) fn normalize_rel_path(path: &str) -> String {
-    path.replace('\\', "/")
-}
-
-/// 返回当前 Unix 秒级时间戳。
-pub(crate) fn unix_timestamp_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 /// 将 `metadata_cache` 行映射为 [`MetadataEntry`]；若载荷解码/解压失败返回 `Ok(Err(reason))`

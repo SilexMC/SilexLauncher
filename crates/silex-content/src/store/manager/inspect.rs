@@ -7,8 +7,8 @@ use std::path::{Component, Path};
 
 use zip::ZipArchive;
 
-use crate::error::Result;
-use crate::store::manager::{LibraryStorageStats, ResourceManager, io_err};
+use crate::error::{ContentError, Result};
+use crate::store::manager::{LibraryStorageStats, ResourceManager};
 
 /// 单个归档内嵌图标最大读取字节数（512 KiB），防止异常压缩包占用过多内存。
 const MAX_ICON_BYTES: usize = 512 * 1024;
@@ -37,9 +37,11 @@ impl ResourceManager {
             .map(|sha| sha.trim().to_ascii_lowercase())
             .collect();
 
-        let bucket_entries = fs::read_dir(blobs_dir).map_err(|source| io_err(blobs_dir, source))?;
+        let bucket_entries =
+            fs::read_dir(blobs_dir).map_err(|source| ContentError::io(blobs_dir, source))?;
         for bucket_entry in bucket_entries {
-            let bucket_entry = bucket_entry.map_err(|source| io_err(blobs_dir, source))?;
+            let bucket_entry =
+                bucket_entry.map_err(|source| ContentError::io(blobs_dir, source))?;
             let bucket_path = bucket_entry.path();
             let bucket_name = bucket_entry.file_name();
             let Some(bucket_str) = bucket_name.to_str() else {
@@ -49,10 +51,11 @@ impl ResourceManager {
                 continue;
             }
 
-            let file_entries =
-                fs::read_dir(&bucket_path).map_err(|source| io_err(&bucket_path, source))?;
+            let file_entries = fs::read_dir(&bucket_path)
+                .map_err(|source| ContentError::io(&bucket_path, source))?;
             for file_entry in file_entries {
-                let file_entry = file_entry.map_err(|source| io_err(&bucket_path, source))?;
+                let file_entry =
+                    file_entry.map_err(|source| ContentError::io(&bucket_path, source))?;
                 let path = file_entry.path();
                 let file_name = file_entry.file_name();
                 let Some(sha256) = file_name.to_str() else {

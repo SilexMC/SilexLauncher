@@ -6,10 +6,9 @@ use rusqlite::params;
 
 use crate::error::Result;
 use crate::store::index::ResourceIndex;
-use crate::store::index::schema::{
-    normalize_rel_path, row_to_blob, row_to_instance_ref, unix_timestamp_secs,
-};
+use crate::store::index::schema::{row_to_blob, row_to_instance_ref};
 use crate::store::model::{IndexedBlob, InstanceResourceRef, ResourceKind};
+use crate::{normalize_slashes, unix_timestamp_secs};
 
 impl ResourceIndex {
     /// 幂等登记或更新实例与 blob 的引用关联。
@@ -34,7 +33,7 @@ impl ResourceIndex {
             "#,
             params![
                 entry.instance_id,
-                normalize_rel_path(&entry.relative_path),
+                normalize_slashes(&entry.relative_path),
                 entry.blob_sha256.to_ascii_lowercase(),
                 entry.kind.as_str(),
                 i64::from(entry.enabled),
@@ -54,7 +53,7 @@ impl ResourceIndex {
         let conn = self.lock_conn()?;
         let affected = conn.execute(
             "DELETE FROM instance_resources WHERE instance_id = ?1 AND relative_path = ?2",
-            params![instance_id, normalize_rel_path(relative_path)],
+            params![instance_id, normalize_slashes(relative_path)],
         )?;
         Ok(affected > 0)
     }

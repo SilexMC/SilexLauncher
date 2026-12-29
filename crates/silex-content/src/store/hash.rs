@@ -26,7 +26,7 @@ pub(crate) fn compute_hashes_from_reader<R: Read>(reader: &mut R) -> Result<Blob
     loop {
         let read = reader
             .read(&mut buffer)
-            .map_err(|source| io_err(Path::new("<reader>"), source))?;
+            .map_err(|source| ContentError::io(Path::new("<reader>"), source))?;
         if read == 0 {
             break;
         }
@@ -61,9 +61,9 @@ pub(crate) fn compute_hashes_from_bytes(data: &[u8]) -> BlobHashes {
 
 /// 单遍流式计算本地文件的三合一摘要。
 pub(crate) fn compute_hashes_from_file(path: &Path) -> Result<BlobHashes> {
-    let mut file = File::open(path).map_err(|source| io_err(path, source))?;
+    let mut file = File::open(path).map_err(|source| ContentError::io(path, source))?;
     compute_hashes_from_reader(&mut file).map_err(|err| match err {
-        ContentError::Io { source, .. } => io_err(path, source),
+        ContentError::Io { source, .. } => ContentError::io(path, source),
         other => other,
     })
 }
@@ -73,7 +73,7 @@ pub(super) fn stream_to_temp_and_hash<R: Read>(
     reader: &mut R,
     temp_path: &Path,
 ) -> Result<BlobHashes> {
-    let mut out = File::create(temp_path).map_err(|source| io_err(temp_path, source))?;
+    let mut out = File::create(temp_path).map_err(|source| ContentError::io(temp_path, source))?;
     let mut sha1 = Sha1::new();
     let mut sha256 = Sha256::new();
     let mut sha512 = Sha512::new();
@@ -83,21 +83,23 @@ pub(super) fn stream_to_temp_and_hash<R: Read>(
     loop {
         let read = reader
             .read(&mut buffer)
-            .map_err(|source| io_err(temp_path, source))?;
+            .map_err(|source| ContentError::io(temp_path, source))?;
         if read == 0 {
             break;
         }
         let chunk = &buffer[..read];
         out.write_all(chunk)
-            .map_err(|source| io_err(temp_path, source))?;
+            .map_err(|source| ContentError::io(temp_path, source))?;
         sha1.update(chunk);
         sha256.update(chunk);
         sha512.update(chunk);
         size += read as u64;
     }
 
-    out.flush().map_err(|source| io_err(temp_path, source))?;
-    out.sync_all().map_err(|source| io_err(temp_path, source))?;
+    out.flush()
+        .map_err(|source| ContentError::io(temp_path, source))?;
+    out.sync_all()
+        .map_err(|source| ContentError::io(temp_path, source))?;
 
     Ok(BlobHashes {
         sha1: encode_lower_hex(&sha1.finalize()),
@@ -131,12 +133,4 @@ fn encode_lower_hex(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
-}
-
-/// 包装路径相关的 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> ContentError {
-    ContentError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

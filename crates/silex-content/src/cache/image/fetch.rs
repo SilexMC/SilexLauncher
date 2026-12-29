@@ -16,9 +16,9 @@ use crate::cache::image::revalidation::{
     CandidateDownloadOutcome, InFlightGuard, LocalRevalidation,
 };
 use crate::cache::image::{CachedImage, ImageCache, InFlightPayload, url_hash};
-use crate::cache::storage::schema::unix_timestamp_secs;
 use crate::cache::types::ImageCacheRecord;
 use crate::error::{ContentError, Result};
+use crate::unix_timestamp_secs;
 
 impl ImageCache {
     /// 拉取远程图标、规范化转码并原子写入磁盘与索引库。

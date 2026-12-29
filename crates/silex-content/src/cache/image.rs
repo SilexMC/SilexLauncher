@@ -25,9 +25,9 @@ use tokio::sync::{Semaphore, broadcast};
 use tracing::{debug, warn};
 
 use crate::cache::remote::RemoteCache;
-use crate::cache::storage::schema::unix_timestamp_secs;
 use crate::cache::types::{CacheLookup, is_fresh};
 use crate::error::Result;
+use crate::unix_timestamp_secs;
 pub(crate) use animated::transcode_icon_preserving_animation_with_backdrop;
 #[cfg(test)]
 pub(crate) use animated::transcode_icon_preserving_animation_with_budget;

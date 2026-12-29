@@ -14,11 +14,11 @@ pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
 
 /// 设置或取消文件的操作系统只读属性。
 pub(crate) fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
-    let metadata = fs::metadata(path).map_err(|source| io_err(path, source))?;
+    let metadata = fs::metadata(path).map_err(|source| ContentError::io(path, source))?;
     let mut permissions = metadata.permissions();
     if permissions.readonly() != readonly {
         permissions.set_readonly(readonly);
-        fs::set_permissions(path, permissions).map_err(|source| io_err(path, source))?;
+        fs::set_permissions(path, permissions).map_err(|source| ContentError::io(path, source))?;
     }
     Ok(())
 }
@@ -30,7 +30,7 @@ pub(crate) fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
 /// 链接完成后会保持 `blob_path` 处于只读保护状态，防止原地误改污染共享资产。
 pub(crate) fn link_blob_to_target(blob_path: &Path, target_path: &Path) -> Result<LinkMode> {
     if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent).map_err(|source| io_err(parent, source))?;
+        fs::create_dir_all(parent).map_err(|source| ContentError::io(parent, source))?;
     }
 
     if path_exists_or_symlink(target_path) {
@@ -47,7 +47,7 @@ pub(crate) fn link_blob_to_target(blob_path: &Path, target_path: &Path) -> Resul
             set_readonly(blob_path, true)?;
             Ok(LinkMode::CopiedFallback)
         }
-        Err(source) => Err(io_err(target_path, source)),
+        Err(source) => Err(ContentError::io(target_path, source)),
     }
 }
 
@@ -87,7 +87,7 @@ pub(crate) fn toggle_disabled(path: &Path, enabled: bool) -> Result<PathBuf> {
     };
 
     let target_path = path.with_file_name(next_name);
-    fs::rename(path, &target_path).map_err(|source| io_err(path, source))?;
+    fs::rename(path, &target_path).map_err(|source| ContentError::io(path, source))?;
     Ok(target_path)
 }
 
@@ -121,9 +121,9 @@ pub(crate) fn remove_file_forcing_writable(path: &Path) -> Result<()> {
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
         Err(err) if err.kind() == ErrorKind::PermissionDenied => {
             set_readonly(path, false)?;
-            fs::remove_file(path).map_err(|source| io_err(path, source))
+            fs::remove_file(path).map_err(|source| ContentError::io(path, source))
         }
-        Err(source) => Err(io_err(path, source)),
+        Err(source) => Err(ContentError::io(path, source)),
     }
 }
 
@@ -136,14 +136,18 @@ fn copy_atomically(source_path: &Path, target_path: &Path) -> Result<()> {
     let temp_path = parent.join(format!(".silex-copy-{}.tmp", Uuid::new_v4()));
 
     let copy_result = (|| -> Result<()> {
-        let mut src = File::open(source_path).map_err(|source| io_err(source_path, source))?;
-        let mut dst = File::create(&temp_path).map_err(|source| io_err(&temp_path, source))?;
-        io::copy(&mut src, &mut dst).map_err(|source| io_err(&temp_path, source))?;
-        dst.flush().map_err(|source| io_err(&temp_path, source))?;
+        let mut src =
+            File::open(source_path).map_err(|source| ContentError::io(source_path, source))?;
+        let mut dst =
+            File::create(&temp_path).map_err(|source| ContentError::io(&temp_path, source))?;
+        io::copy(&mut src, &mut dst).map_err(|source| ContentError::io(&temp_path, source))?;
+        dst.flush()
+            .map_err(|source| ContentError::io(&temp_path, source))?;
         dst.sync_all()
-            .map_err(|source| io_err(&temp_path, source))?;
+            .map_err(|source| ContentError::io(&temp_path, source))?;
         drop(dst);
-        fs::rename(&temp_path, target_path).map_err(|source| io_err(target_path, source))?;
+        fs::rename(&temp_path, target_path)
+            .map_err(|source| ContentError::io(target_path, source))?;
         Ok(())
     })();
 
@@ -178,12 +182,4 @@ fn is_cross_device_or_unsupported(err: &std::io::Error) -> bool {
 /// 检查路径是否存在（包含坏符号链接，避免误判）。
 fn path_exists_or_symlink(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
-}
-
-/// 包装路径相关的 I/O 错误。
-fn io_err(path: &Path, source: std::io::Error) -> ContentError {
-    ContentError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
 }

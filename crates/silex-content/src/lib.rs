@@ -16,7 +16,22 @@ pub mod modpack;
 pub mod modrinth;
 pub mod store;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 pub use error::{ContentError, Result};
+
+/// 将路径分隔符统一归一化为 `/`（仅用于已校验或内部相对路径的存储键标准化）。
+pub(crate) fn normalize_slashes(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
+/// 返回当前 Unix 秒级时间戳。
+pub(crate) fn unix_timestamp_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 #[cfg(test)]
 #[path = "../tests/unit/common.rs"]

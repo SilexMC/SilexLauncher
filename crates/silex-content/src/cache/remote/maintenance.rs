@@ -12,10 +12,9 @@ use crate::cache::policy::{
     HARD_TTL_VERSIONS,
 };
 use crate::cache::remote::RemoteCache;
-use crate::cache::storage::schema::{
-    incremental_vacuum_bounded, normalize_rel_path, run_incremental_vacuum, unix_timestamp_secs,
-};
+use crate::cache::storage::schema::{incremental_vacuum_bounded, run_incremental_vacuum};
 use crate::error::{ContentError, Result};
+use crate::{normalize_slashes, unix_timestamp_secs};
 
 /// 触发维护期全量物理回收的最小空闲页数阈值（1,024 页，约 4 MiB）。
 const COMPACT_FREELIST_MIN_PAGES: i64 = 1_024;
@@ -128,7 +127,7 @@ impl RemoteCache {
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
             let mut set = HashSet::new();
             for row in rows {
-                set.insert(normalize_rel_path(&row?));
+                set.insert(normalize_slashes(&row?));
             }
             set
         };
@@ -199,7 +198,7 @@ fn cleanup_orphans_recursive(
             let rel = path
                 .strip_prefix(root)
                 .ok()
-                .map(|p| normalize_rel_path(&p.to_string_lossy()))
+                .map(|p| normalize_slashes(&p.to_string_lossy()))
                 .unwrap_or_default();
             if !referenced.contains(&rel) {
                 fs::remove_file(&path).map_err(|source| ContentError::Io { path, source })?;

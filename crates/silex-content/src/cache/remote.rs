@@ -17,13 +17,13 @@ use rusqlite::{Connection, OpenFlags};
 use crate::cache::storage::counters::UsageCounters;
 use crate::cache::storage::schema::{
     BUSY_TIMEOUT_MS, configure_pragmas, configure_read_only_pragmas, run_migrations,
-    unix_timestamp_secs,
 };
 use crate::cache::storage::touches::{PendingTouches, flush_pending_touches_inner};
 use crate::cache::types::{
     CacheStats, DEFAULT_MAX_IMAGE_CACHE_BYTES, DEFAULT_MAX_METADATA_CACHE_BYTES,
 };
 use crate::error::{ContentError, Result};
+use crate::unix_timestamp_secs;
 
 /// 远程缓存核心共享状态（最后一份引用释放时尽力将内存待刷热度写入 SQLite）。
 ///

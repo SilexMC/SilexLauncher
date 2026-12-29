@@ -13,9 +13,10 @@ use crate::cache::remote::budget::{
     evict_combined_to_low_watermark, evict_images_to_low_watermark,
     evict_metadata_to_low_watermark, evict_oversized_categories,
 };
-use crate::cache::storage::schema::{incremental_vacuum_bounded, unix_timestamp_secs};
+use crate::cache::storage::schema::incremental_vacuum_bounded;
 use crate::cache::types::EvictionReport;
 use crate::error::Result;
+use crate::unix_timestamp_secs;
 
 impl RemoteCache {
     /// 按分类隔离配额、元数据/图片分项配额与全局总配额执行 100% 高水位触发 / 85% 低水位收口淘汰。

@@ -1,7 +1,5 @@
 //! SQLite 资源索引库 Schema 定义、迁移逻辑与行映射辅助函数。
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use rusqlite::{Connection, Row};
 
 use crate::error::Result;
@@ -166,17 +164,4 @@ pub(super) fn row_to_instance_ref(row: &Row<'_>) -> rusqlite::Result<InstanceRes
         link_mode: LinkMode::from_db_str(&link_mode_raw),
         updated_at,
     })
-}
-
-/// 统一相对路径分隔符为 `/`。
-pub(super) fn normalize_rel_path(path: &str) -> String {
-    path.replace('\\', "/")
-}
-
-/// 返回当前 Unix 秒级时间戳。
-pub(super) fn unix_timestamp_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }

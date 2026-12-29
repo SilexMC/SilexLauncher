@@ -15,8 +15,9 @@ use silex_core::config::StorageLayout;
 use crate::error::{ContentError, Result};
 #[cfg(test)]
 pub(crate) use crate::store::index::schema::SCHEMA_VERSION;
-use crate::store::index::schema::{row_to_blob, run_migrations, unix_timestamp_secs};
+use crate::store::index::schema::{row_to_blob, run_migrations};
 use crate::store::model::{BlobSearchQuery, IndexedBlob, ResourceKind};
+use crate::unix_timestamp_secs;
 
 /// SQLite 并发写锁等待超时（毫秒）。
 const BUSY_TIMEOUT_MS: u64 = 5_000;

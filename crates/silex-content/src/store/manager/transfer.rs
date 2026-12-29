@@ -11,7 +11,7 @@ use crate::store::link::{is_disabled_path, link_blob_to_target};
 use crate::store::manager::sync::{effective_kind, is_scannable_resource_file};
 use crate::store::manager::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, MANAGED_RESOURCE_DIRS, ResourceManager, io_err,
+    ImportExternalRequest, MANAGED_RESOURCE_DIRS, ResourceManager,
 };
 use crate::store::model::{InstanceResourceRef, LinkMode};
 
@@ -133,11 +133,11 @@ impl ResourceManager {
             let entries = match fs::read_dir(&src_subdir) {
                 Ok(entries) => entries,
                 Err(err) if err.kind() == ErrorKind::NotFound => continue,
-                Err(source) => return Err(io_err(&src_subdir, source)),
+                Err(source) => return Err(ContentError::io(&src_subdir, source)),
             };
 
             for entry in entries {
-                let entry = entry.map_err(|source| io_err(&src_subdir, source))?;
+                let entry = entry.map_err(|source| ContentError::io(&src_subdir, source))?;
                 let src_file = entry.path();
                 if !is_scannable_resource_file(&src_file) {
                     continue;
@@ -211,13 +211,14 @@ fn copy_exclusive_content(
     include_saves: bool,
 ) -> Result<usize> {
     let mut copied_files = 0usize;
-    let entries = fs::read_dir(source_dir).map_err(|source| io_err(source_dir, source))?;
+    let entries =
+        fs::read_dir(source_dir).map_err(|source| ContentError::io(source_dir, source))?;
 
     for entry in entries {
-        let entry = entry.map_err(|source| io_err(source_dir, source))?;
+        let entry = entry.map_err(|source| ContentError::io(source_dir, source))?;
         let file_type = entry
             .file_type()
-            .map_err(|source| io_err(&entry.path(), source))?;
+            .map_err(|source| ContentError::io(entry.path(), source))?;
         if file_type.is_symlink() {
             continue;
         }
@@ -243,7 +244,8 @@ fn copy_exclusive_content(
                 continue;
             }
             let dest_path = target_dir.join(&name);
-            fs::copy(&src_path, &dest_path).map_err(|source| io_err(&dest_path, source))?;
+            fs::copy(&src_path, &dest_path)
+                .map_err(|source| ContentError::io(&dest_path, source))?;
             copied_files += 1;
         }
     }
@@ -253,15 +255,15 @@ fn copy_exclusive_content(
 
 /// 递归复制普通目录及其内部文件（跳过符号链接以防循环）。
 fn copy_dir_recursive(src_dir: &Path, dest_dir: &Path) -> Result<usize> {
-    fs::create_dir_all(dest_dir).map_err(|source| io_err(dest_dir, source))?;
+    fs::create_dir_all(dest_dir).map_err(|source| ContentError::io(dest_dir, source))?;
     let mut copied = 0usize;
-    let entries = fs::read_dir(src_dir).map_err(|source| io_err(src_dir, source))?;
+    let entries = fs::read_dir(src_dir).map_err(|source| ContentError::io(src_dir, source))?;
 
     for entry in entries {
-        let entry = entry.map_err(|source| io_err(src_dir, source))?;
+        let entry = entry.map_err(|source| ContentError::io(src_dir, source))?;
         let file_type = entry
             .file_type()
-            .map_err(|source| io_err(&entry.path(), source))?;
+            .map_err(|source| ContentError::io(entry.path(), source))?;
         if file_type.is_symlink() {
             continue;
         }
@@ -270,7 +272,8 @@ fn copy_dir_recursive(src_dir: &Path, dest_dir: &Path) -> Result<usize> {
         if file_type.is_dir() {
             copied += copy_dir_recursive(&src_path, &dest_path)?;
         } else if file_type.is_file() {
-            fs::copy(&src_path, &dest_path).map_err(|source| io_err(&dest_path, source))?;
+            fs::copy(&src_path, &dest_path)
+                .map_err(|source| ContentError::io(&dest_path, source))?;
             copied += 1;
         }
     }

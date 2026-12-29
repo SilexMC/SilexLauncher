@@ -5,11 +5,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::error::Result;
+use crate::error::{ContentError, Result};
 use crate::store::hash::compute_hashes_from_file;
 use crate::store::link::{is_disabled_path, link_blob_to_target};
 use crate::store::manager::{
-    MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err, normalize_rel_path,
+    MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, normalize_rel_path,
 };
 use crate::store::metadata::parse_metadata_from_path_with_name;
 use crate::store::model::{
@@ -39,11 +39,11 @@ impl ResourceManager {
             let entries = match fs::read_dir(&dir_path) {
                 Ok(entries) => entries,
                 Err(err) if err.kind() == ErrorKind::NotFound => continue,
-                Err(source) => return Err(io_err(&dir_path, source)),
+                Err(source) => return Err(ContentError::io(&dir_path, source)),
             };
 
             for entry in entries {
-                let entry = entry.map_err(|source| io_err(&dir_path, source))?;
+                let entry = entry.map_err(|source| ContentError::io(&dir_path, source))?;
                 let file_path = entry.path();
                 if !is_scannable_resource_file(&file_path) {
                     continue;

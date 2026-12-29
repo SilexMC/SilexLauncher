@@ -90,6 +90,14 @@ pub enum ContentError {
 }
 
 impl ContentError {
+    /// 构造路径关联的 I/O 错误。
+    pub fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+        Self::Io {
+            path: path.into(),
+            source,
+        }
+    }
+
     /// 判断当前错误是否由外部取消令牌触发。
     pub fn is_cancelled(&self) -> bool {
         matches!(self, Self::Core(CoreError::Cancelled))
