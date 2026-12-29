@@ -5,7 +5,7 @@
 
 use glam::{Mat4, Vec2, Vec4};
 
-use super::FrameBuffer;
+use super::framebuffer::FrameBuffer;
 
 /// 舞台聚光灯光晕与地面光斑配置（1× 物理分辨率纯像素级软光栅化，无硬边）。
 #[derive(Debug, Clone, Copy)]

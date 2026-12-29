@@ -30,18 +30,7 @@ pub(super) fn resolve_backdrop_into_bgra(bg_premul: &[u8], out: &mut [u8]) {
         .iter()
         .zip(out.as_chunks_mut::<4>().0.iter_mut())
     {
-        if bg[3] == 0 {
-            dst[0] = 0;
-            dst[1] = 0;
-            dst[2] = 0;
-            dst[3] = 0;
-        } else {
-            let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
-            dst[0] = b;
-            dst[1] = g;
-            dst[2] = r;
-            dst[3] = a;
-        }
+        write_backdrop_bgra(bg, dst);
     }
 }
 
@@ -65,13 +54,7 @@ fn resolve_foreground_only(msaa_4x: bool, color_premul: &[u8], out: &mut [u8]) {
         .iter()
         .zip(out.as_chunks_mut::<4>().0.iter_mut())
     {
-        let fg_a = ((u16::from(samples[3])
-            + u16::from(samples[7])
-            + u16::from(samples[11])
-            + u16::from(samples[15])
-            + 2)
-            >> 2) as u8;
-
+        let fg_a = avg4(samples[3], samples[7], samples[11], samples[15]);
         if fg_a == 0 {
             dst[0] = 0;
             dst[1] = 0;
@@ -79,26 +62,7 @@ fn resolve_foreground_only(msaa_4x: bool, color_premul: &[u8], out: &mut [u8]) {
             dst[3] = 0;
             continue;
         }
-
-        let fg_r = ((u16::from(samples[0])
-            + u16::from(samples[4])
-            + u16::from(samples[8])
-            + u16::from(samples[12])
-            + 2)
-            >> 2) as u8;
-        let fg_g = ((u16::from(samples[1])
-            + u16::from(samples[5])
-            + u16::from(samples[9])
-            + u16::from(samples[13])
-            + 2)
-            >> 2) as u8;
-        let fg_b = ((u16::from(samples[2])
-            + u16::from(samples[6])
-            + u16::from(samples[10])
-            + u16::from(samples[14])
-            + 2)
-            >> 2) as u8;
-
+        let (fg_r, fg_g, fg_b) = avg4_rgb(samples);
         write_foreground_bgra(fg_r, fg_g, fg_b, fg_a, dst);
     }
 }
@@ -126,48 +90,12 @@ fn resolve_with_backdrop(msaa_4x: bool, color_premul: &[u8], bg_premul: &[u8], o
         .zip(bg_premul.as_chunks::<4>().0.iter())
         .zip(out.as_chunks_mut::<4>().0.iter_mut())
     {
-        let fg_a = ((u16::from(samples[3])
-            + u16::from(samples[7])
-            + u16::from(samples[11])
-            + u16::from(samples[15])
-            + 2)
-            >> 2) as u8;
-
+        let fg_a = avg4(samples[3], samples[7], samples[11], samples[15]);
         if fg_a == 0 {
-            if bg[3] == 0 {
-                dst[0] = 0;
-                dst[1] = 0;
-                dst[2] = 0;
-                dst[3] = 0;
-            } else {
-                let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
-                dst[0] = b;
-                dst[1] = g;
-                dst[2] = r;
-                dst[3] = a;
-            }
+            write_backdrop_bgra(bg, dst);
             continue;
         }
-
-        let fg_r = ((u16::from(samples[0])
-            + u16::from(samples[4])
-            + u16::from(samples[8])
-            + u16::from(samples[12])
-            + 2)
-            >> 2) as u8;
-        let fg_g = ((u16::from(samples[1])
-            + u16::from(samples[5])
-            + u16::from(samples[9])
-            + u16::from(samples[13])
-            + 2)
-            >> 2) as u8;
-        let fg_b = ((u16::from(samples[2])
-            + u16::from(samples[6])
-            + u16::from(samples[10])
-            + u16::from(samples[14])
-            + 2)
-            >> 2) as u8;
-
+        let (fg_r, fg_g, fg_b) = avg4_rgb(samples);
         if fg_a == 255 {
             dst[0] = fg_b;
             dst[1] = fg_g;
@@ -175,7 +103,6 @@ fn resolve_with_backdrop(msaa_4x: bool, color_premul: &[u8], bg_premul: &[u8], o
             dst[3] = 255;
             continue;
         }
-
         write_composited_bgra(fg_r, fg_g, fg_b, fg_a, bg, dst);
     }
 }
@@ -205,21 +132,11 @@ fn dilate_transparent_edges(width: u32, height: u32, bgra: &mut [u8]) {
             let mut best = [0_u8; 3];
             let mut best_a = 0_u8;
 
-            for (dx, dy) in CARDINAL {
-                let nx = x as isize + dx;
-                let ny = y as isize + dy;
-                if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
-                    let n_idx = (ny as usize * w + nx as usize) * 4;
-                    let na = bgra[n_idx + 3];
-                    if na > best_a {
-                        best_a = na;
-                        best = [bgra[n_idx], bgra[n_idx + 1], bgra[n_idx + 2]];
-                    }
+            for dirs in [CARDINAL, DIAGONAL] {
+                if best_a > 0 {
+                    break;
                 }
-            }
-
-            if best_a == 0 {
-                for (dx, dy) in DIAGONAL {
+                for (dx, dy) in dirs {
                     let nx = x as isize + dx;
                     let ny = y as isize + dy;
                     if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
@@ -242,6 +159,39 @@ fn dilate_transparent_edges(width: u32, height: u32, bgra: &mut [u8]) {
     }
 }
 
+/// 4 个子样本单通道预乘均值（四舍五入右移 2 位）。
+#[inline]
+fn avg4(a: u8, b: u8, c: u8, d: u8) -> u8 {
+    ((u16::from(a) + u16::from(b) + u16::from(c) + u16::from(d) + 2) >> 2) as u8
+}
+
+/// 4 个子样本预乘 RGB 均值。
+#[inline]
+fn avg4_rgb(s: &[u8; 16]) -> (u8, u8, u8) {
+    (
+        avg4(s[0], s[4], s[8], s[12]),
+        avg4(s[1], s[5], s[9], s[13]),
+        avg4(s[2], s[6], s[10], s[14]),
+    )
+}
+
+/// 将预乘背景像素反预乘并写入直通 BGRA。
+#[inline]
+fn write_backdrop_bgra(bg: &[u8], dst: &mut [u8]) {
+    if bg[3] == 0 {
+        dst[0] = 0;
+        dst[1] = 0;
+        dst[2] = 0;
+        dst[3] = 0;
+    } else {
+        let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
+        dst[0] = b;
+        dst[1] = g;
+        dst[2] = r;
+        dst[3] = a;
+    }
+}
+
 /// 将纯预乘前景 `(fg_r, fg_g, fg_b, fg_a)` 直接反预乘并写入直通 BGRA。
 #[inline]
 fn write_foreground_bgra(fg_r: u8, fg_g: u8, fg_b: u8, fg_a: u8, dst: &mut [u8]) {
@@ -250,22 +200,18 @@ fn write_foreground_bgra(fg_r: u8, fg_g: u8, fg_b: u8, fg_a: u8, dst: &mut [u8])
         dst[1] = fg_g;
         dst[2] = fg_r;
         dst[3] = 255;
-        return;
-    }
-
-    if fg_a == 0 {
+    } else if fg_a == 0 {
         dst[0] = 0;
         dst[1] = 0;
         dst[2] = 0;
         dst[3] = 0;
-        return;
+    } else {
+        let (r, g, b, a) = unpremultiply(fg_r, fg_g, fg_b, fg_a);
+        dst[0] = b;
+        dst[1] = g;
+        dst[2] = r;
+        dst[3] = a;
     }
-
-    let (r, g, b, a) = unpremultiply(fg_r, fg_g, fg_b, fg_a);
-    dst[0] = b;
-    dst[1] = g;
-    dst[2] = r;
-    dst[3] = a;
 }
 
 /// 将预乘前景 `(fg_r, fg_g, fg_b, fg_a)` 与预乘背景 `bg` 做 Src-Over 合成并写入直通 BGRA。
@@ -280,18 +226,7 @@ fn write_composited_bgra(fg_r: u8, fg_g: u8, fg_b: u8, fg_a: u8, bg: &[u8], dst:
     }
 
     if fg_a == 0 {
-        if bg[3] == 0 {
-            dst[0] = 0;
-            dst[1] = 0;
-            dst[2] = 0;
-            dst[3] = 0;
-        } else {
-            let (r, g, b, a) = unpremultiply(bg[0], bg[1], bg[2], bg[3]);
-            dst[0] = b;
-            dst[1] = g;
-            dst[2] = r;
-            dst[3] = a;
-        }
+        write_backdrop_bgra(bg, dst);
         return;
     }
 

@@ -166,46 +166,46 @@ impl FrameBuffer {
     pub fn output_buffer_capacity(&self) -> usize {
         self.output_bgra.capacity()
     }
-}
 
-/// 将角色样本缓冲与可选 1× 背景层解析写入 `fb.output_bgra`。
-pub(super) fn resolve_to_bgra(fb: &mut FrameBuffer, dilate_edges: bool) {
-    let byte_len = (fb.out_w as usize)
-        .saturating_mul(fb.out_h as usize)
-        .saturating_mul(4);
-    fb.output_bgra.resize(byte_len, 0);
-    if byte_len == 0 {
-        return;
+    /// 将角色样本缓冲与可选 1× 背景层解析写入 `self.output_bgra`。
+    pub(super) fn resolve_to_bgra(&mut self, dilate_edges: bool) {
+        let byte_len = (self.out_w as usize)
+            .saturating_mul(self.out_h as usize)
+            .saturating_mul(4);
+        self.output_bgra.resize(byte_len, 0);
+        if byte_len == 0 {
+            return;
+        }
+        let bg = self
+            .has_backdrop
+            .then_some(self.bg_premul.as_slice())
+            .filter(|buf| buf.len() >= byte_len);
+        resolve_samples_into_bgra(
+            self.out_w,
+            self.out_h,
+            self.msaa_4x,
+            &self.color_premul,
+            bg,
+            dilate_edges,
+            &mut self.output_bgra,
+        );
     }
-    let bg = fb
-        .has_backdrop
-        .then_some(fb.bg_premul.as_slice())
-        .filter(|buf| buf.len() >= byte_len);
-    resolve_samples_into_bgra(
-        fb.out_w,
-        fb.out_h,
-        fb.msaa_4x,
-        &fb.color_premul,
-        bg,
-        dilate_edges,
-        &mut fb.output_bgra,
-    );
-}
 
-/// 仅将 1× 背景层（聚光灯与脚底阴影）解析为直通 BGRA 写入 `fb.output_bgra`。
-pub(super) fn resolve_backdrop_only_to_bgra(fb: &mut FrameBuffer) {
-    let byte_len = (fb.out_w as usize)
-        .saturating_mul(fb.out_h as usize)
-        .saturating_mul(4);
-    fb.output_bgra.resize(byte_len, 0);
-    resolve_backdrop_into_bgra(&fb.bg_premul, &mut fb.output_bgra);
-}
+    /// 仅将 1× 背景层（聚光灯与脚底阴影）解析为直通 BGRA 写入 `self.output_bgra`。
+    pub(super) fn resolve_backdrop_only_to_bgra(&mut self) {
+        let byte_len = (self.out_w as usize)
+            .saturating_mul(self.out_h as usize)
+            .saturating_mul(4);
+        self.output_bgra.resize(byte_len, 0);
+        resolve_backdrop_into_bgra(&self.bg_premul, &mut self.output_bgra);
+    }
 
-/// 仅将 1× 背景层（聚光灯与脚底阴影）直接解析写入调用方提供的直通 BGRA 缓冲。
-pub(super) fn resolve_backdrop_only_into_bgra(fb: &FrameBuffer, out: &mut Vec<u8>) {
-    let byte_len = (fb.out_w as usize)
-        .saturating_mul(fb.out_h as usize)
-        .saturating_mul(4);
-    out.resize(byte_len, 0);
-    resolve_backdrop_into_bgra(&fb.bg_premul, out);
+    /// 仅将 1× 背景层（聚光灯与脚底阴影）直接解析写入调用方提供的直通 BGRA 缓冲。
+    pub(super) fn resolve_backdrop_only_into_bgra(&self, out: &mut Vec<u8>) {
+        let byte_len = (self.out_w as usize)
+            .saturating_mul(self.out_h as usize)
+            .saturating_mul(4);
+        out.resize(byte_len, 0);
+        resolve_backdrop_into_bgra(&self.bg_premul, out);
+    }
 }
