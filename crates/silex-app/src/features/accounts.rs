@@ -11,8 +11,6 @@ mod switch_view;
 use gpui_kit::{App, AppContext, Entity, Global};
 
 pub(crate) use add_modal::AddAccountModal;
-#[allow(unused_imports)]
-pub(crate) use popover::format_short_uuid;
 pub(crate) use popover::render_account_popover;
 pub(crate) use store::{AccountMenuView, AccountStoreState, AddAccountTab, DeviceCodeState};
 

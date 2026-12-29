@@ -18,7 +18,7 @@ use crate::ui::theme::LayoutTokens;
 use super::tray_windows as windows;
 
 /// 托盘菜单与提示文本（在主线程根据当前语言环境构建）。
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 pub(crate) struct TrayLabels {
     pub(crate) tooltip: String,
@@ -26,6 +26,7 @@ pub(crate) struct TrayLabels {
     pub(crate) quit: String,
 }
 
+#[cfg(target_os = "windows")]
 impl TrayLabels {
     fn from_locale() -> Self {
         Self {
@@ -37,7 +38,7 @@ impl TrayLabels {
 }
 
 /// 托盘图标回传给 GPUI 主线程的命令。
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg(target_os = "windows")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TrayCommand {
     /// 恢复并显示主窗口。

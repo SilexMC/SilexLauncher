@@ -4,7 +4,6 @@
 pub const DEFAULT_MICROSOFT_CLIENT_ID: &str = "c7ed5fd1-6fc9-4702-a507-748d25bb1e8b";
 
 /// 按“运行期环境变量 -> 编译期环境变量 -> 官方默认公开 ID”顺序解析微软 Client ID。
-#[allow(dead_code)]
 pub fn resolve_microsoft_client_id() -> String {
     if let Ok(runtime_id) = std::env::var("SILEX_MS_CLIENT_ID")
         && !runtime_id.trim().is_empty()

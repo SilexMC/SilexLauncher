@@ -21,7 +21,6 @@ type CloseHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// 通用居中模态弹窗骨架。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct ModalDialog {
     id: ElementId,
     title: SharedString,
@@ -31,7 +30,6 @@ pub(crate) struct ModalDialog {
     footer: Vec<AnyElement>,
 }
 
-#[allow(dead_code)]
 impl ModalDialog {
     /// 构造模态弹窗骨架。
     pub(crate) fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Self {

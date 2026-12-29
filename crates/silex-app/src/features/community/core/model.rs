@@ -5,7 +5,6 @@ pub(crate) mod format;
 pub(crate) mod target;
 pub(crate) mod version_grouping;
 
-#[allow(unused_imports)]
 pub(crate) use facets::{FilterOption, category_options_for, loader_options_for};
 pub(crate) use format::{
     PaginationInfo, collapse_single_line, compute_pagination, format_compact_count,

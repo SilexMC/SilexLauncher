@@ -133,19 +133,6 @@ fn render_underline_tab_item(
             el.child(Icon::new(icon).size(px(14.0)).text_color(text_color))
         })
         .child(item.label)
-        .when_some(item.badge, |el, badge| {
-            el.child(
-                div()
-                    .px(px(7.0))
-                    .py(px(1.0))
-                    .rounded(LayoutTokens::radius_pill())
-                    .bg(tokens.accent_soft)
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens.accent)
-                    .child(badge),
-            )
-        })
 }
 
 pub(super) fn render_pill_track_tabs(
@@ -259,17 +246,4 @@ fn render_pill_track_tab_item(
             el.child(Icon::new(icon).size(px(14.0)).text_color(text_color))
         })
         .child(item.label)
-        .when_some(item.badge, |el, badge| {
-            el.child(
-                div()
-                    .px(px(6.0))
-                    .py(px(1.0))
-                    .rounded(LayoutTokens::radius_pill())
-                    .bg(tokens.accent_soft)
-                    .text_size(px(10.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens.accent)
-                    .child(badge),
-            )
-        })
 }

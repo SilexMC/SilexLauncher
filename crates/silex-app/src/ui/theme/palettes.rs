@@ -15,13 +15,11 @@ pub enum SilexThemeMode {
 
 impl SilexThemeMode {
     /// 是否为暗色模式。
-    #[allow(dead_code)]
     pub const fn is_dark(self) -> bool {
         matches!(self, Self::Dark)
     }
 
     /// 切换明暗模式。
-    #[allow(dead_code)]
     pub const fn toggled(self) -> Self {
         match self {
             Self::Dark => Self::Light,
@@ -172,13 +170,11 @@ pub(crate) const ALL_ACCENTS: [AccentId; 8] = [
 
 impl AccentId {
     /// 返回全部预设列表。
-    #[allow(dead_code)]
     pub const fn all() -> &'static [Self] {
         &ALL_ACCENTS
     }
 
     /// 返回持久化与配置使用的短标识符。
-    #[allow(dead_code)]
     pub const fn id(self) -> &'static str {
         match self {
             Self::Teal => "teal",
@@ -193,7 +189,6 @@ impl AccentId {
     }
 
     /// 按短标识符解析强调色，未知值回落至默认 [`AccentId::Sky`]。
-    #[allow(dead_code)]
     pub fn from_id(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "teal" => Self::Teal,
@@ -209,7 +204,6 @@ impl AccentId {
     }
 
     /// 返回对应 `locales/*.yml` 字典键名。
-    #[allow(dead_code)]
     pub const fn i18n_key(self) -> &'static str {
         match self {
             Self::Teal => "theme.accent.teal",
@@ -304,7 +298,6 @@ impl AccentId {
 
 /// 单个强调色预设解析后的 GPUI 色彩组。
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct AccentPalette {
     /// 预设标识。
     pub id: AccentId,

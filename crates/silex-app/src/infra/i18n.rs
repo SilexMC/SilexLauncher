@@ -87,7 +87,6 @@ impl AppLocale {
     }
 
     /// 在简体中文与英文之间切换（其他语言回退切换至英文）。
-    #[allow(dead_code)]
     pub const fn toggled(self) -> Self {
         match self {
             Self::ZhCn => Self::EnUs,

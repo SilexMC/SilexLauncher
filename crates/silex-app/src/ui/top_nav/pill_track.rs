@@ -17,7 +17,6 @@ use super::spring_layout::{
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 顶栏分段胶囊导航单项（纯净二字标签，严禁在此叠加角标）。
-#[allow(dead_code)]
 pub(crate) struct PillNavItem {
     id: ElementId,
     label: SharedString,
@@ -25,7 +24,6 @@ pub(crate) struct PillNavItem {
     on_click: Option<ClickHandler>,
 }
 
-#[allow(dead_code)]
 impl PillNavItem {
     /// 构造顶栏胶囊导航项。
     pub(crate) fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
@@ -55,12 +53,10 @@ impl PillNavItem {
 
 /// 顶栏视觉居中分段胶囊导航轨道。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct TopNavTrack {
     items: Vec<PillNavItem>,
 }
 
-#[allow(dead_code)]
 impl TopNavTrack {
     /// 构造顶栏胶囊轨道。
     pub(crate) fn new(items: Vec<PillNavItem>) -> Self {

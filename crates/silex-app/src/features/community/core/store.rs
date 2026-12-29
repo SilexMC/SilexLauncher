@@ -109,7 +109,6 @@ pub struct CommunityStoreState {
 
 impl CommunityStoreState {
     /// 构造默认 Modrinth 状态实体。
-    #[allow(dead_code)]
     pub fn new() -> Self {
         Self::with_limit(20)
     }

@@ -155,7 +155,6 @@ impl PrefetchRegistry {
     }
 
     /// 订阅指定 `project_id` 的在途预取并标记为已认领（防止被后续悬停并发上限淘汰）。
-    #[allow(dead_code)]
     pub fn subscribe(
         &self,
         project_id: &str,

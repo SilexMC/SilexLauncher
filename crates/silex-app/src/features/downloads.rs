@@ -16,8 +16,6 @@ pub(crate) use self::core::{
     DownloadTaskStatus, actions,
 };
 pub(crate) use self::loader::InstallTaskEvent;
-#[allow(unused_imports)]
-pub(crate) use self::loader::LoaderInstallSelection;
 pub(crate) use self::page::{COMMUNITY_SORT_OPTIONS, DownloadsPage, ManifestAccordions};
 
 /// 注册在 GPUI `Global` 中的下载中心状态实体句柄。

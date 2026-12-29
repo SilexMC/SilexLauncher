@@ -5,11 +5,9 @@ use std::path::PathBuf;
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_core::config::{
-    AppConfig, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle, ProxyConfig,
-    SourceMirrorMode,
+    AppConfig, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle, SourceMirrorMode,
 };
 use silex_core::java::{JavaRuntimeSource, inspect_java_executable};
-use silex_core::net::validate_proxy_url;
 
 use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
@@ -181,28 +179,6 @@ pub(crate) fn set_community_page_size(cx: &mut App, page_size: u32, show_toast: 
     if should_reload {
         crate::features::community::core::actions::search_projects(cx, true);
     }
-}
-
-/// 更新最大并发下载数并持久化。
-#[allow(dead_code)]
-pub(crate) fn set_max_concurrency(cx: &mut App, count: usize) {
-    let clamped = clamp_concurrency(count);
-    update_and_persist_config(cx, |cfg| cfg.max_concurrent_downloads = clamped, None);
-}
-
-/// 更新网络代理策略（自定义模式先通过 `validate_proxy_url` 校验）并持久化（同步重建共享 HTTP 客户端）。
-#[allow(dead_code)]
-pub(crate) fn set_proxy_config(cx: &mut App, proxy: ProxyConfig) -> Result<(), String> {
-    if let ProxyConfig::Custom { ref url } = proxy {
-        validate_proxy_url(url).map_err(|_| t!("settings.proxy_invalid_url").to_string())?;
-    }
-    update_and_persist_config(
-        cx,
-        |cfg| cfg.proxy = proxy,
-        Some(t!("settings.saved_toast").to_string()),
-    );
-    cx.global_mut::<AppState>().rebuild_network_services();
-    Ok(())
 }
 
 /// 更新诊断日志开关并持久化。

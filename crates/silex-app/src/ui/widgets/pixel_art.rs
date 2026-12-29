@@ -3,8 +3,6 @@
 //! 统一通过 `assets/icons/*.svg` 静态矢量资源渲染，对齐冻结原型
 //! `DesignPrototype/src/lib/dom.ts` 中的实例方块图标与玩家像素头像。
 
-#![allow(dead_code)]
-
 use gpui_kit::{
     App, IntoElement, ObjectFit, Pixels, RenderOnce, SharedString, Styled, StyledImage as _,
     Window, img, px,
@@ -18,7 +16,6 @@ use crate::ui::theme::LayoutTokens;
 
 /// 像素风 Minecraft 实例方块类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum PixelBlockKind {
     /// 草方块（原版 / 生存实例）。
     #[default]
@@ -35,7 +32,6 @@ pub(crate) enum PixelBlockKind {
     Iron,
 }
 
-#[allow(dead_code)]
 impl PixelBlockKind {
     /// 全部内置像素方块类型（按展示顺序）。
     pub(crate) const ALL: [Self; 6] = [
@@ -105,14 +101,12 @@ impl PixelBlockKind {
 
 /// 像素风实例方块图标组件（SVG 渲染）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct PixelBlock {
     kind: PixelBlockKind,
     size_px: f32,
     radius: Pixels,
 }
 
-#[allow(dead_code)]
 impl PixelBlock {
     /// 构造指定类型与边长（px）的像素方块。
     pub(crate) fn new(kind: PixelBlockKind, size_px: f32) -> Self {
@@ -142,14 +136,12 @@ impl RenderOnce for PixelBlock {
 
 /// 像素风玩家头像组件（SVG 渲染，按种子确定性匹配 Steve / Alex / Yggdrasil）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct PixelAvatar {
     seed: SharedString,
     size_px: f32,
     radius: Pixels,
 }
 
-#[allow(dead_code)]
 impl PixelAvatar {
     /// 构造指定种子（如用户名或 `"steve"`/`"alex"`/`"ygg"`）与边长（px）的玩家像素头像。
     pub(crate) fn new(seed: impl Into<SharedString>, size_px: f32) -> Self {

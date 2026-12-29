@@ -4,10 +4,10 @@ pub(crate) mod palettes;
 pub(crate) mod tokens;
 
 use gpui_kit::component::Theme;
-use gpui_kit::{App, BoxShadow, Global};
+use gpui_kit::{App, Global};
 use silex_core::config::ThemeConfig;
 
-pub(crate) use palettes::{AccentId, AccentPalette, SilexThemeMode, WindowBackdropMode};
+pub(crate) use palettes::{AccentId, SilexThemeMode, WindowBackdropMode};
 pub(crate) use tokens::{LayoutTokens, ThemeTokens};
 
 /// 默认毛玻璃背景不透明度。
@@ -15,7 +15,6 @@ pub(crate) const DEFAULT_BACKDROP_OPACITY: f32 = 0.72;
 
 /// 注册在 GPUI 全局上下文中的 SilexLauncher 主题状态。
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)]
 pub struct SilexTheme {
     /// 当前明暗模式。
     pub mode: SilexThemeMode,
@@ -25,8 +24,6 @@ pub struct SilexTheme {
     pub(crate) backdrop: WindowBackdropMode,
     /// 毛玻璃启用时的背景不透明度（`0.20..=0.95`）。
     pub(crate) backdrop_opacity: f32,
-    /// 当前强调色板。
-    pub(crate) palette: AccentPalette,
     /// 当前解析后的全量语义化 Token。
     pub tokens: ThemeTokens,
 }
@@ -59,21 +56,8 @@ impl SilexTheme {
             accent,
             backdrop,
             backdrop_opacity: opacity,
-            palette,
             tokens,
         }
-    }
-
-    /// 初始化 Silex 主题并同步至 `gpui-kit` 全局 `Theme`。
-    #[allow(dead_code)]
-    pub(crate) fn init(cx: &mut App, mode: SilexThemeMode, accent: AccentId) {
-        Self::apply_full(
-            cx,
-            mode,
-            accent,
-            WindowBackdropMode::Opaque,
-            DEFAULT_BACKDROP_OPACITY,
-        );
     }
 
     /// 根据持久化 [`ThemeConfig`] 初始化 Silex 主题并同步至 `gpui-kit` 全局 `Theme`。
@@ -190,7 +174,6 @@ impl SilexTheme {
     }
 
     /// 读取当前全局主题状态，若尚未初始化则回落至默认暗色矿石天蓝。
-    #[allow(dead_code)]
     pub(crate) fn current(cx: &App) -> Self {
         cx.try_global::<Self>()
             .copied()
@@ -198,32 +181,7 @@ impl SilexTheme {
     }
 
     /// 快捷获取当前全量语义化 Token。
-    #[allow(dead_code)]
     pub(crate) fn tokens(cx: &App) -> ThemeTokens {
         Self::current(cx).tokens
-    }
-
-    /// 快捷返回当前主题的卡片投影。
-    #[allow(dead_code)]
-    pub(crate) fn shadow_card(&self) -> Vec<BoxShadow> {
-        self.tokens.shadow_card()
-    }
-
-    /// 快捷返回当前主题的窗口/弹窗投影。
-    #[allow(dead_code)]
-    pub(crate) fn shadow_window(&self) -> Vec<BoxShadow> {
-        self.tokens.shadow_window()
-    }
-
-    /// 快捷返回当前主题的浮层投影。
-    #[allow(dead_code)]
-    pub(crate) fn shadow_popover(&self) -> Vec<BoxShadow> {
-        self.tokens.shadow_popover()
-    }
-
-    /// 快捷返回当前主题的主按钮强调色微光投影。
-    #[allow(dead_code)]
-    pub(crate) fn shadow_button_glow(&self) -> Vec<BoxShadow> {
-        self.tokens.shadow_button_glow()
     }
 }

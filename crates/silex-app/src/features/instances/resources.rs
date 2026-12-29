@@ -9,5 +9,4 @@ pub(crate) mod mutate;
 pub(crate) mod store;
 pub(crate) mod version_switch;
 
-#[allow(unused_imports)]
 pub(crate) use store::{ResourceFilterKind, ResourcesStoreState, VersionSwitchModalState};

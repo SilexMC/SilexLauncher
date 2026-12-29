@@ -14,7 +14,6 @@ use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 统一语义色调枚举。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub enum Tone {
     /// 中性灰。
     #[default]
@@ -31,7 +30,6 @@ pub enum Tone {
     Info,
 }
 
-#[allow(dead_code)]
 impl Tone {
     /// 解析该色调在当前主题下的前景色与浅底色。
     pub fn colors(self, tokens: &ThemeTokens) -> (Hsla, Hsla) {
@@ -57,14 +55,12 @@ impl Tone {
 
 /// 胶囊状态徽章（对应原型 `.pill-badge`）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct StatusBadge {
     label: SharedString,
     tone: Tone,
     show_dot: bool,
 }
 
-#[allow(dead_code)]
 impl StatusBadge {
     /// 构造中性胶囊徽章。
     pub(crate) fn new(label: impl Into<SharedString>) -> Self {
@@ -120,13 +116,11 @@ impl RenderOnce for StatusBadge {
 
 /// 分色内联提示条（用于页面内的状态告知或错误引导）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct InlineHint {
     tone: Tone,
     message: SharedString,
 }
 
-#[allow(dead_code)]
 impl InlineHint {
     /// 构造内联提示条。
     pub(crate) fn new(tone: Tone, message: impl Into<SharedString>) -> Self {
@@ -163,7 +157,6 @@ impl RenderOnce for InlineHint {
 
 /// 居中空状态 / 占位提示卡片。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct EmptyState {
     icon: IconName,
     title: SharedString,
@@ -171,7 +164,6 @@ pub(crate) struct EmptyState {
     action: Option<AnyElement>,
 }
 
-#[allow(dead_code)]
 impl EmptyState {
     /// 构造空状态占位视图。
     pub(crate) fn new(icon: IconName, title: impl Into<SharedString>) -> Self {

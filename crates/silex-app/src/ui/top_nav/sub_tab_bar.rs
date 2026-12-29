@@ -11,7 +11,6 @@ use crate::ui::theme::SilexTheme;
 
 /// 水平子标签栏视觉样式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum SubTabStyle {
     /// 默认底部分割线样式（保持向后兼容）。
     #[default]
@@ -21,17 +20,14 @@ pub(crate) enum SubTabStyle {
 }
 
 /// 水平分段子标签单项（用于实例详情四标签、添加账号模式切换等二级导航）。
-#[allow(dead_code)]
 pub(crate) struct SubTabItem {
     pub(super) id: ElementId,
     pub(super) label: SharedString,
     pub(super) icon: Option<IconName>,
-    pub(super) badge: Option<SharedString>,
     pub(super) active: bool,
     pub(super) on_click: Option<ClickHandler>,
 }
 
-#[allow(dead_code)]
 impl SubTabItem {
     /// 构造水平子标签项。
     pub(crate) fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
@@ -39,7 +35,6 @@ impl SubTabItem {
             id: id.into(),
             label: label.into(),
             icon: None,
-            badge: None,
             active: false,
             on_click: None,
         }
@@ -48,12 +43,6 @@ impl SubTabItem {
     /// 附加文字左侧可选的 `14px` 图标。
     pub(crate) fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
-        self
-    }
-
-    /// 附加可选的轻量计数胶囊。
-    pub(crate) fn badge(mut self, badge: impl Into<SharedString>) -> Self {
-        self.badge = Some(badge.into());
         self
     }
 
@@ -75,14 +64,12 @@ impl SubTabItem {
 
 /// 水平分段子标签栏。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct SubTabBar {
     items: Vec<SubTabItem>,
     style: SubTabStyle,
     equal_width: bool,
 }
 
-#[allow(dead_code)]
 impl SubTabBar {
     /// 构造子标签栏（默认 `SubTabStyle::Underline` 样式）。
     pub(crate) fn new(items: Vec<SubTabItem>) -> Self {
@@ -91,12 +78,6 @@ impl SubTabBar {
             style: SubTabStyle::Underline,
             equal_width: false,
         }
-    }
-
-    /// 设置子标签栏视觉样式。
-    pub(crate) fn style(mut self, style: SubTabStyle) -> Self {
-        self.style = style;
-        self
     }
 
     /// 快捷切换为胶囊分段轨道样式（`SubTabStyle::PillTrack`）。

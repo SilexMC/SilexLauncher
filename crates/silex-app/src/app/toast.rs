@@ -16,7 +16,6 @@ use crate::ui::widgets::motion::mount_entrance;
 
 /// 轻量级 Toast 提示严重级别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum ToastKind {
     /// 常规信息。
     Info,
@@ -40,7 +39,6 @@ impl ToastKind {
 
 /// 单条界面 Toast 通知。
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) struct ToastItem {
     /// 递增唯一标识。
     pub(crate) id: u64,

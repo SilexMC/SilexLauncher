@@ -8,8 +8,6 @@ use silex_core::minecraft::{InstallOptions, VanillaInstaller, VersionManifest};
 use silex_core::net::DownloaderConfig;
 
 use crate::app::AppState;
-use crate::features::downloads::loader::LoaderInstallSelection;
-use crate::features::downloads::loader::actions as loader_actions;
 use crate::infra::runtime::TokioRuntime;
 
 const MANIFEST_CACHE_KEY: &str = "mc:manifest_v2";
@@ -158,16 +156,4 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
         });
     })
     .detach();
-}
-
-/// 启动纯原版 Minecraft 下载安装（统一委托联合安装管线）。
-#[allow(dead_code)]
-pub(crate) fn start_vanilla_install(cx: &mut App, version_id: String) {
-    let instance_name = version_id.clone();
-    loader_actions::start_combined_install(
-        cx,
-        version_id,
-        instance_name,
-        LoaderInstallSelection::default(),
-    );
 }

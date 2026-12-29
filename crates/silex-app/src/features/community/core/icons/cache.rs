@@ -126,7 +126,6 @@ impl IconLruCache {
     }
 
     /// 返回 L1 缓存是否为空。
-    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

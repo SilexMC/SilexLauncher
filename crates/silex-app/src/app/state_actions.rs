@@ -14,7 +14,6 @@ use crate::app::{preferences, services};
 use crate::infra::i18n::{self, AppLocale};
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
-#[allow(dead_code)]
 impl AppState {
     /// 切换顶栏主路由并刷新窗口。
     pub(crate) fn set_route(cx: &mut App, route: NavRoute) {

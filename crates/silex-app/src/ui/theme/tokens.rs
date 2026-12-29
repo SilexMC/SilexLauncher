@@ -7,10 +7,8 @@ use gpui_kit::{BoxShadow, Hsla, Pixels, point, px};
 use crate::ui::theme::palettes::{AccentPalette, SilexThemeMode, WindowBackdropMode, hex, rgba_u8};
 
 /// 布局尺度与圆角阶梯常量。
-#[allow(dead_code)]
 pub(crate) struct LayoutTokens;
 
-#[allow(dead_code)]
 impl LayoutTokens {
     /// 默认主窗口宽度（px）。
     pub(crate) const WINDOW_W: f32 = 1024.0;
@@ -28,10 +26,6 @@ impl LayoutTokens {
     pub(crate) const ACCOUNT_POPOVER_W: f32 = 244.0;
     /// 页面主体内边距（px）。
     pub(crate) const PAGE_PADDING: f32 = 24.0;
-    /// 紧凑表单控件标准高度（px）。
-    pub(crate) const CONTROL_H: f32 = 34.0;
-    /// 内容流最大宽度（px）。
-    pub(crate) const CONTENT_MAX_W: f32 = 840.0;
     /// 设置页内容流最大宽度（px）。
     pub(crate) const SETTINGS_MAX_W: f32 = 840.0;
 
@@ -79,7 +73,6 @@ impl LayoutTokens {
 
 /// 运行时解析后的全量语义化色彩 Token。
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct ThemeTokens {
     /// 当前明暗模式（用于暗/亮双模投影与对比度计算）。
     pub(crate) mode: SilexThemeMode,
@@ -320,7 +313,6 @@ impl ThemeTokens {
     }
 
     /// 通用卡片投影（1:1 对齐原型 `--shadow-card`）。
-    #[allow(dead_code)]
     pub(crate) fn shadow_card(&self) -> Vec<BoxShadow> {
         let (offset_y, blur, color) = match self.mode {
             SilexThemeMode::Dark => (4.0, 18.0, rgba_u8(0, 0, 0, 0.22)),
@@ -336,7 +328,6 @@ impl ThemeTokens {
     }
 
     /// 窗口与模态弹窗投影（1:1 对齐原型 `--shadow-window`）。
-    #[allow(dead_code)]
     pub(crate) fn shadow_window(&self) -> Vec<BoxShadow> {
         let (offset_y, blur, color) = match self.mode {
             SilexThemeMode::Dark => (28.0, 70.0, rgba_u8(0, 0, 0, 0.62)),
@@ -352,7 +343,6 @@ impl ThemeTokens {
     }
 
     /// 浮层与下拉菜单投影（对齐原型浮层抬升层次）。
-    #[allow(dead_code)]
     pub(crate) fn shadow_popover(&self) -> Vec<BoxShadow> {
         let (offset_y, blur, color) = match self.mode {
             SilexThemeMode::Dark => (12.0, 32.0, rgba_u8(0, 0, 0, 0.45)),
@@ -368,7 +358,6 @@ impl ThemeTokens {
     }
 
     /// 主启动按钮微光投影（消费当前主题强调色 `accent_glow`）。
-    #[allow(dead_code)]
     pub(crate) fn shadow_button_glow(&self) -> Vec<BoxShadow> {
         let blur = match self.mode {
             SilexThemeMode::Dark => 20.0,

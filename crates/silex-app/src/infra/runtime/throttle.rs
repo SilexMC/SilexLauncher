@@ -18,15 +18,10 @@ use tokio::sync::mpsc;
 /// 默认 UI 节流合流时间片（60 ms，约 16 FPS 批量刷新上限）。
 pub(crate) const DEFAULT_THROTTLE_INTERVAL: Duration = Duration::from_millis(60);
 
-/// 默认有界通道容量，防止极端日志风暴无限撑爆内存。
-#[allow(dead_code)]
-pub(crate) const DEFAULT_CHANNEL_CAPACITY: usize = 2048;
-
 /// 单次合流批次允许的最大事件条数。
 pub(crate) const DEFAULT_MAX_BATCH_SIZE: usize = 512;
 
 /// 创建一对带背压的节流事件发送端与批量接收端。
-#[allow(dead_code)]
 pub fn throttled_channel<T>(capacity: usize) -> (ThrottledSender<T>, ThrottledReceiver<T>) {
     let cap = capacity.max(1);
     let (tx, rx) = mpsc::channel(cap);
@@ -35,7 +30,6 @@ pub fn throttled_channel<T>(capacity: usize) -> (ThrottledSender<T>, ThrottledRe
 
 /// 节流通道发送端（可跨线程克隆）。
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct ThrottledSender<T> {
     tx: mpsc::Sender<T>,
 }
@@ -48,16 +42,10 @@ impl<T> Clone for ThrottledSender<T> {
     }
 }
 
-#[allow(dead_code)]
 impl<T> ThrottledSender<T> {
     /// 非阻塞尝试投递事件；队列满或接收端关闭时返回 `false` 而不阻塞生产者。
     pub fn try_send(&self, item: T) -> bool {
         self.tx.try_send(item).is_ok()
-    }
-
-    /// 异步投递事件（在有背压需求时使用）。
-    pub(crate) async fn send(&self, item: T) -> Result<(), mpsc::error::SendError<T>> {
-        self.tx.send(item).await
     }
 
     /// 接收端是否已关闭。
@@ -68,12 +56,10 @@ impl<T> ThrottledSender<T> {
 
 /// 节流通道批量接收端。
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct ThrottledReceiver<T> {
     rx: mpsc::Receiver<T>,
 }
 
-#[allow(dead_code)]
 impl<T> ThrottledReceiver<T> {
     /// 等待首条事件到达后，在 `interval` 时间片内合流后续事件（最多 `max_batch` 条）并一次返回。
     ///

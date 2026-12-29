@@ -23,7 +23,6 @@ pub const MAX_LOG_LINES: usize = 5_000;
 
 /// 单条已脱敏日志展示记录。
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct LogEntry {
     /// 递增序号（从 1 开始）。
     pub id: u64,
@@ -37,7 +36,6 @@ pub struct LogEntry {
 
 /// 日志视图过滤与滚底设置。
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct LogFilter {
     /// 仅展示指定级别（`None` 表示展示全部）。
     pub level: Option<GameLogLevel>,
@@ -78,7 +76,6 @@ impl LogFilter {
 
 /// 固定容量上限的环形日志缓冲区（默认 5,000 行）。
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct LogRingBuffer {
     entries: VecDeque<LogEntry>,
     capacity: usize,
@@ -86,7 +83,6 @@ pub struct LogRingBuffer {
     dropped_count: u64,
 }
 
-#[allow(dead_code)]
 impl LogRingBuffer {
     /// 创建指定容量的环形日志缓冲区（容量至少为 1）。
     pub fn with_capacity(capacity: usize) -> Self {
@@ -178,7 +174,6 @@ impl LogRingBuffer {
 }
 
 /// 跨窗口共享的实时脱敏日志状态实体。
-#[allow(dead_code)]
 pub(crate) struct LogStore {
     /// 5,000 行环形缓冲区。
     pub(crate) buffer: LogRingBuffer,
@@ -192,7 +187,6 @@ pub(crate) struct LogStore {
     _pump_task: Option<Task<()>>,
 }
 
-#[allow(dead_code)]
 impl LogStore {
     /// 构造默认 5,000 行容量的日志状态实体。
     pub(crate) fn new() -> Self {
@@ -234,14 +228,6 @@ impl LogStore {
         let next = keyword.into();
         if self.filter.keyword != next {
             self.filter.keyword = next;
-            cx.notify();
-        }
-    }
-
-    /// 切换自动滚底开关。
-    pub(crate) fn set_auto_scroll(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.filter.auto_scroll != enabled {
-            self.filter.auto_scroll = enabled;
             cx.notify();
         }
     }

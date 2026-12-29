@@ -20,7 +20,6 @@ use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// 左侧窄栏导航单项。
-#[allow(dead_code)]
 pub(crate) struct SidebarNavItem {
     id: ElementId,
     label: SharedString,
@@ -29,7 +28,6 @@ pub(crate) struct SidebarNavItem {
     on_click: Option<ClickHandler>,
 }
 
-#[allow(dead_code)]
 impl SidebarNavItem {
     /// 构造左侧窄栏导航项。
     pub(crate) fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
@@ -65,13 +63,11 @@ impl SidebarNavItem {
 }
 
 /// 左侧窄栏导航分组（可选小标题 + 多条导航项）。
-#[allow(dead_code)]
 pub(crate) struct SidebarNavGroup {
     heading: Option<SharedString>,
     items: Vec<SidebarNavItem>,
 }
 
-#[allow(dead_code)]
 impl SidebarNavGroup {
     /// 构造无标题分组。
     pub(crate) fn unlabelled(items: Vec<SidebarNavItem>) -> Self {
@@ -92,12 +88,10 @@ impl SidebarNavGroup {
 
 /// 左侧极简窄栏导航容器（宽 `192px`）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct SidebarNav {
     groups: Vec<SidebarNavGroup>,
 }
 
-#[allow(dead_code)]
 impl SidebarNav {
     /// 构造左侧窄栏容器。
     pub(crate) fn new(groups: Vec<SidebarNavGroup>) -> Self {

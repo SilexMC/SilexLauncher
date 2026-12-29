@@ -42,7 +42,6 @@ pub(crate) struct DeviceCodeState {
 }
 
 /// 账号管理状态实体。
-#[allow(dead_code)]
 pub(crate) struct AccountStoreState {
     /// 已保存的非敏感账号摘要列表。
     pub(crate) accounts: Vec<AccountSummary>,
@@ -81,7 +80,6 @@ pub(crate) struct AccountStoreState {
     auth_task: Option<Task<()>>,
 }
 
-#[allow(dead_code)]
 impl AccountStoreState {
     /// 构造默认空闲账号状态。
     pub(crate) fn new() -> Self {

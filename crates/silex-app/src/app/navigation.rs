@@ -5,7 +5,6 @@ use silex_core::config::AppConfig;
 
 /// 顶栏 4 项纯净二字主路由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum NavRoute {
     /// 主页（双岛启动台）。
     #[default]

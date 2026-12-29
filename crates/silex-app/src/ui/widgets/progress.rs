@@ -12,7 +12,6 @@ use crate::ui::widgets::motion::smooth_ratio;
 
 /// 进度条填充色调。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(dead_code)]
 pub(crate) enum ProgressTone {
     /// 跟随当前强调色。
     #[default]
@@ -25,7 +24,6 @@ pub(crate) enum ProgressTone {
 
 /// 6px 纤细全圆角任务进度条。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct ProgressBar {
     id: Option<ElementId>,
     ratio: f32,
@@ -33,7 +31,6 @@ pub(crate) struct ProgressBar {
     height_px: f32,
 }
 
-#[allow(dead_code)]
 impl ProgressBar {
     /// 构造进度条，`ratio` 自动钳制在 `[0.0, 1.0]`。
     pub(crate) fn new(ratio: f32) -> Self {
@@ -95,7 +92,6 @@ impl RenderOnce for ProgressBar {
 
 /// 三段式内存条各分段归一化占比。
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct MemorySegments {
     /// 系统已用内存占比（0.0–1.0）。
     pub system_ratio: f32,
@@ -105,7 +101,6 @@ pub struct MemorySegments {
     pub free_ratio: f32,
 }
 
-#[allow(dead_code)]
 impl MemorySegments {
     /// 根据总内存、系统已用与游戏拟分配（单位 MB）计算三段安全占比。
     pub fn from_mb(total_mb: u64, system_used_mb: u64, game_allocated_mb: u64) -> Self {
@@ -131,7 +126,6 @@ impl MemorySegments {
 
 /// 三段式内存可视化条（系统已用 / 游戏分配 / 剩余可用 + 图例标签）。
 #[derive(IntoElement)]
-#[allow(dead_code)]
 pub(crate) struct MemoryBar {
     segments: MemorySegments,
     system_label: SharedString,
@@ -139,7 +133,6 @@ pub(crate) struct MemoryBar {
     free_label: SharedString,
 }
 
-#[allow(dead_code)]
 impl MemoryBar {
     /// 构造三段式内存条（展示文案由调用方通过 `t!` 注入）。
     pub(crate) fn new(
@@ -213,7 +206,6 @@ impl RenderOnce for MemoryBar {
     }
 }
 
-#[allow(dead_code)]
 fn legend_item(
     dot_color: gpui_kit::Hsla,
     label: SharedString,

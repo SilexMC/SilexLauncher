@@ -20,7 +20,6 @@ use crate::infra::i18n::AppLocale;
 use crate::infra::runtime::TokioRuntime;
 
 /// 注册在 GPUI `Global` 中的应用根状态协调器。
-#[allow(dead_code)]
 pub(crate) struct AppState {
     /// 当前顶栏激活路由。
     pub(crate) route: NavRoute,
@@ -68,7 +67,6 @@ pub(crate) struct AppState {
 
 impl Global for AppState {}
 
-#[allow(dead_code)]
 impl AppState {
     /// 使用已加载的配置与路径初始化 `AppState`，并返回远端缓存句柄供壳层派发维护任务。
     pub(crate) fn init_with_config(

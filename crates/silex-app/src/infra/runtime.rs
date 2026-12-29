@@ -57,7 +57,6 @@ impl TokioRuntime {
     }
 
     /// 获取全局 Tokio 运行时句柄。
-    #[allow(dead_code)]
     pub(crate) fn handle(cx: &App) -> Option<Handle> {
         cx.try_global::<Self>().map(|rt| rt.handle.clone())
     }
@@ -65,7 +64,6 @@ impl TokioRuntime {
     /// 在 Tokio 线程池中执行异步任务，并返回可与 GPUI 生命周期绑定的 [`Task`]。
     ///
     /// 若调用方丢弃返回的 [`Task`]，底层 Tokio 任务会被自动 `abort()`。
-    #[allow(dead_code)]
     pub(crate) fn spawn<F, R>(cx: &App, future: F) -> Option<Task<Result<R, JoinError>>>
     where
         F: Future<Output = R> + Send + 'static,

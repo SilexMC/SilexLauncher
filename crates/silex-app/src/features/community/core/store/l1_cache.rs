@@ -82,11 +82,6 @@ impl<V> BoundedLru<V> {
         self.entries.clear();
         self.entries.shrink_to_fit();
     }
-
-    #[allow(dead_code)]
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
 }
 
 struct CommunityL1CacheInner {

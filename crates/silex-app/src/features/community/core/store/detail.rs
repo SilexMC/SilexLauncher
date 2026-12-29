@@ -26,12 +26,6 @@ impl CommunityStoreState {
         self.detail_loading = false;
     }
 
-    /// 失效详情页版本分组派生缓存，下次读取或重排时按最新条件重建。
-    #[allow(dead_code)]
-    pub(crate) fn invalidate_detail_groups_cache(&mut self) {
-        self.cached_detail_groups = None;
-    }
-
     /// 基于当前 `selected_versions` 一次性重建并缓存详情页版本分组。
     pub(crate) fn rebuild_detail_groups(
         &mut self,
@@ -55,7 +49,6 @@ impl CommunityStoreState {
     }
 
     /// 使已安装资源快照的实例绑定失效（供实例资源同步完成后触发重新扫描）。
-    #[allow(dead_code)]
     pub(crate) fn invalidate_installed_snapshot(&mut self) {
         Arc::make_mut(&mut self.installed_snapshot).instance_id = None;
     }
