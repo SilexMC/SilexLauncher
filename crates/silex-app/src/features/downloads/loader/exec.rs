@@ -31,18 +31,48 @@ use crate::features::downloads::loader::{
 };
 use crate::infra::runtime::throttle::ThrottledSender;
 
+/// 联合安装任务的完整请求参数。
+pub(super) struct CombinedInstallRequest {
+    pub(super) config: AppConfig,
+    pub(super) paths: Option<LauncherPaths>,
+    pub(super) layout: StorageLayout,
+    pub(super) mc_version: String,
+    pub(super) instance_name: String,
+    pub(super) selection: LoaderInstallSelection,
+}
+
+/// Loader 安装阶段共享的执行上下文。
+struct LoaderExecContext<'a> {
+    service: &'a LoaderService,
+    layout: &'a StorageLayout,
+    mc_version: &'a str,
+    cancel: &'a CancellationToken,
+    tx: &'a ThrottledSender<InstallTaskEvent>,
+}
+
+/// OptiFine 安装目标参数。
+struct OptiFineInstallTarget<'a> {
+    optifine_version: &'a str,
+    is_forge_coexist: bool,
+    mods_dir: &'a Path,
+    instance_id: &'a str,
+    binding: InstanceBinding,
+}
+
 /// 依次执行原版客户端、主加载器与可选 OptiFine 安装，并通过节流通道汇报进度。
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn execute_combined_install(
-    config: AppConfig,
-    paths: Option<LauncherPaths>,
-    layout: StorageLayout,
-    mc_version: String,
-    instance_name: String,
-    selection: LoaderInstallSelection,
+    req: CombinedInstallRequest,
     cancel: CancellationToken,
     tx: ThrottledSender<InstallTaskEvent>,
 ) -> silex_core::Result<String> {
+    let CombinedInstallRequest {
+        config,
+        paths,
+        layout,
+        mc_version,
+        instance_name,
+        selection,
+    } = req;
     let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
     let mirror: Arc<dyn MirrorProvider> = Arc::new(DefaultMirrorProvider::from_app_config(&config));
     let dl_cfg = DownloaderConfig {
@@ -72,6 +102,13 @@ pub(super) async fn execute_combined_install(
     if selection.primary.is_some() || selection.optifine.is_some() {
         let service = LoaderService::new(client.clone(), Arc::clone(&mirror), dl_cfg)?;
         let binding = InstanceBinding::new(layout.clone(), instance_id.clone());
+        let exec_ctx = LoaderExecContext {
+            service: &service,
+            layout: &layout,
+            mc_version: &mc_version,
+            cancel: &cancel,
+            tx: &tx,
+        };
 
         if let Some((kind, loader_ver)) = &selection.primary {
             let detail = format!("{} {loader_ver}", loader_display_name(*kind));
@@ -79,17 +116,7 @@ pub(super) async fn execute_combined_install(
                 DownloadTaskStage::InstallingLoader,
                 Some(detail),
             ));
-            install_primary_loader(
-                &service,
-                &layout,
-                &mc_version,
-                *kind,
-                loader_ver,
-                binding.clone(),
-                &cancel,
-                &tx,
-            )
-            .await?;
+            install_primary_loader(&exec_ctx, *kind, loader_ver, binding.clone()).await?;
 
             if *kind == LoaderKind::Fabric {
                 let _ = tx.try_send(InstallTaskEvent::Stage(
@@ -111,16 +138,14 @@ pub(super) async fn execute_combined_install(
             ));
             let mods_dir = instance.instance_dir.join("mods");
             install_optifine(
-                &service,
-                &layout,
-                &mc_version,
-                of_ver,
-                is_forge_coexist,
-                &mods_dir,
-                &instance_id,
-                binding,
-                &cancel,
-                &tx,
+                &exec_ctx,
+                OptiFineInstallTarget {
+                    optifine_version: of_ver,
+                    is_forge_coexist,
+                    mods_dir: &mods_dir,
+                    instance_id: &instance_id,
+                    binding,
+                },
             )
             .await?;
         }
@@ -130,22 +155,17 @@ pub(super) async fn execute_combined_install(
     Ok(instance_id)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn install_primary_loader(
-    service: &LoaderService,
-    layout: &StorageLayout,
-    mc_version: &str,
+    ctx: &LoaderExecContext<'_>,
     kind: LoaderKind,
     loader_ver: &str,
     binding: InstanceBinding,
-    cancel: &CancellationToken,
-    tx: &ThrottledSender<InstallTaskEvent>,
 ) -> silex_core::Result<()> {
     match kind {
         LoaderKind::Fabric => {
-            let opts = FabricInstallOptions::for_storage(layout, RuleContext::current())
+            let opts = FabricInstallOptions::for_storage(ctx.layout, RuleContext::current())
                 .with_instance_binding(binding);
-            let tx_cb = tx.clone();
+            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: FabricInstallEvent| match ev {
                 FabricInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -155,16 +175,23 @@ async fn install_primary_loader(
                 }
                 _ => {}
             });
-            service
+            ctx.service
                 .fabric()
-                .install(mc_version, loader_ver, &opts, cancel.clone(), Some(cb))
+                .install(
+                    ctx.mc_version,
+                    loader_ver,
+                    &opts,
+                    ctx.cancel.clone(),
+                    Some(cb),
+                )
                 .await?;
         }
         LoaderKind::NeoForge => {
-            let java = detect_java_for_version(layout, mc_version).await?;
-            let opts = NeoForgeInstallOptions::for_storage(layout, java, RuleContext::current())
-                .with_instance_binding(binding);
-            let tx_cb = tx.clone();
+            let java = detect_java_for_version(ctx.layout, ctx.mc_version).await?;
+            let opts =
+                NeoForgeInstallOptions::for_storage(ctx.layout, java, RuleContext::current())
+                    .with_instance_binding(binding);
+            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: NeoForgeInstallEvent| match ev {
                 NeoForgeInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -180,16 +207,22 @@ async fn install_primary_loader(
                 }
                 _ => {}
             });
-            service
+            ctx.service
                 .neoforge()
-                .install(mc_version, loader_ver, &opts, cancel.clone(), Some(cb))
+                .install(
+                    ctx.mc_version,
+                    loader_ver,
+                    &opts,
+                    ctx.cancel.clone(),
+                    Some(cb),
+                )
                 .await?;
         }
         LoaderKind::Forge => {
-            let java = detect_java_for_version(layout, mc_version).await?;
-            let opts = ForgeInstallOptions::for_storage(layout, java, RuleContext::current())
+            let java = detect_java_for_version(ctx.layout, ctx.mc_version).await?;
+            let opts = ForgeInstallOptions::for_storage(ctx.layout, java, RuleContext::current())
                 .with_instance_binding(binding);
-            let tx_cb = tx.clone();
+            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: ForgeInstallEvent| match ev {
                 ForgeInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -205,9 +238,15 @@ async fn install_primary_loader(
                 }
                 _ => {}
             });
-            service
+            ctx.service
                 .forge()
-                .install(mc_version, loader_ver, &opts, cancel.clone(), Some(cb))
+                .install(
+                    ctx.mc_version,
+                    loader_ver,
+                    &opts,
+                    ctx.cancel.clone(),
+                    Some(cb),
+                )
                 .await?;
         }
         LoaderKind::Vanilla | LoaderKind::OptiFine => {}
@@ -215,35 +254,26 @@ async fn install_primary_loader(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn install_optifine(
-    service: &LoaderService,
-    layout: &StorageLayout,
-    mc_version: &str,
-    optifine_version: &str,
-    is_forge_coexist: bool,
-    mods_dir: &Path,
-    instance_id: &str,
-    binding: InstanceBinding,
-    cancel: &CancellationToken,
-    tx: &ThrottledSender<InstallTaskEvent>,
+    ctx: &LoaderExecContext<'_>,
+    target: OptiFineInstallTarget<'_>,
 ) -> silex_core::Result<()> {
-    let (of_type, patch) = LoaderService::parse_optifine_version(optifine_version)?;
-    let mode = if is_forge_coexist {
+    let (of_type, patch) = LoaderService::parse_optifine_version(target.optifine_version)?;
+    let mode = if target.is_forge_coexist {
         OptiFineInstallMode::ForgeMod {
-            mods_dir: mods_dir.to_path_buf(),
+            mods_dir: target.mods_dir.to_path_buf(),
         }
     } else {
-        let java = detect_java_for_version(layout, mc_version).await?;
+        let java = detect_java_for_version(ctx.layout, ctx.mc_version).await?;
         OptiFineInstallMode::Standalone {
             java_executable: java,
         }
     };
-    let mut opts = OptiFineInstallOptions::for_storage(layout, mode);
-    if !is_forge_coexist {
-        opts = opts.with_instance_binding(binding);
+    let mut opts = OptiFineInstallOptions::for_storage(ctx.layout, mode);
+    if !target.is_forge_coexist {
+        opts = opts.with_instance_binding(target.binding);
     }
-    let tx_cb = tx.clone();
+    let tx_cb = ctx.tx.clone();
     let cb = Arc::new(move |ev: OptiFineInstallEvent| match ev {
         OptiFineInstallEvent::RunningPatcher => {
             let _ = tx_cb.try_send(InstallTaskEvent::Stage(
@@ -256,21 +286,21 @@ async fn install_optifine(
         }
         _ => {}
     });
-    service
+    ctx.service
         .optifine()
         .install(
-            mc_version,
+            ctx.mc_version,
             &of_type,
             &patch,
             &opts,
-            cancel.clone(),
+            ctx.cancel.clone(),
             Some(cb),
         )
         .await?;
 
-    if is_forge_coexist {
-        let layout_sync = layout.clone();
-        let inst_sync = instance_id.to_owned();
+    if target.is_forge_coexist {
+        let layout_sync = ctx.layout.clone();
+        let inst_sync = target.instance_id.to_owned();
         let _ = tokio::task::spawn_blocking(move || {
             if let Ok(mgr) = ResourceManager::open(layout_sync) {
                 let _ = mgr.sync_instance(&inst_sync);
@@ -306,33 +336,24 @@ async fn install_default_fabric_api(
         Ok(list) => list,
         Err(err) if err.is_cancelled() => return Err(CoreError::Cancelled),
         Err(err) => {
-            tracing::warn!(
-                mc_version,
-                error = %err,
-                "failed to query default Fabric API versions from Modrinth; skipping"
-            );
+            tracing::warn!(mc_version, error = %err, "skip default Fabric API: query failed");
             return Ok(());
         }
     };
 
-    let chosen = versions
+    let Some(version) = versions
         .iter()
         .find(|v| v.version_type == VersionType::Release)
-        .or_else(|| versions.first());
-    let Some(version) = chosen else {
-        tracing::warn!(
-            mc_version,
-            "no compatible Fabric API release found on Modrinth; skipping"
-        );
+        .or_else(|| versions.first())
+    else {
+        tracing::warn!(mc_version, "skip default Fabric API: no compatible release");
         return Ok(());
     };
 
-    let mgr = match ResourceManager::open(layout.clone()) {
-        Ok(mgr) => mgr,
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to open resource manager for Fabric API");
-            return Ok(());
-        }
+    let Ok(mgr) = ResourceManager::open(layout.clone()).inspect_err(
+        |err| tracing::warn!(error = %err, "skip default Fabric API: open store failed"),
+    ) else {
+        return Ok(());
     };
     let installer = ModrinthInstaller::new(mr_client, mgr);
     let opts = ModrinthInstallOptions {
@@ -353,12 +374,7 @@ async fn install_default_fabric_api(
         Ok(_) => Ok(()),
         Err(err) if err.is_cancelled() => Err(CoreError::Cancelled),
         Err(err) => {
-            tracing::warn!(
-                mc_version,
-                version_id = %version.id,
-                error = %err,
-                "failed to install default Fabric API; continuing without it"
-            );
+            tracing::warn!(mc_version, version_id = %version.id, error = %err, "skip default Fabric API: install failed");
             Ok(())
         }
     }

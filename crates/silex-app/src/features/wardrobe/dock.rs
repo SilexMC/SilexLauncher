@@ -39,14 +39,20 @@ impl WardrobePage {
             return false;
         }
         let is_online = can_remote_sync(cx);
-        if is_online && (self.syncing_account || self.remote_upload_supported == Some(false)) {
+        if is_online
+            && (self.account_sync.syncing
+                || self.account_sync.remote_upload_supported == Some(false))
+        {
             return false;
         }
-        let Some(selected_id) = self.selected_id else {
+        let Some(selected_id) = self.library.selected_id else {
             return false;
         };
         let current_variant = SkinModelVariant::from(self.viewport.read(cx).variant());
-        match (self.account_applied_skin_id, self.account_applied_variant) {
+        match (
+            self.account_sync.applied_skin_id,
+            self.account_sync.applied_variant,
+        ) {
             (Some(applied_id), Some(applied_var)) => {
                 selected_id != applied_id || current_variant != applied_var
             }
@@ -61,15 +67,15 @@ impl WardrobePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let active_skin = self.active_index().and_then(|i| self.skins.get(i));
+        let active_skin = self.active_index().and_then(|i| self.library.skins.get(i));
 
         // 名称随切换轻微方向滑入
-        let (_, name_offset) = if self.slide_epoch > 0 && self.slide_dir != 0 {
+        let (_, name_offset) = if self.carousel.slide_epoch > 0 && self.carousel.slide_dir != 0 {
             motion::keyed_entrance(
                 "wardrobe-name-slide",
-                self.slide_epoch,
+                self.carousel.slide_epoch,
                 0,
-                18.0 * (self.slide_dir as f32),
+                18.0 * (self.carousel.slide_dir as f32),
                 220,
                 window,
                 cx,
@@ -80,8 +86,8 @@ impl WardrobePage {
 
         let is_microsoft = active_account_summary(cx)
             .is_some_and(|acc| matches!(acc.kind, AccountKind::Microsoft));
-        let has_remote_capes = is_microsoft && !self.remote_capes.is_empty();
-        let cape_popover = (self.cape_popover_open && has_remote_capes)
+        let has_remote_capes = is_microsoft && !self.account_sync.remote_capes.is_empty();
+        let cape_popover = (self.account_sync.cape_popover_open && has_remote_capes)
             .then(|| dock_controls::render_cape_popover(self, cx));
 
         div()

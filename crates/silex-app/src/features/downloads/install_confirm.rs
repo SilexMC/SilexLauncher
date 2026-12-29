@@ -14,7 +14,7 @@ use silex_core::instance::LoaderKind;
 
 use crate::features::downloads::DownloadsPage;
 use crate::features::downloads::loader::actions as loader_actions;
-use crate::features::downloads::loader::picker::render_loader_card;
+use crate::features::downloads::loader::picker::{LoaderCardProps, render_loader_card};
 use crate::features::downloads::loader::{
     CONFIGURABLE_LOADERS, LoaderListSlot, loader_display_name,
 };
@@ -63,11 +63,13 @@ pub(crate) fn render_install_confirm(
         .child(render_top_name_card(page, summary_label, tokens))
         .children(slots.into_iter().map(|(kind, slot)| {
             render_loader_card(
-                version_id,
-                kind,
-                &slot,
-                &selection,
-                expanded_loader == Some(kind),
+                LoaderCardProps {
+                    version_id,
+                    kind,
+                    slot: &slot,
+                    selection: &selection,
+                    is_expanded: expanded_loader == Some(kind),
+                },
                 tokens,
                 window,
                 cx,
@@ -102,7 +104,7 @@ fn render_floating_install_button(
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
-    let name_input = page.instance_name_input.clone();
+    let name_input = page.inputs.instance_name.clone();
     let (btn_opacity, btn_offset) = mount_entrance("dl-float-install-btn", 14.0, 300, window, cx);
 
     div()
@@ -196,7 +198,7 @@ fn render_top_name_card(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(Input::new(&page.instance_name_input)),
+                .child(Input::new(&page.inputs.instance_name)),
         )
         .when_some(summary_label, |row, label| {
             row.child(StatusBadge::new(label).tone(Tone::Accent))

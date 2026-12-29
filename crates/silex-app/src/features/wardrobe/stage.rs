@@ -21,24 +21,25 @@ impl WardrobePage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_idx = self.active_index();
-        let total = self.skins.len();
+        let total = self.library.skins.len();
         let can_prev = active_idx.is_some_and(|idx| idx > 0);
         let can_next = active_idx.is_some_and(|idx| idx + 1 < total);
 
         // 切换皮肤时的方向性弹簧位移（向右翻从右侧滑入，向左翻从左侧滑入）
-        let (slide_progress, slide_offset) = if self.slide_epoch > 0 && self.slide_dir != 0 {
-            motion::keyed_entrance(
-                "wardrobe-carousel-slide",
-                self.slide_epoch,
-                0,
-                56.0 * (self.slide_dir as f32),
-                240,
-                window,
-                cx,
-            )
-        } else {
-            (1.0_f32, px(0.0))
-        };
+        let (slide_progress, slide_offset) =
+            if self.carousel.slide_epoch > 0 && self.carousel.slide_dir != 0 {
+                motion::keyed_entrance(
+                    "wardrobe-carousel-slide",
+                    self.carousel.slide_epoch,
+                    0,
+                    56.0 * (self.carousel.slide_dir as f32),
+                    240,
+                    window,
+                    cx,
+                )
+            } else {
+                (1.0_f32, px(0.0))
+            };
         let hero_lift = px(10.0 * (1.0 - slide_progress));
 
         // 仅在宽屏（>= 1220px）下完整展示远侧 ±2 槽位，避免常规窗口下远侧角色被边缘裁切、半露不露
@@ -53,7 +54,7 @@ impl WardrobePage {
         let right_far = show_far_slots
             .then(|| self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx));
 
-        let active_skin = active_idx.and_then(|i| self.skins.get(i));
+        let active_skin = active_idx.and_then(|i| self.library.skins.get(i));
 
         div()
             .relative()
@@ -136,13 +137,13 @@ impl WardrobePage {
         };
 
         let target = curr as isize + offset;
-        let len = self.skins.len() as isize;
+        let len = self.library.skins.len() as isize;
 
         if target >= 0 && target < len {
             cards::render_side_skin_slot(
-                &self.skins[target as usize],
+                &self.library.skins[target as usize],
                 depth,
-                &self.preview_paths,
+                &self.library.preview_paths,
                 cx,
             )
         } else if target == len {
@@ -156,8 +157,9 @@ impl WardrobePage {
     /// 渲染 C 位两侧的 `<` / `>` 切换按钮（支持点按物理回弹、长按两段加速快翻）。
     fn render_nav_arrow(&self, dir: i8, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let tokens = SilexTheme::tokens(cx);
-        let is_held = self.nav_hold_dir == Some(dir);
+        let is_held = self.carousel.nav_hold_dir == Some(dir);
         let is_flashing = self
+            .carousel
             .nav_press_flash
             .is_some_and(|(d, until)| d == dir && Instant::now() < until);
         let is_pressed = is_held || is_flashing;

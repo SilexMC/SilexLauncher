@@ -24,18 +24,37 @@ use crate::ui::widgets::motion::cascade_row_entrance;
 
 const MAX_VISIBLE_LOADER_VERSIONS: usize = 60;
 
-/// 渲染展开后的 Loader 版本选择抽屉主体（含右侧可视化滚动条）。
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_drawer_body(
-    version_id: &str,
+/// Loader 版本抽屉主体的渲染输入上下文。
+pub(super) struct DrawerBodyProps<'a> {
+    pub(super) version_id: &'a str,
+    pub(super) kind: LoaderKind,
+    pub(super) slot: &'a LoaderListSlot,
+    pub(super) selected: Option<&'a str>,
+    pub(super) is_expanded: bool,
+}
+
+/// 版本列表分组渲染上下文。
+struct VersionGroupRenderCtx<'a> {
     kind: LoaderKind,
-    slot: &LoaderListSlot,
-    selected: Option<&str>,
-    is_expanded: bool,
+    reveal_key: (LoaderKind, usize, bool),
+    selected: Option<&'a str>,
+    tokens: ThemeTokens,
+}
+
+/// 渲染展开后的 Loader 版本选择抽屉主体（含右侧可视化滚动条）。
+pub(super) fn render_drawer_body(
+    props: DrawerBodyProps<'_>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
+    let DrawerBodyProps {
+        version_id,
+        kind,
+        slot,
+        selected,
+        is_expanded,
+    } = props;
     match slot {
         LoaderListSlot::Idle | LoaderListSlot::Loading => div()
             .px(px(12.0))
@@ -146,17 +165,13 @@ fn render_loaded_versions(
         ));
     }
     let indexed: Vec<(usize, &LoaderVersionSummary)> = visible.into_iter().enumerate().collect();
-    scroll_col = append_version_group(
-        scroll_col,
+    let group_ctx = VersionGroupRenderCtx {
         kind,
         reveal_key,
-        &mut anim_idx,
-        &indexed,
         selected,
         tokens,
-        window,
-        cx,
-    );
+    };
+    scroll_col = append_version_group(scroll_col, &group_ctx, &mut anim_idx, &indexed, window, cx);
 
     scroll_col
         .overflow_y_scrollbar()
@@ -164,22 +179,18 @@ fn render_loaded_versions(
         .into_any_element()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn append_version_group(
     mut col: gpui_kit::Stateful<gpui_kit::Div>,
-    kind: LoaderKind,
-    reveal_key: (LoaderKind, usize, bool),
+    ctx: &VersionGroupRenderCtx<'_>,
     anim_idx: &mut usize,
     items: &[(usize, &LoaderVersionSummary)],
-    selected: Option<&str>,
-    tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     for &(orig_idx, item) in items {
         let (opacity, offset) = cascade_row_entrance(
-            loader_row_prefix(kind),
-            reveal_key,
+            loader_row_prefix(ctx.kind),
+            ctx.reveal_key,
             *anim_idx,
             22,
             8.0,
@@ -188,13 +199,13 @@ fn append_version_group(
         );
         *anim_idx += 1;
         col = col.child(div().opacity(opacity).mt(offset).child(render_version_item(
-            kind,
+            ctx.kind,
             orig_idx,
             item,
             format_version_subtitle(item),
-            selected == Some(item.version.as_str()),
+            ctx.selected == Some(item.version.as_str()),
             30.0,
-            tokens,
+            ctx.tokens,
         )));
     }
     col

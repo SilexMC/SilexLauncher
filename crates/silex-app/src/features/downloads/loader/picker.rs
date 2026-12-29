@@ -12,7 +12,7 @@ use silex_core::instance::LoaderKind;
 
 use crate::features::downloads::DownloadsPage;
 use crate::features::downloads::loader::actions as loader_actions;
-use crate::features::downloads::loader::drawer::render_drawer_body;
+use crate::features::downloads::loader::drawer::{DrawerBodyProps, render_drawer_body};
 use crate::features::downloads::loader::{
     LoaderCompatNote, LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
@@ -32,18 +32,29 @@ struct CardHeaderState {
     needs_fetch: bool,
 }
 
+/// Loader 选择卡片的渲染输入上下文。
+pub(crate) struct LoaderCardProps<'a> {
+    pub(crate) version_id: &'a str,
+    pub(crate) kind: LoaderKind,
+    pub(crate) slot: &'a LoaderListSlot,
+    pub(crate) selection: &'a LoaderInstallSelection,
+    pub(crate) is_expanded: bool,
+}
+
 /// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 弹性开合无缝版本抽屉）。
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_loader_card(
-    version_id: &str,
-    kind: LoaderKind,
-    slot: &LoaderListSlot,
-    selection: &LoaderInstallSelection,
-    is_expanded: bool,
+    props: LoaderCardProps<'_>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
+    let LoaderCardProps {
+        version_id,
+        kind,
+        slot,
+        selection,
+        is_expanded,
+    } = props;
     let selected = selection.selected_version(kind).map(str::to_owned);
     let compat_note = selection.compat_note(kind);
     let is_unavailable = matches!(slot, LoaderListSlot::Loaded(list) if list.is_empty());
@@ -99,11 +110,13 @@ pub(crate) fn render_loader_card(
                     .pb(px(12.0 * expand_progress))
                     .mt(px(-6.0 * (1.0 - expand_progress)))
                     .child(render_drawer_body(
-                        version_id,
-                        kind,
-                        slot,
-                        selected.as_deref(),
-                        effective_expanded,
+                        DrawerBodyProps {
+                            version_id,
+                            kind,
+                            slot,
+                            selected: selected.as_deref(),
+                            is_expanded: effective_expanded,
+                        },
                         tokens,
                         window,
                         cx,

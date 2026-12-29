@@ -193,18 +193,31 @@ async fn prepare_offline_skin_injection(
     Ok((Some(spec), Some(server)))
 }
 
+/// 游戏进程准备与拉起所需的完整参数上下文。
+pub(super) struct LaunchSpawnRequest<'a> {
+    pub(super) layout: &'a StorageLayout,
+    pub(super) record: &'a InstanceRecord,
+    pub(super) launch_cfg: &'a GlobalLaunchConfig,
+    pub(super) java_cfg: &'a JavaSettingsConfig,
+    pub(super) game_language_sync: Option<(&'static str, GameLanguageSyncMode)>,
+    pub(super) auth: LaunchAuthContext,
+    pub(super) quick_play_world: Option<String>,
+}
+
 /// 方案 A：拍平继承链、匹配 Java、解压 natives 至实例目录并拉起受托管游戏进程。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_and_spawn(
-    layout: &StorageLayout,
-    record: &InstanceRecord,
-    launch_cfg: &GlobalLaunchConfig,
-    java_cfg: &JavaSettingsConfig,
-    game_language_sync: Option<(&'static str, GameLanguageSyncMode)>,
-    auth: LaunchAuthContext,
-    quick_play_world: Option<String>,
+    req: LaunchSpawnRequest<'_>,
     cancel: &CancellationToken,
 ) -> silex_core::Result<SpawnedGameProcess> {
+    let LaunchSpawnRequest {
+        layout,
+        record,
+        launch_cfg,
+        java_cfg,
+        game_language_sync,
+        auth,
+        quick_play_world,
+    } = req;
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }

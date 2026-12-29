@@ -23,25 +23,40 @@ use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ManifestAccordions {
     /// 正式版分组是否展开。
-    pub(crate) release: bool,
+    pub(super) release: bool,
     /// 预览版分组是否展开。
-    pub(crate) snapshot: bool,
+    pub(super) snapshot: bool,
     /// 远古版分组是否展开。
-    pub(crate) old: bool,
+    pub(super) old: bool,
     /// 愚人节版分组是否展开。
-    pub(crate) april_fools: bool,
+    pub(super) april_fools: bool,
+}
+
+/// 下载中心输入框与选中版本联动态。
+pub(super) struct DownloadsInputState {
+    pub(super) search: Entity<InputState>,
+    pub(super) instance_name: Entity<InputState>,
+    pub(super) last_selected_version: Option<String>,
+}
+
+/// 原版清单视图展开与初始化拉取状态。
+pub(super) struct DownloadsMinecraftViewState {
+    pub(super) accordions: ManifestAccordions,
+    pub(super) manifest_requested: bool,
+}
+
+/// 下载中心子视图宿主、语言热切换与全局观察订阅态。
+pub(super) struct DownloadsHostState {
+    pub(super) community_view: Entity<CommunityView>,
+    pub(super) last_locale: AppLocale,
+    pub(super) _subscriptions: Vec<Subscription>,
 }
 
 /// 持有原版搜索输入、安装实例名输入、手风琴展开态与独立社区子视图的下载中心主视图实体。
 pub(crate) struct DownloadsPage {
-    pub(crate) search_input: Entity<InputState>,
-    pub(crate) instance_name_input: Entity<InputState>,
-    pub(super) community_view: Entity<CommunityView>,
-    pub(crate) accordions: ManifestAccordions,
-    pub(super) last_selected_version: Option<String>,
-    pub(super) last_locale: AppLocale,
-    pub(super) manifest_requested: bool,
-    pub(super) _subscriptions: Vec<Subscription>,
+    pub(super) inputs: DownloadsInputState,
+    pub(super) minecraft: DownloadsMinecraftViewState,
+    pub(super) host: DownloadsHostState,
 }
 
 impl DownloadsPage {
@@ -141,13 +156,13 @@ impl DownloadsPage {
 impl Render for DownloadsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_locale_placeholders(window, cx);
-        if !self.manifest_requested {
+        if !self.minecraft.manifest_requested {
             let needs_fetch = {
                 let dl_entity = DownloadStoreGlobal::entity(cx);
                 let dl = dl_entity.read(cx);
                 dl.manifest.is_none() && !dl.manifest_loading
             };
-            self.manifest_requested = true;
+            self.minecraft.manifest_requested = true;
             if needs_fetch {
                 download_actions::fetch_manifest(cx);
             }
@@ -157,13 +172,14 @@ impl Render for DownloadsPage {
             .read(cx)
             .selected_version_id
             .clone();
-        if selected_version != self.last_selected_version {
+        if selected_version != self.inputs.last_selected_version {
             if let Some(ref ver) = selected_version {
                 let ver_text = ver.clone();
-                self.instance_name_input
+                self.inputs
+                    .instance_name
                     .update(cx, |inp, cx| inp.set_value(ver_text, window, cx));
             }
-            self.last_selected_version = selected_version;
+            self.inputs.last_selected_version = selected_version;
         }
 
         let category = DownloadStoreGlobal::entity(cx).read(cx).category;
@@ -172,7 +188,7 @@ impl Render for DownloadsPage {
                 minecraft::render_minecraft_view(self, window, cx).into_any_element()
             }
             DownloadCategory::Tasks => tasks::render_tasks_view(cx).into_any_element(),
-            _ => self.community_view.clone().into_any_element(),
+            _ => self.host.community_view.clone().into_any_element(),
         };
 
         div()

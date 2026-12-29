@@ -7,6 +7,9 @@ use rust_i18n::t;
 use crate::app::AppState;
 use crate::app::downloads::DownloadStoreGlobal;
 use crate::features::community::view::CommunityView;
+use crate::features::downloads::page::{
+    DownloadsHostState, DownloadsInputState, DownloadsMinecraftViewState,
+};
 use crate::features::downloads::{DownloadsPage, ManifestAccordions};
 use crate::features::instances::InstanceStoreGlobal;
 
@@ -34,28 +37,34 @@ impl DownloadsPage {
         });
 
         Self {
-            search_input,
-            instance_name_input,
-            community_view,
-            accordions: ManifestAccordions::default(),
-            last_selected_version: None,
-            last_locale: cx.global::<AppState>().locale,
-            manifest_requested: false,
-            _subscriptions: vec![dl_sub, ver_sub, search_sub],
+            inputs: DownloadsInputState {
+                search: search_input,
+                instance_name: instance_name_input,
+                last_selected_version: None,
+            },
+            minecraft: DownloadsMinecraftViewState {
+                accordions: ManifestAccordions::default(),
+                manifest_requested: false,
+            },
+            host: DownloadsHostState {
+                community_view,
+                last_locale: cx.global::<AppState>().locale,
+                _subscriptions: vec![dl_sub, ver_sub, search_sub],
+            },
         }
     }
 
     /// 当界面语言热切换时，同步刷新原版下载输入框的 placeholder 文本。
     pub(super) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let locale = cx.global::<AppState>().locale;
-        if self.last_locale == locale {
+        if self.host.last_locale == locale {
             return;
         }
-        self.last_locale = locale;
+        self.host.last_locale = locale;
         for (input, text) in [
-            (&self.search_input, t!("downloads.search").to_string()),
+            (&self.inputs.search, t!("downloads.search").to_string()),
             (
-                &self.instance_name_input,
+                &self.inputs.instance_name,
                 t!("downloads.instance_name").to_string(),
             ),
         ] {

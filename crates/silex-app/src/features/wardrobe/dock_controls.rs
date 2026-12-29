@@ -23,8 +23,8 @@ pub(super) fn render_cape_popover(
     cx: &mut Context<WardrobePage>,
 ) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
-    let mut buttons = Vec::with_capacity(page.remote_capes.len() + 1);
-    let none_selected = page.active_cape_id.is_none();
+    let mut buttons = Vec::with_capacity(page.account_sync.remote_capes.len() + 1);
+    let none_selected = page.account_sync.active_cape_id.is_none();
 
     buttons.push(
         Button::new("wardrobe-cape-none")
@@ -33,15 +33,15 @@ pub(super) fn render_cape_popover(
             .when(!none_selected, |b| b.ghost())
             .label(t!("wardrobe.cape_none").to_string())
             .on_click(cx.listener(|this, _, _, cx| {
-                this.cape_popover_open = false;
+                this.account_sync.cape_popover_open = false;
                 this.select_microsoft_cape(None, None, cx);
             })),
     );
 
-    for (idx, cape) in page.remote_capes.iter().enumerate() {
+    for (idx, cape) in page.account_sync.remote_capes.iter().enumerate() {
         let cape_id = cape.id.clone();
         let cape_url = cape.url.clone();
-        let is_active = cape_id.is_some() && cape_id == page.active_cape_id;
+        let is_active = cape_id.is_some() && cape_id == page.account_sync.active_cape_id;
         let label = if cape.alias.trim().is_empty() {
             t!("wardrobe.cape_label").to_string()
         } else {
@@ -54,7 +54,7 @@ pub(super) fn render_cape_popover(
                 .when(!is_active, |b| b.ghost())
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.cape_popover_open = false;
+                    this.account_sync.cape_popover_open = false;
                     this.select_microsoft_cape(cape_id.clone(), Some(cape_url.clone()), cx);
                 })),
         );
@@ -96,7 +96,7 @@ pub(super) fn render_left_controls(
     let msaa_enabled = page.viewport.read(cx).msaa_enabled();
     let viewport_for_cape = page.viewport.clone();
     let viewport_for_aa = page.viewport.clone();
-    let has_skin = page.selected_id.is_some();
+    let has_skin = page.library.selected_id.is_some();
     let is_classic = variant == SkinVariant::Classic && has_skin;
     let is_slim = variant == SkinVariant::Slim && has_skin;
 
@@ -135,18 +135,19 @@ pub(super) fn render_left_controls(
         )
         .child(render_divider(tokens.border_subtle))
         .child(if has_remote_capes {
+            let popover_open = page.account_sync.cape_popover_open;
             Button::new("wardrobe-toggle-cape")
                 .xsmall()
-                .when(cape_enabled || page.cape_popover_open, |b| b.primary())
-                .when(!cape_enabled && !page.cape_popover_open, |b| b.ghost())
-                .icon(if page.cape_popover_open {
+                .when(cape_enabled || popover_open, |b| b.primary())
+                .when(!cape_enabled && !popover_open, |b| b.ghost())
+                .icon(if popover_open {
                     IconName::ChevronUp
                 } else {
                     IconName::ChevronDown
                 })
                 .label(t!("wardrobe.cape_label").to_string())
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.cape_popover_open = !this.cape_popover_open;
+                    this.account_sync.cape_popover_open = !this.account_sync.cape_popover_open;
                     cx.notify();
                 }))
         } else {
@@ -207,7 +208,7 @@ pub(super) fn render_center_name(
         .justify_center()
         .when_some(active_skin, |row, skin| {
             let skin_id = skin.id;
-            if page.renaming_skin_id == Some(skin_id) {
+            if page.rename.target_skin_id == Some(skin_id) {
                 row.child(
                     div()
                         .w(px(210.0))
@@ -219,7 +220,7 @@ pub(super) fn render_center_name(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens.text_strong)
                         .child(
-                            Input::new(&page.rename_input)
+                            Input::new(&page.rename.input)
                                 .appearance(false)
                                 .bordered(false)
                                 .focus_bordered(false),
@@ -261,13 +262,13 @@ pub(super) fn render_right_controls(
     cx: &mut Context<WardrobePage>,
 ) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
-    let selected_id = page.selected_id;
+    let selected_id = page.library.selected_id;
     let has_skin = selected_id.is_some();
     let viewport_for_reset = page.viewport.clone();
     let can_sync = dock::can_remote_sync(cx);
     let show_apply = page.has_unapplied_account_changes(cx);
-    let syncing = page.syncing_account;
-    let uploading = page.uploading_skin;
+    let syncing = page.account_sync.syncing;
+    let uploading = page.account_sync.uploading;
 
     let right_capsule = div()
         .px(px(10.0))

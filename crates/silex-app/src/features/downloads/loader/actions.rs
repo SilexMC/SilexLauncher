@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::downloads::loader::exec::execute_combined_install;
+use crate::features::downloads::loader::exec::{CombinedInstallRequest, execute_combined_install};
 use crate::features::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, LoaderListSlot, loader_display_name,
 };
@@ -266,12 +266,14 @@ pub(crate) fn start_combined_install(
 
     let Some(install_task) = TokioRuntime::spawn(cx, async move {
         execute_combined_install(
-            config,
-            paths,
-            layout,
-            mc_for_bg,
-            name_for_bg,
-            selection,
+            CombinedInstallRequest {
+                config,
+                paths,
+                layout,
+                mc_version: mc_for_bg,
+                instance_name: name_for_bg,
+                selection,
+            },
             cancel_for_bg,
             tx,
         )

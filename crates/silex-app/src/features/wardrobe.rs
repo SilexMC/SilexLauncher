@@ -38,54 +38,76 @@ const MAX_CONCURRENT_SNAPSHOT_TASKS: usize = 2;
 /// 滚轮切换防抖间隔（毫秒），避免高灵敏度滚轮一次跳过太多皮肤。
 const WHEEL_STEP_COOLDOWN_MS: u128 = 110;
 
+/// 皮肤库存储、当前选中态与离线 WebP 缩略图后台缓存态。
+struct WardrobeLibraryState {
+    store: Option<SkinStore>,
+    preview_cache: Option<SkinPreviewCache>,
+    skins: Vec<SavedSkin>,
+    selected_id: Option<Uuid>,
+    /// 已就绪的磁盘 WebP 缩略图路径映射（Key = `SavedSkin::preview_cache_key()`）。
+    preview_paths: HashMap<String, PathBuf>,
+    /// 正在后台渲染中的缓存键集合，避免重复派发同一任务。
+    in_flight_keys: HashSet<String>,
+    /// 后台限流信号量。
+    render_semaphore: Arc<Semaphore>,
+}
+
+/// 活跃账号的皮肤与披风远端同步、上传异步态。
+#[derive(Default)]
+struct WardrobeAccountSyncState {
+    /// 是否正在同步当前活跃账号的远端皮肤与披风。
+    syncing: bool,
+    /// 是否正在将皮肤上传应用到当前活跃账号。
+    uploading: bool,
+    /// 当前活跃正版/外置账号拥有的远端披风列表。
+    remote_capes: Vec<RemoteCape>,
+    /// 正版账号当前激活的披风 ID。
+    active_cape_id: Option<String>,
+    /// 已执行过自动同步的账号 ID（切号时自动刷新）。
+    synced_account_id: Option<Uuid>,
+    /// 当前活跃账号远端已应用的皮肤 ID（用于判断是否发生变更以决定是否显示「应用」按钮）。
+    applied_skin_id: Option<Uuid>,
+    /// 当前活跃账号远端已应用的模型变体（Classic / Slim）。
+    applied_variant: Option<SkinModelVariant>,
+    /// 当前活跃账号所属认证服务器是否支持通过 API 上传皮肤（`None` 表示尚未探测完成）。
+    remote_upload_supported: Option<bool>,
+    /// 正版多披风选择浮层是否展开。
+    cape_popover_open: bool,
+}
+
+/// 舞台轮播导航、长按快翻与弹簧动效防抖态。
+#[derive(Default)]
+struct WardrobeCarouselState {
+    /// 当前长按快翻方向（`-1` 向左，`1` 向右，`None` 空闲）。
+    nav_hold_dir: Option<i8>,
+    /// 长按快翻会话代际号，用于安全取消过期的定时器循环。
+    nav_hold_epoch: u64,
+    /// 短按/触发导航时的瞬时物理按压反馈（方向 + 截止时间）。
+    nav_press_flash: Option<(i8, Instant)>,
+    /// 轮播切换弹簧动效代际号（每次切换递增以触发新一段平滑滑入）。
+    slide_epoch: u64,
+    /// 最近一次切换方向（`1` 向右翻，`-1` 向左翻，`0` 无方向）。
+    slide_dir: i8,
+    /// 上一次滚轮切屏时间戳（防抖）。
+    last_wheel_step_at: Option<Instant>,
+}
+
+/// 皮肤名称双击原地重命名输入与订阅态。
+struct WardrobeRenameState {
+    /// 双击皮肤名称时的原地编辑输入框实体。
+    input: Entity<InputState>,
+    /// 正在原地编辑名称的皮肤 ID。
+    target_skin_id: Option<Uuid>,
+    _subscription: Subscription,
+}
+
 /// 3D 皮肤衣柜主页面视图。
 pub(crate) struct WardrobePage {
-    pub(super) viewport: Entity<SkinViewport>,
-    pub(super) store: Option<SkinStore>,
-    pub(super) preview_cache: Option<SkinPreviewCache>,
-    pub(super) skins: Vec<SavedSkin>,
-    pub(super) selected_id: Option<Uuid>,
-    /// 已就绪的磁盘 WebP 缩略图路径映射（Key = `SavedSkin::preview_cache_key()`）。
-    pub(super) preview_paths: HashMap<String, PathBuf>,
-    /// 正在后台渲染中的缓存键集合，避免重复派发同一任务。
-    pub(super) in_flight_keys: HashSet<String>,
-    /// 后台限流信号量。
-    pub(super) render_semaphore: Arc<Semaphore>,
-    /// 是否正在同步当前活跃账号的远端皮肤与披风。
-    pub(super) syncing_account: bool,
-    /// 是否正在将皮肤上传应用到当前活跃账号。
-    pub(super) uploading_skin: bool,
-    /// 当前活跃正版/外置账号拥有的远端披风列表。
-    pub(super) remote_capes: Vec<RemoteCape>,
-    /// 正版账号当前激活的披风 ID。
-    pub(super) active_cape_id: Option<String>,
-    /// 已执行过自动同步的账号 ID（切号时自动刷新）。
-    pub(super) synced_account_id: Option<Uuid>,
-    /// 当前活跃账号远端已应用的皮肤 ID（用于判断是否发生变更以决定是否显示「应用」按钮）。
-    pub(super) account_applied_skin_id: Option<Uuid>,
-    /// 当前活跃账号远端已应用的模型变体（Classic / Slim）。
-    pub(super) account_applied_variant: Option<SkinModelVariant>,
-    /// 当前活跃账号所属认证服务器是否支持通过 API 上传皮肤（`None` 表示尚未探测完成）。
-    pub(super) remote_upload_supported: Option<bool>,
-    /// 正版多披风选择浮层是否展开。
-    pub(super) cape_popover_open: bool,
-    /// 当前长按快翻方向（`-1` 向左，`1` 向右，`None` 空闲）。
-    pub(super) nav_hold_dir: Option<i8>,
-    /// 长按快翻会话代际号，用于安全取消过期的定时器循环。
-    pub(super) nav_hold_epoch: u64,
-    /// 短按/触发导航时的瞬时物理按压反馈（方向 + 截止时间）。
-    pub(super) nav_press_flash: Option<(i8, Instant)>,
-    /// 轮播切换弹簧动效代际号（每次切换递增以触发新一段平滑滑入）。
-    pub(super) slide_epoch: u64,
-    /// 最近一次切换方向（`1` 向右翻，` -1` 向左翻，`0` 无方向）。
-    pub(super) slide_dir: i8,
-    /// 上一次滚轮切屏时间戳（防抖）。
-    pub(super) last_wheel_step_at: Option<Instant>,
-    /// 双击皮肤名称时的原地编辑输入框实体。
-    pub(super) rename_input: Entity<InputState>,
-    /// 正在原地编辑名称的皮肤 ID。
-    pub(super) renaming_skin_id: Option<Uuid>,
-    _rename_sub: Subscription,
+    viewport: Entity<SkinViewport>,
+    library: WardrobeLibraryState,
+    account_sync: WardrobeAccountSyncState,
+    carousel: WardrobeCarouselState,
+    rename: WardrobeRenameState,
 }
 
 impl WardrobePage {
@@ -120,31 +142,22 @@ impl WardrobePage {
 
         let mut page = Self {
             viewport,
-            store,
-            preview_cache,
-            skins,
-            selected_id,
-            preview_paths: HashMap::new(),
-            in_flight_keys: HashSet::new(),
-            render_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_SNAPSHOT_TASKS)),
-            syncing_account: false,
-            uploading_skin: false,
-            remote_capes: Vec::new(),
-            active_cape_id: None,
-            synced_account_id: None,
-            account_applied_skin_id: None,
-            account_applied_variant: None,
-            remote_upload_supported: None,
-            cape_popover_open: false,
-            nav_hold_dir: None,
-            nav_hold_epoch: 0,
-            nav_press_flash: None,
-            slide_epoch: 0,
-            slide_dir: 0,
-            last_wheel_step_at: None,
-            rename_input,
-            renaming_skin_id: None,
-            _rename_sub: rename_sub,
+            library: WardrobeLibraryState {
+                store,
+                preview_cache,
+                skins,
+                selected_id,
+                preview_paths: HashMap::new(),
+                in_flight_keys: HashSet::new(),
+                render_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_SNAPSHOT_TASKS)),
+            },
+            account_sync: WardrobeAccountSyncState::default(),
+            carousel: WardrobeCarouselState::default(),
+            rename: WardrobeRenameState {
+                input: rename_input,
+                target_skin_id: None,
+                _subscription: rename_sub,
+            },
         };
 
         let active_account_skin = cx
@@ -169,8 +182,8 @@ impl WardrobePage {
     /// 离开衣柜页时调用，立即停止长按翻阅并释放 3D 视口持有的 GPU 纹理与 CPU 帧缓冲。
     pub(crate) fn release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_nav_hold(cx);
-        self.renaming_skin_id = None;
-        self.cape_popover_open = false;
+        self.rename.target_skin_id = None;
+        self.account_sync.cape_popover_open = false;
         self.viewport.update(cx, |vp, cx| vp.release(window, cx));
     }
 
@@ -180,10 +193,11 @@ impl WardrobePage {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.skins.len() <= 1 || self.renaming_skin_id.is_some() {
+        if self.library.skins.len() <= 1 || self.rename.target_skin_id.is_some() {
             return;
         }
         if self
+            .carousel
             .last_wheel_step_at
             .is_some_and(|t| t.elapsed().as_millis() < WHEEL_STEP_COOLDOWN_MS)
         {
@@ -201,7 +215,7 @@ impl WardrobePage {
         }
         let dir = if primary > 0.0 { 1 } else { -1 };
         if self.step_selection(dir, cx) {
-            self.last_wheel_step_at = Some(Instant::now());
+            self.carousel.last_wheel_step_at = Some(Instant::now());
         }
     }
 }
@@ -212,9 +226,9 @@ impl Render for WardrobePage {
         let tokens = SilexTheme::tokens(cx);
 
         // 清理已过期的按钮按压瞬时脉冲；未过期则请求下一帧以平滑回弹
-        if let Some((_, until)) = self.nav_press_flash {
+        if let Some((_, until)) = self.carousel.nav_press_flash {
             if Instant::now() >= until {
-                self.nav_press_flash = None;
+                self.carousel.nav_press_flash = None;
             } else {
                 window.request_animation_frame();
             }

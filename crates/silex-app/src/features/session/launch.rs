@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::LogStoreGlobal;
 use super::logs_store::LogStore;
-use super::prepare::{prepare_and_spawn, prepare_auth};
+use super::prepare::{LaunchSpawnRequest, prepare_and_spawn, prepare_auth};
 use super::prepare_runtime::localize_core_error;
 use crate::app::{AppState, ToastKind};
 use crate::features::accounts::{AccountStoreGlobal, AddAccountTab};
@@ -201,13 +201,15 @@ async fn run_launch_pipeline(
         TokioRuntime::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {
                 prepare_and_spawn(
-                    &layout_for_spawn,
-                    &instance,
-                    &launch_cfg,
-                    &java_cfg,
-                    game_language_sync,
-                    auth,
-                    quick_play_world,
+                    LaunchSpawnRequest {
+                        layout: &layout_for_spawn,
+                        record: &instance,
+                        launch_cfg: &launch_cfg,
+                        java_cfg: &java_cfg,
+                        game_language_sync,
+                        auth,
+                        quick_play_world,
+                    },
                     &cancel,
                 )
             })

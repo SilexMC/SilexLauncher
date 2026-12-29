@@ -123,14 +123,15 @@ fn render_accordions_body(
         .or_else(|| manifest.versions.first())
         .cloned();
     let (releases, snapshots, olds, april_fools) = partition_versions(manifest.versions);
+    let accordions = page.minecraft.accordions;
     let groups = [
-        (ManifestGroup::Release, releases, page.accordions.release),
-        (ManifestGroup::Snapshot, snapshots, page.accordions.snapshot),
-        (ManifestGroup::Old, olds, page.accordions.old),
+        (ManifestGroup::Release, releases, accordions.release),
+        (ManifestGroup::Snapshot, snapshots, accordions.snapshot),
+        (ManifestGroup::Old, olds, accordions.old),
         (
             ManifestGroup::AprilFools,
             april_fools,
-            page.accordions.april_fools,
+            accordions.april_fools,
         ),
     ];
 
@@ -169,7 +170,7 @@ fn render_toolbar(page: &DownloadsPage, loading: bool, tokens: ThemeTokens) -> i
         .gap(px(10.0))
         .child(
             div().flex_1().max_w(px(320.0)).child(
-                Input::new(&page.search_input).prefix(
+                Input::new(&page.inputs.search).prefix(
                     Icon::new(IconName::Search)
                         .size(px(14.0))
                         .text_color(tokens.text_muted),
@@ -261,10 +262,10 @@ fn render_accordion_card(
                 .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let slot = match group {
-                        ManifestGroup::Release => &mut this.accordions.release,
-                        ManifestGroup::Snapshot => &mut this.accordions.snapshot,
-                        ManifestGroup::Old => &mut this.accordions.old,
-                        ManifestGroup::AprilFools => &mut this.accordions.april_fools,
+                        ManifestGroup::Release => &mut this.minecraft.accordions.release,
+                        ManifestGroup::Snapshot => &mut this.minecraft.accordions.snapshot,
+                        ManifestGroup::Old => &mut this.minecraft.accordions.old,
+                        ManifestGroup::AprilFools => &mut this.minecraft.accordions.april_fools,
                     };
                     *slot = !*slot;
                     cx.notify();

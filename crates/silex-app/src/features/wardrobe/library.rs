@@ -17,24 +17,29 @@ impl WardrobePage {
     /// 删除指定自定义皮肤并就近定位到相邻皮肤。
     pub(super) fn delete_skin(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
         self.stop_nav_hold(cx);
-        if self.renaming_skin_id == Some(skin_id) {
-            self.renaming_skin_id = None;
+        if self.rename.target_skin_id == Some(skin_id) {
+            self.rename.target_skin_id = None;
         }
-        let Some(store) = self.store.as_ref() else {
+        let Some(store) = self.library.store.as_ref() else {
             return;
         };
-        let old_idx = self.skins.iter().position(|s| s.id == skin_id).unwrap_or(0);
+        let old_idx = self
+            .library
+            .skins
+            .iter()
+            .position(|s| s.id == skin_id)
+            .unwrap_or(0);
         match store.delete_skin(skin_id) {
             Ok(true) => {
-                self.skins.retain(|s| s.id != skin_id);
-                if self.selected_id == Some(skin_id) {
-                    if self.skins.is_empty() {
-                        self.selected_id = None;
+                self.library.skins.retain(|s| s.id != skin_id);
+                if self.library.selected_id == Some(skin_id) {
+                    if self.library.skins.is_empty() {
+                        self.library.selected_id = None;
                         self.viewport.update(cx, |vp, cx| vp.clear_skin(cx));
                     } else {
-                        let next_idx = old_idx.min(self.skins.len() - 1);
-                        let next_id = self.skins[next_idx].id;
-                        self.selected_id = Some(next_id);
+                        let next_idx = old_idx.min(self.library.skins.len() - 1);
+                        let next_id = self.library.skins[next_idx].id;
+                        self.library.selected_id = Some(next_id);
                         self.apply_skin_to_viewport(next_id, cx);
                     }
                 }
@@ -63,19 +68,19 @@ impl WardrobePage {
         self.viewport
             .update(cx, |vp, cx| vp.set_variant(variant, cx));
 
-        let Some(active_id) = self.selected_id else {
+        let Some(active_id) = self.library.selected_id else {
             return;
         };
         let core_variant = SkinModelVariant::from(variant);
 
-        if let Some(skin) = self.skins.iter_mut().find(|s| s.id == active_id) {
+        if let Some(skin) = self.library.skins.iter_mut().find(|s| s.id == active_id) {
             if skin.variant == core_variant {
                 return;
             }
             skin.variant = core_variant;
         }
 
-        if let Some(store) = self.store.as_ref() {
+        if let Some(store) = self.library.store.as_ref() {
             let _ = store.set_variant(active_id, core_variant);
         }
 
@@ -107,7 +112,7 @@ impl WardrobePage {
     /// 导入从文件选择器或系统拖放传入的皮肤文件列表。
     pub(super) fn import_external_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         self.stop_nav_hold(cx);
-        let Some(store) = self.store.clone() else {
+        let Some(store) = self.library.store.clone() else {
             AppState::push_toast(
                 cx,
                 ToastKind::Error,
@@ -159,11 +164,11 @@ impl WardrobePage {
         }
 
         if let Ok(reloaded) = store.load_skins() {
-            self.skins = reloaded;
+            self.library.skins = reloaded;
         }
 
         if let Some(target_id) = first_target_id {
-            self.selected_id = Some(target_id);
+            self.library.selected_id = Some(target_id);
             self.apply_skin_to_viewport(target_id, cx);
             self.trigger_slide_motion(-1, cx);
         }
@@ -197,10 +202,10 @@ impl WardrobePage {
 
     /// 加载指定皮肤纹理并同步至中央 3D 视口。
     pub(super) fn apply_skin_to_viewport(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
-        let Some(skin) = self.skins.iter().find(|s| s.id == skin_id).cloned() else {
+        let Some(skin) = self.library.skins.iter().find(|s| s.id == skin_id).cloned() else {
             return;
         };
-        let Some(store) = self.store.as_ref() else {
+        let Some(store) = self.library.store.as_ref() else {
             return;
         };
         match store.load_texture(&skin) {
@@ -218,20 +223,25 @@ impl WardrobePage {
 
     /// 扫描皮肤列表：已命中磁盘 `.webp` 缓存的立即挂载，未命中的通过限流后台队列异步生成。
     pub(super) fn schedule_missing_previews(&mut self, cx: &mut Context<Self>) {
-        let (Some(store), Some(cache)) = (self.store.clone(), self.preview_cache.clone()) else {
+        let (Some(store), Some(cache)) = (
+            self.library.store.clone(),
+            self.library.preview_cache.clone(),
+        ) else {
             return;
         };
 
         let mut pending: Vec<SavedSkin> = Vec::new();
-        for skin in &self.skins {
+        for skin in &self.library.skins {
             let key = skin.preview_cache_key();
-            if self.preview_paths.contains_key(&key) || self.in_flight_keys.contains(&key) {
+            if self.library.preview_paths.contains_key(&key)
+                || self.library.in_flight_keys.contains(&key)
+            {
                 continue;
             }
             if let Some(existing_path) = cache.get_cached(skin) {
-                self.preview_paths.insert(key, existing_path);
+                self.library.preview_paths.insert(key, existing_path);
             } else {
-                self.in_flight_keys.insert(key);
+                self.library.in_flight_keys.insert(key);
                 pending.push(skin.clone());
             }
         }
@@ -240,7 +250,7 @@ impl WardrobePage {
             let key = skin.preview_cache_key();
             let store = store.clone();
             let cache = cache.clone();
-            let semaphore = Arc::clone(&self.render_semaphore);
+            let semaphore = Arc::clone(&self.library.render_semaphore);
 
             let Some(bg_task) = TokioRuntime::spawn(cx, async move {
                 let Ok(_permit) = semaphore.acquire_owned().await else {
@@ -255,16 +265,16 @@ impl WardrobePage {
                 .ok()
                 .flatten()
             }) else {
-                self.in_flight_keys.remove(&key);
+                self.library.in_flight_keys.remove(&key);
                 continue;
             };
 
             cx.spawn(async move |this, cx| {
                 let generated_path = bg_task.await.ok().flatten();
                 let _ = this.update(cx, |page, cx| {
-                    page.in_flight_keys.remove(&key);
+                    page.library.in_flight_keys.remove(&key);
                     if let Some(path) = generated_path {
-                        page.preview_paths.insert(key, path);
+                        page.library.preview_paths.insert(key, path);
                         cx.notify();
                     }
                 });
@@ -275,10 +285,10 @@ impl WardrobePage {
 
     /// 后台清理不再被皮肤库引用的孤立 `.webp` 缩略图文件。
     pub(super) fn cleanup_orphaned_previews_in_background(&self, cx: &mut Context<Self>) {
-        let Some(cache) = self.preview_cache.clone() else {
+        let Some(cache) = self.library.preview_cache.clone() else {
             return;
         };
-        let valid_skins = self.skins.clone();
+        let valid_skins = self.library.skins.clone();
         if let Some(task) = TokioRuntime::spawn(cx, async move {
             let _ = tokio::task::spawn_blocking(move || cache.cleanup_orphaned(&valid_skins)).await;
         }) {

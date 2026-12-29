@@ -21,11 +21,12 @@ const NAV_PRESS_FLASH_MS: u64 = 135;
 impl WardrobePage {
     /// 返回当前选中的皮肤在全局列表中的索引。
     pub(super) fn active_index(&self) -> Option<usize> {
-        if self.skins.is_empty() {
+        if self.library.skins.is_empty() {
             return None;
         }
-        self.selected_id
-            .and_then(|id| self.skins.iter().position(|s| s.id == id))
+        self.library
+            .selected_id
+            .and_then(|id| self.library.skins.iter().position(|s| s.id == id))
             .or(Some(0))
     }
 
@@ -34,9 +35,9 @@ impl WardrobePage {
         if dir == 0 {
             return;
         }
-        self.slide_epoch = self.slide_epoch.wrapping_add(1);
-        self.slide_dir = dir;
-        self.nav_press_flash = Some((
+        self.carousel.slide_epoch = self.carousel.slide_epoch.wrapping_add(1);
+        self.carousel.slide_dir = dir;
+        self.carousel.nav_press_flash = Some((
             dir,
             Instant::now() + Duration::from_millis(NAV_PRESS_FLASH_MS),
         ));
@@ -47,19 +48,19 @@ impl WardrobePage {
     /// 选中指定皮肤并在 C 位实时 3D 视口预览（自动计算方向并触发平滑动效）。
     pub(super) fn select_skin(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
         self.stop_nav_hold(cx);
-        self.renaming_skin_id = None;
-        if self.selected_id == Some(skin_id) {
+        self.rename.target_skin_id = None;
+        if self.library.selected_id == Some(skin_id) {
             return;
         }
         let prev_idx = self.active_index();
-        let next_idx = self.skins.iter().position(|s| s.id == skin_id);
+        let next_idx = self.library.skins.iter().position(|s| s.id == skin_id);
         let dir = match (prev_idx, next_idx) {
             (Some(a), Some(b)) if b > a => 1,
             (Some(a), Some(b)) if b < a => -1,
             _ => 0,
         };
 
-        self.selected_id = Some(skin_id);
+        self.library.selected_id = Some(skin_id);
         self.apply_skin_to_viewport(skin_id, cx);
         self.trigger_slide_motion(dir, cx);
         cx.notify();
@@ -67,13 +68,13 @@ impl WardrobePage {
 
     /// 按线性边界向指定方向步进一个槽位（`dir = -1` 向左，`1` 向右），并立即更新 C 位实时 3D 视口与动效。
     pub(super) fn step_selection(&mut self, dir: i8, cx: &mut Context<Self>) -> bool {
-        self.renaming_skin_id = None;
+        self.rename.target_skin_id = None;
         let Some(curr) = self.active_index() else {
             return false;
         };
         let next = if dir < 0 {
             curr.checked_sub(1)
-        } else if dir > 0 && curr + 1 < self.skins.len() {
+        } else if dir > 0 && curr + 1 < self.library.skins.len() {
             Some(curr + 1)
         } else {
             None
@@ -83,8 +84,8 @@ impl WardrobePage {
             return false;
         };
 
-        let next_id = self.skins[next_idx].id;
-        self.selected_id = Some(next_id);
+        let next_id = self.library.skins[next_idx].id;
+        self.library.selected_id = Some(next_id);
         self.apply_skin_to_viewport(next_id, cx);
         self.trigger_slide_motion(dir, cx);
         cx.notify();
@@ -98,9 +99,9 @@ impl WardrobePage {
             return;
         }
 
-        self.nav_hold_epoch = self.nav_hold_epoch.wrapping_add(1);
-        let epoch = self.nav_hold_epoch;
-        self.nav_hold_dir = Some(dir);
+        self.carousel.nav_hold_epoch = self.carousel.nav_hold_epoch.wrapping_add(1);
+        let epoch = self.carousel.nav_hold_epoch;
+        self.carousel.nav_hold_dir = Some(dir);
 
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -111,12 +112,14 @@ impl WardrobePage {
             loop {
                 let keep_going = this
                     .update(cx, |page, cx| {
-                        if page.nav_hold_epoch != epoch || page.nav_hold_dir != Some(dir) {
+                        if page.carousel.nav_hold_epoch != epoch
+                            || page.carousel.nav_hold_dir != Some(dir)
+                        {
                             return false;
                         }
                         let stepped = page.step_selection(dir, cx);
                         if !stepped {
-                            page.nav_hold_dir = None;
+                            page.carousel.nav_hold_dir = None;
                             cx.notify();
                             return false;
                         }
@@ -144,11 +147,11 @@ impl WardrobePage {
 
     /// 松开左/右切换箭头（或离开页面）时停止快翻。
     pub(super) fn stop_nav_hold(&mut self, cx: &mut Context<Self>) {
-        if self.nav_hold_dir.is_none() {
+        if self.carousel.nav_hold_dir.is_none() {
             return;
         }
-        self.nav_hold_epoch = self.nav_hold_epoch.wrapping_add(1);
-        self.nav_hold_dir = None;
+        self.carousel.nav_hold_epoch = self.carousel.nav_hold_epoch.wrapping_add(1);
+        self.carousel.nav_hold_dir = None;
         cx.notify();
     }
 
@@ -160,6 +163,7 @@ impl WardrobePage {
         cx: &mut Context<Self>,
     ) {
         let Some(current_name) = self
+            .library
             .skins
             .iter()
             .find(|s| s.id == skin_id)
@@ -169,8 +173,8 @@ impl WardrobePage {
         };
 
         self.stop_nav_hold(cx);
-        self.renaming_skin_id = Some(skin_id);
-        self.rename_input.update(cx, |input, cx| {
+        self.rename.target_skin_id = Some(skin_id);
+        self.rename.input.update(cx, |input, cx| {
             input.set_value(current_name, window, cx);
             input.focus_handle(cx).focus(window, cx);
         });
@@ -179,19 +183,19 @@ impl WardrobePage {
 
     /// 提交当前原地编辑的皮肤名称并写回本地皮肤库索引。
     pub(super) fn commit_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(skin_id) = self.renaming_skin_id.take() else {
+        let Some(skin_id) = self.rename.target_skin_id.take() else {
             return;
         };
-        let raw_name = self.rename_input.read(cx).value().trim().to_string();
+        let raw_name = self.rename.input.read(cx).value().trim().to_string();
         if raw_name.is_empty() {
             cx.notify();
             return;
         }
 
-        if let Some(store) = self.store.as_ref() {
+        if let Some(store) = self.library.store.as_ref() {
             match store.rename_skin(skin_id, raw_name) {
                 Ok(Some(updated)) => {
-                    if let Some(skin) = self.skins.iter_mut().find(|s| s.id == skin_id) {
+                    if let Some(skin) = self.library.skins.iter_mut().find(|s| s.id == skin_id) {
                         skin.name = updated.name;
                     }
                 }
