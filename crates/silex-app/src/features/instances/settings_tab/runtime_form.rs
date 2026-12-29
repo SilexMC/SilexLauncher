@@ -21,7 +21,7 @@ pub(crate) fn render_java_card(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let manual = page.draft.manual_java;
+    let manual = page.settings.draft.manual_java;
 
     let inherited_text = javas
         .iter()
@@ -128,7 +128,7 @@ fn render_java_segmented_control(
                     el.hover(move |s| s.text_color(tokens.text_primary))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.draft.manual_java = is_manual;
+                    this.settings.draft.manual_java = is_manual;
                     cx.notify();
                 }))
                 .child(label)
@@ -142,7 +142,7 @@ fn render_custom_java_picker(
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let selected_path = page.draft.java_path.clone();
+    let selected_path = page.settings.draft.java_path.clone();
     let path_text = selected_path
         .as_ref()
         .map(|p| p.display().to_string())
@@ -211,8 +211,8 @@ fn render_custom_java_picker(
                                     && let Some(file) = paths.into_iter().next()
                                 {
                                     let _ = weak.update(cx, |this, cx| {
-                                        this.draft.manual_java = true;
-                                        this.draft.java_path = Some(file);
+                                        this.settings.draft.manual_java = true;
+                                        this.settings.draft.java_path = Some(file);
                                         cx.notify();
                                     });
                                 }
@@ -230,7 +230,7 @@ fn render_custom_java_picker(
                     let text = format!("Java {} ({})", java.major_version, java.raw_version);
                     preset_chip(("inst-java-pick", idx), text, active, tokens).on_click(
                         cx.listener(move |this, _, _, cx| {
-                            this.draft.java_path = Some(path.clone());
+                            this.settings.draft.java_path = Some(path.clone());
                             cx.notify();
                         }),
                     )

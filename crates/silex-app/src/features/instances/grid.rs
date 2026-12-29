@@ -33,7 +33,7 @@ pub(crate) fn render_instance_grid(
     let sort = versions.sort;
     let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
     let list: Vec<InstanceRecord> = versions.filtered_instances().into_iter().cloned().collect();
-    let import_open = page.import_draft.open;
+    let import_open = page.import_panel.draft.open;
     let is_empty = list.is_empty();
 
     div()
@@ -161,7 +161,7 @@ fn render_grid_header(
                                 )
                                 .child(
                                     div().flex_1().min_w_0().child(
-                                        Input::new(&page.search_input)
+                                        Input::new(&page.search.instances)
                                             .appearance(false)
                                             .bordered(false)
                                             .focus_bordered(false),
@@ -212,7 +212,7 @@ fn render_grid_header(
                                 .icon(IconName::Upload)
                                 .label(t!("versions.import_instance").to_string())
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.import_draft.open = !this.import_draft.open;
+                                    this.import_panel.draft.open = !this.import_panel.draft.open;
                                     cx.notify();
                                 })),
                         )

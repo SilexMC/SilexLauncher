@@ -58,9 +58,9 @@ fn trigger_mrpack_export(
     file_name: String,
     cx: &mut Context<InstancesPage>,
 ) {
-    let pack_name = page.export_name_input.read(cx).value().to_string();
-    let ver_raw = page.export_version_input.read(cx).value().to_string();
-    let summary_raw = page.export_summary_input.read(cx).value().to_string();
+    let pack_name = page.export_panel.name_input.read(cx).value().to_string();
+    let ver_raw = page.export_panel.version_input.read(cx).value().to_string();
+    let summary_raw = page.export_panel.summary_input.read(cx).value().to_string();
     let pack_version = if ver_raw.trim().is_empty() {
         "1.0.0".to_owned()
     } else {
@@ -70,8 +70,8 @@ fn trigger_mrpack_export(
         pack_name: Some(pack_name.trim().to_owned()).filter(|s| !s.is_empty()),
         pack_version,
         summary: Some(summary_raw.trim().to_owned()).filter(|s| !s.is_empty()),
-        include: page.export_draft.include.clone(),
-        resolve_modrinth_online: page.export_draft.resolve_modrinth_online,
+        include: page.export_panel.draft.include.clone(),
+        resolve_modrinth_online: page.export_panel.draft.resolve_modrinth_online,
     };
     let receiver = cx.prompt_for_paths(PathPromptOptions {
         files: false,

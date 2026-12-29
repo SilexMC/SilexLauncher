@@ -203,7 +203,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                         let mut opened = false;
                         resources.update(cx, |s, cx| {
                             s.toggle_library_drawer(cx);
-                            opened = s.library_drawer_open;
+                            opened = s.library.drawer_open;
                         });
                         if opened {
                             res_actions::search_global_blobs(cx, BlobSearchQuery::default());

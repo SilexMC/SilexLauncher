@@ -38,7 +38,8 @@ pub(crate) fn render_worlds_tab(
         )
     };
     let query = page
-        .worlds_search_input
+        .search
+        .worlds
         .read(cx)
         .value()
         .trim()
@@ -148,7 +149,7 @@ fn render_worlds_toolbar(
                 )
                 .child(
                     div().flex_1().min_w_0().child(
-                        Input::new(&page.worlds_search_input)
+                        Input::new(&page.search.worlds)
                             .appearance(false)
                             .bordered(false)
                             .focus_bordered(false),

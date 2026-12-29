@@ -22,7 +22,7 @@ pub(crate) fn render_import_panel(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let mode = page.import_draft.mode;
+    let mode = page.import_panel.draft.mode;
     let importing = crate::features::instances::InstanceStoreGlobal::entity(cx)
         .read(cx)
         .importing_external;
@@ -51,9 +51,9 @@ pub(crate) fn render_import_panel(
                                 tokens,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.import_draft.mode != ImportMode::Mrpack {
-                                    this.import_draft.mode = ImportMode::Mrpack;
-                                    this.import_draft.source_path = None;
+                                if this.import_panel.draft.mode != ImportMode::Mrpack {
+                                    this.import_panel.draft.mode = ImportMode::Mrpack;
+                                    this.import_panel.draft.source_path = None;
                                     cx.notify();
                                 }
                             })),
@@ -66,9 +66,9 @@ pub(crate) fn render_import_panel(
                                 tokens,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.import_draft.mode != ImportMode::ExternalDir {
-                                    this.import_draft.mode = ImportMode::ExternalDir;
-                                    this.import_draft.source_path = None;
+                                if this.import_panel.draft.mode != ImportMode::ExternalDir {
+                                    this.import_panel.draft.mode = ImportMode::ExternalDir;
+                                    this.import_panel.draft.source_path = None;
                                     cx.notify();
                                 }
                             })),
@@ -79,7 +79,7 @@ pub(crate) fn render_import_panel(
                         .icon(IconName::Close)
                         .label(t!("versions.import_close").to_string())
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.import_draft.open = false;
+                            this.import_panel.draft.open = false;
                             cx.notify();
                         })),
                 ),
@@ -95,7 +95,8 @@ pub(crate) fn render_import_panel(
 fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let path_display = page
-        .import_draft
+        .import_panel
+        .draft
         .source_path
         .as_ref()
         .map(|p| p.display().to_string())
@@ -131,7 +132,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                                     && let Some(file) = paths.into_iter().next()
                                 {
                                     let _ = weak.update(cx, |this, cx| {
-                                        this.import_draft.source_path = Some(file);
+                                        this.import_panel.draft.source_path = Some(file);
                                         cx.notify();
                                     });
                                 }
@@ -158,7 +159,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                     t!("versions.import_name_optional").to_string(),
                     tokens,
                 ))
-                .child(Input::new(&page.import_name_input)),
+                .child(Input::new(&page.import_panel.name_input)),
         )
         .child(
             div().flex().flex_row().justify_end().child(
@@ -167,7 +168,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                     .icon(IconName::Upload)
                     .label(t!("versions.import_mrpack_action").to_string())
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let Some(path) = this.import_draft.source_path.clone() else {
+                        let Some(path) = this.import_panel.draft.source_path.clone() else {
                             AppState::push_toast(
                                 cx,
                                 ToastKind::Warning,
@@ -187,11 +188,11 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                             );
                             return;
                         }
-                        let raw_name = this.import_name_input.read(cx).value().to_string();
+                        let raw_name = this.import_panel.name_input.read(cx).value().to_string();
                         let opt_name = Some(raw_name.trim().to_owned()).filter(|s| !s.is_empty());
                         AppState::import_mrpack(cx, path, opt_name);
-                        this.import_draft.open = false;
-                        this.import_draft.source_path = None;
+                        this.import_panel.draft.open = false;
+                        this.import_panel.draft.source_path = None;
                         cx.notify();
                     })),
             ),

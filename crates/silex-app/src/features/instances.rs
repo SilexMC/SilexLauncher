@@ -9,7 +9,6 @@ pub(crate) mod resources;
 mod resources_view;
 mod settings_tab;
 
-use gpui_kit::component::input::InputState;
 use gpui_kit::{
     App, AppContext, Context, Entity, Global, IntoElement, Render, Subscription, Window,
 };
@@ -17,9 +16,12 @@ use gpui_kit::{
 use crate::infra::i18n::AppLocale;
 
 pub(crate) use self::core::{InstanceStoreState, WorldsStoreState};
-pub(crate) use self::drafts::{ExportFormDraft, ImportFormDraft, ImportMode, SettingsFormDraft};
+pub(in crate::features::instances) use self::drafts::{
+    ExportFormDraft, ExportPanelState, ImportFormDraft, ImportMode, ImportPanelState, SearchInputs,
+    SettingsFormDraft, SettingsFormState,
+};
 pub(crate) use self::resources::ResourcesStoreState;
-pub(crate) use crate::app::widgets::render_instance_avatar;
+pub(in crate::features::instances) use crate::app::widgets::render_instance_avatar;
 
 /// 注册在 GPUI `Global` 中的独立实例状态实体句柄。
 pub(crate) struct InstanceStoreGlobal {
@@ -83,27 +85,11 @@ impl WorldsStoreGlobal {
 
 /// 持有原生输入状态的实例管理页视图实体。
 pub(crate) struct InstancesPage {
-    pub(crate) search_input: Entity<InputState>,
-    pub(crate) content_search_input: Entity<InputState>,
-    pub(crate) worlds_search_input: Entity<InputState>,
-    pub(crate) library_search_input: Entity<InputState>,
-    pub(crate) rename_input: Entity<InputState>,
-    pub(crate) duplicate_name_input: Entity<InputState>,
-    pub(crate) min_mem_input: Entity<InputState>,
-    pub(crate) max_mem_input: Entity<InputState>,
-    pub(crate) win_w_input: Entity<InputState>,
-    pub(crate) win_h_input: Entity<InputState>,
-    pub(crate) jvm_args_input: Entity<InputState>,
-    pub(crate) import_name_input: Entity<InputState>,
-    pub(crate) import_mc_input: Entity<InputState>,
-    pub(crate) import_loader_ver_input: Entity<InputState>,
-    pub(crate) export_name_input: Entity<InputState>,
-    pub(crate) export_version_input: Entity<InputState>,
-    pub(crate) export_summary_input: Entity<InputState>,
-    pub(crate) draft: SettingsFormDraft,
-    pub(crate) import_draft: ImportFormDraft,
-    pub(crate) export_draft: ExportFormDraft,
-    last_locale: AppLocale,
+    pub(in crate::features::instances) search: SearchInputs,
+    pub(in crate::features::instances) settings: SettingsFormState,
+    pub(in crate::features::instances) import_panel: ImportPanelState,
+    pub(in crate::features::instances) export_panel: ExportPanelState,
+    pub(in crate::features::instances) last_locale: AppLocale,
     _subscriptions: Vec<Subscription>,
 }
 

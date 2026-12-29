@@ -2,11 +2,12 @@
 
 pub(crate) mod actions;
 pub(crate) mod helpers;
-pub(crate) mod icons;
+pub(in crate::features::instances) mod icons;
 pub(crate) mod maintenance;
-pub(crate) mod maintenance_ops;
-pub(crate) mod mutate;
+pub(in crate::features::instances) mod maintenance_ops;
+pub(in crate::features::instances) mod mutate;
 pub(crate) mod store;
-pub(crate) mod version_switch;
+pub(in crate::features::instances) mod version_switch;
 
-pub(crate) use store::{ResourceFilterKind, ResourcesStoreState, VersionSwitchModalState};
+pub(in crate::features::instances) use store::VersionSwitchModalState;
+pub(crate) use store::{ResourceFilterKind, ResourcesStoreState};

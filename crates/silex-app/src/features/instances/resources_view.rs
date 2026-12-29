@@ -1,5 +1,6 @@
 //! 实例详情页「内容」标签视图（单行工具栏、三列表格卡片、全局复用抽屉与更新提示）。
 
+mod icon;
 mod library_drawer;
 mod row;
 mod snapshots_drawer;
@@ -99,17 +100,20 @@ pub(crate) fn render_content_tab(
         ));
     }
 
-    let mod_list_style = cx.global::<AppState>().config.mod_list_style;
+    let list_ctx = row::ResourceRowListCtx {
+        instance_id: &inst_id,
+        mc_version: &inst.manifest.mc_version,
+        loader_kind: inst.manifest.loader.kind,
+        mod_list_style: cx.global::<AppState>().config.mod_list_style,
+        any_updating,
+        tokens,
+    };
     let list_body = render_content_list_body(
         snap.filtered_items,
         &snap.updates,
         snap.updating_single_path.as_deref(),
-        (syncing, total_count, snap.has_search, any_updating),
-        inst_id,
-        inst.manifest.mc_version.clone(),
-        inst.manifest.loader.kind,
-        mod_list_style,
-        tokens,
+        (syncing, total_count, snap.has_search),
+        &list_ctx,
     );
 
     container.child(list_body)
@@ -119,6 +123,7 @@ pub(crate) fn render_content_tab(
 fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> ContentTabSnapshot {
     let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
     let installed_hashes = res
+        .active
         .items
         .iter()
         .map(|v| v.reference.blob_sha256.clone())
@@ -128,51 +133,47 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
         .filtered_items()
         .into_iter()
         .map(|view| {
-            let icon = res.icon_cache.get(&view.reference.blob_sha256);
+            let icon = res.library.icon_cache.get(&view.reference.blob_sha256);
             (view.clone(), icon)
         })
         .collect();
 
     ContentTabSnapshot {
         toolbar: toolbar::ToolbarSnapshot {
-            filter: res.filter,
-            total_count: res.items.len(),
-            syncing: res.syncing,
-            checking_updates: res.checking_updates,
-            updating: res.updating,
-            rolling_back: res.rolling_back,
-            library_drawer_open: res.library_drawer_open,
-            snapshots_drawer_open: res.snapshots_drawer_open,
-            snapshots_count: res.snapshots.len(),
+            filter: res.active.filter,
+            total_count: res.active.items.len(),
+            syncing: res.active.syncing,
+            checking_updates: res.updates.checking,
+            updating: res.updates.updating,
+            rolling_back: res.maintenance.rolling_back,
+            library_drawer_open: res.library.drawer_open,
+            snapshots_drawer_open: res.maintenance.snapshots_drawer_open,
+            snapshots_count: res.maintenance.snapshots.len(),
             instance_id,
         },
         filtered_items,
-        updates: res.updates.clone(),
-        update_dep_plan: res.update_dep_plan.clone(),
-        snapshots: res.snapshots.clone(),
-        snapshots_drawer_open: res.snapshots_drawer_open,
-        rolling_back: res.rolling_back,
-        updating_single_path: res.updating_single_path.clone(),
-        last_error: res.last_error.clone(),
+        updates: res.updates.candidates.clone(),
+        update_dep_plan: res.updates.dep_plan.clone(),
+        snapshots: res.maintenance.snapshots.clone(),
+        snapshots_drawer_open: res.maintenance.snapshots_drawer_open,
+        rolling_back: res.maintenance.rolling_back,
+        updating_single_path: res.updates.updating_single_path.clone(),
+        last_error: res.maintenance.last_error.clone(),
         installed_hashes,
-        has_search: !res.search_query.trim().is_empty(),
+        has_search: !res.active.search_query.trim().is_empty(),
     }
 }
 
 /// 渲染资源三列表格主体或空状态卡片。
-#[allow(clippy::too_many_arguments)]
 fn render_content_list_body(
     filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
     updates: &[ResourceUpdateCandidate],
     updating_single_path: Option<&str>,
-    flags: (bool, usize, bool, bool),
-    inst_id: String,
-    mc_version: String,
-    loader_kind: silex_core::instance::LoaderKind,
-    mod_list_style: silex_core::config::ModListStyle,
-    tokens: ThemeTokens,
+    empty_flags: (bool, usize, bool),
+    list_ctx: &row::ResourceRowListCtx<'_>,
 ) -> impl IntoElement {
-    let (syncing, total_count, has_search, any_updating) = flags;
+    let (syncing, total_count, has_search) = empty_flags;
+    let tokens = list_ctx.tokens;
     if filtered_items.is_empty() {
         let message = if syncing {
             t!("versions.content_syncing").to_string()
@@ -215,25 +216,22 @@ fn render_content_list_body(
                 .into_iter()
                 .enumerate()
                 .map(|(idx, (view, icon))| {
-                    let candidate = updates
+                    let update_candidate = updates
                         .iter()
                         .find(|c| c.reference.relative_path == view.reference.relative_path)
                         .cloned();
                     let is_updating_this =
                         updating_single_path == Some(view.reference.relative_path.as_str());
                     row::render_content_row(
-                        idx,
-                        idx + 1 == total_rows,
-                        view,
-                        icon,
-                        candidate,
-                        is_updating_this,
-                        any_updating,
-                        inst_id.clone(),
-                        mc_version.clone(),
-                        loader_kind,
-                        mod_list_style,
-                        tokens,
+                        row::ResourceRowItem {
+                            idx,
+                            is_last: idx + 1 == total_rows,
+                            view,
+                            icon,
+                            update_candidate,
+                            is_updating_this,
+                        },
+                        list_ctx,
                     )
                 }),
         )

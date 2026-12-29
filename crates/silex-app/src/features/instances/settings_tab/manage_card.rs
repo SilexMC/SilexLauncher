@@ -117,7 +117,7 @@ fn render_duplicate_popover(
                                 .on_change(move |checked: &bool, _, cx| {
                                     let val = *checked;
                                     entity_toggle.update(cx, |this, cx| {
-                                        this.draft.duplicate_include_saves = val;
+                                        this.settings.draft.duplicate_include_saves = val;
                                         cx.notify();
                                     });
                                 }),
@@ -132,8 +132,12 @@ fn render_duplicate_popover(
                         .on_click(move |_, _, cx| {
                             let (raw, copy_saves) = entity_run.read_with(cx, |this, cx| {
                                 (
-                                    this.duplicate_name_input.read(cx).value().to_string(),
-                                    this.draft.duplicate_include_saves,
+                                    this.settings
+                                        .duplicate_name_input
+                                        .read(cx)
+                                        .value()
+                                        .to_string(),
+                                    this.settings.draft.duplicate_include_saves,
                                 )
                             });
                             match validate_duplicate_name(&raw) {
@@ -209,8 +213,8 @@ pub(crate) fn render_manage_card(
     let tokens = SilexTheme::tokens(cx);
     let dup_id = inst.manifest.id.clone();
     let delete_id = inst.manifest.id.clone();
-    let dup_input = page.duplicate_name_input.clone();
-    let include_saves = page.draft.duplicate_include_saves;
+    let dup_input = page.settings.duplicate_name_input.clone();
+    let include_saves = page.settings.draft.duplicate_include_saves;
     let entity = cx.entity().clone();
 
     settings_card(t!("versions.settings_manage_title").to_string(), tokens)

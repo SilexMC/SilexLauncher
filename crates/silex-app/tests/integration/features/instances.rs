@@ -301,7 +301,7 @@ fn resources_store_filters_by_kind_and_metadata_keyword() {
         }
     };
 
-    state.items = vec![
+    state.active.items = vec![
         make_view(
             "mods/sodium.jar",
             ResourceKind::Mod,
@@ -316,15 +316,15 @@ fn resources_store_filters_by_kind_and_metadata_keyword() {
         ),
     ];
 
-    state.filter = ResourceFilterKind::Mod;
+    state.active.filter = ResourceFilterKind::Mod;
     assert_eq!(state.filtered_items().len(), 1);
     assert_eq!(
         state.filtered_items()[0].reference.relative_path,
         "mods/sodium.jar"
     );
 
-    state.filter = ResourceFilterKind::All;
-    state.search_query = "capttatsu".to_owned();
+    state.active.filter = ResourceFilterKind::All;
+    state.active.search_query = "capttatsu".to_owned();
     assert_eq!(state.filtered_items().len(), 1);
     assert_eq!(
         state.filtered_items()[0].reference.relative_path,

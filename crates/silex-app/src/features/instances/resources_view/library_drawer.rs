@@ -21,7 +21,7 @@ use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::resources::helpers::{
     format_authors_summary, reusable_global_blobs, suggest_blob_filename,
 };
-use crate::features::instances::resources_view::row::{kind_label, render_resource_icon};
+use crate::features::instances::resources_view::icon::{kind_label, render_resource_icon};
 use crate::ui::format::format_file_size;
 use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
@@ -37,15 +37,18 @@ pub(super) fn render_library_drawer(
 ) -> impl IntoElement {
     let (loading, filtered) = {
         let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        let items: Vec<(IndexedBlob, Option<CachedIcon>)> =
-            reusable_global_blobs(&res.global_blobs, res.filter, &res.library_search_query)
-                .into_iter()
-                .map(|blob| {
-                    let icon = res.icon_cache.get(&blob.hashes.sha256);
-                    (blob.clone(), icon)
-                })
-                .collect();
-        (res.library_loading, items)
+        let items: Vec<(IndexedBlob, Option<CachedIcon>)> = reusable_global_blobs(
+            &res.library.global_blobs,
+            res.active.filter,
+            &res.library.search_query,
+        )
+        .into_iter()
+        .map(|blob| {
+            let icon = res.library.icon_cache.get(&blob.hashes.sha256);
+            (blob.clone(), icon)
+        })
+        .collect();
+        (res.library.loading, items)
     };
 
     div()
@@ -186,7 +189,7 @@ fn render_drawer_header(
                 )
                 .child(
                     div().flex_1().min_w_0().child(
-                        Input::new(&page.library_search_input)
+                        Input::new(&page.search.library)
                             .appearance(false)
                             .bordered(false)
                             .focus_bordered(false),

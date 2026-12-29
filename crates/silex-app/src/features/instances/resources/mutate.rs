@@ -13,7 +13,7 @@ use crate::features::instances::resources::helpers::infer_import_kind;
 use crate::infra::runtime::TokioRuntime;
 
 /// 切换实例内指定资源的启用/禁用状态并同步索引。
-pub(crate) fn toggle_resource_enabled(
+pub(in crate::features::instances) fn toggle_resource_enabled(
     cx: &mut App,
     instance_id: String,
     relative_path: String,
@@ -45,7 +45,11 @@ pub(crate) fn toggle_resource_enabled(
 }
 
 /// 移除实例内指定资源（解除硬链接并清理索引引用与关联更新候选）。
-pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: String) {
+pub(in crate::features::instances) fn remove_resource(
+    cx: &mut App,
+    instance_id: String,
+    relative_path: String,
+) {
     let (layout, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -71,6 +75,7 @@ pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: 
             Ok(Ok(Ok(_))) => {
                 resources.update(cx, |s, cx| {
                     s.updates
+                        .candidates
                         .retain(|cand| cand.reference.relative_path != rel_for_updates);
                     cx.notify();
                 });
@@ -91,7 +96,7 @@ pub(crate) fn remove_resource(cx: &mut App, instance_id: String, relative_path: 
 }
 
 /// 批量导入本地文件入库全局 CAS 并硬链接挂载至目标实例。
-pub(crate) fn import_local_files(
+pub(in crate::features::instances) fn import_local_files(
     cx: &mut App,
     instance_id: String,
     paths: Vec<PathBuf>,
@@ -144,7 +149,7 @@ pub(crate) fn import_local_files(
             Ok(Ok(Ok((count, err)))) => {
                 if count > 0 {
                     sync_and_load_instance(cx, id_for_refresh);
-                    if resources.read(cx).library_drawer_open {
+                    if resources.read(cx).library.drawer_open {
                         search_global_blobs(cx, BlobSearchQuery::default());
                     }
                     AppState::push_toast(
@@ -167,7 +172,7 @@ pub(crate) fn import_local_files(
 }
 
 /// 从全局资源库一键复用指定 `sha256` 到目标实例。
-pub(crate) fn install_from_global_blob(
+pub(in crate::features::instances) fn install_from_global_blob(
     cx: &mut App,
     instance_id: String,
     sha256: String,

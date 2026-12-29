@@ -11,27 +11,27 @@ use crate::ui::icon_cache::{ICON_LRU_CAPACITY, IconLruCache};
 
 /// 实例内容「切换版本」模态弹窗状态。
 #[derive(Debug, Clone)]
-pub(crate) struct VersionSwitchModalState {
+pub(in crate::features::instances) struct VersionSwitchModalState {
     /// 目标实例稳定 ID。
-    pub(crate) instance_id: String,
+    pub(in crate::features::instances) instance_id: String,
     /// 实例 Minecraft 版本（用于副标题与过滤）。
-    pub(crate) mc_version: String,
+    pub(in crate::features::instances) mc_version: String,
     /// 展示用项目名称。
-    pub(crate) display_name: String,
+    pub(in crate::features::instances) display_name: String,
     /// 当前被切换的实例资源视图。
-    pub(crate) view: InstanceResourceView,
+    pub(in crate::features::instances) view: InstanceResourceView,
     /// 当前已安装对应的 Modrinth 版本 ID（用于高亮与「当前」标记）。
-    pub(crate) current_version_id: Option<String>,
+    pub(in crate::features::instances) current_version_id: Option<String>,
     /// 该项目在当前 MC 版本与加载器下的可选版本列表。
-    pub(crate) versions: Vec<ProjectVersion>,
+    pub(in crate::features::instances) versions: Vec<ProjectVersion>,
     /// 用户当前在弹窗中选中的版本 ID。
-    pub(crate) selected_version_id: Option<String>,
+    pub(in crate::features::instances) selected_version_id: Option<String>,
     /// 是否正在拉取版本列表。
-    pub(crate) loading: bool,
+    pub(in crate::features::instances) loading: bool,
     /// 是否正在执行写时复制版本切换。
-    pub(crate) switching: bool,
+    pub(in crate::features::instances) switching: bool,
     /// 拉取或切换失败时的错误信息。
-    pub(crate) error: Option<String>,
+    pub(in crate::features::instances) error: Option<String>,
 }
 
 /// 内容标签页筛选分类。
@@ -50,7 +50,7 @@ pub enum ResourceFilterKind {
 
 impl ResourceFilterKind {
     /// 判断指定资源类别是否匹配当前筛选器。
-    pub(crate) const fn matches(self, kind: ResourceKind) -> bool {
+    pub(in crate::features::instances) const fn matches(self, kind: ResourceKind) -> bool {
         match self {
             Self::All => true,
             Self::Mod => matches!(kind, ResourceKind::Mod),
@@ -60,108 +60,132 @@ impl ResourceFilterKind {
     }
 }
 
-/// 实例资源与全局 CAS 资源库状态实体。
-pub struct ResourcesStoreState {
+/// 当前实例已纳管资源列表、筛选条件与同步状态。
+#[derive(Default)]
+pub struct InstanceResourcesState {
     /// 当前正在查看/同步的实例稳定 ID。
     pub(crate) active_instance_id: Option<String>,
     /// 当前实例已纳管的资源视图列表。
     pub items: Vec<InstanceResourceView>,
-    /// 全局资源库搜索结果（供一键复用抽屉展示）。
-    pub(crate) global_blobs: Vec<IndexedBlob>,
-    /// 归档内嵌图标有界 L1 LRU 缓存（键为 `sha256`，自动维护 GPUI 图片资产引用计数）。
-    pub(crate) icon_cache: IconLruCache,
-    /// 当前实例检测到可更新的 Modrinth 资源候选。
-    pub(crate) updates: Vec<ResourceUpdateCandidate>,
-    /// 当前批量更新候选的必需前置依赖预检计划。
-    pub(crate) update_dep_plan: Option<UpdateDependencyPlan>,
-    /// 当前实例可用的历史快照列表（最新在前，默认最多 3 份）。
-    pub(crate) snapshots: Vec<InstanceSnapshot>,
-    /// 是否展开实例快照回滚面板。
-    pub(crate) snapshots_drawer_open: bool,
-    /// 是否正在执行实例快照回滚。
-    pub(crate) rolling_back: bool,
     /// 内容分类筛选。
     pub filter: ResourceFilterKind,
     /// 内容关键词搜索。
     pub search_query: String,
-    /// 是否展开全局资源库一键复用抽屉。
-    pub(crate) library_drawer_open: bool,
-    /// 全局资源库抽屉关键词搜索。
-    pub(crate) library_search_query: String,
-    /// 是否正在检索全局资源库。
-    pub(crate) library_loading: bool,
     /// 是否正在同步与自动纳管。
     pub(crate) syncing: bool,
+    /// 最近一次自动纳管报告。
+    pub(in crate::features::instances) last_sync_report: Option<SyncInstanceReport>,
+}
+
+/// 全局 CAS 资源库检索、图标缓存与磁盘占用统计状态。
+pub(crate) struct ResourceLibraryState {
+    /// 全局资源库搜索结果（供一键复用抽屉展示）。
+    pub(in crate::features::instances) global_blobs: Vec<IndexedBlob>,
+    /// 归档内嵌图标有界 L1 LRU 缓存（键为 `sha256`，自动维护 GPUI 图片资产引用计数）。
+    pub(in crate::features::instances) icon_cache: IconLruCache,
+    /// 是否展开全局资源库一键复用抽屉。
+    pub(in crate::features::instances) drawer_open: bool,
+    /// 全局资源库抽屉关键词搜索。
+    pub(in crate::features::instances) search_query: String,
+    /// 是否正在检索全局资源库。
+    pub(in crate::features::instances) loading: bool,
+    /// 全局资源库磁盘占用与孤儿统计。
+    pub(crate) stats: Option<LibraryStorageStats>,
+    /// 是否正在刷新全局资源库统计。
+    pub(crate) stats_loading: bool,
+}
+
+impl Default for ResourceLibraryState {
+    fn default() -> Self {
+        Self {
+            global_blobs: Vec::new(),
+            icon_cache: IconLruCache::new(ICON_LRU_CAPACITY),
+            drawer_open: false,
+            search_query: String::new(),
+            loading: false,
+            stats: None,
+            stats_loading: false,
+        }
+    }
+}
+
+/// Modrinth 更新检测、写时复制更新执行与版本切换弹窗状态。
+#[derive(Default)]
+pub(in crate::features::instances) struct ResourceUpdatesState {
+    /// 当前实例检测到可更新的 Modrinth 资源候选。
+    pub(in crate::features::instances) candidates: Vec<ResourceUpdateCandidate>,
+    /// 当前批量更新候选的必需前置依赖预检计划。
+    pub(in crate::features::instances) dep_plan: Option<UpdateDependencyPlan>,
     /// 是否正在检查 Modrinth 更新。
-    pub(crate) checking_updates: bool,
+    pub(in crate::features::instances) checking: bool,
     /// 是否正在执行批量写时复制更新。
-    pub(crate) updating: bool,
+    pub(in crate::features::instances) updating: bool,
     /// 当前正在执行单项更新的资源相对路径。
-    pub(crate) updating_single_path: Option<String>,
+    pub(in crate::features::instances) updating_single_path: Option<String>,
+    /// 「切换版本」模态弹窗状态（`None` 表示关闭）。
+    pub(in crate::features::instances) version_switch: Option<VersionSwitchModalState>,
+}
+
+/// 实例快照回滚、孤儿垃圾回收与最近错误信息状态。
+#[derive(Default)]
+pub(crate) struct ResourceMaintenanceState {
+    /// 当前实例可用的历史快照列表（最新在前，默认最多 3 份）。
+    pub(in crate::features::instances) snapshots: Vec<InstanceSnapshot>,
+    /// 是否展开实例快照回滚面板。
+    pub(in crate::features::instances) snapshots_drawer_open: bool,
+    /// 是否正在执行实例快照回滚。
+    pub(in crate::features::instances) rolling_back: bool,
     /// 是否正在执行孤儿资源垃圾回收。
     pub(crate) gc_running: bool,
-    /// 全局资源库磁盘占用与孤儿统计。
-    pub(crate) library_stats: Option<LibraryStorageStats>,
-    /// 是否正在刷新全局资源库统计。
-    pub(crate) library_stats_loading: bool,
-    /// 最近一次自动纳管报告。
-    pub(crate) last_sync_report: Option<SyncInstanceReport>,
     /// 最近一次垃圾回收报告。
-    pub(crate) last_gc_report: Option<GcReport>,
+    pub(in crate::features::instances) last_gc_report: Option<GcReport>,
     /// 最近一次错误信息。
-    pub(crate) last_error: Option<String>,
-    /// 「切换版本」模态弹窗状态（`None` 表示关闭）。
-    pub(crate) version_switch: Option<VersionSwitchModalState>,
+    pub(in crate::features::instances) last_error: Option<String>,
+}
+
+/// 实例资源与全局 CAS 资源库状态实体。
+pub struct ResourcesStoreState {
+    /// 当前实例已纳管资源列表、筛选条件与同步状态。
+    pub active: InstanceResourcesState,
+    /// 全局 CAS 资源库检索、图标缓存与磁盘占用统计状态。
+    pub(crate) library: ResourceLibraryState,
+    /// Modrinth 更新检测、写时复制更新执行与版本切换弹窗状态。
+    pub(in crate::features::instances) updates: ResourceUpdatesState,
+    /// 实例快照回滚、孤儿垃圾回收与最近错误信息状态。
+    pub(crate) maintenance: ResourceMaintenanceState,
 }
 
 impl ResourcesStoreState {
     /// 构造默认资源库状态。
     pub fn new() -> Self {
         Self {
-            active_instance_id: None,
-            items: Vec::new(),
-            global_blobs: Vec::new(),
-            icon_cache: IconLruCache::new(ICON_LRU_CAPACITY),
-            updates: Vec::new(),
-            update_dep_plan: None,
-            snapshots: Vec::new(),
-            snapshots_drawer_open: false,
-            rolling_back: false,
-            filter: ResourceFilterKind::All,
-            search_query: String::new(),
-            library_drawer_open: false,
-            library_search_query: String::new(),
-            library_loading: false,
-            syncing: false,
-            checking_updates: false,
-            updating: false,
-            updating_single_path: None,
-            gc_running: false,
-            library_stats: None,
-            library_stats_loading: false,
-            last_sync_report: None,
-            last_gc_report: None,
-            last_error: None,
-            version_switch: None,
+            active: InstanceResourcesState::default(),
+            library: ResourceLibraryState::default(),
+            updates: ResourceUpdatesState::default(),
+            maintenance: ResourceMaintenanceState::default(),
         }
     }
 
     /// 清空实例归档内嵌图标缓存并释放全部已登记 GPUI 图片资产。
     pub(crate) fn clear_icon_cache(&mut self, cx: &mut App) {
-        self.icon_cache.clear_with_cx(cx);
+        self.library.icon_cache.clear_with_cx(cx);
     }
 
     /// 关闭「切换版本」弹窗。
-    pub(crate) fn close_version_switch(&mut self, cx: &mut Context<Self>) {
-        if self.version_switch.is_some() {
-            self.version_switch = None;
+    pub(in crate::features::instances) fn close_version_switch(&mut self, cx: &mut Context<Self>) {
+        if self.updates.version_switch.is_some() {
+            self.updates.version_switch = None;
             cx.notify();
         }
     }
 
     /// 在「切换版本」弹窗中选择目标版本 ID。
-    pub(crate) fn select_switch_version(&mut self, version_id: String, cx: &mut Context<Self>) {
-        if let Some(modal) = &mut self.version_switch {
+    pub(in crate::features::instances) fn select_switch_version(
+        &mut self,
+        version_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(modal) = &mut self.updates.version_switch {
             modal.selected_version_id = Some(version_id);
             cx.notify();
         }
@@ -169,11 +193,12 @@ impl ResourcesStoreState {
 
     /// 返回按分类与关键词过滤后的实例资源视图列表。
     pub fn filtered_items(&self) -> Vec<&InstanceResourceView> {
-        let kw = self.search_query.trim().to_ascii_lowercase();
-        self.items
+        let kw = self.active.search_query.trim().to_ascii_lowercase();
+        self.active
+            .items
             .iter()
             .filter(|view| {
-                if !self.filter.matches(view.reference.kind) {
+                if !self.active.filter.matches(view.reference.kind) {
                     return false;
                 }
                 if kw.is_empty() {
@@ -203,55 +228,78 @@ impl ResourcesStoreState {
     }
 
     /// 切换内容分类筛选。
-    pub(crate) fn set_filter(&mut self, filter: ResourceFilterKind, cx: &mut Context<Self>) {
-        if self.filter != filter {
-            self.filter = filter;
+    pub(in crate::features::instances) fn set_filter(
+        &mut self,
+        filter: ResourceFilterKind,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active.filter != filter {
+            self.active.filter = filter;
             cx.notify();
         }
     }
 
     /// 更新内容关键词搜索。
-    pub(crate) fn set_search(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
+    pub(in crate::features::instances) fn set_search(
+        &mut self,
+        query: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) {
         let next = query.into();
-        if self.search_query != next {
-            self.search_query = next;
+        if self.active.search_query != next {
+            self.active.search_query = next;
             cx.notify();
         }
     }
 
     /// 切换全局资源库复用抽屉展开状态。
-    pub(crate) fn toggle_library_drawer(&mut self, cx: &mut Context<Self>) {
-        self.library_drawer_open = !self.library_drawer_open;
+    pub(in crate::features::instances) fn toggle_library_drawer(&mut self, cx: &mut Context<Self>) {
+        self.library.drawer_open = !self.library.drawer_open;
         cx.notify();
     }
 
     /// 显式设置全局资源库复用抽屉展开状态。
-    pub(crate) fn set_library_drawer(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.library_drawer_open != open {
-            self.library_drawer_open = open;
+    pub(in crate::features::instances) fn set_library_drawer(
+        &mut self,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.library.drawer_open != open {
+            self.library.drawer_open = open;
             cx.notify();
         }
     }
 
     /// 切换实例快照回滚面板展开状态。
-    pub(crate) fn toggle_snapshots_drawer(&mut self, cx: &mut Context<Self>) {
-        self.snapshots_drawer_open = !self.snapshots_drawer_open;
+    pub(in crate::features::instances) fn toggle_snapshots_drawer(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.maintenance.snapshots_drawer_open = !self.maintenance.snapshots_drawer_open;
         cx.notify();
     }
 
     /// 显式设置实例快照回滚面板展开状态。
-    pub(crate) fn set_snapshots_drawer(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.snapshots_drawer_open != open {
-            self.snapshots_drawer_open = open;
+    pub(in crate::features::instances) fn set_snapshots_drawer(
+        &mut self,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.maintenance.snapshots_drawer_open != open {
+            self.maintenance.snapshots_drawer_open = open;
             cx.notify();
         }
     }
 
     /// 更新全局资源库抽屉搜索词。
-    pub(crate) fn set_library_search(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
+    pub(in crate::features::instances) fn set_library_search(
+        &mut self,
+        query: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) {
         let next = query.into();
-        if self.library_search_query != next {
-            self.library_search_query = next;
+        if self.library.search_query != next {
+            self.library.search_query = next;
             cx.notify();
         }
     }

@@ -13,7 +13,7 @@ use rust_i18n::t;
 use super::version_switch_row::render_version_option;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::version_switch as switch_actions;
-use crate::features::instances::resources_view::row::render_resource_icon;
+use crate::features::instances::resources_view::icon::render_resource_icon;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 若「切换版本」弹窗处于打开状态，则在实例详情页顶层渲染全屏遮罩与居中模态窗。
@@ -21,10 +21,10 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
     let tokens = SilexTheme::tokens(cx);
     let (modal_opt, icon) = {
         let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        let modal = res.version_switch.clone();
+        let modal = res.updates.version_switch.clone();
         let icon = modal
             .as_ref()
-            .and_then(|m| res.icon_cache.get(&m.view.reference.blob_sha256));
+            .and_then(|m| res.library.icon_cache.get(&m.view.reference.blob_sha256));
         (modal, icon)
     };
 

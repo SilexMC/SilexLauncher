@@ -34,7 +34,7 @@ pub(super) fn render_search_box(page: &InstancesPage, tokens: ThemeTokens) -> im
         )
         .child(
             div().flex_1().min_w_0().child(
-                Input::new(&page.content_search_input)
+                Input::new(&page.search.content)
                     .appearance(false)
                     .bordered(false)
                     .focus_bordered(false),

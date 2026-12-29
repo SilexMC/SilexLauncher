@@ -61,20 +61,21 @@ pub(crate) fn render_settings_tab(
 }
 
 /// 判断当前设置页表单与已持久化实例配置之间是否存在未保存变更。
-pub(crate) fn is_settings_dirty(
+pub(in crate::features::instances) fn is_settings_dirty(
     page: &InstancesPage,
     inst: &InstanceRecord,
     cx: &Context<InstancesPage>,
 ) -> bool {
-    let name_val = page.rename_input.read(cx).value().to_string();
+    let name_val = page.settings.rename_input.read(cx).value().to_string();
     if name_val.trim() != inst.manifest.name.trim() {
         return true;
     }
 
     let draft_java = page
+        .settings
         .draft
         .manual_java
-        .then(|| page.draft.java_path.clone())
+        .then(|| page.settings.draft.java_path.clone())
         .flatten();
     draft_java != inst.manifest.overrides.java_path
 }
@@ -194,7 +195,7 @@ pub(crate) fn render_settings_dirty_bar(
 }
 
 fn save_all_settings(page: &InstancesPage, inst: &InstanceRecord, cx: &mut Context<InstancesPage>) {
-    let raw_name = page.rename_input.read(cx).value().to_string();
+    let raw_name = page.settings.rename_input.read(cx).value().to_string();
     let name_changed = raw_name.trim() != inst.manifest.name.trim();
     let next_name = if name_changed {
         match validate_rename_name(&inst.manifest.name, &raw_name) {
@@ -209,9 +210,10 @@ fn save_all_settings(page: &InstancesPage, inst: &InstanceRecord, cx: &mut Conte
     };
 
     let java_path = page
+        .settings
         .draft
         .manual_java
-        .then(|| page.draft.java_path.clone())
+        .then(|| page.settings.draft.java_path.clone())
         .flatten();
     let mut cfg = inst.manifest.overrides.clone();
     let java_changed = cfg.java_path != java_path;

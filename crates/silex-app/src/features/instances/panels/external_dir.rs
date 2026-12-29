@@ -30,13 +30,14 @@ pub(super) fn render_external_dir_form(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let path_display = page
-        .import_draft
+        .import_panel
+        .draft
         .source_path
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| t!("versions.import_no_dir").to_string());
-    let cur_loader = page.import_draft.loader_kind;
-    let include_saves = page.import_draft.include_saves;
+    let cur_loader = page.import_panel.draft.loader_kind;
+    let include_saves = page.import_panel.draft.include_saves;
     let loaders = [
         (
             "inst-imp-ld-vanilla",
@@ -72,7 +73,7 @@ pub(super) fn render_external_dir_form(
                 .children(loaders.into_iter().map(|(id, kind, label)| {
                     mode_chip(id, label.to_string(), cur_loader == kind, tokens).on_click(
                         cx.listener(move |this, _, _, cx| {
-                            this.import_draft.loader_kind = kind;
+                            this.import_panel.draft.loader_kind = kind;
                             cx.notify();
                         }),
                     )
@@ -111,14 +112,14 @@ fn render_dir_picker(
                             let _ = window_handle.update(cx, |_, window, cx| {
                                 let _ = weak.update(cx, |this, cx| {
                                     let cur_name =
-                                        this.import_name_input.read(cx).value().to_string();
+                                        this.import_panel.name_input.read(cx).value().to_string();
                                     if cur_name.trim().is_empty() {
                                         let inferred = infer_dir_display_name(&dir);
-                                        this.import_name_input.update(cx, |s, cx| {
+                                        this.import_panel.name_input.update(cx, |s, cx| {
                                             s.set_value(inferred, window, cx);
                                         });
                                     }
-                                    this.import_draft.source_path = Some(dir);
+                                    this.import_panel.draft.source_path = Some(dir);
                                     cx.notify();
                                 });
                             });
@@ -153,7 +154,7 @@ fn render_name_and_mc_row(page: &InstancesPage, tokens: ThemeTokens) -> impl Int
                     t!("downloads.instance_name").to_string(),
                     tokens,
                 ))
-                .child(Input::new(&page.import_name_input)),
+                .child(Input::new(&page.import_panel.name_input)),
         )
         .child(
             div()
@@ -165,7 +166,7 @@ fn render_name_and_mc_row(page: &InstancesPage, tokens: ThemeTokens) -> impl Int
                     t!("versions.import_mc_version").to_string(),
                     tokens,
                 ))
-                .child(Input::new(&page.import_mc_input)),
+                .child(Input::new(&page.import_panel.mc_input)),
         )
 }
 
@@ -185,7 +186,7 @@ fn render_loader_ver_if_needed(
             t!("versions.import_loader_version").to_string(),
             tokens,
         ))
-        .child(Input::new(&page.import_loader_ver_input))
+        .child(Input::new(&page.import_panel.loader_ver_input))
 }
 
 fn render_submit_row(
@@ -210,7 +211,7 @@ fn render_submit_row(
                     Switch::new("inst-import-include-saves")
                         .checked(include_saves)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.import_draft.include_saves = *checked;
+                            this.import_panel.draft.include_saves = *checked;
                             cx.notify();
                         })),
                 )
@@ -232,21 +233,26 @@ fn render_submit_row(
                     t!("versions.import_external_action").to_string()
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    let raw_name = this.import_name_input.read(cx).value().to_string();
-                    let raw_mc = this.import_mc_input.read(cx).value().to_string();
-                    let raw_ld = this.import_loader_ver_input.read(cx).value().to_string();
+                    let raw_name = this.import_panel.name_input.read(cx).value().to_string();
+                    let raw_mc = this.import_panel.mc_input.read(cx).value().to_string();
+                    let raw_ld = this
+                        .import_panel
+                        .loader_ver_input
+                        .read(cx)
+                        .value()
+                        .to_string();
                     match validate_external_import_form(
-                        this.import_draft.source_path.as_deref(),
+                        this.import_panel.draft.source_path.as_deref(),
                         &raw_name,
                         &raw_mc,
-                        this.import_draft.loader_kind,
+                        this.import_panel.draft.loader_kind,
                         &raw_ld,
-                        this.import_draft.include_saves,
+                        this.import_panel.draft.include_saves,
                     ) {
                         Ok(req) => {
                             version_transfer::import_external_instance(cx, req);
-                            this.import_draft.open = false;
-                            this.import_draft.source_path = None;
+                            this.import_panel.draft.open = false;
+                            this.import_panel.draft.source_path = None;
                             cx.notify();
                         }
                         Err(key) => {

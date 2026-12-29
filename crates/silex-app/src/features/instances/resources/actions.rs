@@ -2,7 +2,7 @@
 
 use super::mutate;
 
-pub(crate) use mutate::{
+pub(in crate::features::instances) use mutate::{
     import_local_files, install_from_global_blob, remove_resource, toggle_resource_enabled,
 };
 
@@ -45,17 +45,17 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     };
     let expected_instance_id = instance_id.clone();
     resources.update(cx, |s, cx| {
-        if s.active_instance_id.as_deref() != Some(instance_id.as_str()) {
-            s.updates.clear();
-            s.update_dep_plan = None;
-            s.snapshots.clear();
-            s.snapshots_drawer_open = false;
-            s.updating_single_path = None;
+        if s.active.active_instance_id.as_deref() != Some(instance_id.as_str()) {
+            s.updates.candidates.clear();
+            s.updates.dep_plan = None;
+            s.maintenance.snapshots.clear();
+            s.maintenance.snapshots_drawer_open = false;
+            s.updates.updating_single_path = None;
             s.clear_icon_cache(cx);
-            s.active_instance_id = Some(instance_id.clone());
+            s.active.active_instance_id = Some(instance_id.clone());
         }
-        s.syncing = true;
-        s.last_error = None;
+        s.active.syncing = true;
+        s.maintenance.last_error = None;
         cx.notify();
     });
 
@@ -93,22 +93,22 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                if s.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
+                if s.active.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
                     return;
                 }
-                s.syncing = false;
+                s.active.syncing = false;
                 match outcome {
                     Ok(Ok(Ok((report, items, icons, snapshots)))) => {
-                        s.last_sync_report = Some(report);
-                        s.items = items;
-                        s.snapshots = snapshots;
+                        s.active.last_sync_report = Some(report);
+                        s.active.items = items;
+                        s.maintenance.snapshots = snapshots;
                         for (sha, icon) in icons {
-                            s.icon_cache.insert_with_cx(sha, icon, cx);
+                            s.library.icon_cache.insert_with_cx(sha, icon, cx);
                         }
                     }
-                    Ok(Ok(Err(err))) => s.last_error = Some(err.to_string()),
-                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
-                    Err(err) => s.last_error = Some(err.to_string()),
+                    Ok(Ok(Err(err))) => s.maintenance.last_error = Some(err.to_string()),
+                    Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
+                    Err(err) => s.maintenance.last_error = Some(err.to_string()),
                 }
                 cx.notify();
             });
@@ -129,12 +129,19 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
             return;
         };
         let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        if res.syncing || res.active_instance_id.as_deref() != Some(editing_id.as_str()) {
+        if res.active.syncing
+            || res.active.active_instance_id.as_deref() != Some(editing_id.as_str())
+        {
             return;
         }
-        let mut blobs: Vec<IndexedBlob> = res.items.iter().filter_map(|v| v.blob.clone()).collect();
-        if res.library_drawer_open {
-            blobs.extend(res.global_blobs.iter().cloned());
+        let mut blobs: Vec<IndexedBlob> = res
+            .active
+            .items
+            .iter()
+            .filter_map(|v| v.blob.clone())
+            .collect();
+        if res.library.drawer_open {
+            blobs.extend(res.library.global_blobs.iter().cloned());
         }
         if blobs.is_empty() {
             return;
@@ -173,11 +180,12 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
             }
             if let Ok(Ok(Ok(icons))) = outcome {
                 resources.update(cx, |s, cx| {
-                    if s.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
+                    if s.active.active_instance_id.as_deref() != Some(expected_instance_id.as_str())
+                    {
                         return;
                     }
                     for (sha, icon) in icons {
-                        s.icon_cache.insert_with_cx(sha, icon, cx);
+                        s.library.icon_cache.insert_with_cx(sha, icon, cx);
                     }
                     cx.notify();
                 });
@@ -188,7 +196,7 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
 }
 
 /// 检索全局 CAS 资源库供一键复用抽屉展示，并缓存图标（优先已缓存 Modrinth 项目图标，缺失回退归档内嵌图）。
-pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
+pub(in crate::features::instances) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
     let (layout, resources, remote_cache, image_cache) = {
         let app = cx.global::<AppState>();
         (
@@ -199,7 +207,7 @@ pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
         )
     };
     resources.update(cx, |s, cx| {
-        s.library_loading = true;
+        s.library.loading = true;
         cx.notify();
     });
     let Some(task) = TokioRuntime::spawn(cx, async move {
@@ -220,11 +228,11 @@ pub(crate) fn search_global_blobs(cx: &mut App, query: BlobSearchQuery) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.library_loading = false;
+                s.library.loading = false;
                 if let Ok(Ok(Ok((blobs, icons)))) = outcome {
-                    s.global_blobs = blobs;
+                    s.library.global_blobs = blobs;
                     for (sha, icon) in icons {
-                        s.icon_cache.insert_with_cx(sha, icon, cx);
+                        s.library.icon_cache.insert_with_cx(sha, icon, cx);
                     }
                 }
                 cx.notify();

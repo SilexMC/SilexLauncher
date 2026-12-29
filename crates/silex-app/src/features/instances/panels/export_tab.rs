@@ -28,25 +28,25 @@ pub(crate) fn render_export_tab(
     let tokens = SilexTheme::tokens(cx);
     let counts = {
         let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
+        let items = &res.active.items;
         include_card::ExportContentCounts {
-            mods: count_by_filter(&res.items, ResourceFilterKind::Mod),
-            disabled_mods: res
-                .items
+            mods: count_by_filter(items, ResourceFilterKind::Mod),
+            disabled_mods: items
                 .iter()
                 .filter(|v| {
                     matches!(v.reference.kind, silex_content::store::ResourceKind::Mod)
                         && !v.reference.enabled
                 })
                 .count(),
-            resourcepacks: count_by_filter(&res.items, ResourceFilterKind::ResourcePack),
-            shaderpacks: count_by_filter(&res.items, ResourceFilterKind::ShaderPack),
+            resourcepacks: count_by_filter(items, ResourceFilterKind::ResourcePack),
+            shaderpacks: count_by_filter(items, ResourceFilterKind::ShaderPack),
         }
     };
     let (exporting, last_report) = {
         let v = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         (v.exporting, v.last_export_report.clone())
     };
-    let version_raw = page.export_version_input.read(cx).value().to_string();
+    let version_raw = page.export_panel.version_input.read(cx).value().to_string();
     let preview_name = build_export_filename(&inst.manifest.id, &version_raw);
     let is_standalone_optifine = inst.manifest.loader.kind == LoaderKind::OptiFine;
 
@@ -64,12 +64,14 @@ pub(crate) fn render_export_tab(
         ))
         .child(include_card::render_include_card(
             page,
-            inst.manifest.id.clone(),
-            preview_name,
-            exporting,
-            is_standalone_optifine,
-            counts,
-            tokens,
+            include_card::ExportIncludeCardCtx {
+                instance_id: inst.manifest.id.clone(),
+                preview_name,
+                exporting,
+                is_standalone_optifine,
+                counts,
+                tokens,
+            },
             cx,
         ))
 }
@@ -82,7 +84,7 @@ fn render_left_config_card(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let resolve_online = page.export_draft.resolve_modrinth_online;
+    let resolve_online = page.export_panel.draft.resolve_modrinth_online;
 
     div()
         .flex_1()
@@ -135,7 +137,10 @@ fn render_left_config_card(
                                 .flex_col()
                                 .gap(px(5.0))
                                 .child(field_label(t!("versions.export_name").to_string(), tokens))
-                                .child(recessed_input(&page.export_name_input, 34.0, tokens).w_full()),
+                                .child(
+                                    recessed_input(&page.export_panel.name_input, 34.0, tokens)
+                                        .w_full(),
+                                ),
                         )
                         .child(
                             div()
@@ -148,7 +153,10 @@ fn render_left_config_card(
                                     t!("versions.export_version").to_string(),
                                     tokens,
                                 ))
-                                .child(recessed_input(&page.export_version_input, 34.0, tokens).w_full()),
+                                .child(
+                                    recessed_input(&page.export_panel.version_input, 34.0, tokens)
+                                        .w_full(),
+                                ),
                         ),
                 )
                 .child(
@@ -171,7 +179,7 @@ fn render_left_config_card(
                                 .border_1()
                                 .border_color(tokens.border_card)
                                 .child(
-                                    Input::new(&page.export_summary_input)
+                                    Input::new(&page.export_panel.summary_input)
                                         .appearance(false)
                                         .bordered(false)
                                         .focus_bordered(false),
@@ -216,7 +224,7 @@ fn render_left_config_card(
                             Switch::new("inst-export-resolve-online")
                                 .checked(resolve_online)
                                 .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.export_draft.resolve_modrinth_online = *checked;
+                                    this.export_panel.draft.resolve_modrinth_online = *checked;
                                     cx.notify();
                                 })),
                         ),

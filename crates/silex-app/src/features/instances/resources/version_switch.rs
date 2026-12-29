@@ -19,7 +19,7 @@ use crate::features::instances::resources::helpers::resource_display_name;
 use crate::infra::runtime::TokioRuntime;
 
 /// 点击实例内容行中的「切换版本」图标，弹出模态窗并拉取同 MC 版本/加载器的所有可用版本。
-pub(crate) fn open_version_switch_modal(
+pub(in crate::features::instances) fn open_version_switch_modal(
     cx: &mut App,
     instance_id: String,
     mc_version: String,
@@ -48,7 +48,7 @@ pub(crate) fn open_version_switch_modal(
     let kind = view.reference.kind;
 
     resources.update(cx, |s, cx| {
-        s.version_switch = Some(VersionSwitchModalState {
+        s.updates.version_switch = Some(VersionSwitchModalState {
             instance_id: instance_id.clone(),
             mc_version: mc_version.clone(),
             display_name,
@@ -141,7 +141,7 @@ pub(crate) fn open_version_switch_modal(
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                let Some(modal) = &mut s.version_switch else {
+                let Some(modal) = &mut s.updates.version_switch else {
                     return;
                 };
                 modal.loading = false;
@@ -173,7 +173,7 @@ pub(crate) fn open_version_switch_modal(
 }
 
 /// 确认切换至弹窗中选中的目标版本（复用写时复制替换逻辑，不污染其他实例）。
-pub(crate) fn apply_version_switch(cx: &mut App) {
+pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
     let (config, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -184,7 +184,7 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
 
     let prepared = {
         let st = resources.read(cx);
-        let Some(modal) = &st.version_switch else {
+        let Some(modal) = &st.updates.version_switch else {
             return;
         };
         if modal.switching || modal.loading {
@@ -229,7 +229,7 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
     let layout = config.storage_layout();
 
     resources.update(cx, |s, cx| {
-        if let Some(modal) = &mut s.version_switch {
+        if let Some(modal) = &mut s.updates.version_switch {
             modal.switching = true;
             modal.error = None;
         }
@@ -255,8 +255,9 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
         cx.update(|cx| match outcome {
             Ok(Ok(_)) => {
                 resources.update(cx, |s, cx| {
-                    s.version_switch = None;
+                    s.updates.version_switch = None;
                     s.updates
+                        .candidates
                         .retain(|cand| cand.reference.relative_path != rel_path);
                     cx.notify();
                 });
@@ -274,7 +275,7 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
             }
             Ok(Err(err)) => {
                 resources.update(cx, |s, cx| {
-                    if let Some(modal) = &mut s.version_switch {
+                    if let Some(modal) = &mut s.updates.version_switch {
                         modal.switching = false;
                         modal.error = Some(err.to_string());
                     }
@@ -283,7 +284,7 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
             }
             Err(err) => {
                 resources.update(cx, |s, cx| {
-                    if let Some(modal) = &mut s.version_switch {
+                    if let Some(modal) = &mut s.updates.version_switch {
                         modal.switching = false;
                         modal.error = Some(err.to_string());
                     }
@@ -296,7 +297,10 @@ pub(crate) fn apply_version_switch(cx: &mut App) {
 }
 
 /// 点击实例内容行中的项目名称，直接跳转到下载页该项目的详情页。
-pub(crate) fn open_resource_in_downloads(cx: &mut App, view: InstanceResourceView) {
+pub(in crate::features::instances) fn open_resource_in_downloads(
+    cx: &mut App,
+    view: InstanceResourceView,
+) {
     let (category, project_type) = match view.reference.kind {
         ResourceKind::Mod => (DownloadCategory::Mods, ProjectType::Mod),
         ResourceKind::ResourcePack => (DownloadCategory::Resourcepacks, ProjectType::ResourcePack),

@@ -6,7 +6,8 @@ use rust_i18n::t;
 
 use crate::app::AppState;
 use crate::features::instances::{
-    ExportFormDraft, ImportFormDraft, InstancesPage, SettingsFormDraft,
+    ExportFormDraft, ExportPanelState, ImportFormDraft, ImportPanelState, InstancesPage,
+    SearchInputs, SettingsFormDraft, SettingsFormState,
 };
 
 /// 订阅输入框文本变化事件并触发当前视图重绘。
@@ -121,82 +122,94 @@ impl InstancesPage {
         ];
 
         Self {
-            search_input,
-            content_search_input,
-            worlds_search_input,
-            library_search_input,
-            rename_input,
-            duplicate_name_input,
-            min_mem_input,
-            max_mem_input,
-            win_w_input,
-            win_h_input,
-            jvm_args_input,
-            import_name_input,
-            import_mc_input,
-            import_loader_ver_input,
-            export_name_input,
-            export_version_input,
-            export_summary_input,
-            draft: SettingsFormDraft::default(),
-            import_draft: ImportFormDraft::default(),
-            export_draft: ExportFormDraft::default(),
+            search: SearchInputs {
+                instances: search_input,
+                content: content_search_input,
+                worlds: worlds_search_input,
+                library: library_search_input,
+            },
+            settings: SettingsFormState {
+                rename_input,
+                duplicate_name_input,
+                min_mem_input,
+                max_mem_input,
+                win_w_input,
+                win_h_input,
+                jvm_args_input,
+                draft: SettingsFormDraft::default(),
+            },
+            import_panel: ImportPanelState {
+                name_input: import_name_input,
+                mc_input: import_mc_input,
+                loader_ver_input: import_loader_ver_input,
+                draft: ImportFormDraft::default(),
+            },
+            export_panel: ExportPanelState {
+                name_input: export_name_input,
+                version_input: export_version_input,
+                summary_input: export_summary_input,
+                draft: ExportFormDraft::default(),
+            },
             last_locale: cx.global::<AppState>().locale,
             _subscriptions: subscriptions,
         }
     }
 
     /// 当界面语言热切换时，同步刷新实例页全部国际化输入框的 placeholder 文本。
-    pub(crate) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::features::instances) fn sync_locale_placeholders(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let locale = cx.global::<AppState>().locale;
         if self.last_locale == locale {
             return;
         }
         self.last_locale = locale;
         for (input, text) in [
-            (&self.search_input, t!("versions.search").to_string()),
+            (&self.search.instances, t!("versions.search").to_string()),
             (
-                &self.content_search_input,
+                &self.search.content,
                 t!("versions.content_search").to_string(),
             ),
             (
-                &self.worlds_search_input,
+                &self.search.worlds,
                 t!("versions.worlds_search").to_string(),
             ),
             (
-                &self.library_search_input,
+                &self.search.library,
                 t!("versions.library_search").to_string(),
             ),
             (
-                &self.rename_input,
+                &self.settings.rename_input,
                 t!("versions.rename_placeholder").to_string(),
             ),
             (
-                &self.duplicate_name_input,
+                &self.settings.duplicate_name_input,
                 t!("versions.duplicate_placeholder").to_string(),
             ),
             (
-                &self.jvm_args_input,
+                &self.settings.jvm_args_input,
                 t!("versions.custom_jvm_placeholder").to_string(),
             ),
             (
-                &self.import_name_input,
+                &self.import_panel.name_input,
                 t!("versions.import_name_placeholder").to_string(),
             ),
             (
-                &self.import_mc_input,
+                &self.import_panel.mc_input,
                 t!("versions.import_mc_placeholder").to_string(),
             ),
             (
-                &self.import_loader_ver_input,
+                &self.import_panel.loader_ver_input,
                 t!("versions.import_loader_ver_placeholder").to_string(),
             ),
             (
-                &self.export_name_input,
+                &self.export_panel.name_input,
                 t!("versions.export_name").to_string(),
             ),
             (
-                &self.export_summary_input,
+                &self.export_panel.summary_input,
                 t!("versions.export_summary_placeholder").to_string(),
             ),
         ] {

@@ -19,7 +19,7 @@ pub(crate) fn refresh_library_stats(cx: &mut App) {
         )
     };
     resources.update(cx, |s, cx| {
-        s.library_stats_loading = true;
+        s.library.stats_loading = true;
         cx.notify();
     });
 
@@ -37,9 +37,9 @@ pub(crate) fn refresh_library_stats(cx: &mut App) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.library_stats_loading = false;
+                s.library.stats_loading = false;
                 if let Ok(Ok(Ok(stats))) = outcome {
-                    s.library_stats = Some(stats);
+                    s.library.stats = Some(stats);
                 }
                 cx.notify();
             });
@@ -58,7 +58,7 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
         )
     };
     resources.update(cx, |s, cx| {
-        s.gc_running = true;
+        s.maintenance.gc_running = true;
         cx.notify();
     });
 
@@ -77,10 +77,10 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
         cx.update(|cx| {
             let mut refresh_library = false;
             resources.update(cx, |s, cx| {
-                s.gc_running = false;
+                s.maintenance.gc_running = false;
                 if let Ok(Ok(Ok(report))) = &outcome {
-                    s.last_gc_report = Some(report.clone());
-                    refresh_library = s.library_drawer_open;
+                    s.maintenance.last_gc_report = Some(report.clone());
+                    refresh_library = s.library.drawer_open;
                 }
                 cx.notify();
             });
@@ -121,7 +121,11 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
 }
 
 /// 将指定实例的受管资源一键回滚到选定的历史快照。
-pub(crate) fn rollback_instance_snapshot(cx: &mut App, instance_id: String, snapshot_id: String) {
+pub(in crate::features::instances) fn rollback_instance_snapshot(
+    cx: &mut App,
+    instance_id: String,
+    snapshot_id: String,
+) {
     let (layout, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -131,14 +135,17 @@ pub(crate) fn rollback_instance_snapshot(cx: &mut App, instance_id: String, snap
     };
     {
         let st = resources.read(cx);
-        if st.updating || st.updating_single_path.is_some() || st.rolling_back {
+        if st.updates.updating
+            || st.updates.updating_single_path.is_some()
+            || st.maintenance.rolling_back
+        {
             return;
         }
     }
 
     resources.update(cx, |s, cx| {
-        s.rolling_back = true;
-        s.last_error = None;
+        s.maintenance.rolling_back = true;
+        s.maintenance.last_error = None;
         cx.notify();
     });
 
@@ -157,15 +164,15 @@ pub(crate) fn rollback_instance_snapshot(cx: &mut App, instance_id: String, snap
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.rolling_back = false;
+                s.maintenance.rolling_back = false;
                 match &outcome {
                     Ok(Ok(Ok(_))) => {
-                        s.updates.clear();
-                        s.update_dep_plan = None;
+                        s.updates.candidates.clear();
+                        s.updates.dep_plan = None;
                     }
-                    Ok(Ok(Err(err))) => s.last_error = Some(err.to_string()),
-                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
-                    Err(err) => s.last_error = Some(err.to_string()),
+                    Ok(Ok(Err(err))) => s.maintenance.last_error = Some(err.to_string()),
+                    Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
+                    Err(err) => s.maintenance.last_error = Some(err.to_string()),
                 }
                 cx.notify();
             });
@@ -199,7 +206,11 @@ pub(crate) fn rollback_instance_snapshot(cx: &mut App, instance_id: String, snap
 }
 
 /// 删除单条实例快照并刷新当前实例快照列表。
-pub(crate) fn delete_instance_snapshot(cx: &mut App, instance_id: String, snapshot_id: String) {
+pub(in crate::features::instances) fn delete_instance_snapshot(
+    cx: &mut App,
+    instance_id: String,
+    snapshot_id: String,
+) {
     let (layout, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -226,10 +237,11 @@ pub(crate) fn delete_instance_snapshot(cx: &mut App, instance_id: String, snapsh
         cx.update(|cx| match outcome {
             Ok(Ok(Ok((deleted, snapshots)))) => {
                 resources.update(cx, |s, cx| {
-                    if s.active_instance_id.as_deref() == Some(expected_instance_id.as_str()) {
-                        s.snapshots = snapshots;
-                        if s.snapshots.is_empty() {
-                            s.snapshots_drawer_open = false;
+                    if s.active.active_instance_id.as_deref() == Some(expected_instance_id.as_str())
+                    {
+                        s.maintenance.snapshots = snapshots;
+                        if s.maintenance.snapshots.is_empty() {
+                            s.maintenance.snapshots_drawer_open = false;
                         }
                         cx.notify();
                     }

@@ -1,9 +1,9 @@
 //! Modrinth 更新检查与写时复制批量/单项应用动作。
 
-pub(crate) use super::maintenance_ops::{
-    delete_instance_snapshot, refresh_library_stats, rollback_instance_snapshot,
-    run_garbage_collection,
+pub(in crate::features::instances) use super::maintenance_ops::{
+    delete_instance_snapshot, rollback_instance_snapshot,
 };
+pub(crate) use super::maintenance_ops::{refresh_library_stats, run_garbage_collection};
 
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
@@ -23,7 +23,7 @@ use crate::infra::runtime::throttle::{
 };
 
 /// 批量检查实例内 Modrinth 资源的可用更新。
-pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
+pub(in crate::features::instances) fn check_instance_updates(cx: &mut App, instance_id: String) {
     let (config, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -33,8 +33,8 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
     };
     let layout = config.storage_layout();
     resources.update(cx, |s, cx| {
-        s.checking_updates = true;
-        s.last_error = None;
+        s.updates.checking = true;
+        s.maintenance.last_error = None;
         cx.notify();
     });
 
@@ -91,15 +91,15 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
         cx.update(|cx| {
             let mut found_count = None;
             resources.update(cx, |s, cx| {
-                s.checking_updates = false;
+                s.updates.checking = false;
                 match outcome {
                     Ok(Ok((candidates, dep_plan))) => {
                         found_count = Some(candidates.len());
-                        s.updates = candidates;
-                        s.update_dep_plan = dep_plan;
+                        s.updates.candidates = candidates;
+                        s.updates.dep_plan = dep_plan;
                     }
-                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
-                    Err(err) => s.last_error = Some(err.to_string()),
+                    Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
+                    Err(err) => s.maintenance.last_error = Some(err.to_string()),
                 }
                 cx.notify();
             });
@@ -117,7 +117,7 @@ pub(crate) fn check_instance_updates(cx: &mut App, instance_id: String) {
 }
 
 /// 更新单条指定的 Modrinth 资源（写时复制替换，不污染其他实例）。
-pub(crate) fn apply_single_update(
+pub(in crate::features::instances) fn apply_single_update(
     cx: &mut App,
     instance_id: String,
     candidate: ResourceUpdateCandidate,
@@ -131,7 +131,7 @@ pub(crate) fn apply_single_update(
     };
     {
         let st = resources.read(cx);
-        if st.updating || st.updating_single_path.is_some() {
+        if st.updates.updating || st.updates.updating_single_path.is_some() {
             return;
         }
     }
@@ -139,8 +139,8 @@ pub(crate) fn apply_single_update(
     let rel_path = candidate.reference.relative_path.clone();
     let layout = config.storage_layout();
     resources.update(cx, |s, cx| {
-        s.updating_single_path = Some(rel_path.clone());
-        s.last_error = None;
+        s.updates.updating_single_path = Some(rel_path.clone());
+        s.maintenance.last_error = None;
         cx.notify();
     });
 
@@ -159,14 +159,15 @@ pub(crate) fn apply_single_update(
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.updating_single_path = None;
+                s.updates.updating_single_path = None;
                 match &outcome {
                     Ok(Ok(_)) => {
                         s.updates
+                            .candidates
                             .retain(|cand| cand.reference.relative_path != rel_path);
                     }
-                    Ok(Err(err)) => s.last_error = Some(err.to_string()),
-                    Err(err) => s.last_error = Some(err.to_string()),
+                    Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
+                    Err(err) => s.maintenance.last_error = Some(err.to_string()),
                 }
                 cx.notify();
             });
@@ -190,7 +191,7 @@ pub(crate) fn apply_single_update(
 }
 
 /// 批量应用已检测到的 Modrinth 更新（写时复制替换，不污染其他实例）。
-pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
+pub(in crate::features::instances) fn apply_instance_updates(cx: &mut App, instance_id: String) {
     let (config, resources) = {
         let app = cx.global::<AppState>();
         (
@@ -200,21 +201,21 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
     };
     let (candidates, dep_plan) = {
         let st = resources.read(cx);
-        if st.updating
-            || st.updating_single_path.is_some()
-            || st.rolling_back
-            || st.updates.is_empty()
+        if st.updates.updating
+            || st.updates.updating_single_path.is_some()
+            || st.maintenance.rolling_back
+            || st.updates.candidates.is_empty()
         {
             return;
         }
-        (st.updates.clone(), st.update_dep_plan.clone())
+        (st.updates.candidates.clone(), st.updates.dep_plan.clone())
     };
 
     let layout = config.storage_layout();
     let inst_id_for_task = instance_id.clone();
     resources.update(cx, |s, cx| {
-        s.updating = true;
-        s.last_error = None;
+        s.updates.updating = true;
+        s.maintenance.last_error = None;
         cx.notify();
     });
 
@@ -270,12 +271,12 @@ pub(crate) fn apply_instance_updates(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.updating = false;
+                s.updates.updating = false;
                 if matches!(outcome, Ok(Ok(_))) {
-                    s.updates.clear();
-                    s.update_dep_plan = None;
+                    s.updates.candidates.clear();
+                    s.updates.dep_plan = None;
                 } else if let Ok(Err(err)) = &outcome {
-                    s.last_error = Some(err.to_string());
+                    s.maintenance.last_error = Some(err.to_string());
                 }
                 cx.notify();
             });

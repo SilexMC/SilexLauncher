@@ -132,7 +132,10 @@ pub(crate) fn render_basic_info_card(
                                     t!("downloads.instance_name").to_string(),
                                     tokens,
                                 ))
-                                .child(recessed_input(&page.rename_input, 34.0, tokens).w_full())
+                                .child(
+                                    recessed_input(&page.settings.rename_input, 34.0, tokens)
+                                        .w_full(),
+                                )
                                 .child(
                                     div()
                                         .flex()
