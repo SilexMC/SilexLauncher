@@ -6,5 +6,5 @@ mod persistence;
 mod yggdrasil;
 
 pub use coordinator::{AccountService, VaultMode};
-pub use microsoft::DEFAULT_TOKEN_REFRESH_LEEWAY;
+pub use microsoft::{DEFAULT_TOKEN_REFRESH_LEEWAY, MicrosoftPkceLoopbackOptions};
 pub use yggdrasil::{PendingYggdrasilSelection, YggdrasilLoginOutcome};

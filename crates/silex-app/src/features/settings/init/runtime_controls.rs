@@ -137,7 +137,7 @@ pub(super) fn init_runtime_controls(
         |this, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_)) {
                 let auto = entity.read(cx).selected_index(cx).map(|ix| ix.row) != Some(1);
-                this.java_auto = auto;
+                this.java.java_auto = auto;
                 set_java_auto_select(cx, auto);
                 cx.notify();
             }
@@ -153,7 +153,7 @@ pub(super) fn init_runtime_controls(
                     Some(3) => JavaRuntimeSource::AzulZulu,
                     _ => JavaRuntimeSource::Auto,
                 };
-                this.java_download_source = source;
+                this.java.java_download_source = source;
                 set_java_download_source(cx, source);
                 cx.notify();
             }

@@ -10,8 +10,8 @@ use crate::config::StorageLayout;
 use crate::error::{CoreError, Result};
 use crate::instance::{InstanceRecord, LoaderKind};
 use crate::loader::common::{
-    bind_instance_loader, download_installer_libraries, emit_event, prepare_version_metadata,
-    wrap_download_cb, write_version_metadata_atomic,
+    InstallerLibraryDownload, bind_instance_loader, download_installer_libraries, emit_event,
+    prepare_version_metadata, wrap_download_cb, write_version_metadata_atomic,
 };
 use crate::loader::{InstanceBinding, fetch_text_with_mirror, validate_safe_id};
 use crate::minecraft::{RuleContext, VersionMetadata};
@@ -264,13 +264,18 @@ impl FabricInstaller {
         let libraries_root = options.shared_dir.join("libraries");
         let (total_libraries, downloaded_libraries, skipped_libraries) =
             download_installer_libraries(
-                &self.downloader,
-                &metadata.libraries,
-                &[],
-                &libraries_root,
-                &options.rule_context,
-                &cancel,
-                wrap_download_cb(progress.as_ref(), FabricInstallEvent::DownloadProgress),
+                InstallerLibraryDownload {
+                    downloader: &self.downloader,
+                    libraries: &metadata.libraries,
+                    extracted_paths: &[],
+                    libraries_root: &libraries_root,
+                    rule_context: &options.rule_context,
+                    cancel: &cancel,
+                    dl_cb: wrap_download_cb(
+                        progress.as_ref(),
+                        FabricInstallEvent::DownloadProgress,
+                    ),
+                },
                 |total| {
                     emit_event(
                         progress.as_ref(),

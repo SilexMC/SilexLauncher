@@ -22,7 +22,7 @@ use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::EmptyState;
 
 /// 渲染「语言」设置区（启动器语言下拉 + 游戏语言同步策略下拉）。
-pub(crate) fn render_language_section(
+pub(in crate::features::settings) fn render_language_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
@@ -52,7 +52,7 @@ pub(crate) fn render_language_section(
                         div()
                             .w(px(210.0))
                             .flex_shrink_0()
-                            .child(Select::new(&page.language_select).w_full()),
+                            .child(Select::new(&page.language.language_select).w_full()),
                     ),
             ),
         )
@@ -75,14 +75,14 @@ pub(crate) fn render_language_section(
                         div()
                             .w(px(210.0))
                             .flex_shrink_0()
-                            .child(Select::new(&page.game_language_sync_select).w_full()),
+                            .child(Select::new(&page.language.game_language_sync_select).w_full()),
                     ),
             ),
         )
 }
 
 /// 渲染「Java」设置区：常驻可折叠托管 Java 下载面板 + Java 选择下拉与列表。
-pub(crate) fn render_java_section(
+pub(in crate::features::settings) fn render_java_section(
     page: &SettingsPage,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
@@ -124,7 +124,7 @@ pub(crate) fn render_java_section(
                             div()
                                 .w(px(262.0))
                                 .flex_shrink_0()
-                                .child(Select::new(&page.java_mode_select).w_full()),
+                                .child(Select::new(&page.java.java_mode_select).w_full()),
                         ),
                 )
                 .child(
@@ -209,8 +209,8 @@ fn render_java_list(
             let exec_path = java.executable.clone();
             let is_managed = is_managed_runtime_path(runtimes_dir, &java.executable);
             let major = java.major_version;
-            let selected =
-                !page.java_auto && page.selected_java_path.as_ref() == Some(&java.executable);
+            let selected = !page.java.java_auto
+                && page.java.selected_java_path.as_ref() == Some(&java.executable);
 
             let mut title_group = div()
                 .flex()
@@ -293,9 +293,9 @@ fn render_java_list(
                     }
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.java_auto = false;
-                    this.selected_java_path = Some(exec_path.clone());
-                    this.java_mode_select.update(cx, |s, cx| {
+                    this.java.java_auto = false;
+                    this.java.selected_java_path = Some(exec_path.clone());
+                    this.java.java_mode_select.update(cx, |s, cx| {
                         s.set_selected_index(Some(IndexPath::new(1)), window, cx);
                     });
                     set_selected_java_path(cx, exec_path.clone());

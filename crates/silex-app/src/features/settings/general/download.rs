@@ -19,7 +19,7 @@ use crate::features::settings::store::{
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 
 /// 渲染「下载」设置区：对齐原型两张设置卡片（游戏资源获取行为 + 社区资源获取行为）。
-pub(crate) fn render_download_section(
+pub(in crate::features::settings) fn render_download_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
@@ -50,7 +50,7 @@ fn render_game_resources_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let fallback_on = page.mirror_fallback_official;
+    let fallback_on = page.download.mirror_fallback_official;
 
     section_card_shell(tokens)
         .gap(px(14.0))
@@ -60,7 +60,7 @@ fn render_game_resources_card(
         ))
         .child(adv_row(
             t!("settings.dl_file_source").to_string(),
-            Select::new(&page.file_source_select).w_full(),
+            Select::new(&page.download.file_source_select).w_full(),
             tokens,
         ))
         .when(is_custom_mirror, |card| {
@@ -76,20 +76,29 @@ fn render_game_resources_card(
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
-                            .child(div().flex_1().child(Input::new(&page.mirror_url_input)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Input::new(&page.download.mirror_url_input)),
+                            )
                             .child(
                                 Button::new("set-mirror-apply")
                                     .primary()
                                     .label(t!("settings.mirror_apply").to_string())
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        let raw =
-                                            this.mirror_url_input.read(cx).value().to_string();
+                                        let raw = this
+                                            .download
+                                            .mirror_url_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
                                         match validate_mirror_base_url(&raw) {
                                             Ok(base_url) => set_mirror_policy(
                                                 cx,
                                                 MirrorPolicy::Custom {
                                                     base_url,
                                                     fallback_official: this
+                                                        .download
                                                         .mirror_fallback_official,
                                                 },
                                             ),
@@ -117,15 +126,20 @@ fn render_game_resources_card(
                                 Switch::new("set-mirror-fallback-switch")
                                     .checked(fallback_on)
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.mirror_fallback_official = *checked;
-                                        let raw =
-                                            this.mirror_url_input.read(cx).value().to_string();
+                                        this.download.mirror_fallback_official = *checked;
+                                        let raw = this
+                                            .download
+                                            .mirror_url_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
                                         if let Ok(base_url) = validate_mirror_base_url(&raw) {
                                             set_mirror_policy(
                                                 cx,
                                                 MirrorPolicy::Custom {
                                                     base_url,
                                                     fallback_official: this
+                                                        .download
                                                         .mirror_fallback_official,
                                                 },
                                             );
@@ -138,7 +152,7 @@ fn render_game_resources_card(
         })
         .child(adv_row(
             t!("settings.dl_version_list_source").to_string(),
-            Select::new(&page.version_list_source_select).w_full(),
+            Select::new(&page.download.version_list_source_select).w_full(),
             tokens,
         ))
         .child(adv_row(
@@ -152,9 +166,9 @@ fn render_game_resources_card(
                 .child(
                     Checkbox::new("set-dl-auto-select-instance")
                         .label(t!("settings.dl_auto_select_instance").to_string())
-                        .checked(page.auto_select_new_instance)
+                        .checked(page.download.auto_select_new_instance)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.auto_select_new_instance = *checked;
+                            this.download.auto_select_new_instance = *checked;
                             set_auto_select_new_instance(cx, *checked);
                             cx.notify();
                         })),
@@ -176,17 +190,17 @@ fn render_community_resources_card(
         ))
         .child(adv_row(
             t!("settings.dl_community_source").to_string(),
-            Select::new(&page.community_source_select).w_full(),
+            Select::new(&page.download.community_source_select).w_full(),
             tokens,
         ))
         .child(adv_row(
             t!("settings.dl_file_name_format").to_string(),
-            Select::new(&page.community_format_select).w_full(),
+            Select::new(&page.download.community_format_select).w_full(),
             tokens,
         ))
         .child(adv_row(
             t!("settings.dl_mod_list_style").to_string(),
-            Select::new(&page.mod_list_style_select).w_full(),
+            Select::new(&page.download.mod_list_style_select).w_full(),
             tokens,
         ))
 }

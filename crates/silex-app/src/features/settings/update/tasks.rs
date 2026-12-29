@@ -18,18 +18,18 @@ use crate::features::settings::update::UpdaterUiState;
 use crate::infra::runtime::TokioRuntime;
 
 /// 仅由用户主动点击触发：从 GitHub Releases 检查是否存在高于当前版本的新发布。
-pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
+pub(super) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
     let include_prerelease = {
         let state = page.read(cx);
         if matches!(
-            state.update_state,
+            state.updater.state,
             UpdaterUiState::Checking
                 | UpdaterUiState::Downloading { .. }
                 | UpdaterUiState::Applying { .. }
         ) {
             return;
         }
-        state.update_include_prerelease
+        state.updater.include_prerelease
     };
 
     let client = cx.global::<AppState>().http_client.clone();
@@ -37,7 +37,7 @@ pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
         UpdateCheckOptions::for_current_version(env!("CARGO_PKG_VERSION"), include_prerelease);
 
     page.update(cx, |s, cx| {
-        s.update_state = UpdaterUiState::Checking;
+        s.updater.state = UpdaterUiState::Checking;
         cx.notify();
     });
 
@@ -48,7 +48,7 @@ pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
         )
     else {
         page.update(cx, |s, cx| {
-            s.update_state = UpdaterUiState::Error {
+            s.updater.state = UpdaterUiState::Error {
                 message: t!("settings.update_runtime_unavailable").to_string(),
                 release: None,
             };
@@ -63,24 +63,24 @@ pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
             page.update(cx, |s, cx| {
                 match outcome {
                     Ok(Ok(UpdateCheckResult::UpdateAvailable(release))) => {
-                        s.update_state = UpdaterUiState::Available { release };
+                        s.updater.state = UpdaterUiState::Available { release };
                     }
                     Ok(Ok(UpdateCheckResult::UpToDate { latest_tag })) => {
-                        s.update_state = UpdaterUiState::UpToDate { latest_tag };
+                        s.updater.state = UpdaterUiState::UpToDate { latest_tag };
                     }
                     Ok(Ok(UpdateCheckResult::NoReleases)) => {
-                        s.update_state = UpdaterUiState::NoReleases;
+                        s.updater.state = UpdaterUiState::NoReleases;
                     }
                     Ok(Err(err)) => {
                         tracing::warn!(%err, "failed to check GitHub releases");
-                        s.update_state = UpdaterUiState::Error {
+                        s.updater.state = UpdaterUiState::Error {
                             message: err.to_string(),
                             release: None,
                         };
                     }
                     Err(err) => {
                         tracing::warn!(%err, "update check task join error");
-                        s.update_state = UpdaterUiState::Error {
+                        s.updater.state = UpdaterUiState::Error {
                             message: err.to_string(),
                             release: None,
                         };
@@ -94,13 +94,13 @@ pub(crate) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
 }
 
 /// 取消正在进行的更新包下载。
-pub(crate) fn cancel_update_download(page: Entity<SettingsPage>, cx: &mut App) {
+pub(super) fn cancel_update_download(page: Entity<SettingsPage>, cx: &mut App) {
     page.update(cx, |s, cx| {
-        if let Some(token) = s.update_cancel_token.take() {
+        if let Some(token) = s.updater.cancel_token.take() {
             token.cancel();
         }
-        if let UpdaterUiState::Downloading { release, .. } = &s.update_state {
-            s.update_state = UpdaterUiState::Available {
+        if let UpdaterUiState::Downloading { release, .. } = &s.updater.state {
+            s.updater.state = UpdaterUiState::Available {
                 release: release.clone(),
             };
             cx.notify();
@@ -109,7 +109,7 @@ pub(crate) fn cancel_update_download(page: Entity<SettingsPage>, cx: &mut App) {
 }
 
 /// 由用户确认后触发：下载匹配到的 GitHub Release 资产，校验后原地替换并重启启动器。
-pub(crate) fn trigger_download_and_apply(
+pub(super) fn trigger_download_and_apply(
     page: Entity<SettingsPage>,
     release: ReleaseInfo,
     cx: &mut App,
@@ -132,10 +132,10 @@ pub(crate) fn trigger_download_and_apply(
     let cancel_for_task = cancel.clone();
 
     page.update(cx, |s, cx| {
-        if let Some(prev) = s.update_cancel_token.replace(cancel) {
+        if let Some(prev) = s.updater.cancel_token.replace(cancel) {
             prev.cancel();
         }
-        s.update_state = UpdaterUiState::Downloading {
+        s.updater.state = UpdaterUiState::Downloading {
             release: Box::new(release.clone()),
             downloaded: 0,
             total: (asset.size > 0).then_some(asset.size),
@@ -153,7 +153,7 @@ pub(crate) fn trigger_download_and_apply(
                 page_for_progress.update(cx, |s, cx| {
                     if let UpdaterUiState::Downloading {
                         downloaded, total, ..
-                    } = &mut s.update_state
+                    } = &mut s.updater.state
                     {
                         *downloaded = prog.downloaded_bytes;
                         *total = prog.total_bytes;
@@ -182,8 +182,8 @@ pub(crate) fn trigger_download_and_apply(
         .await
     }) else {
         page.update(cx, |s, cx| {
-            s.update_cancel_token = None;
-            s.update_state = UpdaterUiState::Error {
+            s.updater.cancel_token = None;
+            s.updater.state = UpdaterUiState::Error {
                 message: t!("settings.update_runtime_unavailable").to_string(),
                 release: Some(Box::new(release)),
             };
@@ -199,8 +199,8 @@ pub(crate) fn trigger_download_and_apply(
             Ok(Err(silex_core::CoreError::Cancelled)) => {
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
-                        s.update_cancel_token = None;
-                        s.update_state = UpdaterUiState::Available {
+                        s.updater.cancel_token = None;
+                        s.updater.state = UpdaterUiState::Available {
                             release: Box::new(release),
                         };
                         cx.notify();
@@ -217,8 +217,8 @@ pub(crate) fn trigger_download_and_apply(
                 tracing::warn!(%err, "failed to download launcher update");
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
-                        s.update_cancel_token = None;
-                        s.update_state = UpdaterUiState::Error {
+                        s.updater.cancel_token = None;
+                        s.updater.state = UpdaterUiState::Error {
                             message: err.to_string(),
                             release: Some(Box::new(release)),
                         };
@@ -231,8 +231,8 @@ pub(crate) fn trigger_download_and_apply(
                 tracing::warn!(%err, "update download task join error");
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
-                        s.update_cancel_token = None;
-                        s.update_state = UpdaterUiState::Error {
+                        s.updater.cancel_token = None;
+                        s.updater.state = UpdaterUiState::Error {
                             message: err.to_string(),
                             release: Some(Box::new(release)),
                         };
@@ -246,8 +246,8 @@ pub(crate) fn trigger_download_and_apply(
         // 进入校验与原地替换阶段
         cx.update(|cx| {
             page.update(cx, |s, cx| {
-                s.update_cancel_token = None;
-                s.update_state = UpdaterUiState::Applying {
+                s.updater.cancel_token = None;
+                s.updater.state = UpdaterUiState::Applying {
                     release: Box::new(release.clone()),
                 };
                 cx.notify();
@@ -263,7 +263,7 @@ pub(crate) fn trigger_download_and_apply(
         let Some(apply_task) = apply_handle else {
             cx.update(|cx| {
                 page.update(cx, |s, cx| {
-                    s.update_state = UpdaterUiState::Error {
+                    s.updater.state = UpdaterUiState::Error {
                         message: t!("settings.update_runtime_unavailable").to_string(),
                         release: Some(Box::new(release)),
                     };
@@ -282,7 +282,7 @@ pub(crate) fn trigger_download_and_apply(
             Ok(Ok(Err(err))) => {
                 tracing::error!(%err, "failed to apply downloaded launcher update");
                 page.update(cx, |s, cx| {
-                    s.update_state = UpdaterUiState::Error {
+                    s.updater.state = UpdaterUiState::Error {
                         message: err.to_string(),
                         release: Some(Box::new(release)),
                     };
@@ -292,7 +292,7 @@ pub(crate) fn trigger_download_and_apply(
             Ok(Err(err)) | Err(err) => {
                 tracing::error!(%err, "apply update task join error");
                 page.update(cx, |s, cx| {
-                    s.update_state = UpdaterUiState::Error {
+                    s.updater.state = UpdaterUiState::Error {
                         message: err.to_string(),
                         release: Some(Box::new(release)),
                     };

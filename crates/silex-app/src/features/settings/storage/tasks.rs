@@ -10,7 +10,10 @@ use crate::infra::runtime::TokioRuntime;
 /// 仅派发后台异步查询远程缓存统计任务（不立即借用 `page`，适用于 `SettingsPage::new` 初始化阶段）。
 ///
 /// 返回 `true` 表示后台任务已成功派发，调用方可将 `remote_cache_loading` 设为 `true`。
-pub(crate) fn spawn_remote_cache_stats_task(page: Entity<SettingsPage>, cx: &mut App) -> bool {
+pub(in crate::features::settings) fn spawn_remote_cache_stats_task(
+    page: Entity<SettingsPage>,
+    cx: &mut App,
+) -> bool {
     let Some(cache) = cx.global::<AppState>().remote_cache() else {
         return false;
     };
@@ -25,9 +28,9 @@ pub(crate) fn spawn_remote_cache_stats_task(page: Entity<SettingsPage>, cx: &mut
         let outcome = task.await;
         cx.update(|cx| {
             page.update(cx, |s, cx| {
-                s.remote_cache_loading = false;
+                s.general.remote_cache_loading = false;
                 match outcome {
-                    Ok(Ok(Ok(stats))) => s.remote_cache_stats = Some(stats),
+                    Ok(Ok(Ok(stats))) => s.general.remote_cache_stats = Some(stats),
                     Ok(Ok(Err(err))) => {
                         tracing::warn!(%err, "failed to load remote cache stats");
                     }
@@ -45,20 +48,23 @@ pub(crate) fn spawn_remote_cache_stats_task(page: Entity<SettingsPage>, cx: &mut
 }
 
 /// 异步刷新远程资源缓存占用统计。
-pub(crate) fn refresh_remote_cache_stats(page: Entity<SettingsPage>, cx: &mut App) {
+pub(in crate::features::settings) fn refresh_remote_cache_stats(
+    page: Entity<SettingsPage>,
+    cx: &mut App,
+) {
     let spawned = spawn_remote_cache_stats_task(page.clone(), cx);
     page.update(cx, |s, cx| {
-        s.remote_cache_loading = spawned;
+        s.general.remote_cache_loading = spawned;
         if !spawned {
-            s.remote_cache_stats = None;
+            s.general.remote_cache_stats = None;
         }
         cx.notify();
     });
 }
 
 /// 异步清空全部远程元数据与图标缓存，完成后刷新统计并弹出 Toast 反馈。
-pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
-    if page.read(cx).remote_cache_clearing {
+pub(in crate::features::settings) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
+    if page.read(cx).general.remote_cache_clearing {
         return;
     }
     let Some(cache) = cx.global::<AppState>().remote_cache() else {
@@ -66,7 +72,7 @@ pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
     };
 
     page.update(cx, |s, cx| {
-        s.remote_cache_clearing = true;
+        s.general.remote_cache_clearing = true;
         cx.notify();
     });
 
@@ -74,7 +80,7 @@ pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
         tokio::task::spawn_blocking(move || cache.clear_all()).await
     }) else {
         page.update(cx, |s, cx| {
-            s.remote_cache_clearing = false;
+            s.general.remote_cache_clearing = false;
             cx.notify();
         });
         return;
@@ -84,7 +90,7 @@ pub(crate) fn clear_remote_cache(page: Entity<SettingsPage>, cx: &mut App) {
         let outcome = task.await;
         cx.update(|cx| {
             page.update(cx, |s, cx| {
-                s.remote_cache_clearing = false;
+                s.general.remote_cache_clearing = false;
                 cx.notify();
             });
             match outcome {

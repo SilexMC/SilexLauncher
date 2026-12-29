@@ -7,8 +7,8 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{CoreError, Result};
 use crate::instance::LoaderKind;
 use crate::loader::common::{
-    FinalizeMetadataRequest, create_temp_work_dir, download_installer_jar,
-    download_installer_libraries, emit_event, ensure_parent_minecraft_jar,
+    FinalizeMetadataRequest, InstallerLibraryDownload, create_temp_work_dir,
+    download_installer_jar, download_installer_libraries, emit_event, ensure_parent_minecraft_jar,
     finalize_loader_metadata, wrap_download_cb,
 };
 use crate::loader::providers::forge::steps::{
@@ -153,13 +153,15 @@ impl ForgeInstaller {
         all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
         let (total_libraries, downloaded_libraries, skipped_libraries) =
             download_installer_libraries(
-                &self.downloader,
-                &all_libs,
-                &unpacked.extracted_paths,
-                &libraries_root,
-                &options.rule_context,
-                &cancel,
-                wrap_download_cb(progress.as_ref(), ForgeInstallEvent::DownloadProgress),
+                InstallerLibraryDownload {
+                    downloader: &self.downloader,
+                    libraries: &all_libs,
+                    extracted_paths: &unpacked.extracted_paths,
+                    libraries_root: &libraries_root,
+                    rule_context: &options.rule_context,
+                    cancel: &cancel,
+                    dl_cb: wrap_download_cb(progress.as_ref(), ForgeInstallEvent::DownloadProgress),
+                },
                 |total| {
                     emit_event(
                         progress.as_ref(),

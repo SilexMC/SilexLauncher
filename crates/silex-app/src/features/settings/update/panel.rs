@@ -25,7 +25,7 @@ pub(super) fn render_check_card(
 ) -> impl IntoElement {
     let current_version = format!("v{}", env!("CARGO_PKG_VERSION"));
     let busy = matches!(
-        page.update_state,
+        page.updater.state,
         UpdaterUiState::Checking
             | UpdaterUiState::Downloading { .. }
             | UpdaterUiState::Applying { .. }
@@ -99,7 +99,7 @@ pub(super) fn render_check_card(
                             Button::new("set-update-check-btn")
                                 .primary()
                                 .icon(IconName::RefreshCw)
-                                .label(if matches!(page.update_state, UpdaterUiState::Checking) {
+                                .label(if matches!(page.updater.state, UpdaterUiState::Checking) {
                                     t!("settings.update_checking").to_string()
                                 } else {
                                     t!("settings.update_check_now").to_string()
@@ -144,11 +144,11 @@ pub(super) fn render_check_card(
                 )
                 .child(
                     Switch::new("set-update-include-prerelease")
-                        .checked(page.update_include_prerelease)
+                        .checked(page.updater.include_prerelease)
                         .disabled(busy)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             let include = *checked;
-                            this.update_include_prerelease = include;
+                            this.updater.include_prerelease = include;
                             set_update_include_prerelease(cx, include);
                             cx.notify();
                         })),
@@ -163,7 +163,7 @@ pub(super) fn render_status_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    match &page.update_state {
+    match &page.updater.state {
         UpdaterUiState::Idle => render_simple_status(
             IconName::Info,
             tokens.text_muted,

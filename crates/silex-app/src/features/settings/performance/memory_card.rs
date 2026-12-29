@@ -22,23 +22,24 @@ pub(super) fn render_memory_card(
     mono: SharedString,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let sys_mem = page.sys_memory;
+    let launch = &page.launch;
+    let sys_mem = launch.sys_memory;
     let auto_rec = sys_mem.map(|m| m.recommend(None));
-    let xmx_gb = if page.memory_auto {
+    let xmx_gb = if launch.memory_auto {
         auto_rec
             .map(|r| r.max_mb as f32 / 1024.0)
-            .unwrap_or(page.memory_max_mb as f32 / 1024.0)
+            .unwrap_or(launch.memory_max_mb as f32 / 1024.0)
     } else {
-        page.memory_max_mb as f32 / 1024.0
+        launch.memory_max_mb as f32 / 1024.0
     };
-    let xms_gb = if page.memory_auto {
+    let xms_gb = if launch.memory_auto {
         auto_rec
             .map(|r| r.min_mb as f32 / 1024.0)
-            .unwrap_or(page.memory_min_mb as f32 / 1024.0)
+            .unwrap_or(launch.memory_min_mb as f32 / 1024.0)
     } else {
-        page.memory_min_mb as f32 / 1024.0
+        launch.memory_min_mb as f32 / 1024.0
     };
-    let alloc_gb = if page.memory_auto {
+    let alloc_gb = if launch.memory_auto {
         xmx_gb
     } else if let Some(m) = sys_mem {
         let avail_gb = m.available_mb as f32 / 1024.0;
@@ -46,7 +47,7 @@ pub(super) fn render_memory_card(
     } else {
         xmx_gb
     };
-    let auto_summary = if page.memory_auto {
+    let auto_summary = if launch.memory_auto {
         sys_mem.zip(auto_rec).map(|(m, rec)| {
             t!(
                 "settings.memory_auto_summary",
@@ -67,10 +68,10 @@ pub(super) fn render_memory_card(
                 .child(render_radio_row(
                     "set-mem-radio-auto",
                     t!("settings.memory_auto").to_string(),
-                    page.memory_auto,
+                    launch.memory_auto,
                     tokens,
                     cx.listener(|this, _, _, cx| {
-                        this.memory_auto = true;
+                        this.launch.memory_auto = true;
                         update_and_persist_config(cx, |cfg| cfg.launch.memory_auto = true, None);
                         cx.notify();
                     }),
@@ -78,10 +79,10 @@ pub(super) fn render_memory_card(
                 .child(render_radio_row(
                     "set-mem-radio-custom",
                     t!("settings.memory_custom").to_string(),
-                    !page.memory_auto,
+                    !launch.memory_auto,
                     tokens,
                     cx.listener(|this, _, _, cx| {
-                        this.memory_auto = false;
+                        this.launch.memory_auto = false;
                         update_and_persist_config(cx, |cfg| cfg.launch.memory_auto = false, None);
                         cx.notify();
                     }),
@@ -92,16 +93,16 @@ pub(super) fn render_memory_card(
                 .pt(px(4.0))
                 .child(render_slider_row(
                     t!("settings.memory_max_label").to_string(),
-                    &page.xmx_slider,
-                    page.memory_auto,
+                    &launch.xmx_slider,
+                    launch.memory_auto,
                     format!("{xmx_gb:.1} G"),
                     tokens,
                     mono.clone(),
                 ))
                 .child(render_slider_row(
                     t!("settings.memory_init_label").to_string(),
-                    &page.xms_slider,
-                    page.memory_auto,
+                    &launch.xms_slider,
+                    launch.memory_auto,
                     format!("{xms_gb:.1} G"),
                     tokens,
                     mono.clone(),

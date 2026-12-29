@@ -4,4 +4,4 @@ mod java_panel;
 mod java_tasks;
 mod sections;
 
-pub(crate) use sections::{render_java_section, render_language_section};
+pub(super) use sections::{render_java_section, render_language_section};

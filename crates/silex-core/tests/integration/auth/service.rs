@@ -260,10 +260,12 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
         .login_microsoft_pkce_loopback(
             client.clone(),
             config.clone(),
-            0,
-            "/callback",
-            Duration::from_secs(10),
-            true,
+            silex_core::auth::MicrosoftPkceLoopbackOptions {
+                callback_port: 0,
+                callback_path: "/callback",
+                timeout: Duration::from_secs(10),
+                set_active: true,
+            },
             |url| {
                 if let Some(sender) = tx_opt.take() {
                     let _ = sender.send(url.to_owned());

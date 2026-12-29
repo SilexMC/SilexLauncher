@@ -45,6 +45,7 @@ pub(super) fn new_text_input(
 /// 解析自定义窗口宽高输入框并持久化到全局启动配置。
 fn persist_custom_window_size(page: &SettingsPage, cx: &mut Context<SettingsPage>) {
     let w = page
+        .launch
         .window_width_input
         .read(cx)
         .value()
@@ -53,6 +54,7 @@ fn persist_custom_window_size(page: &SettingsPage, cx: &mut Context<SettingsPage
         .unwrap_or(854)
         .max(320);
     let h = page
+        .launch
         .window_height_input
         .read(cx)
         .value()
@@ -107,11 +109,11 @@ pub(super) fn init_memory_sliders(
 
     let xmx_sub = cx.subscribe(&xmx_slider, |this, _, event: &SliderEvent, cx| {
         let mb = (slider_value(event) * 1024.0).round().max(1024.0) as u32;
-        this.memory_max_mb = mb;
-        if this.memory_min_mb > mb {
-            this.memory_min_mb = mb;
+        this.launch.memory_max_mb = mb;
+        if this.launch.memory_min_mb > mb {
+            this.launch.memory_min_mb = mb;
         }
-        let min_mb = this.memory_min_mb;
+        let min_mb = this.launch.memory_min_mb;
         if matches!(event, SliderEvent::Release(_)) {
             update_and_persist_config(
                 cx,
@@ -126,8 +128,8 @@ pub(super) fn init_memory_sliders(
     });
     let xms_sub = cx.subscribe(&xms_slider, |this, _, event: &SliderEvent, cx| {
         let mb = (slider_value(event) * 1024.0).round().max(256.0) as u32;
-        this.memory_min_mb = mb.min(this.memory_max_mb);
-        let min_mb = this.memory_min_mb;
+        this.launch.memory_min_mb = mb.min(this.launch.memory_max_mb);
+        let min_mb = this.launch.memory_min_mb;
         if matches!(event, SliderEvent::Release(_)) {
             update_and_persist_config(
                 cx,
@@ -187,7 +189,7 @@ pub(super) fn init_window_controls(
         |this, entity, event: &SelectEvent<_>, cx| {
             if matches!(event, SelectEvent::Confirm(_)) {
                 let row = entity.read(cx).selected_index(cx).map(|ix| ix.row);
-                this.window_size_custom = row == Some(4);
+                this.launch.window_size_custom = row == Some(4);
                 match row {
                     Some(1) => update_and_persist_config(
                         cx,
@@ -227,14 +229,14 @@ pub(super) fn init_window_controls(
     );
     let win_w_sub = cx.subscribe(&window_width_input, |this, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
-            && this.window_size_custom
+            && this.launch.window_size_custom
         {
             persist_custom_window_size(this, cx);
         }
     });
     let win_h_sub = cx.subscribe(&window_height_input, |this, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
-            && this.window_size_custom
+            && this.launch.window_size_custom
         {
             persist_custom_window_size(this, cx);
         }

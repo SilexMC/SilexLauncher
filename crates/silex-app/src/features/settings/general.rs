@@ -3,8 +3,8 @@
 mod appearance;
 mod download;
 
-pub(crate) use appearance::render_theme_section;
-pub(crate) use download::render_download_section;
+pub(super) use appearance::render_theme_section;
+pub(super) use download::render_download_section;
 
 use std::path::PathBuf;
 
@@ -26,7 +26,7 @@ use crate::features::settings::{SettingsPage, storage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「通用」设置区：包含 Minecraft 目录、全局资源库统计/GC 与启动器日志。
-pub(crate) fn render_general_section(
+pub(super) fn render_general_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
@@ -68,7 +68,7 @@ pub(crate) fn render_general_section(
         .child(group_title(t!("settings.logs_group").to_string(), tokens))
         .child(render_logs_card(
             data_dir,
-            page.diagnostic_log,
+            page.general.diagnostic_log,
             mono,
             tokens,
             cx,
@@ -271,7 +271,7 @@ fn render_logs_card(
                         .checked(diagnostic_on)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             let enabled = *checked;
-                            this.diagnostic_log = enabled;
+                            this.general.diagnostic_log = enabled;
                             set_diagnostic_log(cx, enabled);
                             cx.notify();
                         })),
@@ -280,7 +280,10 @@ fn render_logs_card(
 }
 
 /// 为设置卡片包裹统一卡片投影容器。
-pub(crate) fn shadowed_card(card: impl IntoElement, tokens: ThemeTokens) -> impl IntoElement {
+pub(in crate::features::settings) fn shadowed_card(
+    card: impl IntoElement,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
     div()
         .rounded(LayoutTokens::radius_card())
         .shadow(tokens.shadow_card())
@@ -288,7 +291,7 @@ pub(crate) fn shadowed_card(card: impl IntoElement, tokens: ThemeTokens) -> impl
 }
 
 /// 原型标准设置卡片容器（`16px 18px` 内边距、`12px` 垂直间距、统一描边与投影）。
-pub(crate) fn section_card_shell(tokens: ThemeTokens) -> Div {
+pub(in crate::features::settings) fn section_card_shell(tokens: ThemeTokens) -> Div {
     div()
         .w_full()
         .px(px(18.0))
@@ -304,7 +307,10 @@ pub(crate) fn section_card_shell(tokens: ThemeTokens) -> Div {
 }
 
 /// 设置分组小标题（位于卡片外上方，对齐原型 `.set-group-title`）。
-pub(crate) fn group_title(title: String, tokens: ThemeTokens) -> impl IntoElement + use<> {
+pub(in crate::features::settings) fn group_title(
+    title: String,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
     div()
         .pt(px(4.0))
         .text_size(px(13.5))
@@ -314,7 +320,10 @@ pub(crate) fn group_title(title: String, tokens: ThemeTokens) -> impl IntoElemen
 }
 
 /// 分区页顶部一级标题。
-pub(crate) fn section_heading(title: String, tokens: ThemeTokens) -> impl IntoElement + use<> {
+pub(in crate::features::settings) fn section_heading(
+    title: String,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
     div()
         .pb(px(2.0))
         .text_size(px(22.0))
@@ -323,7 +332,7 @@ pub(crate) fn section_heading(title: String, tokens: ThemeTokens) -> impl IntoEl
         .child(title)
 }
 
-pub(crate) fn readonly_path_box(
+pub(in crate::features::settings) fn readonly_path_box(
     path: String,
     mono: SharedString,
     tokens: ThemeTokens,

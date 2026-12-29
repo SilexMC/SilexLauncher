@@ -11,7 +11,9 @@ use silex_core::java::{JavaInstallation, is_managed_runtime_path, recommended_do
 
 use crate::app::downloads::DownloadTaskStatus;
 use crate::features::settings::SettingsPage;
-use crate::features::settings::performance::{collapsible_card, h_row, text_span, v_col};
+use crate::features::settings::performance::{
+    CollapsibleCardSpec, collapsible_card, h_row, text_span, v_col,
+};
 use crate::features::settings::runtime_view::java_tasks::{
     has_active_java_download, java_task_prefix, trigger_java_download,
 };
@@ -51,6 +53,24 @@ fn format_speed(bytes_per_sec: u64) -> String {
     }
 }
 
+/// 进行中的托管 Java 下载任务渲染快照。
+struct ActiveJavaTask {
+    task_id: String,
+    ratio: f32,
+    detail: Option<String>,
+    speed: u64,
+}
+
+/// 单行托管 Java 下载项的渲染快照。
+struct JavaDownloadRowSpec {
+    major: u32,
+    is_managed: bool,
+    is_installed: bool,
+    is_required: bool,
+    active_task: Option<ActiveJavaTask>,
+    any_downloading: bool,
+}
+
 /// 渲染常驻可折叠的「下载托管 Java 运行时」卡片（默认折叠，展开显示下载源与版本列表）。
 pub(super) fn render_java_download_card(
     page: &SettingsPage,
@@ -61,9 +81,9 @@ pub(super) fn render_java_download_card(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let any_downloading = has_active_java_download(cx);
-    let highlighted = page.java_highlighted_major;
+    let highlighted = page.java.java_highlighted_major;
     let downloads_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
-    let is_open = page.java_download_open;
+    let is_open = page.java.java_download_open;
 
     let rows: Vec<_> = recommended_downloadable_javas()
         .iter()
@@ -83,25 +103,25 @@ pub(super) fn render_java_download_card(
                 .find(|task| {
                     task.status == DownloadTaskStatus::Running && task.id.starts_with(&prefix)
                 })
-                .map(|task| {
-                    (
-                        task.id.clone(),
-                        task.progress_ratio(),
-                        task.stage_detail.clone(),
-                        task.speed_bytes_per_sec,
-                    )
+                .map(|task| ActiveJavaTask {
+                    task_id: task.id.clone(),
+                    ratio: task.progress_ratio(),
+                    detail: task.stage_detail.clone(),
+                    speed: task.speed_bytes_per_sec,
                 });
 
             let (row_opacity, row_offset_y) =
                 cascade_row_entrance("set-java-dl-row", is_open, idx, 32, 8.0, window, cx);
 
             render_download_row(
-                major,
-                is_managed,
-                is_installed,
-                is_required,
-                active_task,
-                any_downloading,
+                JavaDownloadRowSpec {
+                    major,
+                    is_managed,
+                    is_installed,
+                    is_required,
+                    active_task,
+                    any_downloading,
+                },
                 tokens,
                 cx,
             )
@@ -113,18 +133,20 @@ pub(super) fn render_java_download_card(
     let entity = cx.entity().clone();
 
     collapsible_card(
-        "set-java-download-toggle",
-        t!("settings.java_download_card_title").to_string(),
-        is_open,
-        440.0,
-        tokens,
+        CollapsibleCardSpec {
+            toggle_id: "set-java-download-toggle",
+            title: t!("settings.java_download_card_title").to_string(),
+            open: is_open,
+            max_body_h: 440.0,
+            tokens,
+        },
         window,
         cx,
         move |_, _, cx| {
             entity.update(cx, |this, cx| {
-                this.java_download_open = !this.java_download_open;
-                if !this.java_download_open {
-                    this.java_highlighted_major = None;
+                this.java.java_download_open = !this.java.java_download_open;
+                if !this.java.java_download_open {
+                    this.java.java_highlighted_major = None;
                 }
                 cx.notify();
             });
@@ -149,24 +171,26 @@ pub(super) fn render_java_download_card(
                         div()
                             .w(px(230.0))
                             .flex_shrink_0()
-                            .child(Select::new(&page.java_source_select).w_full()),
+                            .child(Select::new(&page.java.java_source_select).w_full()),
                     ),
             )
             .child(v_col(8.0).children(rows)),
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_download_row(
-    major: u32,
-    is_managed: bool,
-    is_installed: bool,
-    is_required: bool,
-    active_task: Option<(String, f32, Option<String>, u64)>,
-    any_downloading: bool,
+    spec: JavaDownloadRowSpec,
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> Div {
+    let JavaDownloadRowSpec {
+        major,
+        is_managed,
+        is_installed,
+        is_required,
+        active_task,
+        any_downloading,
+    } = spec;
     let page_entity = cx.entity().clone();
     let mut title_row = h_row(8.0).child(text_span(
         format!("Java {major}"),
@@ -196,8 +220,8 @@ fn render_download_row(
         ));
     }
 
-    let action_btn = if let Some((ref task_id, _, _, _)) = active_task {
-        let cancel_id = task_id.clone();
+    let action_btn = if let Some(ref task) = active_task {
+        let cancel_id = task.task_id.clone();
         Button::new(("set-java-dl-cancel", major as usize))
             .label(t!("settings.java_action_cancel").to_string())
             .on_click(move |_, _, cx| {
@@ -252,7 +276,13 @@ fn render_download_row(
                 .child(action_btn),
         );
 
-    if let Some((_, ratio, detail, speed)) = active_task {
+    if let Some(ActiveJavaTask {
+        ratio,
+        detail,
+        speed,
+        ..
+    }) = active_task
+    {
         let pct = (ratio * 100.0).round().clamp(0.0, 100.0) as u32;
         let speed_txt = format_speed(speed);
         let status_line = match (detail, speed_txt.is_empty()) {

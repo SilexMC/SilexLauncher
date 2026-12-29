@@ -187,31 +187,36 @@ pub(super) fn unpack_modern_installer_archive(
     })
 }
 
+/// 安装器依赖库并发下载上下文。
+pub(super) struct InstallerLibraryDownload<'a> {
+    pub(super) downloader: &'a Downloader,
+    pub(super) libraries: &'a [Library],
+    pub(super) extracted_paths: &'a [PathBuf],
+    pub(super) libraries_root: &'a Path,
+    pub(super) rule_context: &'a RuleContext,
+    pub(super) cancel: &'a CancellationToken,
+    pub(super) dl_cb: Option<ProgressCallback>,
+}
+
 /// 过滤已内嵌解压的依赖库后并发下载剩余依赖，返回 `(总数, 新下载数, 跳过数)`。
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn download_installer_libraries<F>(
-    downloader: &Downloader,
-    libraries: &[Library],
-    extracted_paths: &[PathBuf],
-    libraries_root: &Path,
-    rule_context: &RuleContext,
-    cancel: &CancellationToken,
-    dl_cb: Option<ProgressCallback>,
+    req: InstallerLibraryDownload<'_>,
     on_total: F,
 ) -> Result<(usize, usize, usize)>
 where
     F: FnOnce(usize),
 {
-    let resolved_libs = resolve_libraries(libraries, rule_context, libraries_root)?;
-    let extracted_set: BTreeSet<PathBuf> = extracted_paths.iter().cloned().collect();
+    let resolved_libs = resolve_libraries(req.libraries, req.rule_context, req.libraries_root)?;
+    let extracted_set: BTreeSet<PathBuf> = req.extracted_paths.iter().cloned().collect();
     let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
         .into_iter()
         .filter(|task| !extracted_set.contains(&task.destination))
         .collect();
     let total = tasks.len();
     on_total(total);
-    let outcomes = downloader
-        .download_batch(tasks, cancel.clone(), dl_cb)
+    let outcomes = req
+        .downloader
+        .download_batch(tasks, req.cancel.clone(), req.dl_cb)
         .await?;
     let skipped = outcomes.iter().filter(|o| o.skipped).count();
     Ok((total, outcomes.len() - skipped, skipped))

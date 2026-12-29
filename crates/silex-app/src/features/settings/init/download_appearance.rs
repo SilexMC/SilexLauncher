@@ -219,12 +219,12 @@ pub(super) fn subscribe_file_source(
                     Some(1) => MirrorPolicy::BmclapiOnly,
                     Some(2) => MirrorPolicy::OfficialOnly,
                     Some(3) => {
-                        let raw = this.mirror_url_input.read(cx).value().to_string();
+                        let raw = this.download.mirror_url_input.read(cx).value().to_string();
                         let base_url = validate_mirror_base_url(&raw)
                             .unwrap_or_else(|_| "https://bmclapi2.bangbang93.com".to_owned());
                         MirrorPolicy::Custom {
                             base_url,
-                            fallback_official: this.mirror_fallback_official,
+                            fallback_official: this.download.mirror_fallback_official,
                         }
                     }
                     _ => MirrorPolicy::Auto,

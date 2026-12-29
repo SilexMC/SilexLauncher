@@ -12,8 +12,8 @@ use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::features::settings::storage::{
-    clear_remote_cache, refresh_remote_cache_stats, storage_actions_bar, storage_card_header,
-    storage_stats_row,
+    StorageActionButton, clear_remote_cache, refresh_remote_cache_stats, storage_actions_bar,
+    storage_card_header, storage_stats_row,
 };
 use crate::ui::format::format_file_size;
 use crate::ui::theme::SilexTheme;
@@ -23,7 +23,7 @@ use crate::ui::theme::SilexTheme;
 /// 「缓存总占用」以 `stats.total_disk_bytes` 诚实展示系统目录实际体积；
 /// 「元数据索引」展示压缩后体积（`stats.metadata_bytes`）、记录数（`stats.metadata_count`）
 /// 以及压缩前原始体积对比（当发生压缩节省时）。
-pub(crate) fn render_remote_cache_card(
+pub(in crate::features::settings) fn render_remote_cache_card(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
@@ -45,8 +45,8 @@ pub(crate) fn render_remote_cache_card(
         (cache_dir, max_bytes, remote_cache.is_some())
     };
 
-    let loading = page.remote_cache_loading;
-    let clearing = page.remote_cache_clearing;
+    let loading = page.general.remote_cache_loading;
+    let clearing = page.general.remote_cache_clearing;
 
     let (total_val, total_sub, meta_val, meta_sub, img_val, img_sub) = if !available {
         let unavailable = t!("settings.remote_cache_unavailable").to_string();
@@ -59,7 +59,7 @@ pub(crate) fn render_remote_cache_card(
             unavailable,
         )
     } else {
-        match &page.remote_cache_stats {
+        match &page.general.remote_cache_stats {
             Some(st) => {
                 let meta_subtitle = if st.metadata_raw_bytes > st.metadata_bytes {
                     t!(
@@ -150,21 +150,25 @@ pub(crate) fn render_remote_cache_card(
             tokens,
         ))
         .child(storage_actions_bar(
-            "set-remote-cache-refresh",
-            !available || loading || clearing,
-            if loading {
-                t!("settings.storage_scanning").to_string()
-            } else {
-                t!("settings.storage_refresh").to_string()
-            },
-            move |_, _, cx| refresh_remote_cache_stats(page_refresh.clone(), cx),
-            "set-remote-cache-clear",
-            !available || clearing,
-            if clearing {
-                t!("settings.remote_cache_clearing").to_string()
-            } else {
-                t!("settings.remote_cache_clear").to_string()
-            },
-            move |_, _, cx| clear_remote_cache(page_clear.clone(), cx),
+            StorageActionButton::new(
+                "set-remote-cache-refresh",
+                !available || loading || clearing,
+                if loading {
+                    t!("settings.storage_scanning").to_string()
+                } else {
+                    t!("settings.storage_refresh").to_string()
+                },
+                move |_, _, cx| refresh_remote_cache_stats(page_refresh.clone(), cx),
+            ),
+            StorageActionButton::new(
+                "set-remote-cache-clear",
+                !available || clearing,
+                if clearing {
+                    t!("settings.remote_cache_clearing").to_string()
+                } else {
+                    t!("settings.remote_cache_clear").to_string()
+                },
+                move |_, _, cx| clear_remote_cache(page_clear.clone(), cx),
+            ),
         ))
 }

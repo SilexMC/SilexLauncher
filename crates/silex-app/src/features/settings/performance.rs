@@ -59,19 +59,30 @@ pub(in crate::features::settings) fn mono_span(
         .child(text)
 }
 
+/// 可折叠设置卡片头部与动画配置。
+pub(in crate::features::settings) struct CollapsibleCardSpec {
+    pub(in crate::features::settings) toggle_id: &'static str,
+    pub(in crate::features::settings) title: String,
+    pub(in crate::features::settings) open: bool,
+    pub(in crate::features::settings) max_body_h: f32,
+    pub(in crate::features::settings) tokens: ThemeTokens,
+}
+
 /// 可折叠设置分组卡片公共外壳（弹簧展开/收起 + 180° 旋转指示箭头 + 悬停高亮圆角）。
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn collapsible_card(
-    toggle_id: &'static str,
-    title: impl Into<String>,
-    open: bool,
-    max_body_h: f32,
-    tokens: ThemeTokens,
+pub(in crate::features::settings) fn collapsible_card(
+    spec: CollapsibleCardSpec,
     window: &mut Window,
     cx: &mut App,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     body: impl IntoElement,
 ) -> impl IntoElement {
+    let CollapsibleCardSpec {
+        toggle_id,
+        title,
+        open,
+        max_body_h,
+        tokens,
+    } = spec;
     let anim_id: SharedString = format!("{toggle_id}-accordion-anim").into();
     let expand_progress = accordion_progress(anim_id, open, window, cx);
     let show_body = open || expand_progress > 0.01;
@@ -147,7 +158,7 @@ pub(crate) fn collapsible_card(
 }
 
 /// 渲染「启动」设置区：游戏内存卡片 + 启动选项卡片 + 可折叠高级启动选项卡片。
-pub(crate) fn render_performance_section(
+pub(super) fn render_performance_section(
     page: &mut SettingsPage,
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
@@ -155,9 +166,9 @@ pub(crate) fn render_performance_section(
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
 
-    if page.sys_memory_updated_at.elapsed() >= MEM_REFRESH_INTERVAL {
-        page.sys_memory = probe_system_memory();
-        page.sys_memory_updated_at = Instant::now();
+    if page.launch.sys_memory_updated_at.elapsed() >= MEM_REFRESH_INTERVAL {
+        page.launch.sys_memory = probe_system_memory();
+        page.launch.sys_memory_updated_at = Instant::now();
     }
 
     v_col(16.0)

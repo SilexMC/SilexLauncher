@@ -46,31 +46,41 @@ impl AccountService {
 
         self.save_microsoft_account(&ms_account, set_active).await
     }
+}
 
+/// 微软正版 PKCE 回环回调登录配置。
+#[derive(Debug, Clone, Copy)]
+pub struct MicrosoftPkceLoopbackOptions<'a> {
+    /// 本地监听端口（传 `0` 表示由操作系统分配临时空闲端口）。
+    pub callback_port: u16,
+    /// 回环回调路径（如 `"/callback"`）。
+    pub callback_path: &'a str,
+    /// 等待浏览器授权回调的超时时长。
+    pub timeout: Duration,
+    /// 登录入库后是否立即切换为当前活跃账号。
+    pub set_active: bool,
+}
+
+impl AccountService {
     /// 执行微软正版 Authorization Code + PKCE（本地 `127.0.0.1` 回环回调）登录并入库。
     ///
-    /// - `callback_port` 传 `0` 表示由操作系统分配临时空闲端口；
     /// - `on_authorize_url` 在监听就绪后回调完整浏览器授权 URL；
     /// - 收到回调后自动完成 CSRF `state` 校验、令牌交换与四跳认证链。
-    #[allow(clippy::too_many_arguments)]
     pub async fn login_microsoft_pkce_loopback(
         &mut self,
         client: reqwest::Client,
         config: MicrosoftAuthConfig,
-        callback_port: u16,
-        callback_path: &str,
-        timeout: Duration,
-        set_active: bool,
+        options: MicrosoftPkceLoopbackOptions<'_>,
         mut on_authorize_url: impl FnMut(&str),
         mut on_progress: impl FnMut(MicrosoftAuthStep),
     ) -> Result<AccountSummary> {
         validate_microsoft_client_id(&config)?;
         let auth = MicrosoftAuth::new(client, config);
-        let server = LoopbackServer::bind(callback_port, callback_path).await?;
+        let server = LoopbackServer::bind(options.callback_port, options.callback_path).await?;
         let challenge = auth.build_auth_code_challenge_with_redirect_uri(&server.redirect_uri())?;
         on_authorize_url(&challenge.authorize_url);
 
-        let callback = server.wait_for_callback(timeout).await?;
+        let callback = server.wait_for_callback(options.timeout).await?;
         on_progress(MicrosoftAuthStep::ExchangingOAuthToken);
         let oauth_token = auth
             .exchange_auth_code(&challenge, callback.code.expose_secret(), &callback.state)
@@ -79,7 +89,8 @@ impl AccountService {
             .complete_with_oauth_token(&oauth_token, on_progress)
             .await?;
 
-        self.save_microsoft_account(&ms_account, set_active).await
+        self.save_microsoft_account(&ms_account, options.set_active)
+            .await
     }
 
     /// 判断给定微软账号摘要的访问令牌是否已过期或即将在 `leeway` 内过期。

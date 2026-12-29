@@ -50,7 +50,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
     if has_active_java_download(cx) {
         return;
     }
-    let source = page.read(cx).java_download_source;
+    let source = page.read(cx).java.java_download_source;
 
     let (client, mirror, mirror_policy, runtimes_dir, downloads) = {
         let app = cx.global::<AppState>();
@@ -119,16 +119,16 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        install_managed_java(
+        install_managed_java(silex_core::java::ManagedJavaInstallRequest {
             major_version,
             source,
-            &runtimes_dir,
-            &client,
+            runtimes_dir: &runtimes_dir,
+            client: &client,
             mirror,
-            &mirror_policy,
-            cancel_for_task,
-            Some(cb),
-        )
+            mirror_policy: &mirror_policy,
+            cancel: cancel_for_task,
+            progress: Some(cb),
+        })
         .await
     }) else {
         downloads.update(cx, |s, cx| {
@@ -147,8 +147,8 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
             Ok(Ok(_install)) => {
                 downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
                 page.update(cx, |s, cx| {
-                    if s.java_highlighted_major == Some(major_version) {
-                        s.java_highlighted_major = None;
+                    if s.java.java_highlighted_major == Some(major_version) {
+                        s.java.java_highlighted_major = None;
                         cx.notify();
                     }
                 });

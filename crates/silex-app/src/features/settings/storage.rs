@@ -3,8 +3,8 @@
 mod remote_cache;
 mod tasks;
 
-pub(crate) use remote_cache::render_remote_cache_card;
-pub(crate) use tasks::{
+pub(in crate::features::settings) use remote_cache::render_remote_cache_card;
+pub(in crate::features::settings) use tasks::{
     clear_remote_cache, refresh_remote_cache_stats, spawn_remote_cache_stats_task,
 };
 
@@ -29,7 +29,9 @@ use crate::ui::format::format_file_size;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染 `resources/blobs/` 占用统计与一键清理孤儿资源卡片。
-pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> impl IntoElement {
+pub(in crate::features::settings) fn render_resource_library_card(
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
     let (blobs_dir, stats, loading, gc_running) = {
@@ -38,9 +40,9 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
         let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
         (
             blobs_dir,
-            res.library_stats.clone(),
-            res.library_stats_loading,
-            res.gc_running,
+            res.library.stats.clone(),
+            res.library.stats_loading,
+            res.maintenance.gc_running,
         )
     };
     let open_blobs_dir = blobs_dir.clone();
@@ -120,22 +122,26 @@ pub(crate) fn render_resource_library_card(cx: &mut Context<SettingsPage>) -> im
             tokens,
         ))
         .child(storage_actions_bar(
-            "set-storage-refresh",
-            loading,
-            if loading {
-                t!("settings.storage_scanning").to_string()
-            } else {
-                t!("settings.storage_refresh").to_string()
-            },
-            |_, _, cx| res_maintenance::refresh_library_stats(cx),
-            "set-storage-gc",
-            gc_running,
-            if gc_running {
-                t!("versions.content_cleaning_orphans").to_string()
-            } else {
-                t!("settings.storage_clean_orphans").to_string()
-            },
-            |_, _, cx| res_maintenance::run_garbage_collection(cx),
+            StorageActionButton::new(
+                "set-storage-refresh",
+                loading,
+                if loading {
+                    t!("settings.storage_scanning").to_string()
+                } else {
+                    t!("settings.storage_refresh").to_string()
+                },
+                |_, _, cx| res_maintenance::refresh_library_stats(cx),
+            ),
+            StorageActionButton::new(
+                "set-storage-gc",
+                gc_running,
+                if gc_running {
+                    t!("versions.content_cleaning_orphans").to_string()
+                } else {
+                    t!("settings.storage_clean_orphans").to_string()
+                },
+                |_, _, cx| res_maintenance::run_garbage_collection(cx),
+            ),
         ))
 }
 
@@ -196,17 +202,34 @@ pub(super) fn storage_stats_row(
     )
 }
 
+type StorageClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// 存储操作栏单个按钮的展示与回调配置。
+pub(super) struct StorageActionButton {
+    id: &'static str,
+    disabled: bool,
+    label: String,
+    on_click: StorageClickHandler,
+}
+
+impl StorageActionButton {
+    pub(super) fn new<F>(id: &'static str, disabled: bool, label: String, on_click: F) -> Self
+    where
+        F: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    {
+        Self {
+            id,
+            disabled,
+            label,
+            on_click: Box::new(on_click),
+        }
+    }
+}
+
 /// 渲染刷新统计与清理操作按钮栏。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn storage_actions_bar(
-    refresh_id: &'static str,
-    refresh_disabled: bool,
-    refresh_label: String,
-    on_refresh: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    action_id: &'static str,
-    action_disabled: bool,
-    action_label: String,
-    on_action: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    refresh: StorageActionButton,
+    action: StorageActionButton,
 ) -> impl IntoElement {
     div()
         .w_full()
@@ -216,19 +239,19 @@ pub(super) fn storage_actions_bar(
         .justify_end()
         .gap(px(8.0))
         .child(
-            Button::new(refresh_id)
-                .disabled(refresh_disabled)
+            Button::new(refresh.id)
+                .disabled(refresh.disabled)
                 .icon(IconName::RefreshCw)
-                .label(refresh_label)
-                .on_click(on_refresh),
+                .label(refresh.label)
+                .on_click(refresh.on_click),
         )
         .child(
-            Button::new(action_id)
+            Button::new(action.id)
                 .primary()
-                .disabled(action_disabled)
+                .disabled(action.disabled)
                 .icon(IconName::Trash)
-                .label(action_label)
-                .on_click(on_action),
+                .label(action.label)
+                .on_click(action.on_click),
         )
 }
 

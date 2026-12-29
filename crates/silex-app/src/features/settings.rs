@@ -39,64 +39,92 @@ use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
 pub(crate) use crate::app::SettingsSection;
 
+/// 「通用」分区交互状态（诊断日志开关与远程资源缓存统计）。
+struct GeneralSettingsState {
+    diagnostic_log: bool,
+    remote_cache_stats: Option<CacheStats>,
+    remote_cache_loading: bool,
+    remote_cache_clearing: bool,
+}
+
+/// 「下载」分区交互状态（镜像策略与社区资源选项）。
+struct DownloadSettingsState {
+    mirror_url_input: Entity<InputState>,
+    mirror_fallback_official: bool,
+    file_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    version_list_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    auto_select_new_instance: bool,
+    community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    community_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
+}
+
+/// 「语言」分区交互状态（界面语言与游戏语言同步策略）。
+struct LanguageSettingsState {
+    language_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    game_language_sync_select: Entity<SelectState<SearchableVec<SharedString>>>,
+}
+
+/// 「启动」分区交互状态（内存分配、窗口尺寸与高级启动参数）。
+struct LaunchSettingsState {
+    memory_auto: bool,
+    memory_max_mb: u32,
+    memory_min_mb: u32,
+    sys_memory: Option<SystemMemoryInfo>,
+    sys_memory_updated_at: Instant,
+    xmx_slider: Entity<SliderState>,
+    xms_slider: Entity<SliderState>,
+    window_size_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    window_size_custom: bool,
+    window_width_input: Entity<InputState>,
+    window_height_input: Entity<InputState>,
+    launcher_visibility_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    custom_info_input: Entity<InputState>,
+    jvm_args_input: Entity<InputState>,
+    game_args_input: Entity<InputState>,
+    pre_launch_cmd_input: Entity<InputState>,
+    launch_options_open: bool,
+    advanced_launch_open: bool,
+}
+
+/// 「Java」分区交互状态（探测模式、当前路径与托管运行时下载面板）。
+struct JavaSettingsState {
+    java_auto: bool,
+    java_mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    selected_java_path: Option<PathBuf>,
+    java_download_open: bool,
+    java_download_source: JavaRuntimeSource,
+    java_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    java_highlighted_major: Option<u32>,
+}
+
+/// 「主题」分区交互状态（深浅色跟随、强调色与窗口材质）。
+struct ThemeSettingsState {
+    follow_system_theme: bool,
+    accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
+    backdrop_opacity_slider: Entity<SliderState>,
+}
+
+/// 「更新」分区交互状态（更新状态机、预发布通道开关与取消令牌）。
+struct UpdaterSettingsState {
+    state: update::UpdaterUiState,
+    include_prerelease: bool,
+    cancel_token: Option<CancellationToken>,
+}
+
 /// 持有设置页交互控件状态的视图实体。
 pub(crate) struct SettingsPage {
-    pub(crate) section: SettingsSection,
-    // General
-    pub(crate) diagnostic_log: bool,
-    pub(crate) remote_cache_stats: Option<CacheStats>,
-    pub(crate) remote_cache_loading: bool,
-    pub(crate) remote_cache_clearing: bool,
-    // Download
-    pub(crate) mirror_url_input: Entity<InputState>,
-    pub(crate) mirror_fallback_official: bool,
-    pub(crate) file_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) version_list_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) auto_select_new_instance: bool,
-    pub(crate) community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) community_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    // Language
-    pub(crate) language_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) game_language_sync_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    // Launch (原 Performance)
-    pub(crate) memory_auto: bool,
-    pub(crate) memory_max_mb: u32,
-    pub(crate) memory_min_mb: u32,
-    pub(crate) sys_memory: Option<SystemMemoryInfo>,
-    pub(crate) sys_memory_updated_at: Instant,
-    pub(crate) xmx_slider: Entity<SliderState>,
-    pub(crate) xms_slider: Entity<SliderState>,
-    pub(crate) window_size_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) window_size_custom: bool,
-    pub(crate) window_width_input: Entity<InputState>,
-    pub(crate) window_height_input: Entity<InputState>,
-    pub(crate) launcher_visibility_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) custom_info_input: Entity<InputState>,
-    pub(crate) jvm_args_input: Entity<InputState>,
-    pub(crate) game_args_input: Entity<InputState>,
-    pub(crate) pre_launch_cmd_input: Entity<InputState>,
-    pub(crate) launch_options_open: bool,
-    pub(crate) advanced_launch_open: bool,
-    // Java
-    pub(crate) java_auto: bool,
-    pub(crate) java_mode_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) selected_java_path: Option<PathBuf>,
-    pub(crate) java_download_open: bool,
-    pub(crate) java_download_source: JavaRuntimeSource,
-    pub(crate) java_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) java_highlighted_major: Option<u32>,
-    // Theme
-    pub(crate) follow_system_theme: bool,
-    pub(crate) accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    pub(crate) backdrop_opacity_slider: Entity<SliderState>,
-    // Update
-    pub(crate) update_state: update::UpdaterUiState,
-    pub(crate) update_include_prerelease: bool,
-    pub(crate) update_cancel_token: Option<CancellationToken>,
-    pub(super) last_locale: AppLocale,
-    pub(super) _subscriptions: Vec<Subscription>,
+    section: SettingsSection,
+    general: GeneralSettingsState,
+    download: DownloadSettingsState,
+    language: LanguageSettingsState,
+    launch: LaunchSettingsState,
+    java: JavaSettingsState,
+    theme: ThemeSettingsState,
+    updater: UpdaterSettingsState,
+    last_locale: AppLocale,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl SettingsPage {
@@ -194,8 +222,8 @@ impl Render for SettingsPage {
             .take()
         {
             self.section = SettingsSection::Java;
-            self.java_download_open = true;
-            self.java_highlighted_major = Some(required_major);
+            self.java.java_download_open = true;
+            self.java.java_highlighted_major = Some(required_major);
         }
         let (sec_opacity, sec_offset_y) = keyed_entrance(
             "settings-section-transition",

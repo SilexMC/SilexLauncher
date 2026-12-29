@@ -35,7 +35,7 @@ fn setting_row_label(label: String, tokens: ThemeTokens) -> impl IntoElement {
 }
 
 /// 渲染「主题」设置区：严格对齐冻结原型图 11（不含启动器背景）。
-pub(crate) fn render_theme_section(
+pub(in crate::features::settings) fn render_theme_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
@@ -56,7 +56,7 @@ pub(crate) fn render_theme_section(
             tokens,
         ))
         .child(render_appearance_card(
-            page.follow_system_theme,
+            page.theme.follow_system_theme,
             theme.mode,
             theme.accent,
             tokens,
@@ -99,7 +99,7 @@ fn render_appearance_card(
                     Switch::new("set-theme-follow-system")
                         .checked(follow_system)
                         .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                            this.follow_system_theme = *checked;
+                            this.theme.follow_system_theme = *checked;
                             AppState::set_follow_system_theme(cx, *checked, window.appearance());
                             cx.notify();
                         })),
@@ -171,7 +171,7 @@ fn render_accent_card(
                         div()
                             .w(px(210.0))
                             .flex_shrink_0()
-                            .child(Select::new(&page.accent_select).w_full()),
+                            .child(Select::new(&page.theme.accent_select).w_full()),
                     ),
             ),
     )
@@ -196,7 +196,7 @@ fn render_backdrop_card(
                     div()
                         .w(px(210.0))
                         .flex_shrink_0()
-                        .child(Select::new(&page.backdrop_select).w_full()),
+                        .child(Select::new(&page.theme.backdrop_select).w_full()),
                 ),
         )
         .when(cur_backdrop.is_translucent(), |card| {
@@ -224,7 +224,7 @@ fn render_backdrop_card(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Slider::new(&page.backdrop_opacity_slider)),
+                            .child(Slider::new(&page.theme.backdrop_opacity_slider)),
                     )
                     .child(
                         div()

@@ -13,8 +13,8 @@ mod vault;
 
 pub use model::{AccountKind, AccountSummary, StoredSecrets};
 pub use service::{
-    AccountService, DEFAULT_TOKEN_REFRESH_LEEWAY, PendingYggdrasilSelection, VaultMode,
-    YggdrasilLoginOutcome,
+    AccountService, DEFAULT_TOKEN_REFRESH_LEEWAY, MicrosoftPkceLoopbackOptions,
+    PendingYggdrasilSelection, VaultMode, YggdrasilLoginOutcome,
 };
 pub use store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
 pub use vault::{CredentialVault, InMemoryVault};

@@ -11,9 +11,9 @@ use zip::ZipArchive;
 use crate::error::{CoreError, Result};
 use crate::instance::LoaderKind;
 use crate::loader::common::{
-    FinalizeMetadataRequest, UnpackedModernInstaller, create_temp_work_dir, download_installer_jar,
-    download_installer_libraries, emit_event, finalize_loader_metadata,
-    unpack_modern_installer_archive, wrap_download_cb, wrap_processor_cb,
+    FinalizeMetadataRequest, InstallerLibraryDownload, UnpackedModernInstaller,
+    create_temp_work_dir, download_installer_jar, download_installer_libraries, emit_event,
+    finalize_loader_metadata, unpack_modern_installer_archive, wrap_download_cb, wrap_processor_cb,
 };
 use crate::loader::processor::{
     InstallProfile, ProcessorRunOptions, ProcessorRunner, read_zip_entry_string,
@@ -164,13 +164,18 @@ impl NeoForgeInstaller {
         all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
         let (total_libraries, downloaded_libraries, skipped_libraries) =
             download_installer_libraries(
-                &self.downloader,
-                &all_libs,
-                &unpacked.extracted_paths,
-                &libraries_root,
-                &options.rule_context,
-                &cancel,
-                wrap_download_cb(progress.as_ref(), NeoForgeInstallEvent::DownloadProgress),
+                InstallerLibraryDownload {
+                    downloader: &self.downloader,
+                    libraries: &all_libs,
+                    extracted_paths: &unpacked.extracted_paths,
+                    libraries_root: &libraries_root,
+                    rule_context: &options.rule_context,
+                    cancel: &cancel,
+                    dl_cb: wrap_download_cb(
+                        progress.as_ref(),
+                        NeoForgeInstallEvent::DownloadProgress,
+                    ),
+                },
                 |total| {
                     emit_event(
                         progress.as_ref(),

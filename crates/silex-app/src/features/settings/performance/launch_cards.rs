@@ -14,7 +14,7 @@ use rust_i18n::t;
 use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::performance::{
-    collapsible_card, h_row, mono_span, text_span, v_col,
+    CollapsibleCardSpec, collapsible_card, h_row, mono_span, text_span, v_col,
 };
 use crate::features::settings::store::update_and_persist_config;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
@@ -30,16 +30,18 @@ pub(super) fn render_launch_options_card(
 ) -> impl IntoElement {
     let entity = cx.entity().clone();
     collapsible_card(
-        "set-launch-options-toggle",
-        t!("settings.launch_options_title").to_string(),
-        page.launch_options_open,
-        280.0,
-        tokens,
+        CollapsibleCardSpec {
+            toggle_id: "set-launch-options-toggle",
+            title: t!("settings.launch_options_title").to_string(),
+            open: page.launch.launch_options_open,
+            max_body_h: 280.0,
+            tokens,
+        },
         window,
         cx,
         move |_, _, cx| {
             entity.update(cx, |this, cx| {
-                this.launch_options_open = !this.launch_options_open;
+                this.launch.launch_options_open = !this.launch.launch_options_open;
                 cx.notify();
             });
         },
@@ -53,19 +55,19 @@ pub(super) fn render_launch_options_card(
                 t!("settings.launch_window_size").to_string(),
                 None,
                 v_col(8.0)
-                    .child(Select::new(&page.window_size_select).w_full())
-                    .when(page.window_size_custom, |col| {
+                    .child(Select::new(&page.launch.window_size_select).w_full())
+                    .when(page.launch.window_size_custom, |col| {
                         col.child(
                             h_row(8.0)
                                 .child(recessed_unit_input(
-                                    &page.window_width_input,
+                                    &page.launch.window_width_input,
                                     "px",
                                     mono.clone(),
                                     tokens,
                                 ))
                                 .child(text_span("×", 13.0, FontWeight::MEDIUM, tokens.text_muted))
                                 .child(recessed_unit_input(
-                                    &page.window_height_input,
+                                    &page.launch.window_height_input,
                                     "px",
                                     mono,
                                     tokens,
@@ -77,13 +79,13 @@ pub(super) fn render_launch_options_card(
             .child(option_row(
                 t!("settings.launch_visibility").to_string(),
                 None,
-                Select::new(&page.launcher_visibility_select).w_full(),
+                Select::new(&page.launch.launcher_visibility_select).w_full(),
                 tokens,
             ))
             .child(option_row(
                 t!("settings.launch_custom_info").to_string(),
                 None,
-                recessed_input(&page.custom_info_input, 36.0, tokens).w_full(),
+                recessed_input(&page.launch.custom_info_input, 36.0, tokens).w_full(),
                 tokens,
             )),
     )
@@ -107,16 +109,18 @@ pub(super) fn render_advanced_launch_card(
     let entity = cx.entity().clone();
 
     collapsible_card(
-        "set-adv-launch-toggle",
-        t!("settings.advanced_launch_title").to_string(),
-        page.advanced_launch_open,
-        360.0,
-        tokens,
+        CollapsibleCardSpec {
+            toggle_id: "set-adv-launch-toggle",
+            title: t!("settings.advanced_launch_title").to_string(),
+            open: page.launch.advanced_launch_open,
+            max_body_h: 360.0,
+            tokens,
+        },
         window,
         cx,
         move |_, _, cx| {
             entity.update(cx, |this, cx| {
-                this.advanced_launch_open = !this.advanced_launch_open;
+                this.launch.advanced_launch_open = !this.launch.advanced_launch_open;
                 cx.notify();
             });
         },
@@ -129,19 +133,19 @@ pub(super) fn render_advanced_launch_card(
             .child(option_row(
                 t!("settings.launch_jvm_args").to_string(),
                 None,
-                recessed_input(&page.jvm_args_input, 36.0, tokens).w_full(),
+                recessed_input(&page.launch.jvm_args_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(option_row(
                 t!("settings.launch_game_args").to_string(),
                 None,
-                recessed_input(&page.game_args_input, 36.0, tokens).w_full(),
+                recessed_input(&page.launch.game_args_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(option_row(
                 t!("settings.launch_pre_command").to_string(),
                 None,
-                recessed_input(&page.pre_launch_cmd_input, 36.0, tokens).w_full(),
+                recessed_input(&page.launch.pre_launch_cmd_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(

@@ -101,10 +101,12 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
             .login_microsoft_pkce_loopback(
                 client,
                 MicrosoftAuthConfig::new(client_id),
-                0,
-                "/callback",
-                Duration::from_secs(300),
-                true,
+                silex_core::auth::MicrosoftPkceLoopbackOptions {
+                    callback_port: 0,
+                    callback_path: "/callback",
+                    timeout: Duration::from_secs(300),
+                    set_active: true,
+                },
                 |authorize_url| {
                     let _ = url_tx.send(authorize_url.to_owned());
                 },

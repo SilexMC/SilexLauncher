@@ -2,7 +2,7 @@
 
 mod panel;
 mod release_notes;
-pub(crate) mod tasks;
+mod tasks;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, px};
@@ -17,7 +17,7 @@ pub(super) const RELEASES_PAGE_URL: &str = "https://github.com/SilexMC/SilexLaun
 
 /// 设置页「更新」分区的显式状态机（仅由用户手动交互驱动）。
 #[derive(Debug, Clone, Default)]
-pub(crate) enum UpdaterUiState {
+pub(in crate::features::settings) enum UpdaterUiState {
     /// 初始态：尚未手动检查过更新。
     #[default]
     Idle,
@@ -59,7 +59,7 @@ pub(crate) enum UpdaterUiState {
 }
 
 /// 渲染「更新」设置区。
-pub(crate) fn render_update_section(
+pub(super) fn render_update_section(
     page: &SettingsPage,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
