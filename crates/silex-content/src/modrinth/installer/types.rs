@@ -1,8 +1,7 @@
 //! Modrinth 安装器、依赖解析与批量更新的公共模型定义。
 
 use crate::modrinth::model::{ProjectVersion, VersionFile};
-use crate::store::manager::validate_file_name;
-use crate::store::model::{IndexedBlob, InstanceResourceRef, ResourceKind};
+use crate::store::{IndexedBlob, InstanceResourceRef, ResourceKind, validate_file_name};
 
 /// 资源安装目标位置。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use reqwest::StatusCode;
 use silex_core::CoreError;
@@ -10,31 +10,15 @@ use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use crate::cache::image::{CachedImage, ImageCache, InFlightMap, InFlightPayload, url_hash};
-use crate::cache::image_codec::{
-    transcode_icon_preserving_animation_with_backdrop, write_icon_atomically,
+use crate::cache::image::animated::transcode_icon_preserving_animation_with_backdrop;
+use crate::cache::image::codec::write_icon_atomically;
+use crate::cache::image::revalidation::{
+    CandidateDownloadOutcome, InFlightGuard, LocalRevalidation,
 };
-use crate::cache::metadata::ImageCacheRecord;
-use crate::cache::schema::unix_timestamp_secs;
+use crate::cache::image::{CachedImage, ImageCache, InFlightPayload, url_hash};
+use crate::cache::storage::schema::unix_timestamp_secs;
+use crate::cache::types::ImageCacheRecord;
 use crate::error::{ContentError, Result};
-
-/// 本地可用于 `If-None-Match` 条件复检的存量缓存记录。
-struct LocalRevalidation {
-    record: ImageCacheRecord,
-    local_path: PathBuf,
-    etag: String,
-}
-
-/// 候选 URL 下载阶段的结果。
-enum CandidateDownloadOutcome {
-    /// 服务端返回 `304 Not Modified`，可直接复用本地磁盘文件。
-    NotModified { etag: Option<String> },
-    /// 服务端返回 `2xx` 新内容。
-    Downloaded {
-        raw_bytes: Vec<u8>,
-        etag: Option<String>,
-    },
-}
 
 impl ImageCache {
     /// 拉取远程图标、规范化转码并原子写入磁盘与索引库。
@@ -101,19 +85,14 @@ impl ImageCache {
         }
 
         // Leader 守卫：无论正常返回、错误还是 Future 被外部取消/Drop，都确保移除 in_flight 条目
-        let mut guard = InFlightGuard {
-            map: Arc::clone(&self.in_flight),
-            key: hash.clone(),
-            active: true,
-        };
+        let mut guard = InFlightGuard::new(Arc::clone(&self.in_flight), hash.clone());
 
         let result = self
             .fetch_and_cache_leader(source_url, &hash, &cancel)
             .await;
 
         // 先从 in_flight 移除再广播，确保后续新请求不会订阅到已完成通道
-        let tx = guard.take_sender();
-        if let Some(tx) = tx {
+        if let Some(tx) = guard.take_sender() {
             let payload = match &result {
                 Ok(data) => Ok(data.clone()),
                 Err(err) => Err(err.to_string()),
@@ -355,35 +334,5 @@ impl ImageCache {
         Err(ContentError::Cache {
             detail: last_error.unwrap_or_else(|| "no candidate urls available".to_owned()),
         })
-    }
-}
-
-/// 单飞映射表 RAII 清理守卫。
-struct InFlightGuard {
-    map: Arc<Mutex<InFlightMap>>,
-    key: String,
-    active: bool,
-}
-
-impl InFlightGuard {
-    fn take_sender(
-        &mut self,
-    ) -> Option<broadcast::Sender<std::result::Result<InFlightPayload, String>>> {
-        if !self.active {
-            return None;
-        }
-        self.active = false;
-        self.map
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.remove(&self.key))
-    }
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        if self.active {
-            let _ = self.take_sender();
-        }
     }
 }

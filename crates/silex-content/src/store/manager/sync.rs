@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::error::Result;
-use crate::store::blobs::compute_hashes_from_file;
+use crate::store::hash::compute_hashes_from_file;
 use crate::store::link::{is_disabled_path, link_blob_to_target};
 use crate::store::manager::{
     MANAGED_RESOURCE_DIRS, ResourceManager, SyncInstanceReport, io_err, normalize_rel_path,

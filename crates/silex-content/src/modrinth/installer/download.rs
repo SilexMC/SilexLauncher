@@ -11,7 +11,124 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::error::{ContentError, Result};
-use crate::store::link::remove_file_forcing_writable;
+use crate::modrinth::installer::ModrinthInstaller;
+use crate::modrinth::model::VersionFile;
+use crate::store::{IndexedBlob, ResourceKind, remove_file_forcing_writable, validate_file_name};
+
+/// 单个内容下载临时目录名（位于 `resources/blobs/.tmp` 下）。
+const TEMP_SUBDIR: &str = ".tmp";
+
+impl ModrinthInstaller {
+    /// 下载单个 [`VersionFile`] 至全局 `resources/blobs/` 并登记索引（已存在同 SHA-512 则秒跳过）。
+    pub async fn download_file_to_blob(
+        &self,
+        file: &VersionFile,
+        hint_kind: ResourceKind,
+        modrinth: Option<(&str, &str)>,
+        cancel: CancellationToken,
+    ) -> Result<(IndexedBlob, bool)> {
+        self.download_file_to_blob_with_progress(file, hint_kind, modrinth, cancel, None)
+            .await
+    }
+
+    pub(super) async fn download_file_to_blob_with_progress(
+        &self,
+        file: &VersionFile,
+        hint_kind: ResourceKind,
+        modrinth: Option<(&str, &str)>,
+        cancel: CancellationToken,
+        on_progress: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
+    ) -> Result<(IndexedBlob, bool)> {
+        validate_file_name(&file.filename)?;
+        let expected_sha512 = file.hashes.sha512.trim().to_ascii_lowercase();
+        let expected_sha1 = file.hashes.sha1.trim().to_ascii_lowercase();
+
+        if !expected_sha512.is_empty()
+            && let Some(existing) = self
+                .resources
+                .index()
+                .get_blob_by_sha512(&expected_sha512)?
+            && self.resources.blobs().contains(&existing.hashes.sha256)?
+        {
+            if let Some((pid, vid)) = modrinth {
+                self.resources.index().update_modrinth_cache(
+                    &existing.hashes.sha256,
+                    Some(pid),
+                    Some(vid),
+                )?;
+                let refreshed = self
+                    .resources
+                    .index()
+                    .get_blob_by_sha256(&existing.hashes.sha256)?
+                    .unwrap_or(existing);
+                return Ok((refreshed, true));
+            }
+            return Ok((existing, true));
+        }
+
+        let temp_dir = self.resources.blobs().blobs_dir().join(TEMP_SUBDIR);
+        let candidates = self
+            .client
+            .mirror_provider()
+            .and_then(|m| {
+                m.resolve_candidates(silex_core::net::ResourceKind::CommunityCdn, &file.url)
+                    .ok()
+            })
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| vec![file.url.clone()]);
+        let expected = ExpectedDownload {
+            sha512: (!expected_sha512.is_empty()).then_some(expected_sha512.as_str()),
+            sha1: (!expected_sha1.is_empty()).then_some(expected_sha1.as_str()),
+            size: (file.size > 0).then_some(file.size),
+        };
+        let mut temp_path = None;
+        let mut last_err = None;
+        for url in &candidates {
+            match download_url_to_temp_verified_with_progress(
+                self.client.http_client(),
+                url,
+                &temp_dir,
+                expected,
+                &cancel,
+                on_progress,
+            )
+            .await
+            {
+                Ok(path) => {
+                    temp_path = Some(path);
+                    break;
+                }
+                Err(err) if err.is_cancelled() => return Err(err),
+                Err(err) => {
+                    tracing::warn!(%err, %url, "modrinth cdn download attempt failed, trying fallback");
+                    last_err = Some(err);
+                }
+            }
+        }
+        let temp_path = match temp_path {
+            Some(path) => path,
+            None => {
+                return Err(last_err.unwrap_or_else(|| ContentError::ModrinthApi {
+                    status: None,
+                    url: file.url.clone(),
+                    detail: "no download candidates available".to_owned(),
+                }));
+            }
+        };
+
+        let stored_res = self.resources.blobs().put_file(&temp_path);
+        let _ = remove_file_forcing_writable(&temp_path);
+        let stored = stored_res?;
+
+        let indexed = self.resources.register_stored_blob(
+            &stored,
+            Path::new(&file.filename),
+            Some(hint_kind),
+            modrinth,
+        )?;
+        Ok((indexed, stored.deduplicated))
+    }
+}
 
 /// 单文件下载的预期完整性约束。
 #[derive(Debug, Clone, Copy, Default)]

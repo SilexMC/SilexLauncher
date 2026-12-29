@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
 use crate::modpack::model::MrpackImportOptions;
-use crate::store::manager::ResourceManager;
+use crate::store::ResourceManager;
 
 /// 通过 `silex-core` 安装对应原版游戏与 Mod Loader 并绑定目标实例。
 pub(super) async fn install_game_and_loader(

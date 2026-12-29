@@ -13,9 +13,9 @@ use crate::modrinth::installer::types::{
     UpdatedResourceItem,
 };
 use crate::modrinth::model::{HashAlgorithmKind, LatestVersionsRequest};
-use crate::store::link::{DISABLED_SUFFIX, is_disabled_path, unlink_resource};
-use crate::store::manager::validate_file_name;
-use crate::store::model::ResourceKind;
+use crate::store::{
+    DISABLED_SUFFIX, ResourceKind, is_disabled_path, unlink_resource, validate_file_name,
+};
 
 impl ModrinthInstaller {
     /// 检查指定实例已登记资源在目标游戏版本与加载器下的可更新项。
