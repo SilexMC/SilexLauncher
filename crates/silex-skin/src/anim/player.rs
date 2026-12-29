@@ -1,16 +1,10 @@
-//! 骨骼动画播放器与调度状态机。
-//!
-//! 骨骼层级：
-//! - `Body`（枢轴位于腰髋部）驱动整个上半身倾斜、呼吸与重心微移；
-//! - `Head`、`RightArm`、`LeftArm`、`Cape` 自动继承 `Body` 的世界变换，动作连贯自然；
-//! - 基础 `idle` 持续循环，每隔约 `5.5s` 自动通过 `0.32s` `Quat::slerp` 平滑切入随机待机小动作并回归；
-//! - 支持点击角色触发即时轻跳互动反馈（`trigger_interact`）。
-
-mod poses;
+//! 待机动画调度播放器、Fisher-Yates 洗牌袋与 xorshift64 伪随机数发生器。
 
 use crate::model::Pose;
 
-use self::poses::{eval_base_idle, eval_interact, eval_sub_idle, smoothstep};
+use super::motion::{eval_base_idle, eval_interact};
+use super::state::smoothstep;
+use super::sub_idle::{IdleAnimation, eval_sub_idle};
 
 /// 两次随机小动作之间的基础间隔（秒）。
 const SUB_IDLE_INTERVAL_SECS: f32 = 5.5;
@@ -24,56 +18,6 @@ const INTERACT_FADE_IN_SECS: f32 = 0.09;
 const INTERACT_FADE_OUT_SECS: f32 = 0.20;
 /// 两次点击互动之间的防鬼畜冷却时间（秒）。
 const INTERACT_COOLDOWN_SECS: f32 = 0.14;
-
-/// 内置随机待机小动作类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdleAnimation {
-    /// 环顾四周（参考 Axolotl `idle_sub_2`：左右张望 + 轻换重心）。
-    LookAround,
-    /// 侧倾端详右手（参考 Axolotl `idle_sub_3`：上半身侧倾 + 右臂斜抬查看）。
-    LeanAndInspect,
-    /// 叉腰轻晃（参考 Axolotl `idle_sub_1`：双臂叉腰 + 自信前后律动与歪头）。
-    HandsOnHips,
-    /// 挥手打招呼（右臂高举轻挥 + 身体反向微倾平衡 + 友好点头）。
-    FriendlyWave,
-    /// 伸懒腰舒展（深呼吸抬胸 + 双臂高展 + 披风微扬）。
-    RelaxedStretch,
-    /// 轻点脚尖等待（重心左移 + 右脚轻快三拍点地 + 头部轻点节拍）。
-    FootTap,
-    /// 好奇歪头（俏皮双拍左右歪头 + 微微耸肩）。
-    CuriousHeadTilt,
-    /// 换姿抱胸（微转三七身 + 换步重心 + 右臂自然轻抱胸前）。
-    HeroicShift,
-}
-
-impl IdleAnimation {
-    /// 全部内置待机小动作列表。
-    pub const ALL: [Self; 8] = [
-        Self::LookAround,
-        Self::LeanAndInspect,
-        Self::HandsOnHips,
-        Self::FriendlyWave,
-        Self::RelaxedStretch,
-        Self::FootTap,
-        Self::CuriousHeadTilt,
-        Self::HeroicShift,
-    ];
-
-    /// 当前待机小动作的完整播放时长（秒）。
-    #[must_use]
-    pub const fn duration(self) -> f32 {
-        match self {
-            Self::LookAround => 3.2,
-            Self::LeanAndInspect => 3.2,
-            Self::HandsOnHips => 3.1,
-            Self::FriendlyWave => 2.8,
-            Self::RelaxedStretch => 3.0,
-            Self::FootTap => 3.0,
-            Self::CuriousHeadTilt => 2.6,
-            Self::HeroicShift => 3.2,
-        }
-    }
-}
 
 /// 待机、随机小动作与点击互动骨骼动画播放器。
 #[derive(Debug, Clone)]
