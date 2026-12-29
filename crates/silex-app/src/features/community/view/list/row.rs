@@ -15,7 +15,7 @@ use crate::app::downloads::DownloadCategory;
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::view::list::HIT_ROW_HEIGHT;
 use crate::features::community::view::project_type_icon;
-use crate::features::community::view::widgets::render_project_icon;
+use crate::features::community::view::widgets::{ProjectIconProps, render_project_icon};
 use crate::features::community::{
     actions as modrinth_actions, collapse_single_line, format_compact_count,
     install as modrinth_install,
@@ -90,26 +90,30 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
         })
         .on_click(move |_, _, cx| modrinth_actions::open_project_detail(cx, project_id.clone()))
         .child(render_project_icon(
-            SharedString::from(format!("mr-hit-icon-{idx}")),
-            icon,
-            project_type_icon(project_type),
-            px(64.0),
-            px(10.0),
-            px(28.0),
-            true,
+            ProjectIconProps {
+                img_id: SharedString::from(format!("mr-hit-icon-{idx}")),
+                icon,
+                fallback_icon: project_type_icon(project_type),
+                size: px(64.0),
+                radius: px(10.0),
+                fallback_icon_size: px(28.0),
+                placeholder_border: true,
+            },
             tokens,
         ))
         .child(render_hit_body(hit, row_group.clone(), tokens))
         .child(render_hit_stats(downloads_label, follows_label, tokens))
         .when(show_quick_install, |row| {
             row.child(render_hit_install_action(
-                idx,
-                project_id_for_install,
-                title_for_install,
-                project_type,
-                is_installed,
-                is_installing,
-                install_ratio,
+                HitInstallActionProps {
+                    idx,
+                    project_id: project_id_for_install,
+                    title: title_for_install,
+                    project_type,
+                    is_installed,
+                    is_installing,
+                    install_ratio,
+                },
                 tokens,
             ))
         })
@@ -121,8 +125,7 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
         )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_hit_install_action(
+struct HitInstallActionProps {
     idx: usize,
     project_id: String,
     title: String,
@@ -130,8 +133,21 @@ fn render_hit_install_action(
     is_installed: bool,
     is_installing: bool,
     install_ratio: Option<f32>,
+}
+
+fn render_hit_install_action(
+    props: HitInstallActionProps,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let HitInstallActionProps {
+        idx,
+        project_id,
+        title,
+        project_type,
+        is_installed,
+        is_installing,
+        install_ratio,
+    } = props;
     let mut wrap = div()
         .id(("mr-hit-action-wrap", idx))
         .flex_shrink_0()

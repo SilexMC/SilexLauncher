@@ -40,7 +40,7 @@ impl Render for CommunityView {
 
         let show_detail = {
             let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-            mr.selected_project.is_some() || mr.detail_loading
+            mr.detail.selected_project.is_some() || mr.detail.loading
         };
         if show_detail {
             return detail::render_detail_view(self, project_type, window, cx).into_any_element();

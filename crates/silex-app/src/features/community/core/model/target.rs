@@ -61,10 +61,11 @@ pub(crate) fn resolve_install_target(
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
         let id = mr
+            .install
             .target_instance_id
             .clone()
             .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
-        (id, mr.target_world_folder.clone())
+        (id, mr.install.target_world_folder.clone())
     };
     let Some(instance_id) = inst_id else {
         AppState::push_toast(

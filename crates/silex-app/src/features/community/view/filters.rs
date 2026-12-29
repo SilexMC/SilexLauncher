@@ -44,10 +44,10 @@ pub(super) fn render_filters(
             Vec::new()
         };
         (
-            mr.sort,
-            mr.game_version.clone(),
-            mr.loader.clone(),
-            mr.categories.clone(),
+            mr.search.sort,
+            mr.search.game_version.clone(),
+            mr.search.loader.clone(),
+            mr.search.categories.clone(),
             mr.has_active_filters(),
             mc_versions,
         )

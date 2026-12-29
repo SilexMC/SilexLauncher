@@ -189,7 +189,7 @@ pub(crate) fn install_modpack_version(
         )
     });
     modrinth.update(cx, |s, cx| {
-        s.installing = true;
+        s.install.installing = true;
         s.last_error = None;
         cx.notify();
     });
@@ -219,7 +219,7 @@ pub(crate) fn install_modpack_version(
         .await
     }) else {
         modrinth.update(cx, |s, cx| {
-            s.installing = !s.installing_project_ids.is_empty();
+            s.install.installing = !s.install.installing_project_ids.is_empty();
             cx.notify();
         });
         downloads.update(cx, |s, cx| {
@@ -232,7 +232,7 @@ pub(crate) fn install_modpack_version(
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
-                s.installing = !s.installing_project_ids.is_empty();
+                s.install.installing = !s.install.installing_project_ids.is_empty();
                 if let Ok(Err(err)) = &outcome {
                     s.last_error = Some(err.to_string());
                 }

@@ -9,6 +9,17 @@ use crate::features::community::CommunityStoreState;
 use crate::features::community::core::model::target::instance_loader_slug;
 use crate::features::instances::core::InstanceStoreState;
 
+/// 写入项目详情与版本列表时的上下文与负载参数。
+pub(in crate::features::community) struct ApplyProjectDetailParams<'a> {
+    pub(in crate::features::community) instances: &'a Entity<InstanceStoreState>,
+    pub(in crate::features::community) project_type: ProjectType,
+    pub(in crate::features::community) preferred_mc: &'a Option<String>,
+    pub(in crate::features::community) preferred_loader: &'a Option<String>,
+    pub(in crate::features::community) detail: ProjectDetail,
+    pub(in crate::features::community) versions: Vec<ProjectVersion>,
+    pub(in crate::features::community) preserve_expanded: bool,
+}
+
 fn resolve_detail_target(
     s: &CommunityStoreState,
     instances: &Entity<InstanceStoreState>,
@@ -22,6 +33,7 @@ fn resolve_detail_target(
     }
     let ver_store = instances.read(cx);
     let target_inst = s
+        .install
         .target_instance_id
         .as_deref()
         .and_then(|id| ver_store.instances.iter().find(|i| i.manifest.id == id))
@@ -36,18 +48,20 @@ fn resolve_detail_target(
 }
 
 /// 将项目详情与版本列表写入状态实体，一次性构建分组缓存并自动展开首个推荐分组。
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn apply_project_detail_to_store(
+pub(in crate::features::community) fn apply_project_detail_to_store(
     s: &mut CommunityStoreState,
-    instances: &Entity<InstanceStoreState>,
-    project_type: ProjectType,
-    preferred_mc: &Option<String>,
-    preferred_loader: &Option<String>,
-    detail: ProjectDetail,
-    versions: Vec<ProjectVersion>,
-    preserve_expanded: bool,
+    params: ApplyProjectDetailParams<'_>,
     cx: &mut Context<CommunityStoreState>,
 ) {
+    let ApplyProjectDetailParams {
+        instances,
+        project_type,
+        preferred_mc,
+        preferred_loader,
+        detail,
+        versions,
+        preserve_expanded,
+    } = params;
     let (target_mc, target_loader) = resolve_detail_target(
         s,
         instances,
@@ -56,15 +70,15 @@ pub(crate) fn apply_project_detail_to_store(
         preferred_loader,
         cx,
     );
-    s.selected_project = Some(Arc::new(detail));
-    s.selected_versions = Arc::from(versions);
+    s.detail.selected_project = Some(Arc::new(detail));
+    s.detail.selected_versions = Arc::from(versions);
     let cached = s.rebuild_detail_groups(project_type, target_mc, target_loader);
 
-    if !preserve_expanded || s.expanded_version_groups.is_empty() {
+    if !preserve_expanded || s.detail.expanded_version_groups.is_empty() {
         let auto_expand = cached.groups.first().map(|g| g.key.clone());
-        s.expanded_version_groups.clear();
+        s.detail.expanded_version_groups.clear();
         if let Some(key) = auto_expand {
-            s.expanded_version_groups.insert(key);
+            s.detail.expanded_version_groups.insert(key);
         }
     }
     s.last_error = None;
@@ -101,17 +115,20 @@ pub fn find_optimistic_detail(
     project_id: &str,
 ) -> Option<Arc<ProjectDetail>> {
     if let Some(hit) = s
+        .search
         .hits
         .iter()
         .find(|h| h.project_id == project_id || h.slug == project_id)
     {
         return Some(Arc::new(optimistic_detail_from_hit(hit)));
     }
-    s.dependency_projects
+    s.detail
+        .dependency_projects
         .get(project_id)
         .map(Arc::clone)
         .or_else(|| {
-            s.dependency_projects
+            s.detail
+                .dependency_projects
                 .values()
                 .find(|dep| dep.id == project_id || dep.slug == project_id)
                 .map(Arc::clone)

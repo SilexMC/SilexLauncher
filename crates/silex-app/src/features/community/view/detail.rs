@@ -5,7 +5,7 @@ mod header;
 mod version_row;
 mod versions;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -14,146 +14,110 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px};
 use rust_i18n::t;
-use silex_content::modrinth::ProjectType;
+use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType, ProjectVersion};
 
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::core::model::version_grouping::{
-    VersionMcGroup, build_cached_detail_groups,
+    CachedDetailGroups, VersionMcGroup, build_cached_detail_groups,
 };
 use crate::features::community::view::CommunityView;
 use crate::features::community::view::detail::versions::VersionGroupsProps;
 use crate::features::community::view::widgets::card_shell;
 use crate::features::community::view::{project_type_icon, target_picker};
 use crate::features::community::{
-    DetailVersionFilter, instance_loader_slug, is_release_mc_version, mc_version_major_series,
+    DetailVersionFilter, InstalledResourcesSnapshot, instance_loader_slug, is_release_mc_version,
+    mc_version_major_series,
 };
-use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
-/// 渲染 Modrinth 资源详情页。
-pub(super) fn render_detail_view(
-    page: &CommunityView,
-    project_type: ProjectType,
-    window: &mut Window,
-    cx: &mut Context<CommunityView>,
-) -> impl IntoElement {
-    let tokens = SilexTheme::tokens(cx);
-    let (
-        detail,
+struct DetailViewSnapshot {
+    detail: Option<Arc<ProjectDetail>>,
+    project_icon: Option<CachedIcon>,
+    versions: Arc<[ProjectVersion]>,
+    cached_groups: Option<Arc<CachedDetailGroups>>,
+    dep_projects: HashMap<String, Arc<ProjectDetail>>,
+    dep_icons: HashMap<String, CachedIcon>,
+    expanded: HashSet<String>,
+    dep_overrides: HashMap<String, bool>,
+    version_filter: DetailVersionFilter,
+    loading: bool,
+    plan: Option<Arc<DependencyPlan>>,
+    planning_deps: bool,
+    installing: bool,
+    installed_snapshot: Arc<InstalledResourcesSnapshot>,
+    last_error: Option<String>,
+}
+
+fn read_detail_view_snapshot(cx: &Context<CommunityView>) -> DetailViewSnapshot {
+    let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
+    let project_icon = mr
+        .detail
+        .selected_project
+        .as_ref()
+        .and_then(|p| p.icon_url.as_deref())
+        .and_then(|u| mr.cached_icon(u));
+    let dep_icons: HashMap<String, CachedIcon> = mr
+        .detail
+        .dependency_projects
+        .iter()
+        .filter_map(|(id, dep)| {
+            let icon = dep.icon_url.as_deref().and_then(|u| mr.cached_icon(u))?;
+            Some((id.clone(), icon))
+        })
+        .collect();
+    DetailViewSnapshot {
+        detail: mr.detail.selected_project.clone(),
         project_icon,
-        versions,
-        cached_groups,
-        dep_projects,
+        versions: Arc::clone(&mr.detail.selected_versions),
+        cached_groups: mr.detail.cached_groups.clone(),
+        dep_projects: mr.detail.dependency_projects.clone(),
         dep_icons,
-        expanded,
-        dep_overrides,
-        version_filter,
-        loading,
-        plan,
-        planning_deps,
-        installing,
-        installed_snapshot,
-        last_error,
-    ) = {
-        let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-        let project_icon = mr
-            .selected_project
-            .as_ref()
-            .and_then(|p| p.icon_url.as_deref())
-            .and_then(|u| mr.cached_icon(u));
-        let dep_icons: HashMap<String, CachedIcon> = mr
-            .dependency_projects
-            .iter()
-            .filter_map(|(id, dep)| {
-                let icon = dep.icon_url.as_deref().and_then(|u| mr.cached_icon(u))?;
-                Some((id.clone(), icon))
-            })
-            .collect();
-        (
-            mr.selected_project.clone(),
-            project_icon,
-            Arc::clone(&mr.selected_versions),
-            mr.cached_detail_groups.clone(),
-            mr.dependency_projects.clone(),
-            dep_icons,
-            mr.expanded_version_groups.clone(),
-            mr.dep_section_overrides.clone(),
-            mr.detail_version_filter.clone(),
-            mr.detail_loading,
-            mr.dependency_plan.clone(),
-            mr.planning_deps,
-            mr.installing,
-            Arc::clone(&mr.installed_snapshot),
-            mr.last_error.clone(),
-        )
-    };
+        expanded: mr.detail.expanded_version_groups.clone(),
+        dep_overrides: mr.detail.dep_section_overrides.clone(),
+        version_filter: mr.detail.version_filter.clone(),
+        loading: mr.detail.loading,
+        plan: mr.install.dependency_plan.clone(),
+        planning_deps: mr.install.planning_deps,
+        installing: mr.install.installing,
+        installed_snapshot: Arc::clone(&mr.install.installed_snapshot),
+        last_error: mr.last_error.clone(),
+    }
+}
 
-    let top_bar = div().w_full().flex().flex_row().items_center().child(
-        Button::new("mr-detail-back-btn")
-            .icon(IconName::ArrowLeft)
-            .label(t!("downloads.community_back_to_list").to_string())
-            .on_click(|_, _, cx| {
-                let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                mr.update(cx, |s, cx| s.close_detail(cx));
-            }),
-    );
+fn resolve_detail_target_filter(
+    project_type: ProjectType,
+    cx: &Context<CommunityView>,
+) -> (Option<String>, Option<String>) {
+    let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
+    if project_type == ProjectType::Modpack {
+        return (mr.search.game_version.clone(), mr.search.loader.clone());
+    }
+    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+    let target_inst = mr
+        .install
+        .target_instance_id
+        .as_deref()
+        .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
+        .or_else(|| ver.active_instance());
+    match target_inst {
+        Some(inst) => (
+            Some(inst.manifest.mc_version.clone()),
+            instance_loader_slug(inst.manifest.loader.kind).map(str::to_owned),
+        ),
+        None => (mr.search.game_version.clone(), mr.search.loader.clone()),
+    }
+}
 
-    let mut scroll_col = div()
-        .id("mr-detail-scroll")
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .p(px(LayoutTokens::PAGE_PADDING))
-        .flex()
-        .flex_col()
-        .gap(px(14.0))
-        .child(top_bar);
-
-    let Some(project) = detail else {
-        let body = if loading {
-            EmptyState::new(
-                project_type_icon(project_type),
-                t!("common.loading").to_string(),
-            )
-        } else {
-            EmptyState::new(
-                IconName::CircleAlert,
-                last_error
-                    .clone()
-                    .unwrap_or_else(|| t!("downloads.community_empty_title").to_string()),
-            )
-        };
-        return scroll_col
-            .child(card_shell(tokens).py(px(40.0)).child(body))
-            .overflow_y_scrollbar()
-            .id("mr-detail-scrollbar")
-            .into_any_element();
-    };
-
-    let title_for_install = project.title.clone();
-    let modpack_input = page.modpack_name_input.clone();
-
-    let (target_mc, target_loader) = if project_type == ProjectType::Modpack {
-        let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-        (mr.game_version.clone(), mr.loader.clone())
-    } else {
-        let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-        let target_inst = mr
-            .target_instance_id
-            .as_deref()
-            .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
-            .or_else(|| ver.active_instance());
-        match target_inst {
-            Some(inst) => (
-                Some(inst.manifest.mc_version.clone()),
-                instance_loader_slug(inst.manifest.loader.kind).map(str::to_owned),
-            ),
-            None => (mr.game_version.clone(), mr.loader.clone()),
-        }
-    };
-
-    let cached_groups = match cached_groups {
+fn ensure_cached_detail_groups(
+    cached_groups: Option<Arc<CachedDetailGroups>>,
+    versions: &[ProjectVersion],
+    project_type: ProjectType,
+    target_mc: Option<String>,
+    target_loader: Option<String>,
+    cx: &mut Context<CommunityView>,
+) -> Arc<CachedDetailGroups> {
+    match cached_groups {
         Some(cached)
             if cached.matches(project_type, target_mc.as_deref(), target_loader.as_deref()) =>
         {
@@ -161,7 +125,7 @@ pub(super) fn render_detail_view(
         }
         _ => {
             let rebuilt = Arc::new(build_cached_detail_groups(
-                &versions,
+                versions,
                 project_type,
                 target_mc,
                 target_loader,
@@ -172,10 +136,14 @@ pub(super) fn render_detail_view(
             });
             rebuilt
         }
-    };
-    let show_quick_filter = !cached_groups.major_series.is_empty() || cached_groups.has_snapshots;
+    }
+}
 
-    let groups: Vec<&VersionMcGroup> = match &version_filter {
+fn filter_detail_groups<'a>(
+    cached_groups: &'a CachedDetailGroups,
+    version_filter: &DetailVersionFilter,
+) -> Vec<&'a VersionMcGroup> {
+    match version_filter {
         DetailVersionFilter::All => cached_groups.groups.iter().collect(),
         DetailVersionFilter::Series(target) => cached_groups
             .groups
@@ -187,12 +155,52 @@ pub(super) fn render_detail_view(
             .iter()
             .filter(|g| !g.mc_version.is_empty() && !is_release_mc_version(&g.mc_version))
             .collect(),
+    }
+}
+
+fn render_detail_top_bar() -> impl IntoElement {
+    div().w_full().flex().flex_row().items_center().child(
+        Button::new("mr-detail-back-btn")
+            .icon(IconName::ArrowLeft)
+            .label(t!("downloads.community_back_to_list").to_string())
+            .on_click(|_, _, cx| {
+                let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
+                mr.update(cx, |s, cx| s.close_detail(cx));
+            }),
+    )
+}
+
+fn render_missing_detail_card(
+    project_type: ProjectType,
+    loading: bool,
+    last_error: Option<String>,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let body = if loading {
+        EmptyState::new(
+            project_type_icon(project_type),
+            t!("common.loading").to_string(),
+        )
+    } else {
+        EmptyState::new(
+            IconName::CircleAlert,
+            last_error.unwrap_or_else(|| t!("downloads.community_empty_title").to_string()),
+        )
     };
+    card_shell(tokens).py(px(40.0)).child(body)
+}
 
-    let is_project_installed = project_type != ProjectType::Modpack
-        && installed_snapshot.is_project_installed(&project.id);
-
-    let controls_card = card_shell(tokens)
+fn render_controls_card(
+    page: &CommunityView,
+    cached_groups: &CachedDetailGroups,
+    version_filter: &DetailVersionFilter,
+    project_type: ProjectType,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut Context<CommunityView>,
+) -> impl IntoElement {
+    let show_quick_filter = !cached_groups.major_series.is_empty() || cached_groups.has_snapshots;
+    card_shell(tokens)
         .px(px(14.0))
         .py(px(11.0))
         .flex()
@@ -202,7 +210,7 @@ pub(super) fn render_detail_view(
             card.child(header::render_detail_version_filter_row(
                 &cached_groups.major_series,
                 cached_groups.has_snapshots,
-                &version_filter,
+                version_filter,
                 tokens,
             ))
             .child(div().h(px(1.0)).w_full().bg(tokens.border_subtle))
@@ -214,37 +222,96 @@ pub(super) fn render_detail_view(
             tokens,
             window,
             cx,
-        ));
+        ))
+}
+
+/// 渲染 Modrinth 资源详情页。
+pub(super) fn render_detail_view(
+    page: &CommunityView,
+    project_type: ProjectType,
+    window: &mut Window,
+    cx: &mut Context<CommunityView>,
+) -> impl IntoElement {
+    let tokens = SilexTheme::tokens(cx);
+    let snapshot = read_detail_view_snapshot(cx);
+
+    let mut scroll_col = div()
+        .id("mr-detail-scroll")
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .p(px(LayoutTokens::PAGE_PADDING))
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(render_detail_top_bar());
+
+    let Some(project) = snapshot.detail else {
+        return scroll_col
+            .child(render_missing_detail_card(
+                project_type,
+                snapshot.loading,
+                snapshot.last_error,
+                tokens,
+            ))
+            .overflow_y_scrollbar()
+            .id("mr-detail-scrollbar")
+            .into_any_element();
+    };
+
+    let (target_mc, target_loader) = resolve_detail_target_filter(project_type, cx);
+    let cached_groups = ensure_cached_detail_groups(
+        snapshot.cached_groups,
+        &snapshot.versions,
+        project_type,
+        target_mc,
+        target_loader,
+        cx,
+    );
+    let groups = filter_detail_groups(&cached_groups, &snapshot.version_filter);
+    let is_project_installed = project_type != ProjectType::Modpack
+        && snapshot
+            .installed_snapshot
+            .is_project_installed(&project.id);
+    let title_for_install = project.title.clone();
 
     scroll_col = scroll_col
         .child(header::render_project_header(
             &project,
-            project_icon,
+            snapshot.project_icon,
             project_type,
             is_project_installed,
             tokens,
         ))
-        .child(controls_card)
-        .when_some(last_error, |col, err| {
+        .child(render_controls_card(
+            page,
+            &cached_groups,
+            &snapshot.version_filter,
+            project_type,
+            tokens,
+            window,
+            cx,
+        ))
+        .when_some(snapshot.last_error, |col, err| {
             col.child(InlineHint::new(Tone::Danger, err))
         });
 
-    if planning_deps {
+    if snapshot.planning_deps {
         scroll_col = scroll_col.child(InlineHint::new(
             Tone::Info,
             t!("downloads.dep_checking").to_string(),
         ));
-    } else if let Some(dep_plan) = plan {
+    } else if let Some(dep_plan) = snapshot.plan {
         scroll_col = scroll_col.child(deps::render_dependency_banner(
             dep_plan,
             project_type,
             title_for_install.clone(),
-            installing,
+            snapshot.installing,
             tokens,
         ));
     }
 
-    if versions.is_empty() && loading {
+    if snapshot.versions.is_empty() && snapshot.loading {
         scroll_col = scroll_col.child(card_shell(tokens).py(px(32.0)).child(EmptyState::new(
             project_type_icon(project_type),
             t!("common.loading").to_string(),
@@ -253,16 +320,16 @@ pub(super) fn render_detail_view(
         scroll_col = scroll_col.child(versions::render_version_groups(
             VersionGroupsProps {
                 groups,
-                versions: &versions,
-                expanded: &expanded,
-                dep_projects: &dep_projects,
-                dep_icons: &dep_icons,
-                dep_overrides: &dep_overrides,
+                versions: &snapshot.versions,
+                expanded: &snapshot.expanded,
+                dep_projects: &snapshot.dep_projects,
+                dep_icons: &snapshot.dep_icons,
+                dep_overrides: &snapshot.dep_overrides,
                 project_type,
                 project_title: title_for_install,
-                modpack_input,
-                installing,
-                installed_snapshot: &installed_snapshot,
+                modpack_input: page.modpack_name_input.clone(),
+                installing: snapshot.installing,
+                installed_snapshot: &snapshot.installed_snapshot,
                 tokens,
             },
             window,

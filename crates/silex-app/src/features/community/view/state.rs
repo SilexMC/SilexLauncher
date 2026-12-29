@@ -64,12 +64,20 @@ impl CommunityView {
         let res_sub = cx.observe(&resources, |_, res, cx| {
             let (syncing, active_id) = {
                 let state = res.read(cx);
-                (state.syncing, state.active_instance_id.clone())
+                (
+                    state.active.syncing,
+                    state.active.active_instance_id.clone(),
+                )
             };
             if !syncing && let Some(inst_id) = active_id {
                 let mr = CommunityStoreGlobal::entity(cx);
-                let should_invalidate =
-                    mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
+                let should_invalidate = mr
+                    .read(cx)
+                    .install
+                    .installed_snapshot
+                    .instance_id
+                    .as_deref()
+                    == Some(inst_id.as_str());
                 if should_invalidate {
                     mr.update(cx, |s, cx| {
                         s.invalidate_installed_snapshot();
@@ -101,6 +109,7 @@ impl CommunityView {
                     let next = if raw.is_empty() { None } else { Some(raw) };
                     let current = CommunityStoreGlobal::entity(cx)
                         .read(cx)
+                        .search
                         .game_version
                         .clone();
                     if matches!(event, InputEvent::PressEnter { .. }) {
@@ -263,15 +272,18 @@ impl CommunityView {
             let ver = InstanceStoreGlobal::entity(cx).read(cx);
             let ws = WorldsStoreGlobal::entity(cx).read(cx);
 
-            let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;
+            let needs_search =
+                mr.search.loaded_project_type != Some(project_type) && !mr.search.searching;
             let modpack_info = if project_type == ProjectType::Modpack {
-                mr.selected_project
+                mr.detail
+                    .selected_project
                     .as_ref()
                     .map(|p| (p.id.clone(), p.title.clone()))
             } else {
                 None
             };
             let effective_target_id = mr
+                .install
                 .target_instance_id
                 .clone()
                 .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
@@ -283,20 +295,27 @@ impl CommunityView {
             } else {
                 None
             };
-            let installed_inst = if project_type != ProjectType::Modpack && !mr.installed_loading {
-                effective_target_id
-                    .filter(|id| mr.installed_snapshot.instance_id.as_deref() != Some(id.as_str()))
-            } else {
-                None
-            };
+            let installed_inst =
+                if project_type != ProjectType::Modpack && !mr.install.installed_loading {
+                    effective_target_id.filter(|id| {
+                        mr.install.installed_snapshot.instance_id.as_deref() != Some(id.as_str())
+                    })
+                } else {
+                    None
+                };
             (
                 needs_search,
                 modpack_info,
                 dp_inst,
                 installed_inst,
-                mr.filter_sync_seq,
-                mr.game_version.clone(),
-                (project_type, mr.offset, mr.limit, mr.search_seq),
+                mr.search.filter_sync_seq,
+                mr.search.game_version.clone(),
+                (
+                    project_type,
+                    mr.search.offset,
+                    mr.search.limit,
+                    mr.search.seq,
+                ),
             )
         };
 

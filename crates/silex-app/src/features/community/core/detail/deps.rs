@@ -64,9 +64,9 @@ fn clear_dep_in_flight(
     cx: &mut App,
 ) {
     modrinth.update(cx, |s, _| {
-        if s.detail_seq == seq {
+        if s.detail.seq == seq {
             for id in dep_ids {
-                s.dep_in_flight.remove(id);
+                s.detail.dep_in_flight.remove(id);
             }
         }
     });
@@ -126,11 +126,11 @@ fn spawn_fetch_dependencies(
         let outcome = task.await;
         cx.update(|cx| {
             let dep_icon_urls = modrinth.update(cx, |s, cx| {
-                if s.detail_seq != seq {
+                if s.detail.seq != seq {
                     return None;
                 }
                 for id in &requested_ids {
-                    s.dep_in_flight.remove(id);
+                    s.detail.dep_in_flight.remove(id);
                 }
                 match outcome {
                     Ok(Ok(fetched_deps)) if !fetched_deps.is_empty() => {
@@ -139,7 +139,9 @@ fn spawn_fetch_dependencies(
                             if let Some(url) = &dep.icon_url {
                                 urls.push(url.clone());
                             }
-                            s.dependency_projects.insert(dep.id.clone(), Arc::new(dep));
+                            s.detail
+                                .dependency_projects
+                                .insert(dep.id.clone(), Arc::new(dep));
                         }
                         cx.notify();
                         Some(urls)
@@ -178,24 +180,24 @@ fn apply_cached_deps_and_fetch(
         return;
     }
     let (cancel, icon_cancel, fetch_ids) = services.modrinth.update(cx, |s, cx| {
-        if s.detail_seq != seq {
+        if s.detail.seq != seq {
             return (None, None, Vec::new());
         }
         let mut changed = false;
         for proj in newly_cached {
-            if !s.dependency_projects.contains_key(&proj.id) {
-                s.dependency_projects.insert(proj.id.clone(), proj);
+            if !s.detail.dependency_projects.contains_key(&proj.id) {
+                s.detail.dependency_projects.insert(proj.id.clone(), proj);
                 changed = true;
             }
         }
         let mut actual_fetch = Vec::with_capacity(to_fetch.len());
         for dep_id in to_fetch {
-            if s.dep_in_flight.insert(dep_id.clone()) {
+            if s.detail.dep_in_flight.insert(dep_id.clone()) {
                 actual_fetch.push(dep_id);
             }
         }
         let icon_cancel = if !icon_urls.is_empty() || !actual_fetch.is_empty() {
-            Some(match &s.detail_icon_cancel {
+            Some(match &s.icons.detail_cancel {
                 Some(existing) if !existing.is_cancelled() => existing.clone(),
                 _ => s.reset_detail_icon_batch(),
             })
@@ -203,11 +205,11 @@ fn apply_cached_deps_and_fetch(
             None
         };
         let cancel = if !actual_fetch.is_empty() {
-            Some(match &s.detail_cancel {
+            Some(match &s.detail.cancel {
                 Some(existing) if !existing.is_cancelled() => existing.clone(),
                 _ => {
                     let next = CancellationToken::new();
-                    s.detail_cancel = Some(next.clone());
+                    s.detail.cancel = Some(next.clone());
                     next
                 }
             })
@@ -253,27 +255,29 @@ pub(crate) fn ensure_expanded_dependencies_loaded(cx: &mut App) {
 
     let (dep_ids, seq, existing_deps, in_flight, l1_cache) = {
         let s = modrinth.read(cx);
-        if s.selected_versions.is_empty() || s.expanded_version_groups.is_empty() {
+        if s.detail.selected_versions.is_empty() || s.detail.expanded_version_groups.is_empty() {
             return;
         }
-        let dep_ids = if let Some(cached) = &s.cached_detail_groups {
-            collect_expanded_dependency_ids(&cached.groups, &s.expanded_version_groups)
+        let dep_ids = if let Some(cached) = &s.detail.cached_groups {
+            collect_expanded_dependency_ids(&cached.groups, &s.detail.expanded_version_groups)
         } else {
-            let fallback_groups = group_versions_by_mc(&s.selected_versions, s.project_type);
-            collect_expanded_dependency_ids(&fallback_groups, &s.expanded_version_groups)
+            let fallback_groups =
+                group_versions_by_mc(&s.detail.selected_versions, s.search.project_type);
+            collect_expanded_dependency_ids(&fallback_groups, &s.detail.expanded_version_groups)
         };
         if dep_ids.is_empty() {
             return;
         }
         (
             dep_ids,
-            s.detail_seq,
-            s.dependency_projects
+            s.detail.seq,
+            s.detail
+                .dependency_projects
                 .keys()
                 .cloned()
                 .collect::<HashSet<_>>(),
-            s.dep_in_flight.clone(),
-            Arc::clone(&s.l1_cache),
+            s.detail.dep_in_flight.clone(),
+            Arc::clone(&s.prefetch.l1_cache),
         )
     };
 

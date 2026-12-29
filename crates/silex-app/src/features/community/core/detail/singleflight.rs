@@ -9,7 +9,9 @@ use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
 use crate::features::community::CommunityStoreState;
-use crate::features::community::core::detail::apply::apply_project_detail_to_store;
+use crate::features::community::core::detail::apply::{
+    ApplyProjectDetailParams, apply_project_detail_to_store,
+};
 use crate::features::community::core::detail::deps::ensure_expanded_dependencies_loaded;
 use crate::features::community::core::detail::fetch::{
     CachedSlot, ProjectBundleRequest, ProjectBundleResult, fetch_project_bundle,
@@ -44,6 +46,18 @@ pub(super) struct DetailRefreshContext {
     pub(super) icon_cancel: CancellationToken,
 }
 
+struct SingleflightBundleParams {
+    http_client: reqwest::Client,
+    mirror: Arc<dyn MirrorProvider>,
+    remote_cache: Option<Arc<RemoteCache>>,
+    l1_cache: Arc<CommunityL1Cache>,
+    registry: Arc<PrefetchRegistry>,
+    project_id: String,
+    proj_slot: CachedSlot<ProjectDetail>,
+    vers_slot: CachedSlot<Vec<ProjectVersion>>,
+    cancel: CancellationToken,
+}
+
 /// 异步将悬停热槽消费后的项目详情与版本列表单事务落盘到 `RemoteCache`。
 pub(super) fn spawn_persist_bundle_async(
     cx: &mut App,
@@ -75,18 +89,20 @@ pub(super) fn spawn_persist_bundle_async(
 }
 
 /// 通过单飞注册表拉取或复用在途的项目详情与版本列表，并回填 L1 缓存与 SQLite。
-#[allow(clippy::too_many_arguments)]
 async fn execute_singleflight_bundle(
-    http_client: reqwest::Client,
-    mirror: Arc<dyn MirrorProvider>,
-    remote_cache: Option<Arc<RemoteCache>>,
-    l1_cache: Arc<CommunityL1Cache>,
-    registry: Arc<PrefetchRegistry>,
-    project_id: String,
-    proj_slot: CachedSlot<ProjectDetail>,
-    vers_slot: CachedSlot<Vec<ProjectVersion>>,
-    cancel: CancellationToken,
+    params: SingleflightBundleParams,
 ) -> silex_content::Result<ProjectBundleResult> {
+    let SingleflightBundleParams {
+        http_client,
+        mirror,
+        remote_cache,
+        l1_cache,
+        registry,
+        project_id,
+        proj_slot,
+        vers_slot,
+        cancel,
+    } = params;
     let proj_key = project_cache_key(&project_id);
     let vers_key = versions_cache_key(&project_id);
 
@@ -264,17 +280,17 @@ pub(super) fn spawn_network_detail_refresh(
     } = ctx;
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        execute_singleflight_bundle(
+        execute_singleflight_bundle(SingleflightBundleParams {
             http_client,
             mirror,
             remote_cache,
             l1_cache,
-            prefetch_registry,
+            registry: prefetch_registry,
             project_id,
             proj_slot,
             vers_slot,
             cancel,
-        )
+        })
         .await
     }) else {
         return;
@@ -284,11 +300,11 @@ pub(super) fn spawn_network_detail_refresh(
         let outcome = task.await;
         cx.update(|cx| {
             let (prefetch_urls, should_ensure_deps) = modrinth.update(cx, |s, cx| {
-                if s.detail_seq != seq {
+                if s.detail.seq != seq {
                     return (None, false);
                 }
                 if !silent_revalidate {
-                    s.detail_loading = false;
+                    s.detail.loading = false;
                 }
                 let mut urls = None;
                 let mut ensure_deps = false;
@@ -306,13 +322,15 @@ pub(super) fn spawn_network_detail_refresh(
                             );
                             apply_project_detail_to_store(
                                 s,
-                                &instances,
-                                project_type,
-                                &preferred_mc,
-                                &preferred_loader,
-                                bundle.detail,
-                                bundle.versions,
-                                silent_revalidate,
+                                ApplyProjectDetailParams {
+                                    instances: &instances,
+                                    project_type,
+                                    preferred_mc: &preferred_mc,
+                                    preferred_loader: &preferred_loader,
+                                    detail: bundle.detail,
+                                    versions: bundle.versions,
+                                    preserve_expanded: silent_revalidate,
+                                },
                                 cx,
                             );
                             should_notify = true;
@@ -335,8 +353,8 @@ pub(super) fn spawn_network_detail_refresh(
                         }
                     }
                 }
-                if !ensure_deps && s.dep_in_flight.is_empty() {
-                    s.detail_cancel = None;
+                if !ensure_deps && s.detail.dep_in_flight.is_empty() {
+                    s.detail.cancel = None;
                 }
                 if should_notify {
                     cx.notify();

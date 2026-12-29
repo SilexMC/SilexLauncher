@@ -156,8 +156,8 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
     let (debounce_cancel, registry, l1_cache) = community.update(cx, |s, _| {
         (
             s.reset_hover_prefetch_debounce(),
-            Arc::clone(&s.prefetch_registry),
-            Arc::clone(&s.l1_cache),
+            Arc::clone(&s.prefetch.registry),
+            Arc::clone(&s.prefetch.l1_cache),
         )
     });
 

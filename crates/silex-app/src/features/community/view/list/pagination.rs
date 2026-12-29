@@ -82,13 +82,13 @@ pub(super) fn render_pagination_bar(
                         AppState::update_config(cx, move |cfg| cfg.community_page_size = clamped);
                         let community = CommunityStoreGlobal::entity(cx);
                         let should_reload = community.update(cx, |state, cx| {
-                            if state.limit == clamped {
+                            if state.search.limit == clamped {
                                 return false;
                             }
-                            state.limit = clamped;
-                            state.offset = 0;
+                            state.search.limit = clamped;
+                            state.search.offset = 0;
                             cx.notify();
-                            state.loaded_project_type.is_some()
+                            state.search.loaded_project_type.is_some()
                         });
                         if should_reload {
                             modrinth_actions::search_projects(cx, true);

@@ -68,16 +68,16 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
     };
     let layout = config.storage_layout();
     let seq = modrinth.update(cx, |s, cx| {
-        s.installed_refresh_seq = s.installed_refresh_seq.wrapping_add(1);
-        s.installed_loading = true;
-        if s.installed_snapshot.instance_id.as_deref() != Some(instance_id.as_str()) {
-            s.installed_snapshot = Arc::new(InstalledResourcesSnapshot {
+        s.install.installed_refresh_seq = s.install.installed_refresh_seq.wrapping_add(1);
+        s.install.installed_loading = true;
+        if s.install.installed_snapshot.instance_id.as_deref() != Some(instance_id.as_str()) {
+            s.install.installed_snapshot = Arc::new(InstalledResourcesSnapshot {
                 instance_id: Some(instance_id.clone()),
                 ..InstalledResourcesSnapshot::default()
             });
         }
         cx.notify();
-        s.installed_refresh_seq
+        s.install.installed_refresh_seq
     });
 
     let inst_for_bg = instance_id.clone();
@@ -215,12 +215,12 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
-                if s.installed_refresh_seq != seq {
+                if s.install.installed_refresh_seq != seq {
                     return;
                 }
-                s.installed_loading = false;
+                s.install.installed_loading = false;
                 if let Ok(Ok(snap)) = outcome {
-                    s.installed_snapshot = Arc::new(snap);
+                    s.install.installed_snapshot = Arc::new(snap);
                 }
                 cx.notify();
             });

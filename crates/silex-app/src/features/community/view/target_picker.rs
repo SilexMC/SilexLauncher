@@ -48,6 +48,7 @@ fn read_target_picker_snapshot(cx: &App) -> TargetPickerSnapshot {
     let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
     let home_active_id = ver.active_instance().map(|i| i.manifest.id.clone());
     let selected_instance_id = mr
+        .install
         .target_instance_id
         .clone()
         .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
@@ -80,52 +81,38 @@ fn read_target_picker_snapshot(cx: &App) -> TargetPickerSnapshot {
     TargetPickerSnapshot {
         instances,
         selected_instance_id,
-        selected_world: mr.target_world_folder.clone(),
+        selected_world: mr.install.target_world_folder.clone(),
         worlds,
         worlds_loading: ws.loading,
     }
-}
-
-fn format_selected_summary(
-    instances: &[InstanceTargetItem],
-    selected_id: Option<&str>,
-) -> Option<String> {
-    let sel_id = selected_id?;
-    instances.iter().find_map(|(id, name, mc_ver, loader, _)| {
-        if id == sel_id {
-            Some(match loader {
-                Some(l) => format!("{name} ({mc_ver} / {l})"),
-                None => format!("{name} ({mc_ver})"),
-            })
-        } else {
-            None
-        }
-    })
 }
 
 fn format_selected_summary_with_world(
     snapshot: &TargetPickerSnapshot,
     project_type: ProjectType,
 ) -> Option<String> {
-    format_selected_summary(
-        &snapshot.instances,
-        snapshot.selected_instance_id.as_deref(),
-    )
-    .map(|summary| {
-        if project_type == ProjectType::DataPack
-            && let Some(ref world) = snapshot.selected_world
-        {
-            let world_label = snapshot
-                .worlds
-                .iter()
-                .find(|(folder, _)| folder == world)
-                .map(|(_, name)| name.as_str())
-                .unwrap_or(world.as_str());
-            format!("{summary} · {world_label}")
-        } else {
-            summary
-        }
-    })
+    let sel_id = snapshot.selected_instance_id.as_deref()?;
+    let summary = snapshot
+        .instances
+        .iter()
+        .find_map(|(id, name, mc_ver, loader, _)| {
+            (id == sel_id).then(|| match loader {
+                Some(l) => format!("{name} ({mc_ver} / {l})"),
+                None => format!("{name} ({mc_ver})"),
+            })
+        })?;
+    if project_type == ProjectType::DataPack
+        && let Some(ref world) = snapshot.selected_world
+    {
+        let world_label = snapshot
+            .worlds
+            .iter()
+            .find(|(folder, _)| folder == world)
+            .map(|(_, name)| name.as_str())
+            .unwrap_or(world.as_str());
+        return Some(format!("{summary} · {world_label}"));
+    }
+    Some(summary)
 }
 
 /// 渲染内嵌在筛选卡片底部的目标安装选择器（无独立外框，支持平滑折叠/展开）。
@@ -249,11 +236,12 @@ pub(super) fn render_target_picker_embedded(
     let max_drawer_h = if is_datapack { 260.0 } else { 160.0 };
     let drawer_body = render_picker_drawer_body(
         snapshot,
-        project_type,
-        mode,
-        chip_prefix,
-        open_state,
-        is_datapack,
+        PickerDrawerContext {
+            project_type,
+            mode,
+            chip_prefix,
+            open_state,
+        },
         tokens,
     );
     container = container.child(
@@ -268,16 +256,25 @@ pub(super) fn render_target_picker_embedded(
     container.into_any_element()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_picker_drawer_body(
-    snapshot: TargetPickerSnapshot,
+struct PickerDrawerContext {
     project_type: ProjectType,
     mode: TargetPickerMode,
     chip_prefix: &'static str,
     open_state: Entity<bool>,
-    is_datapack: bool,
+}
+
+fn render_picker_drawer_body(
+    snapshot: TargetPickerSnapshot,
+    ctx: PickerDrawerContext,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let PickerDrawerContext {
+        project_type,
+        mode,
+        chip_prefix,
+        open_state,
+    } = ctx;
+    let is_datapack = project_type == ProjectType::DataPack;
     let mut drawer_body = div()
         .w_full()
         .px(px(2.0))

@@ -33,13 +33,13 @@ fn category_to_project_type_maps_five_community_categories() {
 #[test]
 fn modrinth_store_builds_normalized_search_query() {
     let mut state = CommunityStoreState::new();
-    state.project_type = ProjectType::Mod;
-    state.query = "  sodium  ".to_owned();
-    state.game_version = Some("1.21.4".to_owned());
-    state.loader = Some("fabric".to_owned());
-    state.categories = vec!["optimization".to_owned()];
-    state.offset = 20;
-    state.limit = 15;
+    state.search.project_type = ProjectType::Mod;
+    state.search.query = "  sodium  ".to_owned();
+    state.search.game_version = Some("1.21.4".to_owned());
+    state.search.loader = Some("fabric".to_owned());
+    state.search.categories = vec!["optimization".to_owned()];
+    state.search.offset = 20;
+    state.search.limit = 15;
 
     let query = state.build_search_query();
     assert_eq!(query.query.as_deref(), Some("sodium"));

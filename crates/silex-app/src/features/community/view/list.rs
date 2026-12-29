@@ -37,70 +37,102 @@ pub(crate) const HIT_ROW_HEIGHT: f32 = 92.0;
 /// 仅对首屏前 12 行启用瀑布流入场动画，避免滚动长列表时产生不必要的弹簧状态。
 const CASCADE_ANIMATION_LIMIT: usize = 12;
 
-/// 渲染搜索结果列表（视口裁剪）、错误/空状态与底部分页栏。
-pub(super) fn render_result_list(
+struct ResultListSnapshot {
+    total_rows: usize,
+    total_hits: u32,
+    offset: u32,
+    limit: u32,
+    searching: bool,
+    last_error: Option<String>,
+    first_project_id: Option<String>,
+    has_target_instance: bool,
+}
+
+fn read_result_list_snapshot(cx: &Context<CommunityView>) -> ResultListSnapshot {
+    let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
+    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+    ResultListSnapshot {
+        total_rows: mr.search.hits.len(),
+        total_hits: mr.search.total_hits,
+        offset: mr.search.offset,
+        limit: mr.search.limit,
+        searching: mr.search.searching,
+        last_error: mr.last_error.clone(),
+        first_project_id: mr.search.hits.first().map(|h| h.project_id.clone()),
+        has_target_instance: !ver.instances.is_empty(),
+    }
+}
+
+fn render_loading_state(project_type: ProjectType, tokens: ThemeTokens) -> impl IntoElement {
+    card_shell(tokens).py(px(36.0)).child(EmptyState::new(
+        project_type_icon(project_type),
+        t!("common.loading").to_string(),
+    ))
+}
+
+fn render_empty_state(project_type: ProjectType, tokens: ThemeTokens) -> impl IntoElement {
+    card_shell(tokens).py(px(36.0)).child(
+        EmptyState::new(
+            project_type_icon(project_type),
+            t!("downloads.community_empty_title").to_string(),
+        )
+        .description(t!("downloads.community_empty_desc").to_string())
+        .action(
+            Button::new("mr-empty-retry-btn")
+                .icon(IconName::RefreshCw)
+                .label(t!("common.retry").to_string())
+                .on_click(|_, _, cx| modrinth_actions::search_projects(cx, true)),
+        ),
+    )
+}
+
+fn render_results_header(
+    project_type: ProjectType,
+    total_hits: u32,
+    searching: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .px(px(2.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens.text_muted)
+                .child(
+                    t!(
+                        "downloads.community_results_count",
+                        category = project_type_title(project_type),
+                        count = total_hits
+                    )
+                    .to_string(),
+                ),
+        )
+        .when(searching, |row| {
+            row.child(
+                div()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tokens.text_muted)
+                    .child(t!("common.loading").to_string()),
+            )
+        })
+}
+
+fn render_virtualized_hit_card(
+    snapshot: &ResultListSnapshot,
     project_type: ProjectType,
     scroll_handle: &ScrollHandle,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<CommunityView>,
-) -> impl IntoElement + use<> {
-    let (
-        total_rows,
-        total_hits,
-        offset,
-        limit,
-        searching,
-        last_error,
-        first_project_id,
-        has_target_instance,
-    ) = {
-        let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-        (
-            mr.hits.len(),
-            mr.total_hits,
-            mr.offset,
-            mr.limit,
-            mr.searching,
-            mr.last_error.clone(),
-            mr.hits.first().map(|h| h.project_id.clone()),
-            !ver.instances.is_empty(),
-        )
-    };
-
-    let pagination = compute_pagination(offset, limit, total_hits, total_rows);
-    let mut col = div().w_full().flex().flex_col().gap(px(12.0));
-
-    if let Some(err) = last_error {
-        col = col.child(InlineHint::new(Tone::Danger, err));
-    }
-
-    if searching && total_rows == 0 {
-        return col.child(card_shell(tokens).py(px(36.0)).child(EmptyState::new(
-            project_type_icon(project_type),
-            t!("common.loading").to_string(),
-        )));
-    }
-
-    if total_rows == 0 {
-        return col.child(
-            card_shell(tokens).py(px(36.0)).child(
-                EmptyState::new(
-                    project_type_icon(project_type),
-                    t!("downloads.community_empty_title").to_string(),
-                )
-                .description(t!("downloads.community_empty_desc").to_string())
-                .action(
-                    Button::new("mr-empty-retry-btn")
-                        .icon(IconName::RefreshCw)
-                        .label(t!("common.retry").to_string())
-                        .on_click(|_, _, cx| modrinth_actions::search_projects(cx, true)),
-                ),
-            ),
-        );
-    }
-
+) -> impl IntoElement {
+    let total_rows = snapshot.total_rows;
     let hovered_state = window.use_keyed_state("mr-hit-hovered-idx", cx, |_, _| None::<usize>);
     let layout_state = window.use_keyed_state("mr-hit-list-layout", cx, |_, _| {
         Rc::new(RefCell::new(HitListLayout::default()))
@@ -116,7 +148,11 @@ pub(super) fn render_result_list(
     let (start, end) = compute_visible_range(total_rows, scroll_y, viewport_h, list_top_in_content);
     layout_rc.borrow_mut().rendered_range = (start, end);
 
-    let reveal_key = (project_type, offset, first_project_id);
+    let reveal_key = (
+        project_type,
+        snapshot.offset,
+        snapshot.first_project_id.clone(),
+    );
     let row_entrances: Vec<(usize, f32, Pixels)> = (start..end)
         .map(|idx| {
             let (opacity, offset_y) = if idx < CASCADE_ANIMATION_LIMIT {
@@ -166,16 +202,16 @@ pub(super) fn render_result_list(
         inner_list = inner_list.child(div().w_full().h(px(top_spacer)).flex_shrink_0());
     }
 
-    let show_quick_install = project_type != ProjectType::Modpack && has_target_instance;
+    let show_quick_install = project_type != ProjectType::Modpack && snapshot.has_target_instance;
     {
         let dl_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let dl = dl_entity.read(cx);
-        let installed_ids = &mr.installed_snapshot.project_ids;
-        let installing_ids = &mr.installing_project_ids;
+        let installed_ids = &mr.install.installed_snapshot.project_ids;
+        let installing_ids = &mr.install.installing_project_ids;
 
         for (idx, opacity, offset_y) in row_entrances {
-            let Some(hit) = mr.hits.get(idx) else {
+            let Some(hit) = mr.search.hits.get(idx) else {
                 continue;
             };
             let icon = hit.icon_url.as_deref().and_then(|u| mr.cached_icon(u));
@@ -217,43 +253,52 @@ pub(super) fn render_result_list(
         inner_list = inner_list.child(div().w_full().h(px(bottom_spacer)).flex_shrink_0());
     }
 
-    let list_card = card_shell(tokens).p(px(10.0)).child(inner_list);
+    card_shell(tokens).p(px(10.0)).child(inner_list)
+}
 
-    col = col
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px(px(2.0))
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(tokens.text_muted)
-                        .child(
-                            t!(
-                                "downloads.community_results_count",
-                                category = project_type_title(project_type),
-                                count = total_hits
-                            )
-                            .to_string(),
-                        ),
-                )
-                .when(searching, |row| {
-                    row.child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(tokens.text_muted)
-                            .child(t!("common.loading").to_string()),
-                    )
-                }),
-        )
-        .child(list_card)
-        .child(render_pagination_bar(offset, limit, pagination, tokens));
+/// 渲染搜索结果列表（视口裁剪）、错误/空状态与底部分页栏。
+pub(super) fn render_result_list(
+    project_type: ProjectType,
+    scroll_handle: &ScrollHandle,
+    tokens: ThemeTokens,
+    window: &mut Window,
+    cx: &mut Context<CommunityView>,
+) -> impl IntoElement + use<> {
+    let snapshot = read_result_list_snapshot(cx);
+    let pagination = compute_pagination(
+        snapshot.offset,
+        snapshot.limit,
+        snapshot.total_hits,
+        snapshot.total_rows,
+    );
+    let mut col = div().w_full().flex().flex_col().gap(px(12.0));
 
-    col
+    if let Some(err) = snapshot.last_error.clone() {
+        col = col.child(InlineHint::new(Tone::Danger, err));
+    }
+
+    if snapshot.searching && snapshot.total_rows == 0 {
+        return col.child(render_loading_state(project_type, tokens));
+    }
+
+    if snapshot.total_rows == 0 {
+        return col.child(render_empty_state(project_type, tokens));
+    }
+
+    let list_card =
+        render_virtualized_hit_card(&snapshot, project_type, scroll_handle, tokens, window, cx);
+
+    col.child(render_results_header(
+        project_type,
+        snapshot.total_hits,
+        snapshot.searching,
+        tokens,
+    ))
+    .child(list_card)
+    .child(render_pagination_bar(
+        snapshot.offset,
+        snapshot.limit,
+        pagination,
+        tokens,
+    ))
 }

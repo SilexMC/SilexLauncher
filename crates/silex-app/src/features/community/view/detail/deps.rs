@@ -16,7 +16,7 @@ use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType};
 
 use crate::features::community::core::icons::CachedIcon;
-use crate::features::community::view::widgets::render_project_icon;
+use crate::features::community::view::widgets::{ProjectIconProps, render_project_icon};
 use crate::features::community::{
     actions as modrinth_actions, format_compact_count, install as modrinth_install,
     resolve_install_target,
@@ -258,13 +258,15 @@ fn render_dependency_card(
     };
 
     let icon_el = render_project_icon(
-        gpui_kit::SharedString::from(format!("mr-dep-icon-{card_id}-{dep_id}")),
-        icon,
-        IconName::Puzzle,
-        px(40.0),
-        px(8.0),
-        px(20.0),
-        false,
+        ProjectIconProps {
+            img_id: gpui_kit::SharedString::from(format!("mr-dep-icon-{card_id}-{dep_id}")),
+            icon,
+            fallback_icon: IconName::Puzzle,
+            size: px(40.0),
+            radius: px(8.0),
+            fallback_icon_size: px(20.0),
+            placeholder_border: false,
+        },
         tokens,
     );
 

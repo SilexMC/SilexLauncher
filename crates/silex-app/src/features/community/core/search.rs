@@ -32,7 +32,7 @@ pub(crate) fn switch_project_type_and_search(cx: &mut App, project_type: Project
 pub(crate) fn search_page(cx: &mut App, offset: u32) {
     let modrinth = crate::features::community::CommunityStoreGlobal::entity(cx);
     modrinth.update(cx, |s, cx| {
-        s.offset = offset;
+        s.search.offset = offset;
         cx.notify();
     });
     search_projects(cx, false);
@@ -49,14 +49,14 @@ fn apply_search_result_to_ui(
     let icon_urls = collect_hit_icon_urls(&res.hits);
     let project_ids = collect_hit_project_ids(&res.hits);
     let applied = modrinth.update(cx, |s, cx| {
-        if s.search_seq != seq {
+        if s.search.seq != seq {
             return false;
         }
-        s.searching = false;
-        s.search_cancel = next_cancel;
-        s.total_hits = res.total_hits;
-        s.offset = res.offset;
-        s.hits = res.hits.clone();
+        s.search.searching = false;
+        s.search.cancel = next_cancel;
+        s.search.total_hits = res.total_hits;
+        s.search.offset = res.offset;
+        s.search.hits = res.hits.clone();
         s.last_error = None;
         cx.notify();
         true
@@ -83,16 +83,16 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
         let seq = s.cancel_search();
         let icon_cancel = s.reset_search_icon_batch();
         if reset_offset {
-            s.offset = 0;
+            s.search.offset = 0;
         }
-        s.loaded_project_type = Some(s.project_type);
+        s.search.loaded_project_type = Some(s.search.project_type);
         s.last_error = None;
         cx.notify();
         (
             s.build_search_query(),
             seq,
             icon_cancel,
-            Arc::clone(&s.l1_cache),
+            Arc::clone(&s.prefetch.l1_cache),
         )
     });
 
@@ -134,11 +134,11 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
         }
         CacheLookup::Miss => {
             modrinth.update(cx, |s, cx| {
-                if s.search_seq != seq {
+                if s.search.seq != seq {
                     return;
                 }
-                s.search_cancel = Some(cancel.clone());
-                s.searching = true;
+                s.search.cancel = Some(cancel.clone());
+                s.search.searching = true;
                 cx.notify();
             });
         }
@@ -161,7 +161,7 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
             return;
         };
         cx.update(|cx| {
-            if modrinth.read(cx).search_seq != seq {
+            if modrinth.read(cx).search.seq != seq {
                 return;
             }
             match lookup {

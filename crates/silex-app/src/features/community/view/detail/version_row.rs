@@ -53,15 +53,17 @@ pub(super) fn render_version_row(props: VersionRowProps<'_>) -> impl IntoElement
     let row_id = key.0 * 1000 + key.1;
     let info = render_version_row_info(ver, tokens);
     let actions = render_version_row_actions(
-        row_id,
-        versions,
-        ver_idx,
-        project_type,
-        project_title,
-        modpack_input,
-        installing,
-        install_ratio,
-        is_installed,
+        VersionRowActionsProps {
+            row_id,
+            versions,
+            ver_idx,
+            project_type,
+            project_title,
+            modpack_input,
+            installing,
+            install_ratio,
+            is_installed,
+        },
         tokens,
     );
 
@@ -174,10 +176,9 @@ fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl In
         )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_version_row_actions(
+struct VersionRowActionsProps<'a> {
     row_id: usize,
-    versions: &Arc<[ProjectVersion]>,
+    versions: &'a Arc<[ProjectVersion]>,
     ver_idx: usize,
     project_type: ProjectType,
     project_title: String,
@@ -185,8 +186,23 @@ fn render_version_row_actions(
     installing: bool,
     install_ratio: Option<f32>,
     is_installed: bool,
+}
+
+fn render_version_row_actions(
+    props: VersionRowActionsProps<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let VersionRowActionsProps {
+        row_id,
+        versions,
+        ver_idx,
+        project_type,
+        project_title,
+        modpack_input,
+        installing,
+        install_ratio,
+        is_installed,
+    } = props;
     let mut row = div()
         .flex_shrink_0()
         .flex()

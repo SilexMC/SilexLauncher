@@ -156,17 +156,19 @@ pub(super) fn run_install_project_version_with_task(
     let instance_id = target.instance_id().to_owned();
     let project_id = version.project_id.clone();
     let (game_version, loader) = modrinth.update(cx, |s, cx| {
-        s.installing = true;
+        s.install.installing = true;
         if !project_id.is_empty() {
-            s.installing_project_ids.insert(project_id.clone());
+            s.install.installing_project_ids.insert(project_id.clone());
         }
         s.last_error = None;
         cx.notify();
         let gv = s
+            .search
             .game_version
             .clone()
             .or_else(|| version.game_versions.first().cloned());
         let ld = s
+            .search
             .loader
             .clone()
             .or_else(|| version.loaders.first().cloned());
@@ -206,8 +208,8 @@ pub(super) fn run_install_project_version_with_task(
             .await
     }) else {
         modrinth.update(cx, |s, cx| {
-            s.installing_project_ids.remove(&project_id);
-            s.installing = !s.installing_project_ids.is_empty();
+            s.install.installing_project_ids.remove(&project_id);
+            s.install.installing = !s.install.installing_project_ids.is_empty();
             cx.notify();
         });
         downloads.update(cx, |s, cx| {
@@ -220,8 +222,8 @@ pub(super) fn run_install_project_version_with_task(
         let outcome = task.await;
         cx.update(|cx| {
             modrinth.update(cx, |s, cx| {
-                s.installing_project_ids.remove(&project_id);
-                s.installing = !s.installing_project_ids.is_empty();
+                s.install.installing_project_ids.remove(&project_id);
+                s.install.installing = !s.install.installing_project_ids.is_empty();
                 if let Ok(Err(err)) = &outcome {
                     s.last_error = Some(err.to_string());
                 }

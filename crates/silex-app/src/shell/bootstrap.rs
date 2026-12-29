@@ -87,7 +87,7 @@ fn init_stores_and_shell(cx: &mut App, initial_locale: i18n::AppLocale) {
 
     let community = CommunityStoreGlobal::entity(cx);
     community.update(cx, |s, _| {
-        s.limit = page_size.clamp(1, 100);
+        s.search.limit = page_size.clamp(1, 100);
     });
 
     // 3. 注入上层钩子，保证 `app/` 与 `features/` 对 `shell/` 及跨层依赖零直接引用

@@ -10,6 +10,17 @@ use gpui_kit::{
 use crate::features::community::core::icons::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
+/// 渲染社区项目图标所需的样式与数据源参数。
+pub(super) struct ProjectIconProps {
+    pub(super) img_id: SharedString,
+    pub(super) icon: Option<CachedIcon>,
+    pub(super) fallback_icon: IconName,
+    pub(super) size: Pixels,
+    pub(super) radius: Pixels,
+    pub(super) fallback_icon_size: Pixels,
+    pub(super) placeholder_border: bool,
+}
+
 /// 标准社区页面卡片外壳容器。
 pub(super) fn card_shell(tokens: ThemeTokens) -> Div {
     div()
@@ -22,17 +33,19 @@ pub(super) fn card_shell(tokens: ThemeTokens) -> Div {
 }
 
 /// 渲染社区项目图标（已解码图片自动处理浅色底衬托，并绑定稳定 ID 以启用 GPUI 动图帧动画）。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_project_icon(
-    img_id: SharedString,
-    icon: Option<CachedIcon>,
-    fallback_icon: IconName,
-    size: Pixels,
-    radius: Pixels,
-    fallback_icon_size: Pixels,
-    placeholder_border: bool,
+    props: ProjectIconProps,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let ProjectIconProps {
+        img_id,
+        icon,
+        fallback_icon,
+        size,
+        radius,
+        fallback_icon_size,
+        placeholder_border,
+    } = props;
     let base = div()
         .size(size)
         .flex_shrink_0()

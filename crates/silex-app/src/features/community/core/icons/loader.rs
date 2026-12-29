@@ -54,9 +54,9 @@ pub(super) fn release_in_flight_batch(
     cx: &mut App,
 ) {
     community.update(cx, |s, _cx| {
-        if s.icon_cache_epoch == epoch {
+        if s.icons.cache_epoch == epoch {
             for url in urls {
-                s.icon_in_flight.remove(&url);
+                s.icons.in_flight.remove(&url);
             }
         }
     });
@@ -66,22 +66,22 @@ pub(super) fn release_in_flight_batch(
 pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
     let community = CommunityStoreGlobal::entity(cx);
     let batch = community.update(cx, |s, _cx| {
-        let is_detail = s.selected_project.is_some();
+        let is_detail = s.detail.selected_project.is_some();
         let mut urls = Vec::new();
-        if let Some(detail) = &s.selected_project {
+        if let Some(detail) = &s.detail.selected_project {
             if let Some(url) = &detail.icon_url {
                 urls.push(url.clone());
             }
-            for dep in s.dependency_projects.values() {
+            for dep in s.detail.dependency_projects.values() {
                 if let Some(url) = &dep.icon_url {
                     urls.push(url.clone());
                 }
             }
         } else {
-            if s.searching {
+            if s.search.searching {
                 return None;
             }
-            for hit in &s.hits {
+            for hit in &s.search.hits {
                 if let Some(url) = &hit.icon_url {
                     urls.push(url.clone());
                 }
@@ -93,8 +93,8 @@ pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
         let has_missing = urls.iter().any(|raw| {
             let trimmed = raw.trim();
             is_http_icon_url(trimmed)
-                && !s.icon_lru.contains(trimmed)
-                && !s.icon_in_flight.contains(trimmed)
+                && !s.icons.lru.contains(trimmed)
+                && !s.icons.in_flight.contains(trimmed)
         });
         if !has_missing {
             return None;
@@ -128,7 +128,7 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
 
     let (pending, epoch) = community.update(cx, |s, _cx| {
         let now = Instant::now();
-        s.icon_failed_until.retain(|_, until| *until > now);
+        s.icons.failed_until.retain(|_, until| *until > now);
 
         let mut accepted = Vec::new();
         for raw in urls {
@@ -136,17 +136,17 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
             if !is_http_icon_url(trimmed) {
                 continue;
             }
-            if s.icon_lru.contains(trimmed)
-                || s.icon_in_flight.contains(trimmed)
-                || s.icon_failed_until.contains_key(trimmed)
+            if s.icons.lru.contains(trimmed)
+                || s.icons.in_flight.contains(trimmed)
+                || s.icons.failed_until.contains_key(trimmed)
             {
                 continue;
             }
             let normalized = trimmed.to_owned();
-            s.icon_in_flight.insert(normalized.clone());
+            s.icons.in_flight.insert(normalized.clone());
             accepted.push(normalized);
         }
-        (accepted, s.icon_cache_epoch)
+        (accepted, s.icons.cache_epoch)
     });
 
     if pending.is_empty() {
@@ -206,7 +206,7 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
             let stale_or_miss = cx.update(|cx| {
                 let mut to_fetch = Vec::new();
                 community.update(cx, |s, cx| {
-                    if s.icon_cache_epoch != epoch {
+                    if s.icons.cache_epoch != epoch {
                         return;
                     }
                     let mut updated = false;
@@ -218,14 +218,14 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
                                 light_backdrop,
                             } => {
                                 remaining.remove(&url);
-                                s.icon_in_flight.remove(&url);
-                                s.icon_failed_until.remove(&url);
+                                s.icons.in_flight.remove(&url);
+                                s.icons.failed_until.remove(&url);
                                 let fmt = detect_image_format(&bytes);
                                 let icon = CachedIcon::new(
                                     Arc::new(Image::from_bytes(fmt, bytes)),
                                     light_backdrop,
                                 );
-                                s.icon_lru.insert_with_cx(url, icon, cx);
+                                s.icons.lru.insert_with_cx(url, icon, cx);
                                 updated = true;
                             }
                             DiskBatchItem::Stale {
@@ -233,17 +233,17 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
                                 bytes,
                                 light_backdrop,
                             } => {
-                                s.icon_failed_until.remove(&url);
+                                s.icons.failed_until.remove(&url);
                                 let fmt = detect_image_format(&bytes);
                                 let icon = CachedIcon::new(
                                     Arc::new(Image::from_bytes(fmt, bytes)),
                                     light_backdrop,
                                 );
-                                s.icon_lru.insert_with_cx(url.clone(), icon, cx);
+                                s.icons.lru.insert_with_cx(url.clone(), icon, cx);
                                 updated = true;
                                 if cancel.is_cancelled() {
                                     remaining.remove(&url);
-                                    s.icon_in_flight.remove(&url);
+                                    s.icons.in_flight.remove(&url);
                                 } else {
                                     to_fetch.push((url, true));
                                 }
@@ -251,7 +251,7 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
                             DiskBatchItem::Miss { url } => {
                                 if cancel.is_cancelled() {
                                     remaining.remove(&url);
-                                    s.icon_in_flight.remove(&url);
+                                    s.icons.in_flight.remove(&url);
                                 } else {
                                     to_fetch.push((url, false));
                                 }

@@ -148,7 +148,7 @@ fn build_cached_detail_groups_preserves_series_order_and_prioritizes_target() {
 #[test]
 fn find_optimistic_detail_prefers_search_hit_and_falls_back_to_dependency_projects() {
     let mut store = CommunityStoreState::with_limit(20);
-    store.hits.push(SearchHit {
+    store.search.hits.push(SearchHit {
         project_id: "AANobbMI".to_owned(),
         slug: "sodium".to_owned(),
         project_type: Some(ProjectType::Mod),
@@ -164,7 +164,7 @@ fn find_optimistic_detail_prefers_search_hit_and_falls_back_to_dependency_projec
         server_side: Some("unsupported".to_owned()),
         ..SearchHit::default()
     });
-    store.dependency_projects.insert(
+    store.detail.dependency_projects.insert(
         "P7dR8mSH".to_owned(),
         Arc::new(ProjectDetail {
             id: "P7dR8mSH".to_owned(),

@@ -14,7 +14,9 @@ use silex_content::modrinth::{ProjectDetail, ProjectType};
 use crate::app::{AppState, ToastKind};
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::view::project_type_icon;
-use crate::features::community::view::widgets::{card_shell, render_project_icon};
+use crate::features::community::view::widgets::{
+    ProjectIconProps, card_shell, render_project_icon,
+};
 use crate::features::community::{DetailVersionFilter, format_compact_count};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{StatusBadge, Tone};
@@ -169,13 +171,15 @@ pub(super) fn render_project_header(
     let copy_title = project.title.clone();
 
     let header_icon = render_project_icon(
-        gpui_kit::SharedString::from(format!("mr-detail-icon-{}", project.id)),
-        project_icon,
-        project_type_icon(project_type),
-        px(116.0),
-        px(14.0),
-        px(46.0),
-        true,
+        ProjectIconProps {
+            img_id: gpui_kit::SharedString::from(format!("mr-detail-icon-{}", project.id)),
+            icon: project_icon,
+            fallback_icon: project_type_icon(project_type),
+            size: px(116.0),
+            radius: px(14.0),
+            fallback_icon_size: px(46.0),
+            placeholder_border: true,
+        },
         tokens,
     );
 

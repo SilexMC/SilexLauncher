@@ -82,21 +82,33 @@ fn compute_hover_spring(
 pub(super) type ClearRowHandler =
     Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static>;
 
+/// 单选弹出抽屉外壳的渲染配置参数。
+pub(super) struct SingleSelectPopoverProps<G> {
+    pub(super) id_prefix: &'static str,
+    pub(super) open_epoch: u64,
+    pub(super) width: f32,
+    pub(super) all_row: Option<(bool, ClearRowHandler)>,
+    pub(super) items: Vec<(String, bool, G)>,
+    pub(super) tokens: ThemeTokens,
+}
+
 /// 渲染单选抽屉：弹性展开 + 共享弹簧悬停滑块（游戏版本、加载器、排序共用）。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_spring_single_select_shell<G>(
-    id_prefix: &'static str,
-    open_epoch: u64,
-    width: f32,
-    all_row: Option<(bool, ClearRowHandler)>,
-    items: Vec<(String, bool, G)>,
-    tokens: ThemeTokens,
+    props: SingleSelectPopoverProps<G>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div
 where
     G: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 {
+    let SingleSelectPopoverProps {
+        id_prefix,
+        open_epoch,
+        width,
+        all_row,
+        items,
+        tokens,
+    } = props;
     let anim_id: SharedString = format!("{id_prefix}-popover-anim").into();
     let (drawer_opacity, drawer_offset_y) =
         keyed_entrance(anim_id.clone(), open_epoch, 0, -8.0, 210, window, cx);

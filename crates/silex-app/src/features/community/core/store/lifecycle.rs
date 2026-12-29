@@ -10,8 +10,8 @@ use crate::features::community::core::store::CommunityStoreState;
 impl CommunityStoreState {
     /// 清理社区 L1 内存热缓存与悬停短期内存热槽（离页 GC 与设置页清空远程缓存时调用）。
     pub(crate) fn clear_memory_caches(&mut self) {
-        self.l1_cache.clear();
-        self.prefetch_registry.clear_hover_hot_slots();
+        self.prefetch.l1_cache.clear();
+        self.prefetch.registry.clear_hover_hot_slots();
     }
 
     /// 离开下载主路由时裁剪社区状态：取消在途任务、释放图标缓存、L1 热缓存、悬停热槽与详情页数据，
@@ -19,14 +19,14 @@ impl CommunityStoreState {
     pub(crate) fn trim_on_route_leave(&mut self, cx: &mut Context<Self>) {
         self.cancel_prefetches();
         self.cancel_detail();
-        if self.searching {
+        if self.search.searching {
             self.cancel_search();
-            self.searching = false;
+            self.search.searching = false;
         }
         self.clear_icon_cache(cx);
         self.clear_memory_caches();
         self.reset_detail_fields();
-        self.installed_snapshot = Arc::new(InstalledResourcesSnapshot::default());
+        self.install.installed_snapshot = Arc::new(InstalledResourcesSnapshot::default());
         cx.notify();
     }
 }

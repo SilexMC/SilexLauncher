@@ -151,13 +151,13 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
         let outcome = task.await;
         cx.update(|cx| {
             let (prefetch_urls, prefetch_ids) = modrinth.update(cx, |s, cx| {
-                if s.search_seq != seq {
+                if s.search.seq != seq {
                     return (None, None);
                 }
                 if !silent_revalidate {
-                    s.searching = false;
+                    s.search.searching = false;
                 }
-                s.search_cancel = None;
+                s.search.cancel = None;
                 let mut urls = None;
                 let mut project_ids = None;
                 let mut should_notify = !silent_revalidate;
@@ -165,9 +165,9 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                     Ok(Ok(Some(res))) => {
                         urls = Some(collect_hit_icon_urls(&res.hits));
                         project_ids = Some(collect_hit_project_ids(&res.hits));
-                        s.total_hits = res.total_hits;
-                        s.offset = res.offset;
-                        s.hits = res.hits;
+                        s.search.total_hits = res.total_hits;
+                        s.search.offset = res.offset;
+                        s.search.hits = res.hits;
                         s.last_error = None;
                         should_notify = true;
                     }

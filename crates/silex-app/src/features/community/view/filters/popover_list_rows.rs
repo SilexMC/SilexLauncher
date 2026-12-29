@@ -16,21 +16,34 @@ use rust_i18n::t;
 use crate::ui::theme::ThemeTokens;
 use crate::ui::widgets::motion::{cascade_row_entrance_with_id, keyed_entrance};
 
+/// 分类多选弹出抽屉外壳的渲染配置参数。
+pub(super) struct CategoryPopoverProps<F, E> {
+    pub(super) open_epoch: u64,
+    pub(super) width: f32,
+    pub(super) all_selected: bool,
+    pub(super) on_clear: F,
+    pub(super) rows: Vec<E>,
+    pub(super) tokens: ThemeTokens,
+}
+
 /// 渲染「分类」多选抽屉：弹性展开 + 勾选框填充与对勾弹跳（overshoot spring）。
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_category_popover_shell<F>(
-    open_epoch: u64,
-    width: f32,
-    all_selected: bool,
-    on_clear: F,
-    rows: Vec<impl IntoElement>,
-    tokens: ThemeTokens,
+pub(super) fn render_category_popover_shell<F, E>(
+    props: CategoryPopoverProps<F, E>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div
 where
     F: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    E: IntoElement,
 {
+    let CategoryPopoverProps {
+        open_epoch,
+        width,
+        all_selected,
+        on_clear,
+        rows,
+        tokens,
+    } = props;
     let anim_id = "mr-cat-popover-anim";
     let (drawer_opacity, drawer_offset_y) =
         keyed_entrance(anim_id, open_epoch, 0, -8.0, 210, window, cx);
@@ -130,20 +143,31 @@ where
         })
 }
 
+/// 分类多选选项行的渲染配置参数。
+pub(super) struct CheckboxOptionRowProps<F> {
+    pub(super) id: (&'static str, usize),
+    pub(super) label: String,
+    pub(super) active: bool,
+    pub(super) tokens: ThemeTokens,
+    pub(super) on_click: F,
+}
+
 /// 渲染分类多选弹出列表中的单个选项行（带弹簧勾选填充与对勾弹跳效果）。
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_checkbox_option_row<F>(
-    id: (&'static str, usize),
-    label: String,
-    active: bool,
-    tokens: ThemeTokens,
+    props: CheckboxOptionRowProps<F>,
     window: &mut Window,
     cx: &mut App,
-    on_click: F,
 ) -> impl IntoElement + use<F>
 where
     F: Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 {
+    let CheckboxOptionRowProps {
+        id,
+        label,
+        active,
+        tokens,
+        on_click,
+    } = props;
     let spring_id: SharedString = format!("mr-cat-check-pop-{}", id.1).into();
     let pop = spring(
         spring_id,

@@ -111,6 +111,7 @@ pub(crate) fn quick_install_project(
         };
         let busy = modrinth
             .read(cx)
+            .install
             .installing_project_ids
             .contains(&project_id);
         (
@@ -144,8 +145,8 @@ pub(crate) fn quick_install_project(
         )
     });
     modrinth.update(cx, |s, cx| {
-        s.installing = true;
-        s.installing_project_ids.insert(project_id.clone());
+        s.install.installing = true;
+        s.install.installing_project_ids.insert(project_id.clone());
         s.last_error = None;
         cx.notify();
     });
@@ -177,8 +178,8 @@ pub(crate) fn quick_install_project(
         Ok(fetched)
     }) else {
         modrinth.update(cx, |s, cx| {
-            s.installing_project_ids.remove(&project_id);
-            s.installing = !s.installing_project_ids.is_empty();
+            s.install.installing_project_ids.remove(&project_id);
+            s.install.installing = !s.install.installing_project_ids.is_empty();
             cx.notify();
         });
         downloads.update(cx, |s, cx| {
@@ -194,8 +195,8 @@ pub(crate) fn quick_install_project(
                 Ok(Ok(v)) => v,
                 Ok(Err(err)) if err.is_cancelled() => {
                     modrinth.update(cx, |s, cx| {
-                        s.installing_project_ids.remove(&project_id);
-                        s.installing = !s.installing_project_ids.is_empty();
+                        s.install.installing_project_ids.remove(&project_id);
+                        s.install.installing = !s.install.installing_project_ids.is_empty();
                         cx.notify();
                     });
                     downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
@@ -203,8 +204,8 @@ pub(crate) fn quick_install_project(
                 }
                 Ok(Err(err)) => {
                     modrinth.update(cx, |s, cx| {
-                        s.installing_project_ids.remove(&project_id);
-                        s.installing = !s.installing_project_ids.is_empty();
+                        s.install.installing_project_ids.remove(&project_id);
+                        s.install.installing = !s.install.installing_project_ids.is_empty();
                         cx.notify();
                     });
                     downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
@@ -213,8 +214,8 @@ pub(crate) fn quick_install_project(
                 }
                 Err(err) => {
                     modrinth.update(cx, |s, cx| {
-                        s.installing_project_ids.remove(&project_id);
-                        s.installing = !s.installing_project_ids.is_empty();
+                        s.install.installing_project_ids.remove(&project_id);
+                        s.install.installing = !s.install.installing_project_ids.is_empty();
                         cx.notify();
                     });
                     downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
@@ -239,8 +240,8 @@ pub(crate) fn quick_install_project(
                 )
                 .to_string();
                 modrinth.update(cx, |s, cx| {
-                    s.installing_project_ids.remove(&project_id);
-                    s.installing = !s.installing_project_ids.is_empty();
+                    s.install.installing_project_ids.remove(&project_id);
+                    s.install.installing = !s.install.installing_project_ids.is_empty();
                     cx.notify();
                 });
                 downloads.update(cx, |s, cx| s.fail_task(&task_id, msg.clone(), cx));

@@ -121,13 +121,13 @@ pub(super) fn spawn_network_icon_batch(
 
             cx.update(|cx| {
                 community.update(cx, |s, cx| {
-                    if s.icon_cache_epoch != epoch {
+                    if s.icons.cache_epoch != epoch {
                         return;
                     }
                     let mut updated = false;
                     for item in batch {
                         pending_urls.remove(&item.url);
-                        s.icon_in_flight.remove(&item.url);
+                        s.icons.in_flight.remove(&item.url);
                         match item.outcome {
                             FetchOutcome::Loaded(bytes, light_backdrop) => {
                                 let fmt = detect_image_format(&bytes);
@@ -135,8 +135,8 @@ pub(super) fn spawn_network_icon_batch(
                                     Arc::new(Image::from_bytes(fmt, bytes)),
                                     light_backdrop,
                                 );
-                                s.icon_failed_until.remove(&item.url);
-                                s.icon_lru.insert_with_cx(item.url, icon, cx);
+                                s.icons.failed_until.remove(&item.url);
+                                s.icons.lru.insert_with_cx(item.url, icon, cx);
                                 updated = true;
                             }
                             FetchOutcome::Cancelled => {}
@@ -153,7 +153,8 @@ pub(super) fn spawn_network_icon_batch(
                                         %detail,
                                         "icon fetch failed, entering failure backoff"
                                     );
-                                    s.icon_failed_until
+                                    s.icons
+                                        .failed_until
                                         .insert(item.url, Instant::now() + ICON_FAILURE_BACKOFF);
                                 }
                             }
