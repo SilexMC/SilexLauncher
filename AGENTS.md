@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `crates/silex-core` | 纯 Rust 核心引擎（11 顶层扁平域，严格单向 DAG：`sys` / `net` / `java` / `config` / `auth` / `skin` / `minecraft` / `loader` / `instance` / `launch` / `updater` + `error`）：底层系统原语、多源下载与镜像策略、Java 探测与自动运行时、配置与方案 A 路径布局、账号编排与 `CredentialVault`、皮肤数据/预览缓存、版本清单/继承链/Loader、本地实例管理、`authlib-injector` 与离线皮肤服务注入、进程托管、日志脱敏与启动器自更新 | **零 GPUI 依赖、零 SQLite 依赖**；`#![forbid(unsafe_code)]`；不硬编码 Azure `client_id`；`src/` 与 `tests/` 零 `mod.rs`、零内联测试、单向无环 |
 | `crates/silex-content` | 纯 Rust 内容生态引擎（5 域：`store` / `cache` / `mcmod` / `modrinth` / `modpack`）：XMCL 式全局内容寻址资源库（CAS）与硬链接引擎、SQLite 索引、社区图片/元数据缓存、mcmod 辅助、Modrinth 社区检索与依赖安装、`.mrpack` 整合包导入导出 | **零 GPUI 依赖**；`#![forbid(unsafe_code)]`；严格单向依赖 `silex-core` |
-| `crates/silex-skin` | 纯 Rust 3D 皮肤软光栅渲染引擎（`anim` / `model` / `raster` / `snapshot` / `texture` / `voxel`）：Classic/Slim 骨骼模型、外层体素化、披风渲染、抗锯齿与离屏快照 | **零 GPUI 依赖、零异步依赖**；`#![forbid(unsafe_code)]`；dev/release 单独配置 `opt-level = 3` |
+| `crates/silex-skin` | 纯 Rust 3D 皮肤软光栅渲染引擎（6 域，严格单向 DAG：`error` / `texture` / `model` / `anim` / `raster` / `snapshot`）：Classic/Slim 骨骼模型、外层体素化、披风渲染、抗锯齿与离屏快照 | **零 GPUI 依赖、零异步依赖**；`#![forbid(unsafe_code)]`；dev/release 单独配置 `opt-level = 3`；`src/` 与 `tests/` 零 `mod.rs`、零内联测试、单向无环 |
 | `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、衣柜/3D 视口、状态视图、主题、7 语言 i18n、`mimalloc` 全局分配器、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
 
 ### 范围边界（当前版本 `1.2.0`）
@@ -92,7 +92,7 @@
   - `just run-app`（`cargo run-app`） / `just build-release`
 - **变更日志生成（发版前必跑，需安装 `git-cliff`）**：
   - `just changelog-unreleased`（`git cliff --unreleased`） / `just changelog`（`git cliff -o CHANGELOG.md`）；发版打标时运行 `git cliff --tag vX.Y.Z -o CHANGELOG.md`
-- **防腐静态门禁（提交前必跑：src 零内联测试块 + src 零测试文件 + 生产文件总行数 <= 400 + crate 根 `src/` <= 16 个 `.rs` 文件、所有子目录 <= 8 个 `.rs` 文件，且 `silex-core` / `silex-app` 零 `mod.rs`）**：
+- **防腐静态门禁（提交前必跑：src 零内联测试块 + src 零测试文件 + 生产文件总行数 <= 400 + crate 根 `src/` <= 16 个 `.rs` 文件、所有子目录 <= 8 个 `.rs` 文件，且 `silex-core` / `silex-skin` / `silex-app` 零 `mod.rs`）**：
   - `just anti-decay`（底层为跨平台/PowerShell 静态扫描脚本，已收束至根目录 `justfile`）
 
 ## Git 与工作区纪律

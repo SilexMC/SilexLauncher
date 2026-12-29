@@ -96,7 +96,7 @@
 
 | 能力项 | 所属 Crate | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 3D 皮肤软光栅引擎 `silex-skin` | `silex-skin` | 已验证 | 新增第 5 个 workspace crate：`anim` / `model` / `raster` / `snapshot` / `texture` / `voxel`，零 `unsafe`、零 GPUI/异步依赖，dev/release 均开启 `opt-level = 3`，含 `tests/skin_renderer.rs` |
+| 3D 皮肤软光栅引擎 `silex-skin` | `silex-skin` | 已验证 | 新增第 5 个 workspace crate，后收敛为 4-Crate 中的纯 Rust 3D 渲染引擎，零 `unsafe`、零 GPUI/异步依赖，dev/release 均开启 `opt-level = 3` |
 | 皮肤管理、衣柜页与离线本地皮肤服务 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/skin/`（`model` / `store` / `preview_cache` / `remote/{mojang,yggdrasil}`）与 `game/launch/offline_skin.rs`（本地回环 Yggdrasil 皮肤服务）；`silex-app` 新增 `components/skin_viewport/`、`state/accounts/skin_cache.rs` 与 `pages/wardrobe/`，支持离线账号绑定本地皮肤与游戏内注入 |
 | 自动 Java 运行时下载 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/platform/java/runtime/{adoptium,zulu,mojang,archive,scan}.rs` 与 `silex-app/src/pages/settings/java_download.rs`，支持托管下载至 `shared/runtimes/` |
 | 启动器自更新 | `silex-core` / `silex-app` | 已验证 | `silex-core/src/platform/updater/{github,apply,version}.rs`、`silex-app/src/pages/settings/update/` 及启动期 `cleanup_old_binary()` 旧二进制清理 |
@@ -109,3 +109,4 @@
 | `silex-app` 目录拓扑垂直切片重构 | `silex-app` | 已验证 | 完成 Wave 0\~14B：引入 `src/lib.rs` + 极薄 `src/main.rs`，收口 5 层单向 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`），8 大业务域垂直切片并独立 7 个 GPUI `Global` Store，清零全部超 400 行文件与反向依赖；全 crate `src/` 与 `tests/` 实现零 `mod.rs`、零内联测试、每目录 <= 8 个 `.rs` 文件，并重组为单入口 `tests/integration.rs`（69 passed） |
 | 移除 `silex-cli` 调试壳 | Workspace | 已验证 | 移除 `crates/silex-cli`、`clap` 依赖、`run-cli` 入口与 CI/文档引用，Workspace 收敛为 4-Crate（`silex-core` / `silex-content` / `silex-skin` / `silex-app`，见 ADR-013） |
 | `silex-content` 源码与测试目录拓扑深度重组 | `silex-content` | 已验证 | 全面落地 Rust 2024 `foo.rs + foo/` 规范与 5 域私有化门面（`store` / `cache` / `modrinth` / `modpack` / `mcmod`），拆分超限文件（最大生产文件 352 行），引入极简 `#[doc(hidden)] pub mod test_support`，并将 10 个测试二进制整合为唯一入口 `tests/integration.rs`；全 crate 零 `mod.rs`、零 `#[path]`、零 `src/` 内联测试，79 条测试全部通过 |
+| `silex-skin` 目录拓扑与测试体系重构 | `silex-skin` | 已验证 | 全面落地 Rust 2024 `foo.rs + foo/` 规范，收敛为 6 域严格单向 DAG（`error` / `texture` / `model` / `anim` / `raster` / `snapshot`），重组 `model/{types,geometry,voxel,player}.rs`、`anim/{state,motion,sub_idle,player}.rs`、`raster/{camera,backdrop,framebuffer,triangle,scanline,resolve,pipeline}.rs`，测试整合为单入口 `tests/integration.rs` + `integration/{fixtures,texture,model,anim,raster,snapshot}.rs`；全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试，并已纳入 `just anti-decay` 零 `mod.rs` 门禁 |

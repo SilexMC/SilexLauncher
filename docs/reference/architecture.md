@@ -61,14 +61,18 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-skin`（纯 Rust 3D 皮肤软光栅渲染引擎）
 
+采用 Rust 2024 `foo.rs + foo/` 规范，6 域严格单向 DAG（`error` / `texture` / `model` / `anim` / `raster` / `snapshot`），**零 `mod.rs`**、**零内联测试**、**零 GPUI 与异步依赖**（`src/` 根目录 7 个 `.rs` 文件 `<= 16`，所有子目录 `<= 8` 个 `.rs` 文件）：
+
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/{lib,error,snapshot,voxel}.rs` | `#![forbid(unsafe_code)]`，对外导出 `PlayerModel` / `AnimPlayer` / `Renderer`、3D 外层体素化与离屏快照编码 |
-| `src/anim/{mod,poses}.rs` | 角色动作姿态与动画插值 |
-| `src/model/{mod,geometry}.rs` | Classic / Slim 骨骼几何与披风建模 |
-| `src/raster/{mod,backdrop,framebuffer,triangle}.rs` | 纯 CPU 三角形软光栅、帧缓冲、背景绘制与抗锯齿 |
-| `src/texture/mod.rs` | 皮肤纹理采样与格式适配 |
-| `tests/skin_renderer.rs` | 渲染管线集成测试 |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，对外统一导出 6 域模块与核心类型（`PlayerModel` / `AnimPlayer` / `Renderer` 等） |
+| `src/error.rs` | 强类型错误定义（`SkinError` 等） |
+| `src/texture.rs` | 皮肤纹理采样与格式适配（仅依赖 `error`） |
+| `src/model.rs` + `src/model/{types,geometry,voxel,player}.rs` | Classic / Slim 骨骼模型类型、几何构建、外层体素化与披风/玩家模型装配 |
+| `src/anim.rs` + `src/anim/{state,motion,sub_idle,player}.rs` | 角色动作状态、运动学插值、次级待机动作与动画播放器 |
+| `src/raster.rs` + `src/raster/{camera,backdrop,framebuffer,triangle,scanline,resolve,pipeline}.rs` | 纯 CPU 软光栅管线：相机投影、背景绘制、帧缓冲、三角形装配、扫描线光栅化、抗锯齿解析与渲染流水线 |
+| `src/snapshot.rs` | 离屏快照编码输出 |
+| `tests/integration.rs` + `tests/integration/{fixtures,texture,model,anim,raster,snapshot}.rs` | 单入口集成测试二进制（1:1 镜像 `src/` 各域与共享夹具，零 `mod.rs`） |
 
 ### `crates/silex-content`（内容生态引擎）
 

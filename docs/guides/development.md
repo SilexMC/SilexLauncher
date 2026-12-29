@@ -46,7 +46,7 @@
 
 - **`silex-core/tests/`**：`auth`、`config`、`instance`、`java`、`launch`、`loader`、`minecraft`、`net`（网络与协议大量使用 `wiremock`）。
 - **`silex-content/tests/`**：单入口 `integration.rs` + `integration/{common,error,store,cache,modrinth,modpack,mcmod}`（共 79 条测试，零 `mod.rs`、零 `#[path]`）。
-- **`silex-skin/tests/`**：`skin_renderer.rs`。
+- **`silex-skin/tests/`**：单入口 `integration.rs` + `integration/{fixtures,texture,model,anim,raster,snapshot}`（零 `mod.rs`）。
 - **`silex-app/tests/unit/`**：`i18n`、`app_helpers`、`state_v02`、`modrinth_ui`、`versions_tabs`、`export_and_settings`。
 
 ## 5. 发布与三平台打包
