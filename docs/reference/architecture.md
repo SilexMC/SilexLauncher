@@ -72,18 +72,18 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-content`（内容生态引擎）
 
+采用 Rust 2024 `foo.rs + foo/` 规范，**零 `mod.rs`**、**零 `#[path]`**、**零 `src/` 内联测试**、最大嵌套深度 `<= 3` 层，所有内部子模块收紧为私有 `mod`，单文件总行数 `<= 352`（红线 `<= 400`），每目录平铺 `<= 7` 个 `.rs` 文件（红线 `<= 8`）：
+
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖 |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖；提供 `#[doc(hidden)] pub mod test_support` 最小白盒测试导出面 |
 | `src/error.rs` | 强类型 `ContentError`（透传 `CoreError`、I/O、摘要校验、SQLite 索引、元数据与依赖解析错误） |
-| `src/store/{mod,model,blobs,link,metadata}.rs` | XMCL 式全局 CAS 仓库（`resources/blobs/<sha256[0..2]>/<sha256>` 三哈希流式落盘、只读保护与 GC）、跨平台硬链接/跨卷降级复制/ `.disabled` 启停原语，以及 6 类本地归档元数据解析器 |
-| `src/store/index/{mod,schema,refs}.rs` | 基于 `rusqlite`（`bundled`）的 `resources/index.db` WAL 索引库、版本化 Schema 迁移、实例引用关联、关键词检索与孤儿查询 |
-| `src/store/manager/{mod,inspect,sync,transfer,types}.rs` | `ResourceManager`：实例资源检查（`inspect.rs`）、扫描与自动纳管、启停/移除、全局库一键复用、硬链接秒复制实例、外部 `.minecraft`/PCL/HMCL 导入与 GC 闭环 |
-| `src/cache/{mod,codec,counters,policy,schema,touches,types}.rs` + `{eviction,image,image_codec,metadata}/` | 远程资源缓存 v3（`remote_cache.db` + `images/`）：Schema v3 迁移、`flate2` 自适应 Raw Deflate 压缩与损坏自愈、WAL 读写连接分离与内存合并 Touch、分类隔离配额 + 100%/85% 滞后水位 + 2 MiB 准入 + 价值感知/`pinned` 淘汰、哈希负缓存与 `ImageCache` HTTP 304 复用 |
-| `src/mcmod/{mod,tests}.rs` | mcmod 资料/索引辅助支持 |
-| `src/modrinth/{mod,client/{mod,dispatch,http,tests}}` + `model/{mod,project,search,version}.rs` + `installer/{mod,types,deps,download,update}.rs` | Modrinth v2 强类型 API 客户端（5 类搜索、facets、批量 SHA-512 反查、限流感知重试与响应体上限）、流式校验入库、传递 `required` 依赖解析（防环/菱形去重）与写时复制批量更新 |
-| `src/modpack/{mod,model,extract,loader,mrpack,export}.rs` | `.mrpack` 整合包格式解析、防 Zip Slip / Zip Bomb 安全解压、自动安装原版 + Fabric/NeoForge/Forge、并发下载多源回退、以及命中 Modrinth 自动瘦身导出 |
-| `tests/{smoke,cache_governance,store_blobs_and_link,store_metadata,store_index,store_manager,modrinth,modpack}.rs` + `tests/{cache,mcmod,modrinth}/` | 外置集成测试套件（含远程缓存 v3 迁移/治理/并发/304 闭环测试） |
+| `src/store.rs` + `src/store/{model,blobs,hash,link,metadata,index,manager}` | XMCL 式全局 CAS 仓库（`blobs.rs` + `hash.rs` 三哈希流式落盘、只读保护与 GC）、硬链接/`.disabled` 启停原语、`metadata/{mod_formats,pack_formats,lenient_json}.rs` 归档解析器、`index/{schema,refs,snapshots}.rs` SQLite 索引库，以及 `manager/{types,sync,inspect,transfer,snapshot}.rs` 实例资源编排与快照回滚 |
+| `src/cache.rs` + `src/cache/{types,policy,storage,remote,image}` | 远程资源缓存 v3：`storage/{schema,codec,counters,touches}.rs` 底层存储与自适应 Raw Deflate、`remote/{metadata_ops,image_ops,eviction,budget,candidates,maintenance}.rs` WAL 读写分离/分类隔离配额/滞后淘汰/维护、`image/{fetch,revalidation,codec,animated}.rs` 单飞去重/HTTP 304 复用/静态 WebP 与动图预算转码 |
+| `src/mcmod.rs` + `src/mcmod/wire.rs` | MCMOD 百科离线索引检索、URL 构造与紧凑 Protobuf Varint Arena 加载 |
+| `src/modrinth.rs` + `src/modrinth/{model,client,installer}` | Modrinth v2 强类型生态：`model/{project,search,version}.rs`、`client/{http,batch,dispatch,hedge,url}.rs`（常规调度与多候选源 GET 对冲分离）、`installer/{types,deps,download,update}.rs`（依赖解析、流式校验入库与 CoW 更新预检） |
+| `src/modpack.rs` + `src/modpack/{model,archive,import,download,export,pack_writer,loader}.rs` | `.mrpack` 整合包引擎：安全解压、并发下载与回退、瘦身导出与原子 ZIP 写入、Loader 规格映射 |
+| `tests/integration.rs` + `tests/integration/{common,error,store,cache,modrinth,modpack,mcmod}` | 单入口集成测试二进制（共 79 条测试，1:1 镜像 `src/`，零 `mod.rs`、零 `#[path]`） |
 
 ### `crates/silex-app`
 
