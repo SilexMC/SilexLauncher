@@ -73,11 +73,13 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
 
             renderer.render_with_cape(&model, &skin, Some(&cape), &pose, &cfg, &mut fb_legacy)?;
             renderer.render_with_cape_into_bgra(
-                &model,
-                &skin,
-                Some(&cape),
-                &pose,
-                &cfg,
+                &crate::SkinScene {
+                    model: &model,
+                    texture: &skin,
+                    cape: Some(&cape),
+                    pose: &pose,
+                    config: &cfg,
+                },
                 &mut fb_direct,
                 &mut direct_out,
             )?;
@@ -105,11 +107,13 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
     pure_cfg.ground_shadow = false;
     pure_cfg.spotlight = None;
     renderer.render_with_cape_into_bgra(
-        &model,
-        &skin,
-        None,
-        &pose,
-        &pure_cfg,
+        &crate::SkinScene {
+            model: &model,
+            texture: &skin,
+            cape: None,
+            pose: &pose,
+            config: &pure_cfg,
+        },
         &mut fb_direct,
         &mut direct_out,
     )?;

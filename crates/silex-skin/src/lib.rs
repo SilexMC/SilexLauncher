@@ -19,7 +19,7 @@ mod texture;
 pub use anim::AnimPlayer;
 pub use error::SkinError;
 pub use model::{PlayerModel, Pose, SkinVariant};
-pub use raster::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
+pub use raster::{FrameBuffer, RenderConfig, Renderer, SkinScene, SpotlightConfig};
 pub use snapshot::{SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_webp};
 pub use texture::{CapeTexture, SkinTexture};
 

@@ -144,11 +144,13 @@ impl SkinViewport {
                         .saturating_mul(4);
                     let mut out_bgra = Vec::with_capacity(out_len);
                     let render_res = renderer.render_with_cape_into_bgra(
-                        &model,
-                        &texture,
-                        active_cape.as_deref(),
-                        &pose,
-                        &cfg,
+                        &silex_skin::SkinScene {
+                            model: &model,
+                            texture: &texture,
+                            cape: active_cape.as_deref(),
+                            pose: &pose,
+                            config: &cfg,
+                        },
                         &mut fb,
                         &mut out_bgra,
                     );

@@ -11,7 +11,7 @@ mod triangle;
 pub use self::backdrop::SpotlightConfig;
 pub use self::camera::RenderConfig;
 pub use self::framebuffer::FrameBuffer;
-pub use self::pipeline::Renderer;
+pub use self::pipeline::{Renderer, SkinScene};
 
 #[cfg(test)]
 #[path = "../tests/unit/raster.rs"]

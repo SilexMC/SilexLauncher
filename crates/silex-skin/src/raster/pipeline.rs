@@ -64,33 +64,52 @@ impl Renderer {
         fb.resolve_to_bgra(!need_backdrop);
         Ok(())
     }
+}
 
+/// 单帧 3D 皮肤软光栅渲染场景输入。
+#[derive(Clone, Copy)]
+pub struct SkinScene<'a> {
+    /// 玩家骨骼网格模型。
+    pub model: &'a PlayerModel,
+    /// 皮肤贴图。
+    pub texture: &'a SkinTexture,
+    /// 可选披风贴图。
+    pub cape: Option<&'a CapeTexture>,
+    /// 当前骨骼姿态。
+    pub pose: &'a Pose,
+    /// 相机与光影配置。
+    pub config: &'a RenderConfig,
+}
+
+impl Renderer {
     /// 将玩家模型及可选披风光栅化并直接解析写入 `out_bgra` 缓冲。
     ///
     /// 与 [`Self::render_with_cape`] 相比：
     /// - 不在 `fb` 内部分配或保留 `output_bgra` 副本；
     /// - 当 `config.spotlight.is_none() && !config.ground_shadow` 时同步跳过背景层缓冲分配与清零；
     /// - 解析结果直接写入调用方传入的 `out_bgra`，可直接移交给 `RgbaImage::from_raw` 消除每帧整帧拷贝。
-    #[allow(clippy::too_many_arguments)]
     pub fn render_with_cape_into_bgra(
         &self,
-        model: &PlayerModel,
-        texture: &SkinTexture,
-        cape: Option<&CapeTexture>,
-        pose: &Pose,
-        config: &RenderConfig,
+        scene: &SkinScene<'_>,
         fb: &mut FrameBuffer,
         out_bgra: &mut Vec<u8>,
     ) -> Result<(), SkinError> {
-        let need_backdrop = config.spotlight.is_some() || config.ground_shadow;
+        let need_backdrop = scene.config.spotlight.is_some() || scene.config.ground_shadow;
         fb.prepare(
-            config.width,
-            config.height,
-            config.ssaa,
+            scene.config.width,
+            scene.config.height,
+            scene.config.ssaa,
             need_backdrop,
             false,
         )?;
-        self.rasterize_scene(model, texture, cape, pose, config, fb);
+        self.rasterize_scene(
+            scene.model,
+            scene.texture,
+            scene.cape,
+            scene.pose,
+            scene.config,
+            fb,
+        );
         fb.resolve_into_bgra(!need_backdrop, out_bgra);
         Ok(())
     }
