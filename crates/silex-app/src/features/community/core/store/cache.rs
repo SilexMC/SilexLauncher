@@ -93,10 +93,7 @@ pub(in crate::features::community::core) fn canonical_search_cache_key(
     format!("modrinth:search:{}", url_hash(&canonical))
 }
 
-/// 构造 Modrinth 项目详情缓存键。
-pub fn project_cache_key(project_id: &str) -> String {
-    format!("modrinth:project:{project_id}")
-}
+pub use crate::app::services::project_cache_key;
 
 /// 构造 Modrinth 项目版本列表缓存键。
 pub fn versions_cache_key(project_id: &str) -> String {

@@ -16,13 +16,13 @@ use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion};
 
 use crate::features::community::core::actions as modrinth_actions;
 use crate::features::community::core::icons::CachedIcon;
+use crate::features::community::view::CommunityView;
 use crate::features::community::view::detail::deps::{
     DependencySectionProps, estimate_drawer_dep_height, render_dependency_section,
 };
 use crate::features::community::view::detail::version_row::{VersionRowProps, render_version_row};
 use crate::features::community::view::widgets::card_shell;
 use crate::features::community::{InstalledResourcesSnapshot, VersionMcGroup};
-use crate::features::downloads::DownloadsPage;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::motion::{accordion_progress, cascade_row_entrance_with_id};
 use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
@@ -50,7 +50,7 @@ pub(super) struct VersionGroupsProps<'a> {
 pub(super) fn render_version_groups(
     props: VersionGroupsProps<'_>,
     window: &mut Window,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement + use<> {
     let VersionGroupsProps {
         groups,
@@ -210,7 +210,7 @@ pub(super) fn render_version_groups(
                 );
                 let is_installed = project_type != ProjectType::Modpack
                     && installed_snapshot.is_version_installed(ver);
-                let install_ratio = crate::features::downloads::DownloadStoreGlobal::entity(cx)
+                let install_ratio = crate::app::downloads::DownloadStoreGlobal::entity(cx)
                     .read(cx)
                     .running_task_for_version(&ver.id)
                     .map(|task| task.progress_ratio());

@@ -16,12 +16,12 @@ use silex_content::modrinth::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::app::downloads::DownloadCategory;
 use crate::features::community::core::icons::{ICON_LRU_CAPACITY, IconLruCache};
 use crate::features::community::core::installed::InstalledResourcesSnapshot;
 use crate::features::community::core::model::version_grouping::CachedDetailGroups;
 use crate::features::community::core::prefetch::PrefetchRegistry;
 use crate::features::community::core::store::l1_cache::CommunityL1Cache;
-use crate::features::downloads::DownloadCategory;
 
 /// 社区资源详情页的快速游戏版本筛选状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

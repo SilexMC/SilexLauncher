@@ -9,8 +9,11 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use crate::features::community::{PaginationInfo, actions as modrinth_actions};
-use crate::features::settings::store::{COMMUNITY_PAGE_SIZE_OPTIONS, set_community_page_size};
+use crate::app::AppState;
+use crate::app::preferences::{COMMUNITY_PAGE_SIZE_OPTIONS, clamp_community_page_size};
+use crate::features::community::{
+    CommunityStoreGlobal, PaginationInfo, actions as modrinth_actions,
+};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 渲染搜索结果分页栏（范围摘要、每页条数切换与上下页按钮）。
@@ -75,7 +78,21 @@ pub(super) fn render_pagination_bar(
                 })
                 .on_click(move |_, _, cx| {
                     if !active {
-                        set_community_page_size(cx, size, false);
+                        let clamped = clamp_community_page_size(size);
+                        AppState::update_config(cx, move |cfg| cfg.community_page_size = clamped);
+                        let community = CommunityStoreGlobal::entity(cx);
+                        let should_reload = community.update(cx, |state, cx| {
+                            if state.limit == clamped {
+                                return false;
+                            }
+                            state.limit = clamped;
+                            state.offset = 0;
+                            cx.notify();
+                            state.loaded_project_type.is_some()
+                        });
+                        if should_reload {
+                            modrinth_actions::search_projects(cx, true);
+                        }
                     }
                 })
                 .child(size.to_string())

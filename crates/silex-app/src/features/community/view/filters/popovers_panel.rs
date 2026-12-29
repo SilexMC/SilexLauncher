@@ -9,14 +9,14 @@ use crate::features::community::view::filters::popover_list::render_spring_singl
 use crate::features::community::view::filters::popover_list_rows::{
     render_category_popover_shell, render_checkbox_option_row,
 };
-use crate::features::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
+use crate::features::community::view::{COMMUNITY_SORT_OPTIONS, CommunityView};
 use crate::ui::theme::ThemeTokens;
 
 pub(super) fn render_category_popover_list(
     options: &'static [FilterOption],
     selected: &[String],
     open_epoch: u64,
-    page_entity: Entity<DownloadsPage>,
+    page_entity: Entity<CommunityView>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,
@@ -64,7 +64,7 @@ pub(super) fn render_loader_popover_list(
     options: &'static [FilterOption],
     active: Option<&str>,
     open_epoch: u64,
-    page_entity: Entity<DownloadsPage>,
+    page_entity: Entity<CommunityView>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,
@@ -112,7 +112,7 @@ pub(super) fn render_loader_popover_list(
 pub(super) fn render_sort_popover_list(
     active: SearchSort,
     open_epoch: u64,
-    page_entity: Entity<DownloadsPage>,
+    page_entity: Entity<CommunityView>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,
@@ -144,7 +144,7 @@ pub(super) fn render_mc_version_popover_list(
     versions: &[String],
     active: Option<&str>,
     open_epoch: u64,
-    page_entity: Entity<DownloadsPage>,
+    page_entity: Entity<CommunityView>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,

@@ -15,10 +15,10 @@ use silex_content::modrinth::ProjectType;
 use crate::features::community::core::actions as modrinth_actions;
 use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::community::instance_loader_slug;
+use crate::features::community::view::CommunityView;
 use crate::features::community::view::target_picker::worlds::{
     render_target_chip, render_world_row,
 };
-use crate::features::downloads::DownloadsPage;
 use crate::features::instances::core::loader_badge_label;
 use crate::features::instances::core::worlds as worlds_actions;
 use crate::ui::theme::ThemeTokens;
@@ -130,12 +130,12 @@ fn format_selected_summary_with_world(
 
 /// 渲染内嵌在筛选卡片底部的目标安装选择器（无独立外框，支持平滑折叠/展开）。
 pub(super) fn render_target_picker_embedded(
-    page: &DownloadsPage,
+    page: &CommunityView,
     project_type: ProjectType,
     mode: TargetPickerMode,
     tokens: ThemeTokens,
     window: &mut Window,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement + use<> {
     if project_type == ProjectType::Modpack {
         return render_modpack_target_embedded(page, tokens).into_any_element();
@@ -374,7 +374,7 @@ fn render_picker_drawer_body(
 }
 
 fn render_modpack_target_embedded(
-    page: &DownloadsPage,
+    page: &CommunityView,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     div()

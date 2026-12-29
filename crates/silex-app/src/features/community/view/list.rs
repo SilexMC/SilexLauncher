@@ -17,6 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
+use crate::features::community::view::CommunityView;
 use crate::features::community::view::list::hover::{
     HitListLayout, compute_hover_spring, compute_visible_range, render_hover_backdrop,
     render_list_viewport_probe,
@@ -26,7 +27,6 @@ use crate::features::community::view::list::row::{HitRowProps, render_hit_row};
 use crate::features::community::view::widgets::card_shell;
 use crate::features::community::view::{project_type_icon, project_type_title};
 use crate::features::community::{actions as modrinth_actions, compute_pagination};
-use crate::features::downloads::DownloadsPage;
 use crate::ui::theme::ThemeTokens;
 use crate::ui::widgets::motion::cascade_row_entrance;
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
@@ -43,7 +43,7 @@ pub(super) fn render_result_list(
     scroll_handle: &ScrollHandle,
     tokens: ThemeTokens,
     window: &mut Window,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement + use<> {
     let (
         total_rows,
@@ -168,7 +168,7 @@ pub(super) fn render_result_list(
 
     let show_quick_install = project_type != ProjectType::Modpack && has_target_instance;
     {
-        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+        let dl_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let dl = dl_entity.read(cx);
         let installed_ids = &mr.installed_snapshot.project_ids;

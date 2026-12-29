@@ -5,9 +5,9 @@ use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, ResourceManager};
 
 use crate::app::{AppState, ToastKind};
-use crate::features::community::core::model::format_file_size;
 use crate::features::instances::resources::actions::{search_global_blobs, sync_and_load_instance};
 use crate::infra::runtime::TokioRuntime;
+use crate::ui::format::format_file_size;
 
 /// 刷新全局内容寻址资源库（`resources/blobs/`）的占用与孤儿统计。
 pub(crate) fn refresh_library_stats(cx: &mut App) {

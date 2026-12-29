@@ -12,6 +12,5 @@ pub(crate) use format::{
 };
 pub(crate) use target::{instance_loader_slug, resolve_install_target};
 pub(crate) use version_grouping::{
-    VersionMcGroup, available_mc_versions, is_release_mc_version, mc_version_major_series,
-    required_dependency_count,
+    VersionMcGroup, is_release_mc_version, mc_version_major_series, required_dependency_count,
 };

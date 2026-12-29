@@ -11,10 +11,10 @@ pub(crate) mod store;
 
 pub(crate) use self::installed::InstalledResourcesSnapshot;
 pub(crate) use self::model::{
-    FilterOption, PaginationInfo, VersionMcGroup, available_mc_versions, category_options_for,
-    collapse_single_line, compute_pagination, format_compact_count, format_file_size,
-    instance_loader_slug, is_release_mc_version, loader_options_for, mc_version_major_series,
-    required_dependency_count, resolve_install_target,
+    FilterOption, PaginationInfo, VersionMcGroup, category_options_for, collapse_single_line,
+    compute_pagination, format_compact_count, format_file_size, instance_loader_slug,
+    is_release_mc_version, loader_options_for, mc_version_major_series, required_dependency_count,
+    resolve_install_target,
 };
 pub(crate) use self::store::{CommunityStoreState, DetailVersionFilter, category_to_project_type};
 

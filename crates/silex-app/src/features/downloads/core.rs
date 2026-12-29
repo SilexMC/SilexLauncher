@@ -3,6 +3,3 @@
 pub(crate) mod actions;
 pub(crate) mod store;
 pub(crate) mod task;
-
-pub(crate) use store::{ContentTaskSpec, DownloadCategory, DownloadStoreState};
-pub(crate) use task::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};

@@ -9,7 +9,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path, recommended_downloadable_javas};
 
-use crate::features::downloads::DownloadTaskStatus;
+use crate::app::downloads::DownloadTaskStatus;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::performance::collapsible_card;
 use crate::features::settings::runtime_view::java_tasks::{
@@ -78,7 +78,7 @@ pub(super) fn render_java_download_card(
     let tokens = SilexTheme::tokens(cx);
     let any_downloading = has_active_java_download(cx);
     let highlighted = page.java_highlighted_major;
-    let downloads_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+    let downloads_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
     let is_open = page.java_download_open;
 
     let rows: Vec<_> = recommended_downloadable_javas()
@@ -217,7 +217,7 @@ fn render_download_row(
         Button::new(("set-java-dl-cancel", major as usize))
             .label(t!("settings.java_action_cancel").to_string())
             .on_click(move |_, _, cx| {
-                let downloads = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+                let downloads = crate::app::downloads::DownloadStoreGlobal::entity(cx);
                 downloads.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
             })
     } else {

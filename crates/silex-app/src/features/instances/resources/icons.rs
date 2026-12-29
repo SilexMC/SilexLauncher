@@ -9,8 +9,8 @@ use silex_content::cache::{ImageCache, RemoteCache, transcode_icon_to_webp_128_w
 use silex_content::modrinth::ProjectDetail;
 use silex_content::store::{IndexedBlob, ResourceManager};
 
-use crate::features::community::core::icons::CachedIcon;
-use crate::features::community::core::store::cache::project_cache_key;
+use crate::app::services::project_cache_key;
+use crate::ui::icon_cache::CachedIcon;
 
 /// 单次同步/检索最多提取的图标数量上限。
 const MAX_ICONS_PER_LOAD: usize = 128;

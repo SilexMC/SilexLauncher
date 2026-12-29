@@ -7,7 +7,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::sys::memory::SystemMemoryInfo;
 
-use crate::features::downloads::DownloadTaskStage;
+use crate::app::downloads::DownloadTaskStage;
 use crate::features::instances::core::LaunchPhase;
 use crate::features::session::cancel_or_kill_launch;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};

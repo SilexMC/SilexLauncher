@@ -17,12 +17,12 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
+use crate::app::downloads::{
+    ContentTaskSpec, DownloadStoreGlobal, DownloadTaskStage, InstallTaskEvent,
+};
 use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::install::exec::spawn_task_event_pump;
-use crate::features::downloads::{
-    ContentTaskSpec, DownloadStoreGlobal, DownloadTaskStage, InstallTaskEvent,
-};
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{ThrottledSender, throttled_channel};
 

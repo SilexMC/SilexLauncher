@@ -20,16 +20,16 @@ use crate::features::community::view::filters::popovers_panel::{
 use crate::features::community::view::filters::{
     FILTER_CONTROL_HEIGHT, format_category_summary, render_column_header, render_control_shell,
 };
-use crate::features::downloads::{COMMUNITY_SORT_OPTIONS, DownloadsPage};
+use crate::features::community::view::{COMMUNITY_SORT_OPTIONS, CommunityView};
 use crate::ui::theme::ThemeTokens;
 
 /// 渲染支持手输与下拉选择的 Minecraft 版本组合框列。
 pub(super) fn render_mc_combobox_column(
-    page: &DownloadsPage,
+    page: &CommunityView,
     versions: Vec<String>,
     active_mc: Option<&str>,
     tokens: ThemeTokens,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = active_mc.is_some();
     let active_owned = active_mc.map(str::to_owned);
@@ -122,11 +122,11 @@ pub(super) fn render_mc_combobox_column(
 
 /// 渲染加载器单选弹性抽屉列（带共享弹簧悬停滑块）。
 pub(super) fn render_loader_popover_column(
-    page: &DownloadsPage,
+    page: &CommunityView,
     options: &'static [FilterOption],
     active_loader: Option<&str>,
     tokens: ThemeTokens,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = active_loader.is_some();
     let summary = active_loader
@@ -184,10 +184,10 @@ pub(super) fn render_loader_popover_column(
 
 /// 渲染排序单选弹性抽屉列（带共享弹簧悬停滑块）。
 pub(super) fn render_sort_popover_column(
-    page: &DownloadsPage,
+    page: &CommunityView,
     active_sort: SearchSort,
     tokens: ThemeTokens,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = active_sort != SearchSort::Relevance;
     let summary = COMMUNITY_SORT_OPTIONS
@@ -240,11 +240,11 @@ pub(super) fn render_sort_popover_column(
 
 /// 渲染支持多选勾选的分类筛选弹出列。
 pub(super) fn render_category_multiselect_column(
-    page: &DownloadsPage,
+    page: &CommunityView,
     options: &'static [FilterOption],
     active_categories: Vec<String>,
     tokens: ThemeTokens,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = !active_categories.is_empty();
     let summary = format_category_summary(options, &active_categories);

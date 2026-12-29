@@ -14,6 +14,7 @@ use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, Window, 
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
+use crate::features::community::view::CommunityView;
 use crate::features::community::view::filters::popovers::{
     render_category_multiselect_column, render_loader_popover_column, render_mc_combobox_column,
     render_sort_popover_column,
@@ -22,21 +23,20 @@ use crate::features::community::view::target_picker;
 use crate::features::community::{
     FilterOption, actions as modrinth_actions, category_options_for, loader_options_for,
 };
-use crate::features::downloads::DownloadsPage;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 pub(super) const FILTER_CONTROL_HEIGHT: f32 = 32.0;
 
 /// 渲染紧凑筛选卡（顶部搜索行 + 单行四列下拉筛选行 + 底部内嵌安装目标实例选择器）。
 pub(super) fn render_filters(
-    page: &DownloadsPage,
+    page: &CommunityView,
     project_type: ProjectType,
     tokens: ThemeTokens,
     window: &mut Window,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let (sort, active_mc, active_loader, active_categories, has_filters, mc_versions) = {
-        let downloads_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+        let downloads_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let mc_versions = if page.mc_version_popover_open {
             (*downloads_entity.read(cx).cached_mc_versions).clone()

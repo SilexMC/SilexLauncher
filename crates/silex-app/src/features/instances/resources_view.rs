@@ -21,9 +21,9 @@ use silex_content::store::{InstanceResourceView, InstanceSnapshot};
 use silex_core::instance::InstanceRecord;
 
 use crate::app::AppState;
-use crate::features::community::core::icons::CachedIcon;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::maintenance as res_maintenance;
+use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 

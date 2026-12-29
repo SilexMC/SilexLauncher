@@ -71,23 +71,7 @@ pub fn format_compact_count(count: u64) -> String {
     }
 }
 
-/// 将字节大小格式化为可读文本（`B` / `KB` / `MB` / `GB`）。
-pub fn format_file_size(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = KB * 1024.0;
-    const GB: f64 = MB * 1024.0;
-
-    let size = bytes as f64;
-    if size >= GB {
-        format!("{:.2} GB", size / GB)
-    } else if size >= MB {
-        format!("{:.1} MB", size / MB)
-    } else if size >= KB {
-        format!("{:.0} KB", size / KB)
-    } else {
-        format!("{bytes} B")
-    }
-}
+pub use crate::ui::format::format_file_size;
 
 /// 将可能包含换行符或连续空白的文本折叠为单行摘要，避免破坏固定行高列表排版。
 pub fn collapse_single_line(text: &str) -> String {

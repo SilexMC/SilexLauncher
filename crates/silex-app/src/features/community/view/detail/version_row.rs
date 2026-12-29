@@ -13,11 +13,11 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
 
+use crate::app::downloads::DownloadCategory;
 use crate::features::community::{
     format_compact_count, format_file_size, install as modrinth_install, required_dependency_count,
     resolve_install_target,
 };
-use crate::features::downloads::DownloadCategory;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 单条版本行渲染参数。
@@ -242,7 +242,7 @@ fn render_version_row_actions(
                         .text_color(tokens.text_strong)
                 })
                 .on_click(|_, _, cx| {
-                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+                    let dl = crate::app::downloads::DownloadStoreGlobal::entity(cx);
                     dl.update(cx, |s, cx| s.set_category(DownloadCategory::Tasks, cx));
                 })
                 .child(Icon::new(IconName::Download).size(px(14.0)))

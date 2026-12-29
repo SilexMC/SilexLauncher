@@ -1,7 +1,12 @@
 //! 主导航路由、设置分区枚举与跨层依赖倒置钩子契约。
 
+use std::path::PathBuf;
+
 use gpui_kit::App;
+use silex_content::modrinth::ProjectType;
 use silex_core::config::AppConfig;
+
+use crate::app::downloads::DownloadCategory;
 
 /// 顶栏 4 项纯净二字主路由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,6 +65,27 @@ pub(crate) struct TrayHooks {
     pub(crate) hide_to_tray: fn(&mut App),
     pub(crate) is_in_tray: fn(&App) -> bool,
     pub(crate) restore_from_tray: fn(&mut App),
+}
+
+/// 实例页发起社区浏览时携带的目标实例预设筛选上下文。
+pub(crate) struct InstanceBrowsePreset {
+    pub(crate) instance_id: String,
+    pub(crate) mc_version: String,
+    pub(crate) loader_slug: Option<String>,
+}
+
+/// 跨业务切片导航与协同动作钩子集合（由壳层在启动引导阶段注入，保证基础切片不反向依赖上层切片）。
+#[derive(Clone, Copy)]
+pub(crate) struct FeatureHooks {
+    /// 启动指定实例并直达单人世界存档（QuickPlay）。
+    pub(crate) launch_world: fn(&mut App, String, String),
+    /// 导入本地 `.mrpack` 整合包文件为独立实例。
+    pub(crate) import_mrpack: fn(&mut App, PathBuf, Option<String>),
+    /// 跳转至下载中心并打开指定 Modrinth 社区项目详情页。
+    pub(crate) open_community_project: fn(&mut App, DownloadCategory, ProjectType, String),
+    /// 跳转至下载中心并按当前实例预设社区检索筛选条件。
+    pub(crate) browse_instance_community:
+        fn(&mut App, DownloadCategory, ProjectType, Option<InstanceBrowsePreset>),
 }
 
 /// 调用已注册的回调打开或聚焦独立日志窗口。

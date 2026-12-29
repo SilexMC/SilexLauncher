@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::app::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::app::{AppState, ToastKind};
-use crate::features::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::features::settings::SettingsPage;
 use crate::infra::runtime::TokioRuntime;
 
@@ -27,7 +27,7 @@ pub(super) fn java_task_prefix(major: u32) -> String {
 
 /// 返回全局下载任务队列中是否正在进行任意托管 Java 下载。
 pub(super) fn has_active_java_download(cx: &App) -> bool {
-    crate::features::downloads::DownloadStoreGlobal::entity(cx)
+    crate::app::downloads::DownloadStoreGlobal::entity(cx)
         .read(cx)
         .tasks
         .iter()
@@ -62,7 +62,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
             mirror,
             app.config.mirror.clone(),
             runtimes_dir,
-            crate::features::downloads::DownloadStoreGlobal::entity(cx),
+            crate::app::downloads::DownloadStoreGlobal::entity(cx),
         )
     };
 

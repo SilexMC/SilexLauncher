@@ -1,149 +1,51 @@
-//! 下载中心视图实体初始化、订阅绑定与社区筛选副作用同步。
+//! 下载中心主视图实体初始化、订阅绑定与多语言输入框占位符同步。
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext, Context, ScrollHandle, Window};
+use gpui_kit::{AppContext, Context, Window};
 use rust_i18n::t;
-use silex_content::modrinth::ProjectType;
 
 use crate::app::AppState;
-use crate::features::community::core::actions as modrinth_actions;
-use crate::features::community::core::installed::refresh_installed_snapshot;
+use crate::app::downloads::DownloadStoreGlobal;
+use crate::features::community::view::CommunityView;
 use crate::features::downloads::{DownloadsPage, ManifestAccordions};
-use crate::features::instances::core::worlds as worlds_actions;
+use crate::features::instances::InstanceStoreGlobal;
 
 impl DownloadsPage {
-    /// 构造下载中心视图实体并订阅下载、实例、Modrinth 与世界存档状态更新。
+    /// 构造下载中心主视图实体，并创建独立的社区子视图实体。
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t!("downloads.search").to_string()));
         let instance_name_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("downloads.instance_name").to_string())
         });
-        let community_search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("downloads.community_search").to_string())
-        });
-        let community_mc_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("downloads.community_mc_placeholder").to_string())
-        });
-        let modpack_name_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("downloads.modpack_instance_name").to_string())
-        });
+        let community_view = cx.new(|cx| CommunityView::new(window, cx));
 
-        let (downloads, versions, modrinth, worlds, resources) = {
-            (
-                crate::features::downloads::DownloadStoreGlobal::entity(cx),
-                crate::features::instances::InstanceStoreGlobal::entity(cx),
-                crate::features::community::CommunityStoreGlobal::entity(cx),
-                crate::features::instances::WorldsStoreGlobal::entity(cx),
-                crate::features::instances::ResourcesStoreGlobal::entity(cx),
-            )
-        };
+        let downloads = DownloadStoreGlobal::entity(cx);
+        let versions = InstanceStoreGlobal::entity(cx);
         let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
-        let mr_sub = cx.observe(&modrinth, |_, _, cx| cx.notify());
-        let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
-        let res_sub = cx.observe(&resources, |_, res, cx| {
-            let (syncing, active_id) = {
-                let state = res.read(cx);
-                (state.syncing, state.active_instance_id.clone())
-            };
-            if !syncing && let Some(inst_id) = active_id {
-                let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                let should_invalidate =
-                    mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
-                if should_invalidate {
-                    mr.update(cx, |s, cx| {
-                        s.invalidate_installed_snapshot();
-                        cx.notify();
-                    });
-                }
-            }
-        });
 
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
-                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+                let dl = DownloadStoreGlobal::entity(cx);
                 dl.update(cx, |s, cx| s.set_search(query, cx));
             }
         });
-        let community_search_sub = cx.subscribe(
-            &community_search_input,
-            |_, input, event: &InputEvent, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                    mr.update(cx, |s, cx| s.set_query(query, cx));
-                }
-                InputEvent::PressEnter { .. } => {
-                    modrinth_actions::search_projects(cx, true);
-                }
-                InputEvent::Focus | InputEvent::Blur => {}
-            },
-        );
-        let community_mc_sub = cx.subscribe(
-            &community_mc_input,
-            |this, input, event: &InputEvent, cx| match event {
-                InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                    let raw = input.read(cx).value().trim().to_owned();
-                    let next = if raw.is_empty() { None } else { Some(raw) };
-                    let current = crate::features::community::CommunityStoreGlobal::entity(cx)
-                        .read(cx)
-                        .game_version
-                        .clone();
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.mc_version_popover_open = false;
-                    }
-                    if next != current {
-                        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                        mr.update(cx, |s, cx| s.set_game_version(next, cx));
-                        modrinth_actions::search_projects(cx, true);
-                    } else if matches!(event, InputEvent::PressEnter { .. }) {
-                        modrinth_actions::search_projects(cx, true);
-                    }
-                }
-                InputEvent::Change | InputEvent::Focus => {}
-            },
-        );
+
         Self {
             search_input,
             instance_name_input,
-            community_search_input,
-            community_mc_input,
-            mc_version_popover_open: false,
-            mc_version_popover_epoch: 0,
-            loader_popover_open: false,
-            loader_popover_epoch: 0,
-            category_popover_open: false,
-            category_popover_epoch: 0,
-            sort_popover_open: false,
-            sort_popover_epoch: 0,
-            community_scroll_handle: ScrollHandle::new(),
-            modpack_name_input,
+            community_view,
             accordions: ManifestAccordions::default(),
-            filter_synced_project_type: Some(ProjectType::Mod),
-            last_community_scroll_key: None,
-            last_filter_sync_seq: 0,
             last_selected_version: None,
-            last_modpack_project_id: None,
             last_locale: cx.global::<AppState>().locale,
             manifest_requested: false,
-            _subscriptions: vec![
-                dl_sub,
-                ver_sub,
-                mr_sub,
-                worlds_sub,
-                res_sub,
-                search_sub,
-                community_search_sub,
-                community_mc_sub,
-            ],
+            _subscriptions: vec![dl_sub, ver_sub, search_sub],
         }
     }
 
-    /// 当界面语言热切换时，同步刷新所有原生输入框的 placeholder 文本。
+    /// 当界面语言热切换时，同步刷新原版下载输入框的 placeholder 文本。
     pub(super) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let locale = cx.global::<AppState>().locale;
         if self.last_locale == locale {
@@ -156,120 +58,8 @@ impl DownloadsPage {
                 &self.instance_name_input,
                 t!("downloads.instance_name").to_string(),
             ),
-            (
-                &self.community_search_input,
-                t!("downloads.community_search").to_string(),
-            ),
-            (
-                &self.community_mc_input,
-                t!("downloads.community_mc_placeholder").to_string(),
-            ),
-            (
-                &self.modpack_name_input,
-                t!("downloads.modpack_instance_name").to_string(),
-            ),
         ] {
             input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
-        }
-    }
-
-    /// 同步社区资源分类切换、筛选预设与整合包/数据包关联副作用。
-    pub(super) fn sync_community_side_effects(
-        &mut self,
-        project_type: ProjectType,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (
-            needs_search,
-            selected_modpack,
-            datapack_world_inst,
-            installed_refresh_inst,
-            filter_sync_seq,
-            synced_mc,
-            scroll_key,
-        ) = {
-            let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-            let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-            let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
-
-            let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;
-            let modpack_info = if project_type == ProjectType::Modpack {
-                mr.selected_project
-                    .as_ref()
-                    .map(|p| (p.id.clone(), p.title.clone()))
-            } else {
-                None
-            };
-            let effective_target_id = mr
-                .target_instance_id
-                .clone()
-                .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
-                .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
-            let dp_inst = if project_type == ProjectType::DataPack {
-                effective_target_id
-                    .clone()
-                    .filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
-            } else {
-                None
-            };
-            let installed_inst = if project_type != ProjectType::Modpack && !mr.installed_loading {
-                effective_target_id
-                    .filter(|id| mr.installed_snapshot.instance_id.as_deref() != Some(id.as_str()))
-            } else {
-                None
-            };
-            (
-                needs_search,
-                modpack_info,
-                dp_inst,
-                installed_inst,
-                mr.filter_sync_seq,
-                mr.game_version.clone(),
-                (project_type, mr.offset, mr.limit, mr.search_seq),
-            )
-        };
-
-        if self.last_community_scroll_key != Some(scroll_key) {
-            self.last_community_scroll_key = Some(scroll_key);
-            self.community_scroll_handle
-                .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
-        }
-
-        let type_changed = self.filter_synced_project_type != Some(project_type);
-        let filter_preset_changed = self.last_filter_sync_seq != filter_sync_seq;
-
-        if type_changed || filter_preset_changed {
-            if filter_preset_changed {
-                let mc_text = synced_mc.unwrap_or_default();
-                self.community_mc_input
-                    .update(cx, |inp, cx| inp.set_value(mc_text, window, cx));
-                self.last_filter_sync_seq = filter_sync_seq;
-            }
-            self.mc_version_popover_open = false;
-            self.loader_popover_open = false;
-            self.category_popover_open = false;
-            self.sort_popover_open = false;
-            self.filter_synced_project_type = Some(project_type);
-        }
-
-        if needs_search {
-            modrinth_actions::switch_project_type_and_search(cx, project_type);
-        }
-        if let Some((pid, title)) = selected_modpack {
-            if self.last_modpack_project_id.as_deref() != Some(pid.as_str()) {
-                self.modpack_name_input
-                    .update(cx, |inp, cx| inp.set_value(title, window, cx));
-                self.last_modpack_project_id = Some(pid);
-            }
-        } else {
-            self.last_modpack_project_id = None;
-        }
-        if let Some(inst_id) = datapack_world_inst {
-            worlds_actions::refresh_instance_worlds(cx, inst_id);
-        }
-        if let Some(inst_id) = installed_refresh_inst {
-            refresh_installed_snapshot(cx, inst_id);
         }
     }
 }

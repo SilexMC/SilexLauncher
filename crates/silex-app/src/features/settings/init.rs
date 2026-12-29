@@ -68,7 +68,7 @@ impl SettingsPage {
                 app.locale,
                 crate::features::instances::InstanceStoreGlobal::entity(cx),
                 crate::features::instances::ResourcesStoreGlobal::entity(cx),
-                crate::features::downloads::DownloadStoreGlobal::entity(cx),
+                crate::app::downloads::DownloadStoreGlobal::entity(cx),
             )
         };
         let launch = &config.launch;

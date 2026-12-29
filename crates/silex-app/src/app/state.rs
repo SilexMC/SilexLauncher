@@ -1,5 +1,7 @@
 //! 全局应用状态中枢（路由、语言、主题、配置与跨层依赖倒置钩子）。
 
+mod actions;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,7 +14,8 @@ use silex_core::sys::memory::SystemMemoryInfo;
 use tokio::sync::Mutex;
 
 use crate::app::navigation::{
-    ConfigPersistHook, LogWindowOpener, NavRoute, RouteTransitionHooks, SettingsSection, TrayHooks,
+    ConfigPersistHook, FeatureHooks, LogWindowOpener, NavRoute, RouteTransitionHooks,
+    SettingsSection, TrayHooks,
 };
 use crate::app::services;
 use crate::app::toast::ToastItem;
@@ -43,6 +46,8 @@ pub(crate) struct AppState {
     pub(super) route_hooks: Option<RouteTransitionHooks>,
     /// 系统托盘操作回调（由应用壳层注册）。
     pub(super) tray_hooks: Option<TrayHooks>,
+    /// 跨业务切片导航与协同动作钩子（由应用壳层注册）。
+    pub(super) feature_hooks: Option<FeatureHooks>,
     /// 全局配置异步持久化回调（由应用壳层注册）。
     pub(super) config_persister: Option<ConfigPersistHook>,
     /// 主页右下角灵动状态岛当前轮替索引。
@@ -92,6 +97,7 @@ impl AppState {
             log_window_opener: None,
             route_hooks: None,
             tray_hooks: None,
+            feature_hooks: None,
             config_persister: None,
             home_activity_index: 0,
             toasts: Vec::new(),

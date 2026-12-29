@@ -9,13 +9,13 @@ use rust_i18n::t;
 use silex_content::cache::DEFAULT_MAX_CACHE_BYTES;
 
 use crate::app::AppState;
-use crate::features::community::core::model::format_file_size;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{readonly_path_box, section_card_shell};
 use crate::features::settings::storage::{
     clear_remote_cache, refresh_remote_cache_stats, storage_actions_bar, storage_card_header,
     storage_stats_row,
 };
+use crate::ui::format::format_file_size;
 use crate::ui::theme::SilexTheme;
 
 /// 渲染远程元数据与图标缓存（`remote_cache.db` + `images/`）统计与一键清空卡片。

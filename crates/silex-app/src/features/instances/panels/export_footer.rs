@@ -12,9 +12,9 @@ use rust_i18n::t;
 use silex_content::modpack::{MrpackExportOptions, MrpackExportReport};
 
 use crate::app::AppState;
-use crate::features::community::core::model::format_file_size;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::transfer as version_transfer;
+use crate::ui::format::format_file_size;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
 

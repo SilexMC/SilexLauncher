@@ -1,0 +1,345 @@
+//! Modrinth 社区资源独立视图实体、订阅绑定、筛选交互与副作用同步。
+
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{AppContext, Context, Entity, ScrollHandle, Subscription, Window};
+use rust_i18n::t;
+use silex_content::modrinth::{ProjectType, SearchSort};
+
+use crate::app::AppState;
+use crate::app::downloads::DownloadStoreGlobal;
+use crate::features::community::CommunityStoreGlobal;
+use crate::features::community::core::actions as modrinth_actions;
+use crate::features::community::core::installed::refresh_installed_snapshot;
+use crate::features::instances::core::worlds as worlds_actions;
+use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal, WorldsStoreGlobal};
+use crate::infra::i18n::AppLocale;
+
+/// 独立持有社区检索输入、筛选弹层、整合包名称输入与滚动状态的 GPUI 视图实体。
+pub(crate) struct CommunityView {
+    pub(crate) community_search_input: Entity<InputState>,
+    pub(crate) community_mc_input: Entity<InputState>,
+    pub(crate) mc_version_popover_open: bool,
+    pub(crate) mc_version_popover_epoch: u64,
+    pub(crate) loader_popover_open: bool,
+    pub(crate) loader_popover_epoch: u64,
+    pub(crate) category_popover_open: bool,
+    pub(crate) category_popover_epoch: u64,
+    pub(crate) sort_popover_open: bool,
+    pub(crate) sort_popover_epoch: u64,
+    pub(crate) community_scroll_handle: ScrollHandle,
+    pub(crate) modpack_name_input: Entity<InputState>,
+    filter_synced_project_type: Option<ProjectType>,
+    last_community_scroll_key: Option<(ProjectType, u32, u32, u64)>,
+    last_filter_sync_seq: u64,
+    last_modpack_project_id: Option<String>,
+    last_locale: AppLocale,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl CommunityView {
+    /// 构造社区资源视图实体并订阅下载队列、社区、实例与世界存档状态更新。
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let community_search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("downloads.community_search").to_string())
+        });
+        let community_mc_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("downloads.community_mc_placeholder").to_string())
+        });
+        let modpack_name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("downloads.modpack_instance_name").to_string())
+        });
+
+        let downloads = DownloadStoreGlobal::entity(cx);
+        let versions = InstanceStoreGlobal::entity(cx);
+        let modrinth = CommunityStoreGlobal::entity(cx);
+        let worlds = WorldsStoreGlobal::entity(cx);
+        let resources = ResourcesStoreGlobal::entity(cx);
+
+        let dl_sub = cx.observe(&downloads, |_, _, cx| cx.notify());
+        let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
+        let mr_sub = cx.observe(&modrinth, |_, _, cx| cx.notify());
+        let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
+        let res_sub = cx.observe(&resources, |_, res, cx| {
+            let (syncing, active_id) = {
+                let state = res.read(cx);
+                (state.syncing, state.active_instance_id.clone())
+            };
+            if !syncing && let Some(inst_id) = active_id {
+                let mr = CommunityStoreGlobal::entity(cx);
+                let should_invalidate =
+                    mr.read(cx).installed_snapshot.instance_id.as_deref() == Some(inst_id.as_str());
+                if should_invalidate {
+                    mr.update(cx, |s, cx| {
+                        s.invalidate_installed_snapshot();
+                        cx.notify();
+                    });
+                }
+            }
+        });
+
+        let community_search_sub = cx.subscribe(
+            &community_search_input,
+            |_, input, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    let mr = CommunityStoreGlobal::entity(cx);
+                    mr.update(cx, |s, cx| s.set_query(query, cx));
+                }
+                InputEvent::PressEnter { .. } => {
+                    modrinth_actions::search_projects(cx, true);
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            },
+        );
+        let community_mc_sub = cx.subscribe(
+            &community_mc_input,
+            |this, input, event: &InputEvent, cx| match event {
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    let raw = input.read(cx).value().trim().to_owned();
+                    let next = if raw.is_empty() { None } else { Some(raw) };
+                    let current = CommunityStoreGlobal::entity(cx)
+                        .read(cx)
+                        .game_version
+                        .clone();
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.mc_version_popover_open = false;
+                    }
+                    if next != current {
+                        let mr = CommunityStoreGlobal::entity(cx);
+                        mr.update(cx, |s, cx| s.set_game_version(next, cx));
+                        modrinth_actions::search_projects(cx, true);
+                    } else if matches!(event, InputEvent::PressEnter { .. }) {
+                        modrinth_actions::search_projects(cx, true);
+                    }
+                }
+                InputEvent::Change | InputEvent::Focus => {}
+            },
+        );
+
+        Self {
+            community_search_input,
+            community_mc_input,
+            mc_version_popover_open: false,
+            mc_version_popover_epoch: 0,
+            loader_popover_open: false,
+            loader_popover_epoch: 0,
+            category_popover_open: false,
+            category_popover_epoch: 0,
+            sort_popover_open: false,
+            sort_popover_epoch: 0,
+            community_scroll_handle: ScrollHandle::new(),
+            modpack_name_input,
+            filter_synced_project_type: Some(ProjectType::Mod),
+            last_community_scroll_key: None,
+            last_filter_sync_seq: 0,
+            last_modpack_project_id: None,
+            last_locale: cx.global::<AppState>().locale,
+            _subscriptions: vec![
+                dl_sub,
+                ver_sub,
+                mr_sub,
+                worlds_sub,
+                res_sub,
+                community_search_sub,
+                community_mc_sub,
+            ],
+        }
+    }
+
+    /// 切换某个分类标签的选中状态（多选，不关闭弹层）并立即触发搜索。
+    pub(crate) fn toggle_community_category(&mut self, category: String, cx: &mut Context<Self>) {
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.toggle_category(category, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 清空已选分类标签并触发搜索。
+    pub(crate) fn clear_community_categories(&mut self, cx: &mut Context<Self>) {
+        self.category_popover_open = false;
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.clear_categories(cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 选中或清空游戏版本筛选，同步输入框文本、关闭下拉面板并触发搜索。
+    pub(crate) fn apply_community_mc_version(
+        &mut self,
+        version: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let display = version.clone().unwrap_or_default();
+        self.community_mc_input
+            .update(cx, |inp, cx| inp.set_value(display, window, cx));
+        self.mc_version_popover_open = false;
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.set_game_version(version, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 选中或清空加载器筛选，关闭弹出列表并立即触发搜索。
+    pub(crate) fn apply_community_loader(
+        &mut self,
+        loader: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.loader_popover_open = false;
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.set_loader(loader, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 选中排序方式，关闭弹出列表并立即触发搜索。
+    pub(crate) fn apply_community_sort(&mut self, sort: SearchSort, cx: &mut Context<Self>) {
+        self.sort_popover_open = false;
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.set_sort(sort, cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 一键清空所有社区资源筛选条件并同步重置全部弹出层与版本输入框。
+    pub(crate) fn clear_community_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.community_mc_input
+            .update(cx, |inp, cx| inp.set_value(String::new(), window, cx));
+        self.mc_version_popover_open = false;
+        self.loader_popover_open = false;
+        self.category_popover_open = false;
+        self.sort_popover_open = false;
+        let mr = CommunityStoreGlobal::entity(cx);
+        mr.update(cx, |s, cx| s.clear_filters(cx));
+        modrinth_actions::search_projects(cx, true);
+        cx.notify();
+    }
+
+    /// 当界面语言热切换时，同步刷新社区输入框的 placeholder 文本。
+    pub(super) fn sync_locale_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = cx.global::<AppState>().locale;
+        if self.last_locale == locale {
+            return;
+        }
+        self.last_locale = locale;
+        for (input, text) in [
+            (
+                &self.community_search_input,
+                t!("downloads.community_search").to_string(),
+            ),
+            (
+                &self.community_mc_input,
+                t!("downloads.community_mc_placeholder").to_string(),
+            ),
+            (
+                &self.modpack_name_input,
+                t!("downloads.modpack_instance_name").to_string(),
+            ),
+        ] {
+            input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
+        }
+    }
+
+    /// 同步社区资源分类切换、筛选预设与整合包/数据包关联副作用。
+    pub(super) fn sync_community_side_effects(
+        &mut self,
+        project_type: ProjectType,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (
+            needs_search,
+            selected_modpack,
+            datapack_world_inst,
+            installed_refresh_inst,
+            filter_sync_seq,
+            synced_mc,
+            scroll_key,
+        ) = {
+            let mr = CommunityStoreGlobal::entity(cx).read(cx);
+            let ver = InstanceStoreGlobal::entity(cx).read(cx);
+            let ws = WorldsStoreGlobal::entity(cx).read(cx);
+
+            let needs_search = mr.loaded_project_type != Some(project_type) && !mr.searching;
+            let modpack_info = if project_type == ProjectType::Modpack {
+                mr.selected_project
+                    .as_ref()
+                    .map(|p| (p.id.clone(), p.title.clone()))
+            } else {
+                None
+            };
+            let effective_target_id = mr
+                .target_instance_id
+                .clone()
+                .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
+                .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
+            let dp_inst = if project_type == ProjectType::DataPack {
+                effective_target_id
+                    .clone()
+                    .filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
+            } else {
+                None
+            };
+            let installed_inst = if project_type != ProjectType::Modpack && !mr.installed_loading {
+                effective_target_id
+                    .filter(|id| mr.installed_snapshot.instance_id.as_deref() != Some(id.as_str()))
+            } else {
+                None
+            };
+            (
+                needs_search,
+                modpack_info,
+                dp_inst,
+                installed_inst,
+                mr.filter_sync_seq,
+                mr.game_version.clone(),
+                (project_type, mr.offset, mr.limit, mr.search_seq),
+            )
+        };
+
+        if self.last_community_scroll_key != Some(scroll_key) {
+            self.last_community_scroll_key = Some(scroll_key);
+            self.community_scroll_handle
+                .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+        }
+
+        let type_changed = self.filter_synced_project_type != Some(project_type);
+        let filter_preset_changed = self.last_filter_sync_seq != filter_sync_seq;
+
+        if type_changed || filter_preset_changed {
+            if filter_preset_changed {
+                let mc_text = synced_mc.unwrap_or_default();
+                self.community_mc_input
+                    .update(cx, |inp, cx| inp.set_value(mc_text, window, cx));
+                self.last_filter_sync_seq = filter_sync_seq;
+            }
+            self.mc_version_popover_open = false;
+            self.loader_popover_open = false;
+            self.category_popover_open = false;
+            self.sort_popover_open = false;
+            self.filter_synced_project_type = Some(project_type);
+        }
+
+        if needs_search {
+            modrinth_actions::switch_project_type_and_search(cx, project_type);
+        }
+        if let Some((pid, title)) = selected_modpack {
+            if self.last_modpack_project_id.as_deref() != Some(pid.as_str()) {
+                self.modpack_name_input
+                    .update(cx, |inp, cx| inp.set_value(title, window, cx));
+                self.last_modpack_project_id = Some(pid);
+            }
+        } else {
+            self.last_modpack_project_id = None;
+        }
+        if let Some(inst_id) = datapack_world_inst {
+            worlds_actions::refresh_instance_worlds(cx, inst_id);
+        }
+        if let Some(inst_id) = installed_refresh_inst {
+            refresh_installed_snapshot(cx, inst_id);
+        }
+    }
+}

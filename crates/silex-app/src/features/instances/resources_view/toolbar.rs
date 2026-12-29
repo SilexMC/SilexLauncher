@@ -7,14 +7,14 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::{IntoElement, ParentElement, PathPromptOptions, Styled, div, px};
 use rust_i18n::t;
+use silex_content::modrinth::ProjectType;
 use silex_content::store::BlobSearchQuery;
+use silex_core::instance::LoaderKind;
 
 use super::toolbar_filters::{render_filter_pills, render_menu_item, render_search_box};
-use crate::app::{AppState, NavRoute};
-use crate::features::community::{
-    actions as community_actions, category_to_project_type, instance_loader_slug,
-};
-use crate::features::downloads::DownloadCategory;
+use crate::app::AppState;
+use crate::app::downloads::DownloadCategory;
+use crate::app::navigation::InstanceBrowsePreset;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::{
     ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
@@ -103,43 +103,34 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
             .icon(IconName::Globe)
             .label(t!("versions.browse_content").to_string())
             .on_click(move |_, _, cx| {
-                let target_cat = match browse_filter {
-                    ResourceFilterKind::ResourcePack => DownloadCategory::Resourcepacks,
-                    ResourceFilterKind::ShaderPack => DownloadCategory::Shaders,
-                    ResourceFilterKind::All | ResourceFilterKind::Mod => DownloadCategory::Mods,
+                let (target_cat, project_type) = match browse_filter {
+                    ResourceFilterKind::ResourcePack => {
+                        (DownloadCategory::Resourcepacks, ProjectType::ResourcePack)
+                    }
+                    ResourceFilterKind::ShaderPack => {
+                        (DownloadCategory::Shaders, ProjectType::Shader)
+                    }
+                    ResourceFilterKind::All | ResourceFilterKind::Mod => {
+                        (DownloadCategory::Mods, ProjectType::Mod)
+                    }
                 };
-                let inst_info = {
+                let preset = {
                     let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
                     ver.instances
                         .iter()
                         .find(|i| i.manifest.id == browse_id)
-                        .map(|i| {
-                            (
-                                i.manifest.mc_version.clone(),
-                                instance_loader_slug(i.manifest.loader.kind).map(str::to_owned),
-                            )
+                        .map(|i| InstanceBrowsePreset {
+                            instance_id: browse_id.clone(),
+                            mc_version: i.manifest.mc_version.clone(),
+                            loader_slug: match i.manifest.loader.kind {
+                                LoaderKind::Fabric => Some("fabric".to_owned()),
+                                LoaderKind::NeoForge => Some("neoforge".to_owned()),
+                                LoaderKind::Forge => Some("forge".to_owned()),
+                                LoaderKind::Vanilla | LoaderKind::OptiFine => None,
+                            },
                         })
                 };
-                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
-                dl.update(cx, |s, cx| {
-                    s.set_category(target_cat, cx);
-                });
-                if let Some(pt) = category_to_project_type(target_cat) {
-                    if let Some((mc_ver, loader)) = inst_info {
-                        let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                        mr.update(cx, |s, cx| {
-                            s.preset_for_instance(pt, browse_id.clone(), mc_ver, loader, cx);
-                        });
-                        // 先完成路由切换再发起新搜索，避免 transition_route 中的图标恢复逻辑干扰本次搜索批次
-                        AppState::set_route(cx, NavRoute::Downloads);
-                        community_actions::search_projects(cx, true);
-                    } else {
-                        AppState::set_route(cx, NavRoute::Downloads);
-                        community_actions::switch_project_type_and_search(cx, pt);
-                    }
-                } else {
-                    AppState::set_route(cx, NavRoute::Downloads);
-                }
+                AppState::browse_instance_community(cx, target_cat, project_type, preset);
             }),
     )
 }

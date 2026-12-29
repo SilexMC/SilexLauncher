@@ -3,9 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use silex_content::modrinth::{DependencyType, ProjectType, ProjectVersion};
-use silex_core::minecraft::{VersionManifest, VersionType};
 
-use super::facets::CURATED_MC_VERSIONS;
+pub use crate::app::downloads::available_mc_versions;
 
 /// 按主 Minecraft 版本（模组/整合包附带加载器）聚合后的项目版本分组。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,30 +137,6 @@ pub(crate) fn prioritize_groups_for_target(
             _ => 4u8,
         }
     });
-}
-
-/// 合并原版清单最新正式版与常用版本，生成去重且有序的 MC 版本筛选列表。
-pub fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
-    let mut out = Vec::with_capacity(28);
-    let mut seen = HashSet::new();
-    if let Some(m) = manifest {
-        for entry in m
-            .versions
-            .iter()
-            .filter(|v| v.version_type == VersionType::Release)
-            .take(20)
-        {
-            if seen.insert(entry.id.clone()) {
-                out.push(entry.id.clone());
-            }
-        }
-    }
-    for &ver in CURATED_MC_VERSIONS {
-        if seen.insert(ver.to_owned()) {
-            out.push(ver.to_owned());
-        }
-    }
-    out
 }
 
 /// 判断版本字符串是否为标准正式版（由 2~3 段纯数字以 `.` 连接，如 `26.4.1`、`1.21.4`、`1.14`）。

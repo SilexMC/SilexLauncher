@@ -9,6 +9,24 @@ use silex_core::sys::memory::{SystemMemoryInfo, probe_system_memory};
 
 use crate::ui::theme::{AccentId, SilexTheme, SilexThemeMode, WindowBackdropMode};
 
+/// 社区资源单页展示条数可选预设（Modrinth API 上限 100）。
+pub(crate) const COMMUNITY_PAGE_SIZE_OPTIONS: &[u32] = &[10, 20, 30, 50, 100];
+/// 社区资源单页最小展示条数。
+pub(crate) const MIN_COMMUNITY_PAGE_SIZE: u32 = 1;
+/// 社区资源单页最大展示条数。
+pub(crate) const MAX_COMMUNITY_PAGE_SIZE: u32 = 100;
+
+/// 将社区资源单页展示条数钳制在 Modrinth API 合法区间 `[1, 100]`。
+pub(crate) const fn clamp_community_page_size(value: u32) -> u32 {
+    if value < MIN_COMMUNITY_PAGE_SIZE {
+        MIN_COMMUNITY_PAGE_SIZE
+    } else if value > MAX_COMMUNITY_PAGE_SIZE {
+        MAX_COMMUNITY_PAGE_SIZE
+    } else {
+        value
+    }
+}
+
 /// 带 2 秒节流缓存的本机物理内存探测辅助。
 pub(crate) fn cached_system_memory(
     cache: &mut Option<(Instant, Option<SystemMemoryInfo>)>,

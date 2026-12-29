@@ -20,22 +20,22 @@ use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::core::model::version_grouping::{
     VersionMcGroup, build_cached_detail_groups,
 };
+use crate::features::community::view::CommunityView;
 use crate::features::community::view::detail::versions::VersionGroupsProps;
 use crate::features::community::view::widgets::card_shell;
 use crate::features::community::view::{project_type_icon, target_picker};
 use crate::features::community::{
     DetailVersionFilter, instance_loader_slug, is_release_mc_version, mc_version_major_series,
 };
-use crate::features::downloads::DownloadsPage;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 渲染 Modrinth 资源详情页。
 pub(super) fn render_detail_view(
-    page: &DownloadsPage,
+    page: &CommunityView,
     project_type: ProjectType,
     window: &mut Window,
-    cx: &mut Context<DownloadsPage>,
+    cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let (

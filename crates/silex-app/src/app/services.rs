@@ -115,6 +115,11 @@ pub(crate) fn build_network_services(
     }
 }
 
+/// 构建 Modrinth 项目详情在 `remote_cache.db` 中的标准元数据键。
+pub fn project_cache_key(project_id: &str) -> String {
+    format!("modrinth:project:{project_id}")
+}
+
 /// 在系统文件管理器中打开指定目录（若目录尚不存在则先自动创建，避免 Windows Explorer 回退到「文档」）。
 pub(crate) fn open_folder(path: &Path) {
     if !path.exists() {

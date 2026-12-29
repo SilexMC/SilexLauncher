@@ -8,10 +8,10 @@ use gpui_kit::{App, AppContext, Entity, Global};
 pub(crate) use self::core::actions;
 pub(crate) use self::core::{
     CommunityStoreState, DetailVersionFilter, FilterOption, InstalledResourcesSnapshot,
-    PaginationInfo, VersionMcGroup, available_mc_versions, category_options_for,
-    category_to_project_type, collapse_single_line, compute_pagination, format_compact_count,
-    format_file_size, icons, install, instance_loader_slug, is_release_mc_version,
-    loader_options_for, mc_version_major_series, required_dependency_count, resolve_install_target,
+    PaginationInfo, VersionMcGroup, category_options_for, category_to_project_type,
+    collapse_single_line, compute_pagination, format_compact_count, format_file_size, icons,
+    install, instance_loader_slug, is_release_mc_version, loader_options_for,
+    mc_version_major_series, required_dependency_count, resolve_install_target,
 };
 
 /// 注册在 GPUI `Global` 中的社区资源状态实体句柄。

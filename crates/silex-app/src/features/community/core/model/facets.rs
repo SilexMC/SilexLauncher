@@ -2,12 +2,6 @@
 
 use silex_content::modrinth::ProjectType;
 
-/// 预设兜底 Minecraft 游戏版本筛选列表。
-pub(crate) const CURATED_MC_VERSIONS: &[&str] = &[
-    "1.21.4", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2",
-    "1.8.9", "1.7.10",
-];
-
 /// 社区筛选标签选项（API 参数值 + 双语键名）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FilterOption {

@@ -12,7 +12,6 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::community::core::install as modrinth_install;
 use crate::features::instances::{ImportMode, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, SectionCard, Tone};
@@ -190,7 +189,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                         }
                         let raw_name = this.import_name_input.read(cx).value().to_string();
                         let opt_name = Some(raw_name.trim().to_owned()).filter(|s| !s.is_empty());
-                        modrinth_install::import_mrpack_file(cx, path, opt_name);
+                        AppState::import_mrpack(cx, path, opt_name);
                         this.import_draft.open = false;
                         this.import_draft.source_path = None;
                         cx.notify();

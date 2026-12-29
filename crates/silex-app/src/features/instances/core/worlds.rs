@@ -7,7 +7,6 @@ use rust_i18n::t;
 use silex_core::instance::{WorldGameMode, WorldSummary, scan_worlds};
 
 use crate::app::{AppState, NavRoute};
-use crate::features::session as session_actions;
 use crate::infra::runtime::TokioRuntime;
 
 /// 单人世界存档状态实体。
@@ -89,7 +88,7 @@ pub(crate) fn quick_play_world(cx: &mut App, instance_id: String, world_folder: 
         s.close_detail(cx);
     });
     AppState::set_route(cx, NavRoute::Home);
-    session_actions::start_launch_world(cx, instance_id, world_folder);
+    AppState::launch_world(cx, instance_id, world_folder);
 }
 
 /// 返回游戏模式对应的双语词条键。

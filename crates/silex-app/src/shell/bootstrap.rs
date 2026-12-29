@@ -7,13 +7,16 @@
 //! 4. 触发启动期后台维护、账号加载、实例与 Java 扫描，并打开主窗口。
 
 use gpui_kit::App;
+use silex_content::modrinth::ProjectType;
 use silex_core::config::LauncherPaths;
 
-use crate::app::navigation::{RouteTransitionHooks, TrayHooks};
+use crate::app::downloads::{DownloadCategory, DownloadStoreGlobal};
+use crate::app::navigation::{FeatureHooks, InstanceBrowsePreset, RouteTransitionHooks, TrayHooks};
 use crate::app::{AppState, NavRoute, maintenance, services};
 use crate::features::accounts::{AccountStoreGlobal, actions as account_actions};
-use crate::features::community::CommunityStoreGlobal;
-use crate::features::downloads::DownloadStoreGlobal;
+use crate::features::community::{
+    CommunityStoreGlobal, actions as community_actions, install as community_install,
+};
 use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal, WorldsStoreGlobal};
 use crate::features::session::LogStoreGlobal;
 use crate::features::settings::store::update_and_persist_config;
@@ -107,6 +110,15 @@ fn init_stores_and_shell(cx: &mut App, initial_locale: i18n::AppLocale) {
     AppState::set_config_persister(cx, |cx, mutate| {
         update_and_persist_config(cx, mutate, None);
     });
+    AppState::set_feature_hooks(
+        cx,
+        FeatureHooks {
+            launch_world: crate::features::session::start_launch_world,
+            import_mrpack: community_install::import_mrpack_file,
+            open_community_project,
+            browse_instance_community,
+        },
+    );
 
     // 4. 启动期后台任务与初始数据加载
     if let Some(cache) = remote_cache {
@@ -158,5 +170,47 @@ fn on_route_enter(cx: &mut App, next_route: NavRoute) {
             crate::features::instances::resources::actions::reload_active_icons(cx);
         }
         NavRoute::Home | NavRoute::Wardrobe | NavRoute::Settings => {}
+    }
+}
+
+fn open_community_project(
+    cx: &mut App,
+    category: DownloadCategory,
+    project_type: ProjectType,
+    project_id: String,
+) {
+    let downloads = DownloadStoreGlobal::entity(cx);
+    let community = CommunityStoreGlobal::entity(cx);
+    downloads.update(cx, |s, cx| s.set_category(category, cx));
+    community.update(cx, |s, cx| s.set_project_type(project_type, cx));
+    AppState::set_route(cx, NavRoute::Downloads);
+    community_actions::open_project_detail(cx, project_id);
+}
+
+fn browse_instance_community(
+    cx: &mut App,
+    category: DownloadCategory,
+    project_type: ProjectType,
+    preset: Option<InstanceBrowsePreset>,
+) {
+    let downloads = DownloadStoreGlobal::entity(cx);
+    downloads.update(cx, |s, cx| s.set_category(category, cx));
+    if let Some(info) = preset {
+        let community = CommunityStoreGlobal::entity(cx);
+        community.update(cx, |s, cx| {
+            s.preset_for_instance(
+                project_type,
+                info.instance_id,
+                info.mc_version,
+                info.loader_slug,
+                cx,
+            );
+        });
+        // 先完成路由切换再发起新搜索，避免 transition_route 中的图标恢复逻辑干扰本次搜索批次
+        AppState::set_route(cx, NavRoute::Downloads);
+        community_actions::search_projects(cx, true);
+    } else {
+        AppState::set_route(cx, NavRoute::Downloads);
+        community_actions::switch_project_type_and_search(cx, project_type);
     }
 }

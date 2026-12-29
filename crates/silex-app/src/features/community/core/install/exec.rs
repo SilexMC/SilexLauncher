@@ -16,12 +16,12 @@ use silex_core::net::{
 };
 use uuid::Uuid;
 
+use crate::app::downloads::{
+    ContentTaskSpec, DownloadStoreGlobal, DownloadStoreState, DownloadTaskStage, InstallTaskEvent,
+};
 use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
 use crate::features::community::core::installed::refresh_installed_snapshot;
-use crate::features::downloads::{
-    ContentTaskSpec, DownloadStoreGlobal, DownloadStoreState, DownloadTaskStage, InstallTaskEvent,
-};
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
     DEFAULT_MAX_BATCH_SIZE, DEFAULT_THROTTLE_INTERVAL, ThrottledReceiver, ThrottledSender,
