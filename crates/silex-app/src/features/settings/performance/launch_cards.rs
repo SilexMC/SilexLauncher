@@ -18,6 +18,7 @@ use crate::features::settings::performance::{
 };
 use crate::features::settings::store::update_and_persist_config;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
+use crate::ui::widgets::recessed_input;
 
 /// 渲染可折叠「启动选项」卡片（窗口大小、启动器可见性、自定义信息）。
 pub(super) fn render_launch_options_card(
@@ -82,7 +83,7 @@ pub(super) fn render_launch_options_card(
             .child(option_row(
                 t!("settings.launch_custom_info").to_string(),
                 None,
-                recessed_input_box(&page.custom_info_input, tokens),
+                recessed_input(&page.custom_info_input, 36.0, tokens).w_full(),
                 tokens,
             )),
     )
@@ -128,19 +129,19 @@ pub(super) fn render_advanced_launch_card(
             .child(option_row(
                 t!("settings.launch_jvm_args").to_string(),
                 None,
-                recessed_input_box(&page.jvm_args_input, tokens),
+                recessed_input(&page.jvm_args_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(option_row(
                 t!("settings.launch_game_args").to_string(),
                 None,
-                recessed_input_box(&page.game_args_input, tokens),
+                recessed_input(&page.game_args_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(option_row(
                 t!("settings.launch_pre_command").to_string(),
                 None,
-                recessed_input_box(&page.pre_launch_cmd_input, tokens),
+                recessed_input(&page.pre_launch_cmd_input, 36.0, tokens).w_full(),
                 tokens,
             ))
             .child(
@@ -222,30 +223,6 @@ fn option_row(
                 }),
         )
         .child(div().flex_1().min_w_0().child(control))
-}
-
-fn recessed_input_box(
-    state: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    div()
-        .w_full()
-        .h(px(36.0))
-        .px(px(10.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(tokens.surface_input)
-        .border_1()
-        .border_color(tokens.border_card)
-        .flex()
-        .items_center()
-        .child(
-            div().flex_1().min_w_0().child(
-                Input::new(state)
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false),
-            ),
-        )
 }
 
 fn recessed_unit_input(

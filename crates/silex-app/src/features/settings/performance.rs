@@ -23,15 +23,15 @@ use silex_core::sys::memory::probe_system_memory;
 
 const MEM_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
-pub(super) fn h_row(gap: f32) -> Div {
+pub(in crate::features::settings) fn h_row(gap: f32) -> Div {
     div().flex().flex_row().items_center().gap(px(gap))
 }
 
-pub(super) fn v_col(gap: f32) -> Div {
+pub(in crate::features::settings) fn v_col(gap: f32) -> Div {
     div().flex().flex_col().gap(px(gap))
 }
 
-pub(super) fn text_span(
+pub(in crate::features::settings) fn text_span(
     text: impl Into<String>,
     size: f32,
     weight: FontWeight,
@@ -44,7 +44,7 @@ pub(super) fn text_span(
         .child(text.into())
 }
 
-pub(super) fn mono_span(
+pub(in crate::features::settings) fn mono_span(
     text: String,
     mono: SharedString,
     size: f32,

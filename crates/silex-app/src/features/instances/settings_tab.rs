@@ -6,10 +6,9 @@ mod runtime_form;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
@@ -258,27 +257,6 @@ pub(super) fn field_label(text: impl Into<String>, tokens: ThemeTokens) -> gpui_
         .font_weight(FontWeight::MEDIUM)
         .text_color(tokens.text_secondary)
         .child(text.into())
-}
-
-/// 内凹感输入框外壳（比卡片稍深一阶）。
-pub(super) fn recessed_input(state: &Entity<InputState>, tokens: ThemeTokens) -> gpui_kit::Div {
-    div()
-        .h(px(34.0))
-        .px(px(10.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(tokens.surface_input)
-        .border_1()
-        .border_color(tokens.border_card)
-        .flex()
-        .items_center()
-        .child(
-            div().flex_1().min_w_0().child(
-                Input::new(state)
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false),
-            ),
-        )
 }
 
 /// 轻量快捷选择小胶囊（用于 Java 快捷选中）。

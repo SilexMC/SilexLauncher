@@ -17,7 +17,7 @@ use crate::features::instances::core::helpers::build_export_filename;
 use crate::features::instances::resources::ResourceFilterKind;
 use crate::features::instances::resources::helpers::count_by_filter;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
-use crate::ui::widgets::{InlineHint, Tone};
+use crate::ui::widgets::{InlineHint, Tone, recessed_input};
 
 /// 渲染双栏闭环 `.mrpack` 整合包导出页（左：统一配置卡片；右：打包清单与导出操作卡片）。
 pub(crate) fn render_export_tab(
@@ -135,7 +135,7 @@ fn render_left_config_card(
                                 .flex_col()
                                 .gap(px(5.0))
                                 .child(field_label(t!("versions.export_name").to_string(), tokens))
-                                .child(recessed_input(&page.export_name_input, tokens)),
+                                .child(recessed_input(&page.export_name_input, 34.0, tokens).w_full()),
                         )
                         .child(
                             div()
@@ -148,7 +148,7 @@ fn render_left_config_card(
                                     t!("versions.export_version").to_string(),
                                     tokens,
                                 ))
-                                .child(recessed_input(&page.export_version_input, tokens)),
+                                .child(recessed_input(&page.export_version_input, 34.0, tokens).w_full()),
                         ),
                 )
                 .child(
@@ -230,30 +230,6 @@ fn render_left_config_card(
                 .when_some(last_report, |col, report| {
                     col.child(footer::render_last_export_banner(report))
                 }),
-        )
-}
-
-fn recessed_input(
-    state: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    div()
-        .w_full()
-        .h(px(34.0))
-        .px(px(10.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(tokens.surface_input)
-        .border_1()
-        .border_color(tokens.border_card)
-        .flex()
-        .items_center()
-        .child(
-            div().flex_1().min_w_0().child(
-                Input::new(state)
-                    .appearance(false)
-                    .bordered(false)
-                    .focus_bordered(false),
-            ),
         )
 }
 

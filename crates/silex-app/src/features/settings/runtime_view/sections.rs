@@ -5,8 +5,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path};
@@ -14,36 +14,12 @@ use silex_core::java::{JavaInstallation, is_managed_runtime_path};
 use crate::app::{AppState, ToastKind};
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{group_title, section_card_shell, section_heading};
+use crate::features::settings::performance::{h_row, mono_span, text_span, v_col};
 use crate::features::settings::runtime_view::java_panel::render_java_download_card;
 use crate::features::settings::runtime_view::java_tasks::trigger_remove_managed_java;
 use crate::features::settings::store::{import_custom_java, set_selected_java_path};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::EmptyState;
-
-fn h_row(gap: f32) -> Div {
-    div().flex().flex_row().items_center().gap(px(gap))
-}
-
-fn v_col(gap: f32) -> Div {
-    div().flex().flex_col().gap(px(gap))
-}
-
-fn text_span(text: String, size: f32, weight: FontWeight, color: Hsla) -> Div {
-    div()
-        .text_size(px(size))
-        .font_weight(weight)
-        .text_color(color)
-        .child(text)
-}
-
-fn mono_span(text: String, mono: SharedString, size: f32, weight: FontWeight, color: Hsla) -> Div {
-    div()
-        .font_family(mono)
-        .text_size(px(size))
-        .font_weight(weight)
-        .text_color(color)
-        .child(text)
-}
 
 /// 渲染「语言」设置区（启动器语言下拉 + 游戏语言同步策略下拉）。
 pub(crate) fn render_language_section(

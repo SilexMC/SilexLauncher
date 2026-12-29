@@ -13,9 +13,10 @@ use silex_core::instance::InstanceRecord;
 
 use crate::features::instances::core::loader_badge_label;
 use crate::features::instances::core::transfer as version_transfer;
-use crate::features::instances::settings_tab::{field_label, recessed_input, settings_card};
+use crate::features::instances::settings_tab::{field_label, settings_card};
 use crate::features::instances::{InstancesPage, render_instance_avatar};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::ui::widgets::recessed_input;
 use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
 /// 打开系统文件选择器并异步更新指定实例的自定义图标。
@@ -131,7 +132,7 @@ pub(crate) fn render_basic_info_card(
                                     t!("downloads.instance_name").to_string(),
                                     tokens,
                                 ))
-                                .child(recessed_input(&page.rename_input, tokens).w_full())
+                                .child(recessed_input(&page.rename_input, 34.0, tokens).w_full())
                                 .child(
                                     div()
                                         .flex()

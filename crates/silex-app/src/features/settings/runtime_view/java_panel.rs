@@ -11,29 +11,13 @@ use silex_core::java::{JavaInstallation, is_managed_runtime_path, recommended_do
 
 use crate::app::downloads::DownloadTaskStatus;
 use crate::features::settings::SettingsPage;
-use crate::features::settings::performance::collapsible_card;
+use crate::features::settings::performance::{collapsible_card, h_row, text_span, v_col};
 use crate::features::settings::runtime_view::java_tasks::{
     has_active_java_download, java_task_prefix, trigger_java_download,
 };
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::ProgressBar;
 use crate::ui::widgets::motion::cascade_row_entrance;
-
-fn h_row(gap: f32) -> Div {
-    div().flex().flex_row().items_center().gap(px(gap))
-}
-
-fn v_col(gap: f32) -> Div {
-    div().flex().flex_col().gap(px(gap))
-}
-
-fn text_span(text: String, size: f32, weight: FontWeight, color: Hsla) -> Div {
-    div()
-        .text_size(px(size))
-        .font_weight(weight)
-        .text_color(color)
-        .child(text)
-}
 
 fn badge(text: String, bg: Hsla, fg: Hsla) -> Div {
     div()
