@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
 use crate::modpack::archive::{extract_overrides, read_mrpack_index};
-use crate::modpack::download::download_pack_files;
+use crate::modpack::download::{PackDownloadContext, download_pack_files};
 use crate::modpack::loader::install_game_and_loader;
 use crate::modpack::model::{MrpackImportOptions, MrpackImportReport};
 use crate::store::ResourceManager;
@@ -99,13 +99,15 @@ where
     };
 
     let (downloaded_files, deduplicated_files, skipped_server_only_files) = download_pack_files(
-        &index.files,
-        &instance.manifest.id,
-        &instance.instance_dir,
-        resources,
-        http_client,
-        options.max_concurrency.max(1),
-        &cancel,
+        PackDownloadContext {
+            files: &index.files,
+            instance_id: &instance.manifest.id,
+            instance_dir: &instance.instance_dir,
+            resources,
+            http_client,
+            max_concurrency: options.max_concurrency.max(1),
+            cancel: &cancel,
+        },
         &on_progress,
     )
     .await?;

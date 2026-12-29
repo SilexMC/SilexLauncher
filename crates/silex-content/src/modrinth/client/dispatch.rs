@@ -11,7 +11,7 @@ use tracing::debug;
 use url::Url;
 
 use crate::error::{ContentError, Result};
-use crate::modrinth::client::http::{RetryPolicy, request_json_optional};
+use crate::modrinth::client::http::{JsonRequest, RetryPolicy, request_json_optional};
 use crate::modrinth::client::{CacheValidators, ConditionalResponse, ModrinthClient};
 
 impl ModrinthClient {
@@ -149,12 +149,14 @@ impl ModrinthClient {
             match request_json_optional(
                 &self.client,
                 policy,
-                method.clone(),
-                candidate.clone(),
-                body,
-                validators,
-                cancel.clone(),
-                has_next,
+                JsonRequest {
+                    method: method.clone(),
+                    url: candidate.clone(),
+                    body,
+                    validators,
+                    cancel: cancel.clone(),
+                    fast_fallback: has_next,
+                },
             )
             .await
             {

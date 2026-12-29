@@ -20,16 +20,20 @@ use crate::store::{ResourceKind, ResourceManager, remove_file_forcing_writable};
 /// 临时下载目录名（位于 `resources/blobs/.tmp` 下）。
 const TEMP_SUBDIR: &str = ".tmp";
 
+/// 整合包远程文件并发下载上下文。
+pub(super) struct PackDownloadContext<'a> {
+    pub(super) files: &'a [MrpackFile],
+    pub(super) instance_id: &'a str,
+    pub(super) instance_dir: &'a Path,
+    pub(super) resources: &'a ResourceManager,
+    pub(super) http_client: &'a reqwest::Client,
+    pub(super) max_concurrency: usize,
+    pub(super) cancel: &'a CancellationToken,
+}
+
 /// 并发处理 `modrinth.index.json` 中的全部远程文件。
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn download_pack_files<F>(
-    files: &[MrpackFile],
-    instance_id: &str,
-    instance_dir: &Path,
-    resources: &ResourceManager,
-    http_client: &reqwest::Client,
-    max_concurrency: usize,
-    cancel: &CancellationToken,
+    ctx: PackDownloadContext<'_>,
     on_progress: &F,
 ) -> Result<(usize, usize, usize)>
 where
@@ -37,7 +41,7 @@ where
 {
     let mut skipped_server_only = 0usize;
     let mut work_items = Vec::new();
-    for file in files {
+    for file in ctx.files {
         let unsupported_client = file
             .env
             .as_ref()
@@ -57,17 +61,17 @@ where
         total_bytes,
     });
 
-    let semaphore = Arc::new(Semaphore::new(max_concurrency));
-    let batch_cancel = cancel.child_token();
+    let semaphore = Arc::new(Semaphore::new(ctx.max_concurrency));
+    let batch_cancel = ctx.cancel.child_token();
     let mut join_set = JoinSet::new();
 
     for item in work_items {
         let permit_pool = Arc::clone(&semaphore);
         let task_cancel = batch_cancel.clone();
-        let res_mgr = resources.clone();
-        let client = http_client.clone();
-        let inst_id = instance_id.to_owned();
-        let inst_dir = instance_dir.to_path_buf();
+        let res_mgr = ctx.resources.clone();
+        let client = ctx.http_client.clone();
+        let inst_id = ctx.instance_id.to_owned();
+        let inst_dir = ctx.instance_dir.to_path_buf();
         let file_size = item.file_size;
 
         join_set.spawn(async move {

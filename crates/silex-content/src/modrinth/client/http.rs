@@ -23,22 +23,34 @@ pub(super) struct RetryPolicy {
     pub(super) request_timeout: Duration,
 }
 
+/// 单次 JSON HTTP 请求调用参数。
+pub(super) struct JsonRequest<'a, B> {
+    pub(super) method: Method,
+    pub(super) url: Url,
+    pub(super) body: Option<&'a B>,
+    pub(super) validators: Option<&'a CacheValidators>,
+    pub(super) cancel: CancellationToken,
+    pub(super) fast_fallback: bool,
+}
+
 /// 发送请求并解析为可选条件 JSON（HTTP 404 返回 `Ok(None)`，HTTP 304 返回 `NotModified`）。
 ///
 /// 当 `fast_fallback` 为 `true`（存在后续候选镜像/官方源）时：
 /// - 遇到 HTTP 429、5xx、408 或传输层错误均不在当前源上重试退避，立即返回错误，
 ///   由调用方立刻切源并向镜像健康追踪器上报失败。
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
     client: &reqwest::Client,
     policy: &RetryPolicy,
-    method: Method,
-    url: Url,
-    body: Option<&B>,
-    validators: Option<&CacheValidators>,
-    cancel: CancellationToken,
-    fast_fallback: bool,
+    request: JsonRequest<'_, B>,
 ) -> Result<Option<ConditionalResponse<T>>> {
+    let JsonRequest {
+        method,
+        url,
+        body,
+        validators,
+        cancel,
+        fast_fallback,
+    } = request;
     let max_attempts = policy.max_retries.saturating_add(1);
     for attempt in 0..max_attempts {
         if cancel.is_cancelled() {
