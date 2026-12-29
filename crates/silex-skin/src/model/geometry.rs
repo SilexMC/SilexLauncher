@@ -1,220 +1,116 @@
-//! 标准 Mojang 长方体与披风网格几何构建器。
+//! 轴对齐盒共享面发射原语、标准 Mojang 长方体与披风网格几何构建器。
 
 use glam::{Vec2, Vec3};
 
-use super::{BoneId, PX, PartMesh, Triangle, Vertex};
-use crate::texture::{STANDARD_CAPE_HEIGHT, STANDARD_CAPE_WIDTH};
+use super::types::{BoneId, PX, PartMesh, Triangle, Vertex};
 
-/// 构建标准 Mojang `64×32` 披风盒网格（外侧徽章面朝 `-Z`，内衬面朝 `+Z`）。
-pub(super) fn build_cape_part() -> PartMesh {
-    let mut tris = Vec::with_capacity(12);
-    let min = Vec3::new(-5.0 * PX, -16.0 * PX, -PX);
-    let max = Vec3::new(5.0 * PX, 0.0, 0.0);
-    let tex_size = (STANDARD_CAPE_WIDTH as f32, STANDARD_CAPE_HEIGHT as f32);
+/// 轴对齐盒的六个外表面（顺序与剔除掩码 `[+Z, -Z, -X, +X, +Y, -Y]` 一一对应）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BoxFace {
+    /// 正面（`+Z`）。
+    Front,
+    /// 背面（`-Z`）。
+    Back,
+    /// 右侧面（`-X`，观察者视角左侧）。
+    Right,
+    /// 左侧面（`+X`，观察者视角右侧）。
+    Left,
+    /// 顶面（`+Y`）。
+    Top,
+    /// 底面（`-Y`）。
+    Bottom,
+}
 
-    // 披风外侧主面 (-Z)、内衬面 (+Z)、右/左边缘 (-X/+X)、顶/底边 (+Y/-Y)
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(min.x, max.y, min.z),
-            Vec3::new(max.x, max.y, min.z),
-        ],
-        (1.0, 1.0, 10.0, 16.0),
-        tex_size,
-        Vec3::NEG_Z,
-        false,
-    );
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(min.x, min.y, max.z),
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(max.x, max.y, max.z),
-            Vec3::new(min.x, max.y, max.z),
-        ],
-        (12.0, 1.0, 10.0, 16.0),
-        tex_size,
-        Vec3::Z,
-        false,
-    );
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(min.x, min.y, max.z),
-            Vec3::new(min.x, max.y, max.z),
-            Vec3::new(min.x, max.y, min.z),
-        ],
-        (11.0, 1.0, 1.0, 16.0),
-        tex_size,
-        Vec3::NEG_X,
-        false,
-    );
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(max.x, max.y, min.z),
-            Vec3::new(max.x, max.y, max.z),
-        ],
-        (0.0, 1.0, 1.0, 16.0),
-        tex_size,
-        Vec3::X,
-        false,
-    );
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(min.x, max.y, max.z),
-            Vec3::new(max.x, max.y, max.z),
-            Vec3::new(max.x, max.y, min.z),
-            Vec3::new(min.x, max.y, min.z),
-        ],
-        (1.0, 0.0, 10.0, 1.0),
-        tex_size,
-        Vec3::Y,
-        false,
-    );
-    push_uv_quad(
-        &mut tris,
-        [
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(min.x, min.y, max.z),
-        ],
-        (11.0, 0.0, 10.0, 1.0),
-        tex_size,
-        Vec3::NEG_Y,
-        false,
-    );
+impl BoxFace {
+    /// 全部六个盒面的固定遍历顺序。
+    pub(super) const ALL: [Self; 6] = [
+        Self::Front,
+        Self::Back,
+        Self::Right,
+        Self::Left,
+        Self::Top,
+        Self::Bottom,
+    ];
 
-    PartMesh {
-        bone: BoneId::Cape,
-        // 相对 Body 腰部枢轴的局部挂点：背部肩胛 (0, +11.8px, -2.1px)
-        pivot: Vec3::new(0.0, 11.8 * PX, -2.1 * PX),
-        opaque_tris: tris,
-        translucent_tris: Vec::new(),
+    /// 返回该面在 6 面剔除掩码中的数组索引。
+    #[inline]
+    pub(super) const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// 返回该面严格逆时针（CCW，朝外）的四个角点坐标与单位法线。
+    #[inline]
+    pub(super) fn corners_and_normal(self, min: Vec3, max: Vec3) -> ([Vec3; 4], Vec3) {
+        match self {
+            Self::Front => (
+                [
+                    Vec3::new(min.x, min.y, max.z),
+                    Vec3::new(max.x, min.y, max.z),
+                    Vec3::new(max.x, max.y, max.z),
+                    Vec3::new(min.x, max.y, max.z),
+                ],
+                Vec3::Z,
+            ),
+            Self::Back => (
+                [
+                    Vec3::new(max.x, min.y, min.z),
+                    Vec3::new(min.x, min.y, min.z),
+                    Vec3::new(min.x, max.y, min.z),
+                    Vec3::new(max.x, max.y, min.z),
+                ],
+                Vec3::NEG_Z,
+            ),
+            Self::Right => (
+                [
+                    Vec3::new(min.x, min.y, min.z),
+                    Vec3::new(min.x, min.y, max.z),
+                    Vec3::new(min.x, max.y, max.z),
+                    Vec3::new(min.x, max.y, min.z),
+                ],
+                Vec3::NEG_X,
+            ),
+            Self::Left => (
+                [
+                    Vec3::new(max.x, min.y, max.z),
+                    Vec3::new(max.x, min.y, min.z),
+                    Vec3::new(max.x, max.y, min.z),
+                    Vec3::new(max.x, max.y, max.z),
+                ],
+                Vec3::X,
+            ),
+            Self::Top => (
+                [
+                    Vec3::new(min.x, max.y, max.z),
+                    Vec3::new(max.x, max.y, max.z),
+                    Vec3::new(max.x, max.y, min.z),
+                    Vec3::new(min.x, max.y, min.z),
+                ],
+                Vec3::Y,
+            ),
+            Self::Bottom => (
+                [
+                    Vec3::new(min.x, min.y, min.z),
+                    Vec3::new(max.x, min.y, min.z),
+                    Vec3::new(max.x, min.y, max.z),
+                    Vec3::new(min.x, min.y, max.z),
+                ],
+                Vec3::NEG_Y,
+            ),
+        }
     }
 }
 
-/// 将标准 Mojang 展开布局的长方体写入三角形列表（所有面均严格 CCW 朝外）。
-pub(super) fn push_mc_box(
+/// 将指定轴对齐盒面按两个逆时针（CCW，朝外）三角形写入输出列表。
+#[inline]
+pub(super) fn push_box_face(
     out: &mut Vec<Triangle>,
+    face: BoxFace,
     min: Vec3,
     max: Vec3,
-    (u0, v0): (f32, f32),
-    (w, h, d): (f32, f32, f32),
-    tex_size: (f32, f32),
+    uvs: [Vec2; 4],
     is_overlay: bool,
 ) {
-    // 正面 (+Z)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(min.x, min.y, max.z),
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(max.x, max.y, max.z),
-            Vec3::new(min.x, max.y, max.z),
-        ],
-        (u0 + d, v0 + d, w, h),
-        tex_size,
-        Vec3::Z,
-        is_overlay,
-    );
-    // 背面 (-Z)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(min.x, max.y, min.z),
-            Vec3::new(max.x, max.y, min.z),
-        ],
-        (u0 + d + w + d, v0 + d, w, h),
-        tex_size,
-        Vec3::NEG_Z,
-        is_overlay,
-    );
-    // 右侧面 (-X)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(min.x, min.y, max.z),
-            Vec3::new(min.x, max.y, max.z),
-            Vec3::new(min.x, max.y, min.z),
-        ],
-        (u0, v0 + d, d, h),
-        tex_size,
-        Vec3::NEG_X,
-        is_overlay,
-    );
-    // 左侧面 (+X)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(max.x, max.y, min.z),
-            Vec3::new(max.x, max.y, max.z),
-        ],
-        (u0 + d + w, v0 + d, d, h),
-        tex_size,
-        Vec3::X,
-        is_overlay,
-    );
-    // 顶面 (+Y)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(min.x, max.y, max.z),
-            Vec3::new(max.x, max.y, max.z),
-            Vec3::new(max.x, max.y, min.z),
-            Vec3::new(min.x, max.y, min.z),
-        ],
-        (u0 + d, v0, w, d),
-        tex_size,
-        Vec3::Y,
-        is_overlay,
-    );
-    // 底面 (-Y)
-    push_uv_quad(
-        out,
-        [
-            Vec3::new(min.x, min.y, min.z),
-            Vec3::new(max.x, min.y, min.z),
-            Vec3::new(max.x, min.y, max.z),
-            Vec3::new(min.x, min.y, max.z),
-        ],
-        (u0 + d + w, v0, w, d),
-        tex_size,
-        Vec3::NEG_Y,
-        is_overlay,
-    );
-}
-
-fn push_uv_quad(
-    out: &mut Vec<Triangle>,
-    corners: [Vec3; 4],
-    (rx, ry, rw, rh): (f32, f32, f32, f32),
-    (tex_w, tex_h): (f32, f32),
-    normal: Vec3,
-    is_overlay: bool,
-) {
-    let ua = rx / tex_w;
-    let va = ry / tex_h;
-    let ub = (rx + rw) / tex_w;
-    let vb = (ry + rh) / tex_h;
-    let uvs = [
-        Vec2::new(ua, vb),
-        Vec2::new(ub, vb),
-        Vec2::new(ub, va),
-        Vec2::new(ua, va),
-    ];
+    let (corners, normal) = face.corners_and_normal(min, max);
     let v = [
         Vertex {
             pos: corners[0],
@@ -245,4 +141,77 @@ fn push_uv_quad(
         verts: [v[0], v[2], v[3]],
         is_overlay,
     });
+}
+
+/// 构建标准 Mojang `64×32` 披风盒网格（外侧徽章面朝 `-Z`，内衬面朝 `+Z`）。
+pub(super) fn build_cape_part(tex_size: (f32, f32)) -> PartMesh {
+    let mut tris = Vec::with_capacity(12);
+    let min = Vec3::new(-5.0 * PX, -16.0 * PX, -PX);
+    let max = Vec3::new(5.0 * PX, 0.0, 0.0);
+
+    let faces = [
+        (BoxFace::Back, (1.0, 1.0, 10.0, 16.0)),
+        (BoxFace::Front, (12.0, 1.0, 10.0, 16.0)),
+        (BoxFace::Right, (11.0, 1.0, 1.0, 16.0)),
+        (BoxFace::Left, (0.0, 1.0, 1.0, 16.0)),
+        (BoxFace::Top, (1.0, 0.0, 10.0, 1.0)),
+        (BoxFace::Bottom, (11.0, 0.0, 10.0, 1.0)),
+    ];
+    for (face, rect) in faces {
+        push_uv_quad(&mut tris, face, min, max, rect, tex_size, false);
+    }
+
+    PartMesh {
+        bone: BoneId::Cape,
+        // 相对 Body 腰部枢轴的局部挂点：背部肩胛 (0, +11.8px, -2.1px)
+        pivot: Vec3::new(0.0, 11.8 * PX, -2.1 * PX),
+        opaque_tris: tris,
+        translucent_tris: Vec::new(),
+    }
+}
+
+/// 将标准 Mojang 展开布局的长方体写入三角形列表（所有面均严格 CCW 朝外）。
+pub(super) fn push_mc_box(
+    out: &mut Vec<Triangle>,
+    min: Vec3,
+    max: Vec3,
+    (u0, v0): (f32, f32),
+    (w, h, d): (f32, f32, f32),
+    tex_size: (f32, f32),
+    is_overlay: bool,
+) {
+    let faces = [
+        (BoxFace::Front, (u0 + d, v0 + d, w, h)),
+        (BoxFace::Back, (u0 + d + w + d, v0 + d, w, h)),
+        (BoxFace::Right, (u0, v0 + d, d, h)),
+        (BoxFace::Left, (u0 + d + w, v0 + d, d, h)),
+        (BoxFace::Top, (u0 + d, v0, w, d)),
+        (BoxFace::Bottom, (u0 + d + w, v0, w, d)),
+    ];
+    for (face, rect) in faces {
+        push_uv_quad(out, face, min, max, rect, tex_size, is_overlay);
+    }
+}
+
+/// 将纹理像素矩形映射到指定轴对齐盒面并写入两个 CCW 三角形。
+pub(super) fn push_uv_quad(
+    out: &mut Vec<Triangle>,
+    face: BoxFace,
+    min: Vec3,
+    max: Vec3,
+    (rx, ry, rw, rh): (f32, f32, f32, f32),
+    (tex_w, tex_h): (f32, f32),
+    is_overlay: bool,
+) {
+    let ua = rx / tex_w;
+    let va = ry / tex_h;
+    let ub = (rx + rw) / tex_w;
+    let vb = (ry + rh) / tex_h;
+    let uvs = [
+        Vec2::new(ua, vb),
+        Vec2::new(ub, vb),
+        Vec2::new(ub, va),
+        Vec2::new(ua, va),
+    ];
+    push_box_face(out, face, min, max, uvs, is_overlay);
 }

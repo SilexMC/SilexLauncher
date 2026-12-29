@@ -15,7 +15,6 @@ mod model;
 mod raster;
 mod snapshot;
 mod texture;
-mod voxel;
 
 pub use anim::{AnimPlayer, IdleAnimation};
 pub use error::SkinError;
