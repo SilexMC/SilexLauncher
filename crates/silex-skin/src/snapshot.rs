@@ -51,7 +51,7 @@ impl Default for SnapshotConfig {
 impl SnapshotConfig {
     /// 转换为底层软光栅渲染参数。
     #[must_use]
-    pub fn to_render_config(&self) -> RenderConfig {
+    fn to_render_config(self) -> RenderConfig {
         RenderConfig {
             width: self.width,
             height: self.height,
@@ -67,7 +67,7 @@ impl SnapshotConfig {
 }
 
 /// 离线渲染单张 3D 皮肤静态快照并返回直通 RGBA8 像素字节（长度 `width * height * 4`）。
-pub fn render_skin_snapshot_rgba(
+fn render_skin_snapshot_rgba(
     texture: &SkinTexture,
     variant: SkinVariant,
     cape: Option<&CapeTexture>,

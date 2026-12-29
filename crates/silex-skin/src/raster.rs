@@ -12,3 +12,7 @@ pub use self::backdrop::SpotlightConfig;
 pub use self::camera::RenderConfig;
 pub use self::framebuffer::FrameBuffer;
 pub use self::pipeline::Renderer;
+
+#[cfg(test)]
+#[path = "../tests/unit/raster.rs"]
+mod tests;

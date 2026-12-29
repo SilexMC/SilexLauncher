@@ -1,6 +1,8 @@
-//! 动画播放器姿态有限性与洗牌袋调度集成测试。
+//! 动画播放器姿态有限性与洗牌袋调度单元测试。
 
-use silex_skin::{AnimPlayer, BoneId, IdleAnimation};
+use super::AnimPlayer;
+use super::sub_idle::IdleAnimation;
+use crate::model::BoneId;
 
 #[test]
 fn all_idle_animations_and_interact_produce_finite_poses() {

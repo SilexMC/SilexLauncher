@@ -1,8 +1,9 @@
-//! 角色模型构建、体素化外层与 Pass 2 半透明分桶集成测试。
+//! 角色模型构建、体素化外层与 Pass 2 半透明分桶单元测试。
 
-use silex_skin::{BoneId, PlayerModel, SkinError, SkinTexture, SkinVariant};
-
-use super::fixtures::test_skin;
+use super::{BoneId, PlayerModel, SkinVariant};
+use crate::error::SkinError;
+use crate::test_fixtures::test_skin;
+use crate::texture::SkinTexture;
 
 #[test]
 fn hd_128x128_skin_falls_back_to_thin_shell() -> Result<(), SkinError> {

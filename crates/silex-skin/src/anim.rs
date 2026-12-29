@@ -12,4 +12,7 @@ mod state;
 mod sub_idle;
 
 pub use player::AnimPlayer;
-pub use sub_idle::IdleAnimation;
+
+#[cfg(test)]
+#[path = "../tests/unit/anim.rs"]
+mod tests;

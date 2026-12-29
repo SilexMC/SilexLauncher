@@ -21,37 +21,6 @@ impl Renderer {
         Self
     }
 
-    /// 将玩家模型（不含披风）按指定姿态与配置光栅化到 `fb` 中。
-    pub fn render(
-        &self,
-        model: &PlayerModel,
-        texture: &SkinTexture,
-        pose: &Pose,
-        config: &RenderConfig,
-        fb: &mut FrameBuffer,
-    ) -> Result<(), SkinError> {
-        self.render_with_cape(model, texture, None, pose, config, fb)
-    }
-
-    /// 仅将舞台聚光灯与脚底阴影光栅化到 1× `fb` 中（供上层 UI 独立缓存叠加，
-    /// 避免聚光灯高光 RGB 在 GPU 双线性采样时渗入深色角色轮廓产生白边，同时省去每帧重绘开销）。
-    pub fn render_backdrop(
-        &self,
-        config: &RenderConfig,
-        fb: &mut FrameBuffer,
-    ) -> Result<(), SkinError> {
-        fb.prepare(config.width, config.height, false, true, true)?;
-        let (_, view_proj) = compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
-        if let Some(spotlight) = config.spotlight {
-            draw_stage_spotlight(view_proj, spotlight, fb);
-        }
-        if config.ground_shadow {
-            draw_ground_shadow(view_proj, fb);
-        }
-        fb.resolve_backdrop_only_to_bgra();
-        Ok(())
-    }
-
     /// 仅将舞台聚光灯与脚底阴影光栅化并直接解析写入调用方提供的 `out_bgra` 缓冲。
     ///
     /// 跳过 `fb` 内部 `output_bgra` 分配，避免额外整帧拷贝。
@@ -74,7 +43,7 @@ impl Renderer {
     }
 
     /// 将玩家模型及可选披风按指定姿态与配置光栅化到 `fb` 中（支持双 Pass 半透明混合）。
-    pub fn render_with_cape(
+    pub(crate) fn render_with_cape(
         &self,
         model: &PlayerModel,
         texture: &SkinTexture,

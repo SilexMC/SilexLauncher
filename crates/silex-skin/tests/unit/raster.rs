@@ -1,11 +1,10 @@
-//! 软光栅化前景色、披风、背景层与直出 BGRA 一致性集成测试。
+//! 软光栅化前景色、披风、背景层与直出 BGRA 一致性单元测试。
 
-use silex_skin::{
-    AnimPlayer, FrameBuffer, PlayerModel, RenderConfig, Renderer, SkinError, SkinVariant,
-    SpotlightConfig,
-};
-
-use super::fixtures::{test_cape, test_skin};
+use super::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
+use crate::anim::AnimPlayer;
+use crate::error::SkinError;
+use crate::model::{PlayerModel, SkinVariant};
+use crate::test_fixtures::{test_cape, test_skin};
 
 #[test]
 fn renders_voxel_skin_with_cape_and_animation() -> Result<(), SkinError> {
@@ -117,31 +116,5 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
     assert_eq!(fb_direct.backdrop_buffer_capacity(), 0);
     assert_eq!(fb_direct.output_buffer_capacity(), 0);
 
-    // 验证 take_output_bgra 零拷贝移出内部输出缓冲
-    let expected = fb_legacy.bgra_bytes().to_vec();
-    let taken = fb_legacy.take_output_bgra();
-    assert_eq!(taken, expected);
-    assert!(fb_legacy.bgra_bytes().is_empty());
-
-    Ok(())
-}
-
-#[test]
-fn render_backdrop_into_bgra_matches_legacy_render_backdrop() -> Result<(), SkinError> {
-    let renderer = Renderer::new();
-    let mut cfg = RenderConfig::new(120, 160);
-    cfg.ssaa = false;
-    cfg.ground_shadow = true;
-    cfg.spotlight = Some(SpotlightConfig::studio_light());
-
-    let mut fb_legacy = FrameBuffer::new();
-    renderer.render_backdrop(&cfg, &mut fb_legacy)?;
-
-    let mut fb_direct = FrameBuffer::new();
-    let mut direct_out = Vec::new();
-    renderer.render_backdrop_into_bgra(&cfg, &mut fb_direct, &mut direct_out)?;
-
-    assert_eq!(fb_direct.output_buffer_capacity(), 0);
-    assert_eq!(direct_out.as_slice(), fb_legacy.bgra_bytes());
     Ok(())
 }

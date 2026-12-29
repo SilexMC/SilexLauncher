@@ -42,7 +42,7 @@ impl Default for AnimPlayer {
 impl AnimPlayer {
     /// 创建带确定性种子的动画播放器。
     #[must_use]
-    pub fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         let mut player = Self {
             elapsed: 0.0,
             // 首次打开衣柜约 2.4 秒后即可看到第一个灵动小动作
@@ -63,8 +63,9 @@ impl AnimPlayer {
         player
     }
 
-    /// 主动触发指定待机小动作（可用于预览或测试）。
-    pub fn play_sub_idle(&mut self, kind: IdleAnimation) {
+    /// 主动触发指定待机小动作（仅测试使用）。
+    #[cfg(test)]
+    pub(super) fn play_sub_idle(&mut self, kind: IdleAnimation) {
         self.last_sub = Some(kind);
         self.active_sub = Some((kind, 0.0));
     }
@@ -81,9 +82,10 @@ impl AnimPlayer {
         true
     }
 
-    /// 当前正在播放的随机待机小动作（若处于基础呼吸待机则返回 `None`）。
+    /// 当前正在播放的随机待机小动作（仅测试使用；处于基础呼吸待机时返回 `None`）。
+    #[cfg(test)]
     #[must_use]
-    pub const fn active_sub_idle(&self) -> Option<IdleAnimation> {
+    pub(super) const fn active_sub_idle(&self) -> Option<IdleAnimation> {
         match self.active_sub {
             Some((kind, _)) => Some(kind),
             None => None,
@@ -150,15 +152,6 @@ impl AnimPlayer {
         };
 
         final_state.to_pose()
-    }
-
-    /// 复位动画状态到初始待机相位。
-    pub fn reset(&mut self) {
-        self.elapsed = 0.0;
-        self.active_sub = None;
-        self.active_interact = None;
-        self.interact_cooldown_until = 0.0;
-        self.next_sub_trigger = 2.4;
     }
 
     fn pick_next_sub_idle(&mut self) -> IdleAnimation {

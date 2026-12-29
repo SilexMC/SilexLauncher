@@ -14,28 +14,19 @@ const CAPE_TEX_SIZE: (f32, f32) = (STANDARD_CAPE_WIDTH as f32, STANDARD_CAPE_HEI
 #[derive(Debug, Clone)]
 pub struct PlayerModel {
     variant: SkinVariant,
+    #[cfg(test)]
     used_voxel_outer: bool,
     parts: Vec<PartMesh>,
     cape_part: PartMesh,
 }
 
 impl PlayerModel {
-    /// 构建指定变体的玩家基础模型（薄壳外层；若需 `64×64` 3D 立体外层请使用 [`Self::build_for_texture`]）。
-    #[must_use]
-    pub fn build(variant: SkinVariant) -> Self {
-        Self::build_internal(variant, None)
-    }
-
     /// 按指定变体与皮肤纹理构建最优玩家模型：
     /// - 标准 `64×64` 皮肤：启用 3D 立体外层体素化（含邻接面剔除与不透明/半透明分桶）；
     /// - 高清皮肤（`> 64×64`）：自动回退为原版膨胀薄壳外层，并在检测到半透明像素时走 Pass 2 混合。
     #[must_use]
     pub fn build_for_texture(variant: SkinVariant, texture: &SkinTexture) -> Self {
-        Self::build_internal(variant, Some(texture))
-    }
-
-    fn build_internal(variant: SkinVariant, texture: Option<&SkinTexture>) -> Self {
-        let use_voxel = texture.is_some_and(SkinTexture::is_standard_64x64);
+        let use_voxel = texture.is_standard_64x64();
         let arm_w_u32: u32 = match variant {
             SkinVariant::Classic => 4,
             SkinVariant::Slim => 3,
@@ -68,8 +59,8 @@ impl PlayerModel {
                 false,
             );
 
-            // 2. 外层：64×64 走 3D 立体体素化，高清或无纹理走膨胀薄壳
-            if let Some(tex) = texture.filter(|_| use_voxel) {
+            // 2. 外层：64×64 走 3D 立体体素化，高清皮肤走膨胀薄壳
+            if use_voxel {
                 let spec = VoxelLayerSpec {
                     inner_min,
                     inner_max,
@@ -77,15 +68,14 @@ impl PlayerModel {
                     uv_origin: outer_uv,
                     thickness: inflate_px * PX,
                 };
-                append_voxel_outer_layer(&spec, tex, &mut opaque_tris, &mut translucent_tris);
+                append_voxel_outer_layer(&spec, texture, &mut opaque_tris, &mut translucent_tris);
             } else {
                 let infl = Vec3::splat(inflate_px * PX);
-                let target_tris =
-                    if texture.is_some_and(|tex| region_has_translucent(tex, outer_uv, dims)) {
-                        &mut translucent_tris
-                    } else {
-                        &mut opaque_tris
-                    };
+                let target_tris = if region_has_translucent(texture, outer_uv, dims) {
+                    &mut translucent_tris
+                } else {
+                    &mut opaque_tris
+                };
                 push_mc_box(
                     target_tris,
                     inner_min - infl,
@@ -171,6 +161,7 @@ impl PlayerModel {
 
         Self {
             variant,
+            #[cfg(test)]
             used_voxel_outer: use_voxel,
             parts,
             cape_part: build_cape_part(CAPE_TEX_SIZE),
@@ -183,21 +174,22 @@ impl PlayerModel {
         self.variant
     }
 
-    /// 当前模型是否启用了 `64×64` 3D 外层立体体素化（高清皮肤返回 `false`）。
+    /// 当前模型是否启用了 `64×64` 3D 外层立体体素化（仅测试使用；高清皮肤返回 `false`）。
+    #[cfg(test)]
     #[must_use]
-    pub fn uses_voxel_outer_layer(&self) -> bool {
+    pub(super) fn uses_voxel_outer_layer(&self) -> bool {
         self.used_voxel_outer
     }
 
     /// 全部身体骨骼部件网格列表。
     #[must_use]
-    pub fn parts(&self) -> &[PartMesh] {
+    pub(crate) fn parts(&self) -> &[PartMesh] {
         &self.parts
     }
 
     /// 独立披风骨骼部件网格。
     #[must_use]
-    pub fn cape_part(&self) -> &PartMesh {
+    pub(crate) fn cape_part(&self) -> &PartMesh {
         &self.cape_part
     }
 }

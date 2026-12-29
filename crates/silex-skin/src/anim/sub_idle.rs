@@ -8,7 +8,7 @@ use super::state::{PX, SkeletonState, bell, plateau, segment_bell, smoothstep};
 
 /// 内置随机待机小动作类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdleAnimation {
+pub(super) enum IdleAnimation {
     /// 环顾四周（参考 Axolotl `idle_sub_2`：左右张望 + 轻换重心）。
     LookAround,
     /// 侧倾端详右手（参考 Axolotl `idle_sub_3`：上半身侧倾 + 右臂斜抬查看）。
@@ -29,7 +29,7 @@ pub enum IdleAnimation {
 
 impl IdleAnimation {
     /// 全部内置待机小动作列表。
-    pub const ALL: [Self; 8] = [
+    pub(super) const ALL: [Self; 8] = [
         Self::LookAround,
         Self::LeanAndInspect,
         Self::HandsOnHips,
@@ -42,7 +42,7 @@ impl IdleAnimation {
 
     /// 当前待机小动作的完整播放时长（秒）。
     #[must_use]
-    pub const fn duration(self) -> f32 {
+    pub(super) const fn duration(self) -> f32 {
         match self {
             Self::LookAround | Self::LeanAndInspect | Self::HeroicShift => 3.2,
             Self::HandsOnHips => 3.1,

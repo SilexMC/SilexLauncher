@@ -106,23 +106,18 @@ impl FrameBuffer {
         self.out_h
     }
 
-    /// 获取内部直通 BGRA 输出字节切片（适用于常规 `render` / `render_with_cape` 接口）。
+    /// 获取内部直通 BGRA 输出字节切片（仅测试使用）。
+    #[cfg(test)]
     #[must_use]
-    pub fn bgra_bytes(&self) -> &[u8] {
+    pub(super) fn bgra_bytes(&self) -> &[u8] {
         &self.output_bgra
-    }
-
-    /// 移出内部直通 BGRA 输出缓冲所有权，避免额外整帧拷贝。
-    #[must_use]
-    pub fn take_output_bgra(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.output_bgra)
     }
 
     /// 将当前样本缓冲直接解析为直通 BGRA 字节并写入调用方提供的 `out` 缓冲。
     ///
     /// 当当前帧未启用背景层（纯前景渲染）时自动走纯前景快速路径，不读取背景缓冲；
     /// `dilate_edges` 为 `true` 时会原地执行透明边缘颜色扩张。
-    pub fn resolve_into_bgra(&self, dilate_edges: bool, out: &mut Vec<u8>) {
+    pub(super) fn resolve_into_bgra(&self, dilate_edges: bool, out: &mut Vec<u8>) {
         let byte_len = (self.out_w as usize)
             .saturating_mul(self.out_h as usize)
             .saturating_mul(4);
@@ -147,7 +142,7 @@ impl FrameBuffer {
 
     /// 拷贝转换为直通 RGBA 字节缓冲（适用于 PNG/WebP 编码与像素测试）。
     #[must_use]
-    pub fn to_rgba_bytes(&self) -> Vec<u8> {
+    pub(crate) fn to_rgba_bytes(&self) -> Vec<u8> {
         let mut rgba = Vec::with_capacity(self.output_bgra.len());
         for px in self.output_bgra.as_chunks::<4>().0 {
             rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
@@ -155,15 +150,17 @@ impl FrameBuffer {
         rgba
     }
 
-    /// 当前背景层缓冲已分配容量（字节）；纯前景模式下应为 `0`。
+    /// 当前背景层缓冲已分配容量（字节，仅测试使用）；纯前景模式下应为 `0`。
+    #[cfg(test)]
     #[must_use]
-    pub fn backdrop_buffer_capacity(&self) -> usize {
+    pub(super) fn backdrop_buffer_capacity(&self) -> usize {
         self.bg_premul.capacity()
     }
 
-    /// 当前内部直通 BGRA 输出缓冲已分配容量（字节）；直出渲染路径下应为 `0`。
+    /// 当前内部直通 BGRA 输出缓冲已分配容量（字节，仅测试使用）；直出渲染路径下应为 `0`。
+    #[cfg(test)]
     #[must_use]
-    pub fn output_buffer_capacity(&self) -> usize {
+    pub(super) fn output_buffer_capacity(&self) -> usize {
         self.output_bgra.capacity()
     }
 
@@ -189,15 +186,6 @@ impl FrameBuffer {
             dilate_edges,
             &mut self.output_bgra,
         );
-    }
-
-    /// 仅将 1× 背景层（聚光灯与脚底阴影）解析为直通 BGRA 写入 `self.output_bgra`。
-    pub(super) fn resolve_backdrop_only_to_bgra(&mut self) {
-        let byte_len = (self.out_w as usize)
-            .saturating_mul(self.out_h as usize)
-            .saturating_mul(4);
-        self.output_bgra.resize(byte_len, 0);
-        resolve_backdrop_into_bgra(&self.bg_premul, &mut self.output_bgra);
     }
 
     /// 仅将 1× 背景层（聚光灯与脚底阴影）直接解析写入调用方提供的直通 BGRA 缓冲。

@@ -16,13 +16,13 @@ mod raster;
 mod snapshot;
 mod texture;
 
-pub use anim::{AnimPlayer, IdleAnimation};
+pub use anim::AnimPlayer;
 pub use error::SkinError;
-pub use model::{BoneId, PartMesh, PlayerModel, Pose, SkinVariant, Triangle, Vertex};
+pub use model::{PlayerModel, Pose, SkinVariant};
 pub use raster::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
-pub use snapshot::{
-    SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_rgba, render_skin_snapshot_webp,
-};
-pub use texture::{
-    CapeTexture, STANDARD_CAPE_HEIGHT, STANDARD_CAPE_WIDTH, STANDARD_SKIN_SIZE, SkinTexture,
-};
+pub use snapshot::{SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_webp};
+pub use texture::{CapeTexture, SkinTexture};
+
+#[cfg(test)]
+#[path = "../tests/unit/fixtures.rs"]
+mod test_fixtures;

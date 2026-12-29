@@ -1,6 +1,7 @@
-//! 皮肤纹理校验与旧版格式升级集成测试。
+//! 皮肤纹理校验与旧版格式升级单元测试。
 
-use silex_skin::{SkinError, SkinTexture};
+use super::SkinTexture;
+use crate::error::SkinError;
 
 #[test]
 fn legacy_64x32_upgrades_to_standard_64x64() -> Result<(), SkinError> {

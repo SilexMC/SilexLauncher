@@ -1,6 +1,10 @@
 //! 集成测试公共纹理夹具。
 
-use silex_skin::{CapeTexture, SkinError, SkinTexture};
+use std::io::Cursor;
+
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder};
+use silex_skin::{SkinError, SkinTexture};
 
 pub(super) fn test_skin(slim_accent: bool) -> Result<SkinTexture, SkinError> {
     let mut px = vec![0_u8; 64 * 64 * 4];
@@ -29,16 +33,8 @@ pub(super) fn test_skin(slim_accent: bool) -> Result<SkinTexture, SkinError> {
     // 头部外层添加实色头发与半透明护目镜（验证 3D 外层体素化与 Pass 2 半透明分离）
     fill(&mut px, 32, 0, 32, 8, [70, 48, 30, 255]);
     fill(&mut px, 40, 8, 8, 2, [110, 220, 235, 160]);
-    SkinTexture::from_rgba(64, 64, px)
-}
-
-pub(super) fn test_cape() -> Result<CapeTexture, SkinError> {
-    let mut px = vec![0_u8; 64 * 32 * 4];
-    for y in 0..17 {
-        for x in 0..22 {
-            let i = ((y * 64 + x) * 4) as usize;
-            px[i..i + 4].copy_from_slice(&[28, 168, 152, 255]);
-        }
-    }
-    CapeTexture::from_rgba(64, 32, px)
+    let mut encoded = Cursor::new(Vec::new());
+    let encoder = PngEncoder::new(&mut encoded);
+    encoder.write_image(&px, 64, 64, ExtendedColorType::Rgba8)?;
+    SkinTexture::from_image_bytes(encoded.get_ref())
 }

@@ -3,11 +3,11 @@
 use crate::error::SkinError;
 
 /// 标准 Minecraft 皮肤纹理尺寸（64×64）。
-pub const STANDARD_SKIN_SIZE: u32 = 64;
+pub(crate) const STANDARD_SKIN_SIZE: u32 = 64;
 /// 标准 Minecraft 披风纹理宽度（64×32）。
-pub const STANDARD_CAPE_WIDTH: u32 = 64;
+pub(crate) const STANDARD_CAPE_WIDTH: u32 = 64;
 /// 标准 Minecraft 披风纹理高度（64×32）。
-pub const STANDARD_CAPE_HEIGHT: u32 = 32;
+pub(crate) const STANDARD_CAPE_HEIGHT: u32 = 32;
 
 /// 规范化后的 Minecraft 皮肤 RGBA 纹理。
 ///
@@ -31,7 +31,7 @@ impl SkinTexture {
     }
 
     /// 从原始 RGBA 像素缓冲构造并规范化皮肤纹理。
-    pub fn from_rgba(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, SkinError> {
+    pub(crate) fn from_rgba(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, SkinError> {
         let expected = (width as usize)
             .saturating_mul(height as usize)
             .saturating_mul(4);
@@ -73,13 +73,13 @@ impl SkinTexture {
 
     /// 纹理高度（像素）。
     #[must_use]
-    pub fn height(&self) -> u32 {
+    pub(crate) fn height(&self) -> u32 {
         self.height
     }
 
     /// 是否为标准 `64×64` 纹理（决定是否启用 3D 外层立体体素化）。
     #[must_use]
-    pub fn is_standard_64x64(&self) -> bool {
+    pub(crate) fn is_standard_64x64(&self) -> bool {
         self.width == STANDARD_SKIN_SIZE && self.height == STANDARD_SKIN_SIZE
     }
 
@@ -101,18 +101,12 @@ impl SkinTexture {
     /// 像素风最近邻采样（`u`, `v` 均为 `[0.0, 1.0]` 归一化坐标，左上角为原点）。
     #[must_use]
     #[inline]
-    pub fn sample_nearest(&self, u: f32, v: f32) -> [u8; 4] {
+    pub(crate) fn sample_nearest(&self, u: f32, v: f32) -> [u8; 4] {
         let max_x = self.width.saturating_sub(1);
         let max_y = self.height.saturating_sub(1);
         let x = ((u.clamp(0.0, 0.999_999) * self.width as f32) as u32).min(max_x);
         let y = ((v.clamp(0.0, 0.999_999) * self.height as f32) as u32).min(max_y);
         self.pixel(x, y)
-    }
-
-    /// 获取原始 RGBA 像素切片。
-    #[must_use]
-    pub fn as_rgba_bytes(&self) -> &[u8] {
-        &self.pixels
     }
 }
 
@@ -134,7 +128,7 @@ impl CapeTexture {
     }
 
     /// 从原始 RGBA 像素缓冲构造披风纹理（要求 `width == height * 2` 且 `width >= 64`）。
-    pub fn from_rgba(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, SkinError> {
+    pub(crate) fn from_rgba(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, SkinError> {
         let expected = (width as usize)
             .saturating_mul(height as usize)
             .saturating_mul(4);
@@ -157,22 +151,10 @@ impl CapeTexture {
         })
     }
 
-    /// 纹理宽度（像素）。
-    #[must_use]
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    /// 纹理高度（像素）。
-    #[must_use]
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
     /// 像素风最近邻采样（`u`, `v` 均为 `[0.0, 1.0]` 归一化坐标）。
     #[must_use]
     #[inline]
-    pub fn sample_nearest(&self, u: f32, v: f32) -> [u8; 4] {
+    pub(crate) fn sample_nearest(&self, u: f32, v: f32) -> [u8; 4] {
         let max_x = self.width.saturating_sub(1);
         let max_y = self.height.saturating_sub(1);
         let x = ((u.clamp(0.0, 0.999_999) * self.width as f32) as u32).min(max_x);
@@ -231,3 +213,7 @@ fn upgrade_legacy_64x32(src: &[u8]) -> SkinTexture {
         pixels: dst,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/texture.rs"]
+mod tests;

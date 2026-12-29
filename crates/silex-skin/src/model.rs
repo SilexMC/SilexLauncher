@@ -13,4 +13,9 @@ mod types;
 mod voxel;
 
 pub use player::PlayerModel;
-pub use types::{BoneId, PartMesh, Pose, SkinVariant, Triangle, Vertex};
+pub(crate) use types::{BoneId, Triangle};
+pub use types::{Pose, SkinVariant};
+
+#[cfg(test)]
+#[path = "../tests/unit/model.rs"]
+mod tests;
