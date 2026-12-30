@@ -147,10 +147,8 @@ fn extract_native_reader_inner<R: Read + Seek>(
 
         let effective_limit = max_entry_bytes.min(*remaining_total_bytes);
         let output_path = target_dir.join(file_name);
-        let mut output_file = File::create(&output_path).map_err(|source| CoreError::Io {
-            path: output_path.clone(),
-            source,
-        })?;
+        let mut output_file =
+            File::create(&output_path).map_err(|source| CoreError::io(&output_path, source))?;
         let mut limited = entry.take(effective_limit.saturating_add(1));
         let copy_result = io::copy(&mut limited, &mut output_file);
         drop(limited);
@@ -226,10 +224,8 @@ pub fn prepare_natives_to_dir(
         .iter()
         .filter(|lib| lib.kind == LibraryKind::Native)
     {
-        let file = File::open(&lib.local_path).map_err(|source| CoreError::Io {
-            path: lib.local_path.clone(),
-            source,
-        })?;
+        let file =
+            File::open(&lib.local_path).map_err(|source| CoreError::io(&lib.local_path, source))?;
         let report = extract_native_reader_inner(
             file,
             &lib.local_path,

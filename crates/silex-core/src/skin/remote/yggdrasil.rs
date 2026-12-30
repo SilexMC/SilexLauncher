@@ -19,14 +19,15 @@ pub async fn fetch_yggdrasil_profile_skins(
         api_root.trim_end_matches('/'),
         profile_uuid.simple()
     );
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.to_string(),
-        })?;
+    let resp = match client.get(&url).send().await {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.to_string(),
+            });
+        }
+    };
     ensure_success_status(&resp, &url)?;
 
     let body: serde_json::Value = resp
@@ -128,16 +129,21 @@ pub async fn upload_yggdrasil_skin(
         })?;
     let form = Form::new().text("model", model).part("file", file_part);
 
-    let resp = client
+    let resp = match client
         .put(&url)
         .bearer_auth(access_token)
         .multipart(form)
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.to_string(),
+            });
+        }
+    };
     if matches!(
         resp.status(),
         StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED

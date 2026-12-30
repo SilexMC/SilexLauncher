@@ -227,13 +227,17 @@ impl LoaderService {
                     .await?;
                 Ok(list
                     .into_iter()
-                    .map(|e| LoaderVersionSummary {
-                        kind: LoaderKind::OptiFine,
-                        mc_version: e.mc_version.clone(),
-                        version: e.display_version(),
-                        recommended: false,
-                        is_prerelease: is_optifine_prerelease(&e.patch),
-                        detail: e.forge.map(|f| format!("forge {f}")),
+                    .map(|e| {
+                        let version = e.display_version();
+                        let is_prerelease = is_optifine_prerelease(&e.patch);
+                        LoaderVersionSummary {
+                            kind: LoaderKind::OptiFine,
+                            mc_version: e.mc_version,
+                            version,
+                            recommended: false,
+                            is_prerelease,
+                            detail: e.forge.map(|f| format!("forge {f}")),
+                        }
                     })
                     .collect())
             }

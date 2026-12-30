@@ -123,7 +123,7 @@ impl Downloader {
         let total = tasks.len();
         let DeduplicatedBatch {
             tasks: unique_tasks,
-            groups: unique_groups,
+            groups: mut unique_groups,
         } = deduplicate_tasks(tasks)?;
         let semaphore = Arc::new(Semaphore::new(self.config.max_concurrency));
         let batch_cancel = cancel.child_token();
@@ -133,7 +133,7 @@ impl Downloader {
             let downloader = self.clone();
             let permit_pool = Arc::clone(&semaphore);
             let task_cancel = batch_cancel.clone();
-            let task_progress = progress.clone();
+            let task_progress = progress.as_ref().map(Arc::clone);
 
             join_set.spawn(async move {
                 let _permit = tokio::select! {
@@ -155,15 +155,27 @@ impl Downloader {
 
         while let Some(joined) = join_set.join_next().await {
             match joined {
-                Ok(Ok((unique_idx, outcome))) => {
-                    if let Some(group) = unique_groups.get(unique_idx) {
-                        for (orig_idx, orig_dest) in group {
-                            if let Some(slot) = results.get_mut(*orig_idx) {
+                Ok(Ok((unique_idx, mut outcome))) => {
+                    if let Some(group) = unique_groups.get_mut(unique_idx) {
+                        let last_pos = group.len().saturating_sub(1);
+                        for (pos, (orig_idx, orig_dest)) in group.drain(..).enumerate() {
+                            if let Some(slot) = results.get_mut(orig_idx) {
+                                let is_last = pos == last_pos;
+                                let destination = match orig_dest {
+                                    Some(dest) => dest,
+                                    None if is_last => std::mem::take(&mut outcome.destination),
+                                    None => outcome.destination.clone(),
+                                };
+                                let source_url = if is_last {
+                                    outcome.source_url.take()
+                                } else {
+                                    outcome.source_url.clone()
+                                };
                                 *slot = Some(DownloadOutcome {
-                                    destination: orig_dest.clone(),
+                                    destination,
                                     bytes: outcome.bytes,
                                     skipped: outcome.skipped,
-                                    source_url: outcome.source_url.clone(),
+                                    source_url,
                                 });
                             }
                         }
@@ -195,21 +207,20 @@ impl Downloader {
     }
 }
 
-/// 批量下载去重结果：唯一任务列表与其对应的原始下标及目标路径分组。
+/// 批量下载去重结果：唯一任务列表与其对应的原始下标及可选覆盖目标路径分组。
 struct DeduplicatedBatch {
     tasks: Vec<DownloadTask>,
-    groups: Vec<Vec<(usize, PathBuf)>>,
+    groups: Vec<Vec<(usize, Option<PathBuf>)>>,
 }
 
 /// 按规范化目标路径对批量下载任务去重，并校验重复项的大小与摘要是否兼容。
 fn deduplicate_tasks(tasks: Vec<DownloadTask>) -> Result<DeduplicatedBatch> {
     let mut key_to_idx: HashMap<String, usize> = HashMap::new();
     let mut unique_tasks: Vec<DownloadTask> = Vec::new();
-    let mut unique_groups: Vec<Vec<(usize, PathBuf)>> = Vec::new();
+    let mut unique_groups: Vec<Vec<(usize, Option<PathBuf>)>> = Vec::new();
 
     for (orig_idx, task) in tasks.into_iter().enumerate() {
         let key = normalize_destination_key(&task.destination);
-        let orig_dest = task.destination.clone();
 
         if let Some(&existing_idx) = key_to_idx.get(&key) {
             let existing = &mut unique_tasks[existing_idx];
@@ -219,7 +230,7 @@ fn deduplicate_tasks(tasks: Vec<DownloadTask>) -> Result<DeduplicatedBatch> {
                 return Err(CoreError::InvalidConfig {
                     detail: format!(
                         "conflicting expected_size for duplicate destination '{}': {left} != {right}",
-                        orig_dest.display()
+                        task.destination.display()
                     ),
                 });
             }
@@ -233,7 +244,7 @@ fn deduplicate_tasks(tasks: Vec<DownloadTask>) -> Result<DeduplicatedBatch> {
                 return Err(CoreError::InvalidConfig {
                     detail: format!(
                         "conflicting expected_hash for duplicate destination '{}'",
-                        orig_dest.display()
+                        task.destination.display()
                     ),
                 });
             }
@@ -241,12 +252,12 @@ fn deduplicate_tasks(tasks: Vec<DownloadTask>) -> Result<DeduplicatedBatch> {
                 existing.expected_hash = task.expected_hash;
             }
 
-            unique_groups[existing_idx].push((orig_idx, orig_dest));
+            unique_groups[existing_idx].push((orig_idx, Some(task.destination)));
         } else {
             let new_idx = unique_tasks.len();
             key_to_idx.insert(key, new_idx);
             unique_tasks.push(task);
-            unique_groups.push(vec![(orig_idx, orig_dest)]);
+            unique_groups.push(vec![(orig_idx, None)]);
         }
     }
 

@@ -132,7 +132,7 @@ impl InstanceManager {
             None => allocate_and_create_dir(&self.layout, trimmed_name, &req.mc_version)?,
         };
 
-        let setup = (|| -> Result<InstanceRecord> {
+        let setup = (|| -> Result<InstanceManifest> {
             for sub in INSTANCE_SUBDIRS {
                 let sub_path = instance_dir.join(sub);
                 fs::create_dir_all(&sub_path).map_err(|source| CoreError::io(&sub_path, source))?;
@@ -150,17 +150,19 @@ impl InstanceManager {
                 overrides: req.overrides,
             };
             manifest.save_to_dir(&instance_dir)?;
-
-            Ok(InstanceRecord {
-                manifest,
-                instance_dir: instance_dir.clone(),
-            })
+            Ok(manifest)
         })();
 
-        if setup.is_err() {
-            let _ = fs::remove_dir_all(&instance_dir);
+        match setup {
+            Ok(manifest) => Ok(InstanceRecord {
+                manifest,
+                instance_dir,
+            }),
+            Err(err) => {
+                let _ = fs::remove_dir_all(&instance_dir);
+                Err(err)
+            }
         }
-        setup
     }
 
     /// 扫描 `instances/` 目录下的全部实例；非法目录名或损坏清单容错跳过。

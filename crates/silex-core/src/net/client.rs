@@ -163,26 +163,54 @@ pub fn validate_proxy_url(raw: &str) -> Result<Url> {
 
 /// 按给定选项构建共享 [`reqwest::Client`]。
 pub fn build_http_client(options: &HttpClientOptions) -> Result<reqwest::Client> {
-    let user_agent = options.user_agent.trim();
+    build_http_client_inner(
+        &options.user_agent,
+        options.connect_timeout,
+        options.read_timeout,
+        options.request_timeout,
+        &options.proxy,
+    )
+}
+
+/// 基于指定代理配置使用默认超时与默认 User-Agent 构建 [`reqwest::Client`]。
+pub fn build_http_client_for_proxy(proxy: &ProxyConfig) -> Result<reqwest::Client> {
+    let user_agent = default_user_agent();
+    build_http_client_inner(
+        &user_agent,
+        DEFAULT_CONNECT_TIMEOUT,
+        DEFAULT_READ_TIMEOUT,
+        None,
+        proxy,
+    )
+}
+
+fn build_http_client_inner(
+    user_agent: &str,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    request_timeout: Option<Duration>,
+    proxy: &ProxyConfig,
+) -> Result<reqwest::Client> {
+    let user_agent = user_agent.trim();
     if user_agent.is_empty() {
         return Err(CoreError::InvalidConfig {
             detail: "user_agent must not be empty".to_owned(),
         });
     }
 
-    if options.connect_timeout.is_zero() {
+    if connect_timeout.is_zero() {
         return Err(CoreError::InvalidConfig {
             detail: "connect_timeout must be greater than zero".to_owned(),
         });
     }
 
-    if options.read_timeout.is_zero() {
+    if read_timeout.is_zero() {
         return Err(CoreError::InvalidConfig {
             detail: "read_timeout must be greater than zero".to_owned(),
         });
     }
 
-    if let Some(timeout) = options.request_timeout
+    if let Some(timeout) = request_timeout
         && timeout.is_zero()
     {
         return Err(CoreError::InvalidConfig {
@@ -192,17 +220,17 @@ pub fn build_http_client(options: &HttpClientOptions) -> Result<reqwest::Client>
 
     let mut builder = reqwest::Client::builder()
         .user_agent(user_agent)
-        .connect_timeout(options.connect_timeout)
-        .read_timeout(options.read_timeout)
+        .connect_timeout(connect_timeout)
+        .read_timeout(read_timeout)
         .pool_idle_timeout(DEFAULT_POOL_IDLE_TIMEOUT)
         .pool_max_idle_per_host(DEFAULT_POOL_MAX_IDLE_PER_HOST)
         .tcp_keepalive(DEFAULT_TCP_KEEPALIVE);
 
-    if let Some(timeout) = options.request_timeout {
+    if let Some(timeout) = request_timeout {
         builder = builder.timeout(timeout);
     }
 
-    builder = match &options.proxy {
+    builder = match proxy {
         ProxyConfig::System => builder,
         ProxyConfig::Direct => builder.no_proxy(),
         ProxyConfig::Custom { url } => {
@@ -223,12 +251,6 @@ pub fn build_http_client(options: &HttpClientOptions) -> Result<reqwest::Client>
     builder.build().map_err(|err| CoreError::InvalidConfig {
         detail: format!("failed to build http client: {err}"),
     })
-}
-
-/// 基于指定代理配置使用默认超时与默认 User-Agent 构建 [`reqwest::Client`]。
-pub fn build_http_client_for_proxy(proxy: &ProxyConfig) -> Result<reqwest::Client> {
-    let options = HttpClientOptions::from_proxy(proxy.clone());
-    build_http_client(&options)
 }
 
 #[cfg(test)]

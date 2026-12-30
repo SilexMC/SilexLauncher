@@ -47,12 +47,22 @@ impl AccountsIndex {
 
     /// 将账号索引序列化为格式化 TOML，并在落盘前再次校验不含敏感字段。
     pub fn to_toml_string(&self) -> Result<String> {
-        let mut normalized = self.clone();
-        normalized.normalize_active_account();
-        let rendered =
-            toml::to_string_pretty(&normalized).map_err(|err| CoreError::InvalidConfig {
-                detail: format!("failed to serialize accounts index: {err}"),
-            })?;
+        #[derive(Serialize)]
+        struct NormalizedView<'a> {
+            active_account_id: Option<Uuid>,
+            accounts: &'a [AccountSummary],
+        }
+        let active_account_id = self
+            .active_account_id
+            .filter(|id| self.accounts.iter().any(|item| item.record_id == *id))
+            .or_else(|| self.accounts.first().map(|item| item.record_id));
+        let view = NormalizedView {
+            active_account_id,
+            accounts: &self.accounts,
+        };
+        let rendered = toml::to_string_pretty(&view).map_err(|err| CoreError::InvalidConfig {
+            detail: format!("failed to serialize accounts index: {err}"),
+        })?;
         let value: toml::Value =
             toml::from_str(&rendered).map_err(|err| CoreError::InvalidConfig {
                 detail: format!("failed to verify serialized accounts index: {err}"),
@@ -192,12 +202,7 @@ impl AccountStore {
         let raw = match fs::read_to_string(&self.accounts_path) {
             Ok(content) => content,
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(source) => {
-                return Err(CoreError::Io {
-                    path: self.accounts_path.clone(),
-                    source,
-                });
-            }
+            Err(source) => return Err(CoreError::io(&self.accounts_path, source)),
         };
         AccountsIndex::from_toml_str(&raw).map(Some)
     }

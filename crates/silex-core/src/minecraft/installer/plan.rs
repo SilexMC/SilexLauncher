@@ -28,25 +28,21 @@ pub(super) fn validate_version_id(version_id: &str) -> Result<()> {
     })
 }
 
-/// 构建目标版本 `<version>.json` 的落盘路径与下载任务。
+/// 构建目标版本 `<version>.json` 的下载任务（目标路径位于 `task.destination`）。
 pub(super) fn build_version_metadata_task(
     entry: &VersionEntry,
     minecraft_dir: &Path,
-) -> (PathBuf, DownloadTask) {
+) -> DownloadTask {
     let version_json_path = minecraft_dir
         .join("versions")
         .join(&entry.id)
         .join(format!("{}.json", entry.id));
 
-    let mut task = DownloadTask::new(
-        ResourceKind::VersionMetadata,
-        entry.url.clone(),
-        version_json_path.clone(),
-    );
+    let mut task = DownloadTask::new(ResourceKind::VersionMetadata, &entry.url, version_json_path);
     if let Some(sha1) = entry.sha1.as_deref().filter(|s| !s.is_empty()) {
         task = task.with_hash(ExpectedHash::sha1(sha1));
     }
-    (version_json_path, task)
+    task
 }
 
 /// 构建客户端本体 `<version>.jar` 的下载任务（若版本元数据声明了有效客户端工件）。

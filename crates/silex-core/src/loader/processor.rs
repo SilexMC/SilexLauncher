@@ -12,6 +12,7 @@ pub use profile::{
     InstallProfile, ProcessorSpec, ProfileDataValue, expand_processor_token,
     parse_manifest_main_class, read_jar_main_class,
 };
+pub(crate) use runner::ProcessorRunContext;
 pub use runner::{
     ProcessorEvent, ProcessorExecutionReport, ProcessorProgressCallback, ProcessorRunOptions,
     ProcessorRunner,

@@ -79,10 +79,15 @@ pub(super) async fn download_zulu_runtime(
     let resp = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(CoreError::Cancelled),
-        res = client.get(&api_url).send() => res.map_err(|err| CoreError::Mirror {
-            url: api_url.clone(),
-            detail: format!("Azul Zulu metadata request failed: {err}"),
-        })?,
+        res = client.get(&api_url).send() => match res {
+            Ok(resp) => resp,
+            Err(err) => {
+                return Err(CoreError::Mirror {
+                    url: api_url,
+                    detail: format!("Azul Zulu metadata request failed: {err}"),
+                });
+            }
+        },
     };
     if !resp.status().is_success() {
         return Err(CoreError::Mirror {
@@ -114,7 +119,7 @@ pub(super) async fn download_zulu_runtime(
         None,
         expected_hash,
         cancel,
-        progress.clone(),
+        progress.as_ref(),
     )
     .await?;
 

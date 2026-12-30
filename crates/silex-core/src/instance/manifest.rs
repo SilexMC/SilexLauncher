@@ -219,7 +219,7 @@ impl InstanceRecord {
     }
 }
 
-/// 方案 A 的 `instance.toml` 恒定启用隔离，序列化时归零并省略无意义的 `isolation` 字段。
+/// 方案 A 的 `instance.toml` 恒定启用隔离，通过借用视图零克隆省略无意义的 `isolation` 字段。
 fn serialize_plan_a_overrides<S>(
     overrides: &InstanceConfig,
     serializer: S,
@@ -227,7 +227,23 @@ fn serialize_plan_a_overrides<S>(
 where
     S: serde::Serializer,
 {
-    let mut normalized = overrides.clone();
-    normalized.isolation = crate::config::InstanceIsolationOverride::Inherit;
-    normalized.serialize(serializer)
+    #[derive(Serialize)]
+    struct PlanAOverridesView<'a> {
+        java_path: &'a Option<PathBuf>,
+        min_memory_mb: Option<u32>,
+        max_memory_mb: Option<u32>,
+        window_width: Option<u32>,
+        window_height: Option<u32>,
+        custom_jvm_args: &'a [String],
+    }
+
+    PlanAOverridesView {
+        java_path: &overrides.java_path,
+        min_memory_mb: overrides.min_memory_mb,
+        max_memory_mb: overrides.max_memory_mb,
+        window_width: overrides.window_width,
+        window_height: overrides.window_height,
+        custom_jvm_args: &overrides.custom_jvm_args,
+    }
+    .serialize(serializer)
 }

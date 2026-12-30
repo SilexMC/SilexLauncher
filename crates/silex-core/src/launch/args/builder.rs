@@ -214,12 +214,20 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
     }
 
     let libraries_dir = options.mc_root.join("libraries");
+    let assets_dir = options.mc_root.join("assets");
     let cp_sep = match ctx.os_name {
         OsName::Windows => ";",
         OsName::Osx | OsName::Linux => ":",
     };
     let classpath = build_classpath(options, &ctx, &libraries_dir, cp_sep)?;
-    let vars = build_placeholders(options, &libraries_dir, &classpath, cp_sep, access_token);
+    let vars = build_placeholders(
+        options,
+        &libraries_dir,
+        &assets_dir,
+        &classpath,
+        cp_sep,
+        access_token,
+    );
 
     let mut raw_jvm: Vec<String> = auth
         .authlib_injector

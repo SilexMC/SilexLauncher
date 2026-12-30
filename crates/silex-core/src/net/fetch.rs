@@ -63,7 +63,6 @@ pub async fn fetch_text_with_mirror_limited(
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        last_url = candidate.clone();
         let started = Instant::now();
 
         match fetch_single_text(client, &candidate, max_bytes, cancel).await {
@@ -77,6 +76,7 @@ pub async fn fetch_text_with_mirror_limited(
                 is_rate_limited,
             }) => {
                 mirror.report_failure(&candidate, is_rate_limited);
+                last_url = candidate;
                 last_detail = detail;
             }
         }

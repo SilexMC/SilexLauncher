@@ -96,6 +96,27 @@ pub struct ProcessorExecutionReport {
     pub skipped_steps: usize,
 }
 
+/// 内部零克隆处理器执行上下文（借用调用方已有路径与脱敏器）。
+pub(crate) struct ProcessorRunContext<'a> {
+    pub shared_dir: &'a Path,
+    pub installer_jar_path: &'a Path,
+    pub work_dir: &'a Path,
+    pub minecraft_jar_path: &'a Path,
+    pub minecraft_version: &'a str,
+    pub java_executable: &'a Path,
+    pub sanitizer: &'a LogSanitizer,
+}
+
+/// 阻塞任务共享的路径上下文，通过单次 `Arc` 共享避免循环内重复克隆。
+struct RunnerDirs {
+    shared_dir: PathBuf,
+    installer_jar_path: PathBuf,
+    work_dir: PathBuf,
+    minecraft_jar_path: PathBuf,
+    minecraft_version: String,
+    libraries_dir: PathBuf,
+}
+
 /// 受控 Java 后处理器执行器。
 #[derive(Debug, Clone, Default)]
 pub struct ProcessorRunner;
@@ -126,40 +147,83 @@ impl ProcessorRunner {
         cancel: CancellationToken,
         progress: Option<ProcessorProgressCallback>,
     ) -> Result<ProcessorExecutionReport> {
-        let libraries_dir = options.shared_dir.join("libraries");
-        let data_map = Arc::new(resolve_data_map_blocking(profile, options, &libraries_dir).await?);
+        let ctx = ProcessorRunContext {
+            shared_dir: &options.shared_dir,
+            installer_jar_path: &options.installer_jar_path,
+            work_dir: &options.work_dir,
+            minecraft_jar_path: &options.minecraft_jar_path,
+            minecraft_version: &options.minecraft_version,
+            java_executable: &options.java_executable,
+            sanitizer: &options.sanitizer,
+        };
+        Self::run_with_context(Arc::new(profile.clone()), ctx, timeout, cancel, progress).await
+    }
 
-        let client_processors: Vec<&ProcessorSpec> = profile
+    /// 内部入口：直接接管 `InstallProfile` 所有权并借用上下文路径，避免重复克隆。
+    pub(crate) async fn run_owned(
+        profile: InstallProfile,
+        ctx: ProcessorRunContext<'_>,
+        cancel: CancellationToken,
+        progress: Option<ProcessorProgressCallback>,
+    ) -> Result<ProcessorExecutionReport> {
+        Self::run_with_context(
+            Arc::new(profile),
+            ctx,
+            DEFAULT_PROCESSOR_TIMEOUT,
+            cancel,
+            progress,
+        )
+        .await
+    }
+
+    async fn run_with_context(
+        profile: Arc<InstallProfile>,
+        ctx: ProcessorRunContext<'_>,
+        timeout: Duration,
+        cancel: CancellationToken,
+        progress: Option<ProcessorProgressCallback>,
+    ) -> Result<ProcessorExecutionReport> {
+        let dirs = Arc::new(RunnerDirs {
+            shared_dir: ctx.shared_dir.to_path_buf(),
+            installer_jar_path: ctx.installer_jar_path.to_path_buf(),
+            work_dir: ctx.work_dir.to_path_buf(),
+            minecraft_jar_path: ctx.minecraft_jar_path.to_path_buf(),
+            minecraft_version: ctx.minecraft_version.to_owned(),
+            libraries_dir: ctx.shared_dir.join("libraries"),
+        });
+        let data_map = Arc::new(resolve_data_map_blocking(&profile, &dirs).await?);
+
+        let client_indices: Vec<usize> = profile
             .processors
             .iter()
-            .filter(|proc_spec| proc_spec.applies_to_client())
+            .enumerate()
+            .filter_map(|(i, proc_spec)| proc_spec.applies_to_client().then_some(i))
             .collect();
-        let total_steps = client_processors.len();
+        let total_steps = client_indices.len();
         let mut executed_steps = 0usize;
         let mut skipped_steps = 0usize;
 
-        for (idx, proc_spec) in client_processors.iter().enumerate() {
+        for (step_idx, proc_idx) in client_indices.into_iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(CoreError::Cancelled);
             }
-            let step_no = idx + 1;
+            let step_no = step_idx + 1;
+            let proc_jar = &profile.processors[proc_idx].jar;
 
-            let proc_for_out = (*proc_spec).clone();
+            let profile_for_out = Arc::clone(&profile);
             let data_for_out = Arc::clone(&data_map);
-            let libs_for_out = libraries_dir.clone();
-            let shared_for_out = options.shared_dir.clone();
-            let work_for_out = options.work_dir.clone();
+            let dirs_for_out = Arc::clone(&dirs);
             let expected_outputs = tokio::task::spawn_blocking(move || {
                 resolve_outputs(
-                    &proc_for_out,
+                    &profile_for_out.processors[proc_idx],
                     &data_for_out,
-                    &libs_for_out,
-                    &shared_for_out,
-                    &work_for_out,
+                    &dirs_for_out.libraries_dir,
+                    &dirs_for_out.shared_dir,
+                    &dirs_for_out.work_dir,
                 )
             })
             .await
-            .map_err(|err| CoreError::join_io(&options.shared_dir, err))??;
+            .map_err(|err| CoreError::join_io(ctx.shared_dir, err))??;
 
             if !expected_outputs.is_empty() && all_outputs_valid(&expected_outputs).await? {
                 skipped_steps += 1;
@@ -168,7 +232,7 @@ impl ProcessorRunner {
                     ProcessorEvent::StepSkipped {
                         index: step_no,
                         total: total_steps,
-                        jar: proc_spec.jar.clone(),
+                        jar: proc_jar.clone(),
                     },
                 );
                 continue;
@@ -179,20 +243,13 @@ impl ProcessorRunner {
                 ProcessorEvent::StepStarted {
                     index: step_no,
                     total: total_steps,
-                    jar: proc_spec.jar.clone(),
+                    jar: proc_jar.clone(),
                 },
             );
 
-            run_single_processor(
-                proc_spec,
-                &data_map,
-                &libraries_dir,
-                options,
-                timeout,
-                &cancel,
-            )
-            .await?;
-            verify_outputs_after_run(&expected_outputs).await?;
+            run_single_processor(&profile, proc_idx, &data_map, &dirs, &ctx, timeout, &cancel)
+                .await?;
+            verify_outputs_after_run(expected_outputs).await?;
 
             executed_steps += 1;
             emit_event(
@@ -200,7 +257,7 @@ impl ProcessorRunner {
                 ProcessorEvent::StepFinished {
                     index: step_no,
                     total: total_steps,
-                    jar: proc_spec.jar.clone(),
+                    jar: proc_jar.clone(),
                 },
             );
         }
@@ -214,63 +271,62 @@ impl ProcessorRunner {
 }
 
 async fn resolve_data_map_blocking(
-    profile: &InstallProfile,
-    options: &ProcessorRunOptions,
-    libraries_dir: &Path,
+    profile: &Arc<InstallProfile>,
+    dirs: &Arc<RunnerDirs>,
 ) -> Result<BTreeMap<String, String>> {
-    let profile_clone = profile.clone();
-    let installer_jar_path = options.installer_jar_path.clone();
-    let work_dir = options.work_dir.clone();
-    let minecraft_jar_path = options.minecraft_jar_path.clone();
-    let minecraft_version = options.minecraft_version.clone();
-    let shared_dir = options.shared_dir.clone();
-    let libs_clone = libraries_dir.to_path_buf();
+    let profile_arc = Arc::clone(profile);
+    let dirs_arc = Arc::clone(dirs);
     tokio::task::spawn_blocking(move || {
-        let installer_file = File::open(&installer_jar_path)
-            .map_err(|source| CoreError::io(&installer_jar_path, source))?;
+        let installer_file = File::open(&dirs_arc.installer_jar_path)
+            .map_err(|source| CoreError::io(&dirs_arc.installer_jar_path, source))?;
         let mut archive =
             ZipArchive::new(installer_file).map_err(|err| CoreError::InvalidMetadata {
                 detail: format!(
                     "failed to open installer archive '{}': {err}",
-                    installer_jar_path.display()
+                    dirs_arc.installer_jar_path.display()
                 ),
             })?;
         let builtins = BuiltinDataVars {
-            minecraft_jar: &minecraft_jar_path,
-            minecraft_version: &minecraft_version,
-            shared_dir: &shared_dir,
-            installer_jar: &installer_jar_path,
-            libraries_dir: &libs_clone,
+            minecraft_jar: &dirs_arc.minecraft_jar_path,
+            minecraft_version: &dirs_arc.minecraft_version,
+            shared_dir: &dirs_arc.shared_dir,
+            installer_jar: &dirs_arc.installer_jar_path,
+            libraries_dir: &dirs_arc.libraries_dir,
         };
-        resolve_data_map(&profile_clone, &mut archive, &work_dir, &builtins)
+        resolve_data_map(&profile_arc, &mut archive, &dirs_arc.work_dir, &builtins)
     })
     .await
-    .map_err(|err| CoreError::join_io(&options.installer_jar_path, err))?
+    .map_err(|err| CoreError::join_io(&dirs.installer_jar_path, err))?
 }
 
 async fn run_single_processor(
-    proc_spec: &ProcessorSpec,
+    profile: &Arc<InstallProfile>,
+    proc_idx: usize,
     data_map: &Arc<BTreeMap<String, String>>,
-    libraries_dir: &Path,
-    options: &ProcessorRunOptions,
+    dirs: &Arc<RunnerDirs>,
+    ctx: &ProcessorRunContext<'_>,
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let proc_clone = proc_spec.clone();
-    let data_clone = Arc::clone(data_map);
-    let libs_clone = libraries_dir.to_path_buf();
+    let profile_arc = Arc::clone(profile);
+    let data_arc = Arc::clone(data_map);
+    let dirs_arc = Arc::clone(dirs);
     let cmd_args = tokio::task::spawn_blocking(move || {
-        prepare_processor_args(&proc_clone, &data_clone, &libs_clone)
+        prepare_processor_args(
+            &profile_arc.processors[proc_idx],
+            &data_arc,
+            &dirs_arc.libraries_dir,
+        )
     })
     .await
-    .map_err(|err| CoreError::join_io(libraries_dir, err))??;
+    .map_err(|err| CoreError::join_io(&dirs.libraries_dir, err))??;
 
     run_monitored_java_with_timeout(
-        &options.java_executable,
+        ctx.java_executable,
         &cmd_args,
-        &options.shared_dir,
-        &proc_spec.jar,
-        &options.sanitizer,
+        &dirs.shared_dir,
+        &profile.processors[proc_idx].jar,
+        ctx.sanitizer,
         cancel,
         timeout,
     )
@@ -341,9 +397,9 @@ async fn all_outputs_valid(outputs: &[(PathBuf, String)]) -> Result<bool> {
     Ok(true)
 }
 
-async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
+async fn verify_outputs_after_run(outputs: Vec<(PathBuf, String)>) -> Result<()> {
     for (path, expected_sha1) in outputs {
-        match tokio::fs::metadata(path).await {
+        match tokio::fs::metadata(&path).await {
             Ok(meta) if meta.is_file() => {}
             Ok(_) => {
                 return Err(CoreError::InvalidMetadata {
@@ -358,13 +414,13 @@ async fn verify_outputs_after_run(outputs: &[(PathBuf, String)]) -> Result<()> {
                     detail: format!("processor expected output missing: {}", path.display()),
                 });
             }
-            Err(source) => return Err(CoreError::io(path, source)),
+            Err(source) => return Err(CoreError::io(&path, source)),
         }
-        let actual_sha1 = hash_file(path, HashAlgorithm::Sha1).await?;
-        if !actual_sha1.eq_ignore_ascii_case(expected_sha1) {
+        let actual_sha1 = hash_file(&path, HashAlgorithm::Sha1).await?;
+        if !actual_sha1.eq_ignore_ascii_case(&expected_sha1) {
             return Err(CoreError::HashMismatch {
-                path: path.clone(),
-                expected: expected_sha1.clone(),
+                path,
+                expected: expected_sha1,
                 actual: actual_sha1,
             });
         }

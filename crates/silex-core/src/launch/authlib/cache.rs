@@ -18,16 +18,9 @@ use super::injector::{
 const ZIP_MAGIC: &[u8; 4] = b"PK\x03\x04";
 
 /// 尽力原子写入侧车元数据文件，失败仅记警告而不中断启动。
-pub(super) fn persist_sidecar(meta_path: &Path, artifact: &AuthlibInjectorArtifact) {
-    match serde_json::to_string(artifact) {
-        Ok(json) => {
-            if let Err(err) = write_text_atomic(meta_path, &json) {
-                warn!(path = %meta_path.display(), error = %err, "写入 authlib-injector 侧车元数据失败");
-            }
-        }
-        Err(err) => {
-            warn!(error = %err, "序列化 authlib-injector 侧车元数据失败");
-        }
+pub(super) fn persist_sidecar(meta_path: &Path, json: &str) {
+    if let Err(err) = write_text_atomic(meta_path, json) {
+        warn!(path = %meta_path.display(), error = %err, "写入 authlib-injector 侧车元数据失败");
     }
 }
 
@@ -38,25 +31,24 @@ pub(super) async fn load_cached_fallback(
 ) -> Option<PreparedAuthlibInjector> {
     let jar_path = cache_dir.join(AUTHLIB_INJECTOR_JAR_FILENAME);
     let meta_path = cache_dir.join(AUTHLIB_INJECTOR_META_FILENAME);
-    let jar_probe = jar_path.clone();
-    let meta_probe = meta_path.clone();
 
-    let sidecar_state = tokio::task::spawn_blocking(move || {
-        if !jar_probe.is_file() || !is_non_empty_zip(&jar_probe) {
+    let (jar_path, sidecar_state) = tokio::task::spawn_blocking(move || {
+        if !jar_path.is_file() || !is_non_empty_zip(&jar_path) {
             return None;
         }
-        if meta_probe.is_file() {
-            let raw = fs::read_to_string(&meta_probe).ok()?;
+        let sidecar = if meta_path.is_file() {
+            let raw = fs::read_to_string(&meta_path).ok()?;
             match AuthlibInjectorArtifact::from_json_str(&raw) {
-                Ok(artifact) => Some(Some(artifact)),
+                Ok(artifact) => Some(artifact),
                 Err(err) => {
-                    warn!(path = %meta_probe.display(), error = %err, "authlib-injector 侧车元数据损坏，拒绝离线回退");
-                    None
+                    warn!(path = %meta_path.display(), error = %err, "authlib-injector 侧车元数据损坏，拒绝离线回退");
+                    return None;
                 }
             }
         } else {
-            Some(None)
-        }
+            None
+        };
+        Some((jar_path, sidecar))
     })
     .await
     .ok()??;

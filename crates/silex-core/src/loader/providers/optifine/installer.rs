@@ -126,18 +126,17 @@ impl OptiFineInstaller {
 
         match &options.mode {
             OptiFineInstallMode::ForgeMod { mods_dir } => {
-                self.install_forge_mod(&ctx, mods_dir).await
+                self.install_forge_mod(ctx, mods_dir).await
             }
             OptiFineInstallMode::Standalone { java_executable } => {
-                self.install_standalone(&ctx, java_executable, options)
-                    .await
+                self.install_standalone(ctx, java_executable, options).await
             }
         }
     }
 
     async fn install_forge_mod(
         &self,
-        ctx: &OptiFineInstallCtx<'_>,
+        ctx: OptiFineInstallCtx<'_>,
         mods_dir: &Path,
     ) -> Result<OptiFineInstallReport> {
         tokio::fs::create_dir_all(mods_dir)
@@ -151,7 +150,7 @@ impl OptiFineInstaller {
         let target_path = mods_dir.join(file_name);
         let task = DownloadTask::new(ResourceKind::Library, ctx.download_url, &target_path);
         self.downloader
-            .download_file(&task, ctx.cancel.clone(), ctx.dl_cb.clone())
+            .download_file(&task, ctx.cancel, ctx.dl_cb)
             .await?;
 
         emit_event(
@@ -177,19 +176,19 @@ impl OptiFineInstaller {
 
     async fn install_standalone(
         &self,
-        ctx: &OptiFineInstallCtx<'_>,
+        ctx: OptiFineInstallCtx<'_>,
         java_executable: &Path,
         options: &OptiFineInstallOptions,
     ) -> Result<OptiFineInstallReport> {
         let minecraft_jar_path =
             ensure_parent_minecraft_jar(&options.shared_dir, ctx.mc_version).await?;
 
-        let (work_dir, _cleanup) = create_temp_work_dir("silex-optifine").await?;
+        let work_dir = create_temp_work_dir("silex-optifine").await?;
 
         let installer_jar_path = download_installer_jar(
             &self.downloader,
-            ctx.download_url.to_owned(),
-            &work_dir,
+            ctx.download_url,
+            work_dir.path(),
             &ctx.cancel,
             ctx.dl_cb.clone(),
         )
@@ -202,7 +201,7 @@ impl OptiFineInstaller {
             &libraries_dir,
             &options.libraries_base_url,
             &ctx.cancel,
-            ctx.dl_cb.clone(),
+            ctx.dl_cb,
             ctx.progress,
         )
         .await?;

@@ -116,19 +116,14 @@ impl SkinStore {
         strip_legacy_builtins(&mut index.skins);
 
         if deduplicate_entry
-            && let Some(existing) = index.skins.iter_mut().find(|skin| skin.sha256 == sha256)
+            && let Some(pos) = index.skins.iter().position(|skin| skin.sha256 == sha256)
         {
-            if existing.variant != variant {
-                existing.variant = variant;
-                let cloned = existing.clone();
+            if index.skins[pos].variant != variant {
+                index.skins[pos].variant = variant;
                 self.save_index(&mut index)?;
-                return Ok(ImportSkinOutcome {
-                    skin: cloned,
-                    deduplicated: true,
-                });
             }
             return Ok(ImportSkinOutcome {
-                skin: existing.clone(),
+                skin: index.skins.swap_remove(pos),
                 deduplicated: true,
             });
         }
@@ -140,11 +135,11 @@ impl SkinStore {
             variant,
             created_at_ms: now_unix_ms(),
         };
-        index.skins.insert(0, saved.clone());
+        index.skins.insert(0, saved);
         self.save_index(&mut index)?;
 
         Ok(ImportSkinOutcome {
-            skin: saved,
+            skin: index.skins.remove(0),
             deduplicated: false,
         })
     }
@@ -181,19 +176,12 @@ impl SkinStore {
         let mut index = self.load_index()?;
         strip_legacy_builtins(&mut index.skins);
 
-        let mut updated = None;
-        for skin in &mut index.skins {
-            if skin.id == id {
-                skin.variant = variant;
-                updated = Some(skin.clone());
-                break;
-            }
-        }
-
-        if updated.is_some() {
-            self.save_index(&mut index)?;
-        }
-        Ok(updated)
+        let Some(pos) = index.skins.iter().position(|skin| skin.id == id) else {
+            return Ok(None);
+        };
+        index.skins[pos].variant = variant;
+        self.save_index(&mut index)?;
+        Ok(Some(index.skins.swap_remove(pos)))
     }
 
     /// 重命名指定皮肤并写回索引（自动清理非法空白与超长字符）。
@@ -201,20 +189,12 @@ impl SkinStore {
         let mut index = self.load_index()?;
         strip_legacy_builtins(&mut index.skins);
 
-        let sanitized = sanitize_skin_name(&name.into());
-        let mut updated = None;
-        for skin in &mut index.skins {
-            if skin.id == id {
-                skin.name = sanitized;
-                updated = Some(skin.clone());
-                break;
-            }
-        }
-
-        if updated.is_some() {
-            self.save_index(&mut index)?;
-        }
-        Ok(updated)
+        let Some(pos) = index.skins.iter().position(|skin| skin.id == id) else {
+            return Ok(None);
+        };
+        index.skins[pos].name = sanitize_skin_name(&name.into());
+        self.save_index(&mut index)?;
+        Ok(Some(index.skins.swap_remove(pos)))
     }
 
     /// 删除皮肤记录。若无其他条目引用同一纹理哈希，同步清理磁盘 `.png`。

@@ -102,10 +102,8 @@ impl SkinPreviewCache {
             .map(|skin| format!("{}.webp", skin.preview_cache_key()))
             .collect();
 
-        let entries = fs::read_dir(&self.cache_dir).map_err(|source| CoreError::Io {
-            path: self.cache_dir.clone(),
-            source,
-        })?;
+        let entries = fs::read_dir(&self.cache_dir)
+            .map_err(|source| CoreError::io(&self.cache_dir, source))?;
 
         let mut removed = 0_usize;
         for entry in entries.flatten() {

@@ -1,5 +1,6 @@
 //! 启动参数模板占位符、Classpath 构建、路径安全校验与命令行转义工具。
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path};
 
@@ -90,22 +91,21 @@ pub(super) fn build_classpath(
     Ok(out)
 }
 
-/// 构造 `${key}` 模板变量映射表。
+/// 构造 `${key}` 模板变量映射表（优先借用，避免无谓堆分配）。
 pub(super) fn build_placeholders<'a>(
-    options: &LaunchOptions,
-    libraries_dir: &Path,
-    classpath: &str,
-    cp_sep: &str,
-    access_token: &str,
-) -> BTreeMap<&'a str, String> {
-    let p = |path: &Path| path.to_string_lossy().into_owned();
+    options: &'a LaunchOptions,
+    libraries_dir: &'a Path,
+    assets_dir: &'a Path,
+    classpath: &'a str,
+    cp_sep: &'a str,
+    access_token: &'a str,
+) -> BTreeMap<&'static str, Cow<'a, str>> {
     let (inst, acc, ver) = (&options.instance, &options.auth.account, &options.version);
-    let assets_dir = p(&options.mc_root.join("assets"));
     let assets_index = ver
         .assets
-        .clone()
-        .or_else(|| ver.asset_index.as_ref().map(|i| i.id.clone()))
-        .unwrap_or_else(|| "legacy".to_owned());
+        .as_deref()
+        .or_else(|| ver.asset_index.as_ref().map(|i| i.id.as_str()))
+        .unwrap_or("legacy");
     let user_type = match acc.kind {
         AccountKind::Microsoft => "msa",
         AccountKind::Yggdrasil { .. } => "mojang",
@@ -124,36 +124,51 @@ pub(super) fn build_placeholders<'a>(
         .filter(|s| !s.is_empty())
         .unwrap_or(default_version_type);
     let mut vars = BTreeMap::from([
-        ("natives_directory", p(&options.natives_dir)),
-        ("launcher_name", options.launcher_name.clone()),
-        ("launcher_version", options.launcher_version.clone()),
-        ("classpath", classpath.to_owned()),
-        ("classpath_separator", cp_sep.to_owned()),
-        ("library_directory", p(libraries_dir)),
-        ("auth_player_name", acc.username.clone()),
-        ("version_name", ver.id.clone()),
-        ("game_directory", p(&inst.game_dir)),
-        ("assets_root", assets_dir.clone()),
-        ("game_assets", assets_dir),
-        ("assets_index_name", assets_index),
-        ("auth_uuid", acc.profile_uuid.simple().to_string()),
-        ("auth_access_token", access_token.to_owned()),
-        ("user_type", user_type.to_owned()),
-        ("version_type", version_type.to_owned()),
-        ("user_properties", "{}".to_owned()),
-        ("clientid", String::new()),
-        ("auth_xuid", String::new()),
-        ("resolution_width", inst.window_width.to_string()),
-        ("resolution_height", inst.window_height.to_string()),
+        ("natives_directory", options.natives_dir.to_string_lossy()),
+        (
+            "launcher_name",
+            Cow::Borrowed(options.launcher_name.as_str()),
+        ),
+        (
+            "launcher_version",
+            Cow::Borrowed(options.launcher_version.as_str()),
+        ),
+        ("classpath", Cow::Borrowed(classpath)),
+        ("classpath_separator", Cow::Borrowed(cp_sep)),
+        ("library_directory", libraries_dir.to_string_lossy()),
+        ("auth_player_name", Cow::Borrowed(acc.username.as_str())),
+        ("version_name", Cow::Borrowed(ver.id.as_str())),
+        ("game_directory", inst.game_dir.to_string_lossy()),
+        ("assets_root", assets_dir.to_string_lossy()),
+        ("game_assets", assets_dir.to_string_lossy()),
+        ("assets_index_name", Cow::Borrowed(assets_index)),
+        (
+            "auth_uuid",
+            Cow::Owned(acc.profile_uuid.simple().to_string()),
+        ),
+        ("auth_access_token", Cow::Borrowed(access_token)),
+        ("user_type", Cow::Borrowed(user_type)),
+        ("version_type", Cow::Borrowed(version_type)),
+        ("user_properties", Cow::Borrowed("{}")),
+        ("clientid", Cow::Borrowed("")),
+        ("auth_xuid", Cow::Borrowed("")),
+        (
+            "resolution_width",
+            Cow::Owned(inst.window_width.to_string()),
+        ),
+        (
+            "resolution_height",
+            Cow::Owned(inst.window_height.to_string()),
+        ),
     ]);
-    if let Some(world_folder) = &options.quick_play_singleplayer {
-        vars.insert("quickPlaySingleplayer", world_folder.clone());
+    if let Some(world_folder) = options.quick_play_singleplayer.as_deref() {
+        vars.insert("quickPlaySingleplayer", Cow::Borrowed(world_folder));
     }
     vars
 }
 
 /// 单遍扫描替换 `${key}` 占位符，避免替换值自身引发二次展开。
-pub(super) fn expand_template(template: &str, vars: &BTreeMap<&str, String>) -> String {
+pub(super) fn expand_template(template: &str, vars: &BTreeMap<&str, Cow<'_, str>>) -> String {
     let mut output = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find("${") {

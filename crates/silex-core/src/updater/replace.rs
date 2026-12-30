@@ -48,10 +48,8 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
     if lower_name.ends_with(".zip") {
         extract_executable_from_zip(downloaded_path, &staged_new)?;
     } else {
-        std::fs::copy(downloaded_path, &staged_new).map_err(|source| CoreError::Io {
-            path: staged_new.clone(),
-            source,
-        })?;
+        std::fs::copy(downloaded_path, &staged_new)
+            .map_err(|source| CoreError::io(&staged_new, source))?;
     }
 
     // 校验新二进制头部，防止将损坏文件或 HTML 页面替换成可执行程序
@@ -64,20 +62,15 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
     {
         use std::os::unix::fs::PermissionsExt;
         let perms = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&staged_new, perms).map_err(|source| CoreError::Io {
-            path: staged_new.clone(),
-            source,
-        })?;
+        std::fs::set_permissions(&staged_new, perms)
+            .map_err(|source| CoreError::io(&staged_new, source))?;
     }
 
     // 原地替换：先移除旧 .old，再将当前 exe 重命名为 .old，最后将 .new 重命名为当前 exe
     let _ = std::fs::remove_file(&backup_old);
     std::fs::rename(&current_exe, &backup_old).map_err(|source| {
         let _ = std::fs::remove_file(&staged_new);
-        CoreError::Io {
-            path: current_exe.clone(),
-            source,
-        }
+        CoreError::io(&current_exe, source)
     })?;
 
     if let Err(source) = std::fs::rename(&staged_new, &current_exe) {

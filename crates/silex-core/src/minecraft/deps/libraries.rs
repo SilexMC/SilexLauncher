@@ -125,11 +125,11 @@ pub fn resolve_libraries(
 
 /// 从已解析依赖库列表中提取去重后的可执行下载任务（按目标路径去重防并发 `.part` 竞争）。
 pub fn extract_library_download_tasks(resolved: &[ResolvedLibrary]) -> Vec<DownloadTask> {
-    let mut seen_destinations = BTreeSet::new();
+    let mut seen_destinations: BTreeSet<&Path> = BTreeSet::new();
     let mut tasks = Vec::new();
     for item in resolved {
         if let Some(task) = &item.download_task
-            && seen_destinations.insert(task.destination.clone())
+            && seen_destinations.insert(task.destination.as_path())
         {
             tasks.push(task.clone());
         }

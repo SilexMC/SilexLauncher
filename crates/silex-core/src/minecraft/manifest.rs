@@ -162,13 +162,13 @@ where
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        last_url = candidate.clone();
         let single_mirror = SingleUrlMirror(&candidate);
         let body =
             match fetch_text_with_mirror(client, &single_mirror, kind, &candidate, cancel).await {
                 Ok(text) => text,
                 Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
                 Err(err) => {
+                    last_url = candidate;
                     last_detail = err.to_string();
                     continue;
                 }
@@ -177,6 +177,7 @@ where
         match parse(&body) {
             Ok(value) => return Ok(value),
             Err(err) => {
+                last_url = candidate;
                 last_detail = err.to_string();
             }
         }
@@ -266,9 +267,9 @@ pub async fn fetch_version_manifest_with_cache_and_cancel(
 ) -> Result<VersionManifest> {
     match fetch_version_manifest_from_url_with_cancel(client, mirror, official_url, cancel).await {
         Ok(manifest) => {
-            let saved = manifest.clone();
+            let content = manifest.to_json_string()?;
             let target = cache_path.to_path_buf();
-            tokio::task::spawn_blocking(move || saved.save_to_file(&target))
+            tokio::task::spawn_blocking(move || write_text_atomic(&target, &content))
                 .await
                 .map_err(|err| CoreError::join_io(cache_path, err))??;
             Ok(manifest)

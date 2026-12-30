@@ -45,21 +45,19 @@ pub(super) async fn download_archive_with_candidates(
     expected_size: Option<u64>,
     expected_hash: Option<ExpectedHash>,
     cancel: CancellationToken,
-    progress: Option<JavaProgressCallback>,
+    progress: Option<&JavaProgressCallback>,
 ) -> Result<()> {
     let mut last_err = String::new();
-    let mut last_url = String::new();
+    let mut last_url = "";
 
     for url in candidates {
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        last_url = url.clone();
+        last_url = url.as_str();
 
         let _ = tokio::fs::remove_file(dest).await;
-        match stream_single_archive(client, url, dest, expected_size, &cancel, progress.as_ref())
-            .await
-        {
+        match stream_single_archive(client, url, dest, expected_size, &cancel, progress).await {
             Ok(()) => {
                 if verify_file(dest, expected_size, expected_hash.as_ref()).await? {
                     return Ok(());
@@ -78,7 +76,7 @@ pub(super) async fn download_archive_with_candidates(
 
     let _ = tokio::fs::remove_file(dest).await;
     Err(CoreError::DownloadFailed {
-        url: last_url,
+        url: last_url.to_owned(),
         path: dest.to_path_buf(),
         detail: last_err,
     })
@@ -228,14 +226,9 @@ fn extract_zip(archive_path: &Path, dest_dir: &Path) -> Result<()> {
                 source,
             })?;
         }
-        let mut out_file = File::create(&out_path).map_err(|source| CoreError::Io {
-            path: out_path.clone(),
-            source,
-        })?;
-        io::copy(&mut entry, &mut out_file).map_err(|source| CoreError::Io {
-            path: out_path.clone(),
-            source,
-        })?;
+        let mut out_file =
+            File::create(&out_path).map_err(|source| CoreError::io(&out_path, source))?;
+        io::copy(&mut entry, &mut out_file).map_err(|source| CoreError::io(&out_path, source))?;
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {
             use std::os::unix::fs::PermissionsExt;
@@ -330,14 +323,10 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
                     source,
                 })?;
             }
-            let mut out_file = File::create(&out_path).map_err(|source| CoreError::Io {
-                path: out_path.clone(),
-                source,
-            })?;
-            io::copy(&mut entry, &mut out_file).map_err(|source| CoreError::Io {
-                path: out_path.clone(),
-                source,
-            })?;
+            let mut out_file =
+                File::create(&out_path).map_err(|source| CoreError::io(&out_path, source))?;
+            io::copy(&mut entry, &mut out_file)
+                .map_err(|source| CoreError::io(&out_path, source))?;
             #[cfg(unix)]
             if let Ok(mode) = entry.header().mode() {
                 use std::os::unix::fs::PermissionsExt;

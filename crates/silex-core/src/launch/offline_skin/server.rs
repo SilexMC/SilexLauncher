@@ -40,11 +40,10 @@ pub struct OfflineSkinProfile {
     pub variant: SkinModelVariant,
 }
 
-#[derive(Clone)]
 pub(super) struct ServerState {
     pub(super) profile: OfflineSkinProfile,
     pub(super) api_root: String,
-    pub(super) metadata_json: Arc<String>,
+    pub(super) metadata_json: String,
 }
 
 /// 运行中的本机回环离线 Yggdrasil 皮肤服务句柄。
@@ -89,11 +88,11 @@ impl OfflineSkinServer {
         })?;
         let prefetched_base64 = encode_base64(metadata_json.as_bytes());
 
-        let state = ServerState {
+        let state = Arc::new(ServerState {
             profile,
             api_root: api_root.clone(),
-            metadata_json: Arc::new(metadata_json),
-        };
+            metadata_json,
+        });
         let cancel = CancellationToken::new();
         let loop_cancel = cancel.clone();
 
@@ -104,7 +103,7 @@ impl OfflineSkinServer {
                     accepted = listener.accept() => {
                         match accepted {
                             Ok((stream, _)) => {
-                                let conn_state = state.clone();
+                                let conn_state = Arc::clone(&state);
                                 tokio::spawn(async move {
                                     let _ = tokio::time::timeout(
                                         IO_TIMEOUT,
@@ -164,7 +163,7 @@ impl Drop for OfflineSkinServer {
     }
 }
 
-async fn handle_connection(mut stream: TcpStream, state: ServerState) -> std::io::Result<()> {
+async fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) -> std::io::Result<()> {
     let Some((method, target, body)) = read_http_request(&mut stream).await? else {
         return Ok(());
     };

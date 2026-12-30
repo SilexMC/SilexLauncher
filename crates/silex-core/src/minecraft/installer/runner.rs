@@ -170,16 +170,17 @@ impl VanillaInstaller {
             },
         );
 
-        let (version_json_path, task) = build_version_metadata_task(entry, minecraft_dir);
+        let task = build_version_metadata_task(entry, minecraft_dir);
         self.downloader
             .download_file(&task, cancel, download_cb)
             .await?;
-        let load_path = version_json_path.clone();
-        let metadata =
-            tokio::task::spawn_blocking(move || VersionMetadata::load_from_file(&load_path))
-                .await
-                .map_err(|err| CoreError::join_io(&version_json_path, err))??;
-        Ok((version_json_path, metadata))
+        let version_json_path = task.destination;
+        tokio::task::spawn_blocking(move || {
+            let metadata = VersionMetadata::load_from_file(&version_json_path)?;
+            Ok::<_, CoreError>((version_json_path, metadata))
+        })
+        .await
+        .map_err(|err| CoreError::join_io(minecraft_dir, err))?
     }
 
     /// 汇总客户端本体、依赖库/natives 与资源索引/对象的全部下载任务。
@@ -225,11 +226,10 @@ impl VanillaInstaller {
                 .await?;
 
             let index_path = index_task.destination;
-            let load_path = index_path.clone();
             let asset_index =
-                tokio::task::spawn_blocking(move || AssetIndex::load_from_file(&load_path))
+                tokio::task::spawn_blocking(move || AssetIndex::load_from_file(&index_path))
                     .await
-                    .map_err(|err| CoreError::join_io(&index_path, err))??;
+                    .map_err(|err| CoreError::join_io(&assets_root, err))??;
             asset_index_id = Some(index_info.id.clone());
             is_virtual_assets = asset_index.is_virtual;
             map_to_resources = asset_index.map_to_resources;

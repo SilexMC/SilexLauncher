@@ -106,7 +106,7 @@ impl ForgeInstaller {
 
         let minecraft_jar_path =
             ensure_parent_minecraft_jar(&options.shared_dir, mc_version).await?;
-        let (work_dir, _cleanup) = create_temp_work_dir("silex-forge").await?;
+        let work_dir = create_temp_work_dir("silex-forge").await?;
 
         let installer_url = build_forge_installer_url(
             mc_version,
@@ -122,21 +122,21 @@ impl ForgeInstaller {
         );
         let installer_jar_path = download_installer_jar(
             &self.downloader,
-            installer_url,
-            &work_dir,
+            &installer_url,
+            work_dir.path(),
             &cancel,
             wrap_download_cb(progress.as_ref(), ForgeInstallEvent::DownloadProgress),
         )
         .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
-        let jar_for_unpack = installer_jar_path.clone();
-        let libs_for_unpack = libraries_root.clone();
-        let unpacked = tokio::task::spawn_blocking(move || {
-            unpack_forge_installer(&jar_for_unpack, &libs_for_unpack)
-        })
-        .await
-        .map_err(|err| CoreError::join_io(&installer_jar_path, err))??;
+        let (unpacked, installer_jar_path, libraries_root) =
+            tokio::task::spawn_blocking(move || {
+                let unpacked = unpack_forge_installer(&installer_jar_path, &libraries_root)?;
+                Ok::<_, CoreError>((unpacked, installer_jar_path, libraries_root))
+            })
+            .await
+            .map_err(|err| CoreError::join_io(&options.shared_dir, err))??;
         let extracted_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),
@@ -146,16 +146,15 @@ impl ForgeInstaller {
             },
         );
 
-        let mut all_libs = match &unpacked.modern_profile {
-            Some(profile) => profile.libraries.clone(),
-            None => Vec::new(),
-        };
-        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
+        let profile_libs = unpacked
+            .modern_profile
+            .as_ref()
+            .map_or(&[][..], |p| p.libraries.as_slice());
         let (total_libraries, downloaded_libraries, skipped_libraries) =
             download_installer_libraries(
                 InstallerLibraryDownload {
                     downloader: &self.downloader,
-                    libraries: &all_libs,
+                    library_slices: &[profile_libs, &unpacked.version_meta.libraries],
                     extracted_paths: &unpacked.extracted_paths,
                     libraries_root: &libraries_root,
                     rule_context: &options.rule_context,
@@ -178,7 +177,7 @@ impl ForgeInstaller {
             ForgeProcessorCtx {
                 options,
                 installer_jar_path: &installer_jar_path,
-                work_dir: &work_dir,
+                work_dir: work_dir.path(),
                 minecraft_jar_path: &minecraft_jar_path,
                 mc_version,
             },

@@ -254,7 +254,7 @@ impl FabricInstaller {
         .await?;
 
         let mut metadata = VersionMetadata::from_json_str(&raw_profile)?;
-        let version_id = prepare_version_metadata(
+        prepare_version_metadata(
             &mut metadata,
             mc_version,
             options.custom_version_id.as_deref(),
@@ -266,7 +266,7 @@ impl FabricInstaller {
             download_installer_libraries(
                 InstallerLibraryDownload {
                     downloader: &self.downloader,
-                    libraries: &metadata.libraries,
+                    library_slices: &[&metadata.libraries],
                     extracted_paths: &[],
                     libraries_root: &libraries_root,
                     rule_context: &options.rule_context,
@@ -290,25 +290,25 @@ impl FabricInstaller {
         emit_event(
             progress.as_ref(),
             FabricInstallEvent::WritingVersionMetadata {
-                version_id: version_id.clone(),
+                version_id: metadata.id.clone(),
             },
         );
         let version_json_path =
-            write_version_metadata_atomic(&options.shared_dir, &version_id, &metadata, "fabric")
+            write_version_metadata_atomic(&options.shared_dir, &metadata.id, &metadata, "fabric")
                 .await?;
 
         let instance = bind_instance_loader(
             options.bind_instance.as_ref(),
             LoaderKind::Fabric,
             loader_version,
-            &version_id,
+            &metadata.id,
         )
         .await?;
 
         emit_event(
             progress.as_ref(),
             FabricInstallEvent::Completed {
-                version_id: version_id.clone(),
+                version_id: metadata.id.clone(),
                 total_libraries,
                 downloaded_libraries,
                 skipped_libraries,
@@ -316,7 +316,7 @@ impl FabricInstaller {
         );
 
         Ok(FabricInstallReport {
-            version_id,
+            version_id: metadata.id,
             mc_version: mc_version.to_owned(),
             loader_version: loader_version.to_owned(),
             version_json_path,

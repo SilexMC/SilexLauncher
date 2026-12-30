@@ -193,7 +193,7 @@ pub async fn install_managed_java(
             mirror: Arc::clone(&mirror),
             mirror_policy,
             cancel: cancel.clone(),
-            progress: progress.clone(),
+            progress: progress.as_ref().map(Arc::clone),
         })
         .await;
 
@@ -212,25 +212,28 @@ pub async fn install_managed_java(
                     });
                 }
 
-                let staging_for_promote = staging_dir.clone();
-                let final_for_promote = final_dir.clone();
                 let verified = tokio::task::spawn_blocking(move || -> Result<JavaInstallation> {
-                    promote_staging_dir(&staging_for_promote, &final_for_promote)?;
-                    let exec =
-                        find_java_executable_in_dir(&final_for_promote).ok_or_else(|| {
+                    let result = (|| -> Result<JavaInstallation> {
+                        promote_staging_dir(&staging_dir, &final_dir)?;
+                        let exec = find_java_executable_in_dir(&final_dir).ok_or_else(|| {
                             CoreError::InvalidConfig {
                                 detail: format!(
                                     "installed Java {major_version} runtime missing java executable in '{}'",
-                                    final_for_promote.display()
+                                    final_dir.display()
                                 ),
                             }
                         })?;
-                    inspect_java_executable(&exec).ok_or_else(|| CoreError::InvalidConfig {
-                        detail: format!(
-                            "failed to inspect installed Java {major_version} at '{}'",
-                            exec.display()
-                        ),
-                    })
+                        inspect_java_executable(&exec).ok_or_else(|| CoreError::InvalidConfig {
+                            detail: format!(
+                                "failed to inspect installed Java {major_version} at '{}'",
+                                exec.display()
+                            ),
+                        })
+                    })();
+                    if result.is_err() {
+                        let _ = std::fs::remove_dir_all(&staging_dir);
+                    }
+                    result
                 })
                 .await
                 .map_err(|err| CoreError::InvalidConfig {
@@ -252,7 +255,6 @@ pub async fn install_managed_java(
                         return Ok(install);
                     }
                     Err(err) => {
-                        let _ = tokio::fs::remove_dir_all(&staging_dir).await;
                         last_err = Some(err);
                     }
                 }

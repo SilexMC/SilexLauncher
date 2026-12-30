@@ -167,7 +167,7 @@ pub(super) async fn download_mojang_runtime(
         client,
         mirror.as_ref(),
         ResourceKind::VersionMetadata,
-        &manifest_url,
+        manifest_url,
         &cancel,
     )
     .await?;
@@ -193,14 +193,13 @@ pub(super) async fn download_mojang_runtime(
                 executable,
             } => {
                 total_bytes = total_bytes.saturating_add(downloads.raw.size);
-                let task =
-                    DownloadTask::new(ResourceKind::ClientData, downloads.raw.url, dest.clone())
-                        .with_size(downloads.raw.size)
-                        .with_hash(ExpectedHash::sha1(downloads.raw.sha1));
-                tasks.push(task);
                 if executable {
-                    executables.push(dest);
+                    executables.push(dest.clone());
                 }
+                let task = DownloadTask::new(ResourceKind::ClientData, downloads.raw.url, dest)
+                    .with_size(downloads.raw.size)
+                    .with_hash(ExpectedHash::sha1(downloads.raw.sha1));
+                tasks.push(task);
             }
             MojangManifestNode::Link { target } => {
                 symlinks.push((dest, target));
@@ -218,7 +217,7 @@ pub(super) async fn download_mojang_runtime(
     let completed_files = Arc::new(AtomicUsize::new(0));
     let downloaded_bytes = Arc::new(AtomicU64::new(0));
 
-    let dl_progress: Option<ProgressCallback> = progress.clone().map(|cb| {
+    let dl_progress: Option<ProgressCallback> = progress.map(|cb| {
         let completed_files = Arc::clone(&completed_files);
         let downloaded_bytes = Arc::clone(&downloaded_bytes);
         Arc::new(move |evt: DownloadProgressEvent| match evt {
@@ -280,19 +279,19 @@ pub(super) async fn download_mojang_runtime(
 fn pick_manifest_url(
     components: &HashMap<String, Vec<MojangRuntimeEntry>>,
     major_version: u32,
-) -> Option<String> {
+) -> Option<&str> {
     for &name in preferred_components_for_major(major_version) {
         if let Some(entries) = components.get(name)
             && let Some(entry) = entries.first()
         {
-            return Some(entry.manifest.url.clone());
+            return Some(entry.manifest.url.as_str());
         }
     }
 
     for entries in components.values() {
         for entry in entries {
             if parse_java_major_version(&entry.version.name) == Some(major_version) {
-                return Some(entry.manifest.url.clone());
+                return Some(entry.manifest.url.as_str());
             }
         }
     }

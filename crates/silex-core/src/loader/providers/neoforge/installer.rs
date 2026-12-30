@@ -16,7 +16,7 @@ use crate::loader::common::{
     finalize_loader_metadata, unpack_modern_installer_archive, wrap_download_cb, wrap_processor_cb,
 };
 use crate::loader::processor::{
-    InstallProfile, ProcessorRunOptions, ProcessorRunner, read_zip_entry_string,
+    InstallProfile, ProcessorRunContext, ProcessorRunner, read_zip_entry_string,
 };
 use crate::loader::providers::neoforge::steps::validate_and_locate_parent_jar;
 use crate::loader::providers::neoforge::types::{
@@ -122,7 +122,7 @@ impl NeoForgeInstaller {
             return Err(CoreError::Cancelled);
         }
 
-        let (work_dir, _cleanup) = create_temp_work_dir("silex-neoforge").await?;
+        let work_dir = create_temp_work_dir("silex-neoforge").await?;
 
         let installer_url = build_installer_url(
             mc_version,
@@ -137,21 +137,21 @@ impl NeoForgeInstaller {
         );
         let installer_jar_path = download_installer_jar(
             &self.downloader,
-            installer_url,
-            &work_dir,
+            &installer_url,
+            work_dir.path(),
             &cancel,
             wrap_download_cb(progress.as_ref(), NeoForgeInstallEvent::DownloadProgress),
         )
         .await?;
 
         let libraries_root = options.shared_dir.join("libraries");
-        let jar_for_unpack = installer_jar_path.clone();
-        let libs_for_unpack = libraries_root.clone();
-        let unpacked = tokio::task::spawn_blocking(move || {
-            unpack_neoforge_installer(&jar_for_unpack, &libs_for_unpack)
-        })
-        .await
-        .map_err(|err| CoreError::join_io(&installer_jar_path, err))??;
+        let (unpacked, installer_jar_path, libraries_root) =
+            tokio::task::spawn_blocking(move || {
+                let unpacked = unpack_neoforge_installer(&installer_jar_path, &libraries_root)?;
+                Ok::<_, CoreError>((unpacked, installer_jar_path, libraries_root))
+            })
+            .await
+            .map_err(|err| CoreError::join_io(&options.shared_dir, err))??;
         let extracted_maven_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),
@@ -160,13 +160,14 @@ impl NeoForgeInstaller {
             },
         );
 
-        let mut all_libs = unpacked.profile.libraries.clone();
-        all_libs.extend(unpacked.version_meta.libraries.iter().cloned());
         let (total_libraries, downloaded_libraries, skipped_libraries) =
             download_installer_libraries(
                 InstallerLibraryDownload {
                     downloader: &self.downloader,
-                    libraries: &all_libs,
+                    library_slices: &[
+                        &unpacked.profile.libraries,
+                        &unpacked.version_meta.libraries,
+                    ],
                     extracted_paths: &unpacked.extracted_paths,
                     libraries_root: &libraries_root,
                     rule_context: &options.rule_context,
@@ -187,18 +188,19 @@ impl NeoForgeInstaller {
             )
             .await?;
 
-        let proc_opts = ProcessorRunOptions {
-            shared_dir: options.shared_dir.clone(),
-            installer_jar_path,
-            work_dir: work_dir.join("data"),
-            minecraft_jar_path,
-            minecraft_version: mc_version.to_owned(),
-            java_executable: options.java_executable.clone(),
-            sanitizer: options.sanitizer.clone(),
+        let proc_work_dir = work_dir.path().join("data");
+        let proc_ctx = ProcessorRunContext {
+            shared_dir: &options.shared_dir,
+            installer_jar_path: &installer_jar_path,
+            work_dir: &proc_work_dir,
+            minecraft_jar_path: &minecraft_jar_path,
+            minecraft_version: mc_version,
+            java_executable: &options.java_executable,
+            sanitizer: &options.sanitizer,
         };
-        let processor_report = ProcessorRunner::run(
-            &unpacked.profile,
-            &proc_opts,
+        let processor_report = ProcessorRunner::run_owned(
+            unpacked.profile,
+            proc_ctx,
             cancel,
             wrap_processor_cb(progress.as_ref(), NeoForgeInstallEvent::Processor),
         )

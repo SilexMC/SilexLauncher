@@ -10,7 +10,7 @@ use zip::ZipArchive;
 use crate::error::{CoreError, Result};
 use crate::loader::common::{unpack_modern_installer_archive, wrap_processor_cb};
 use crate::loader::processor::{
-    InstallProfile, ProcessorExecutionReport, ProcessorRunOptions, ProcessorRunner,
+    InstallProfile, ProcessorExecutionReport, ProcessorRunContext, ProcessorRunner,
     read_zip_entry_string,
 };
 use crate::loader::providers::forge::legacy;
@@ -88,18 +88,19 @@ pub(super) async fn run_forge_processors(
 ) -> Result<ProcessorExecutionReport> {
     match modern_profile {
         Some(profile) => {
-            let proc_opts = ProcessorRunOptions {
-                shared_dir: ctx.options.shared_dir.clone(),
-                installer_jar_path: ctx.installer_jar_path.to_path_buf(),
-                work_dir: ctx.work_dir.join("data"),
-                minecraft_jar_path: ctx.minecraft_jar_path.to_path_buf(),
-                minecraft_version: ctx.mc_version.to_owned(),
-                java_executable: ctx.options.java_executable.clone(),
-                sanitizer: ctx.options.sanitizer.clone(),
+            let proc_work_dir = ctx.work_dir.join("data");
+            let proc_ctx = ProcessorRunContext {
+                shared_dir: &ctx.options.shared_dir,
+                installer_jar_path: ctx.installer_jar_path,
+                work_dir: &proc_work_dir,
+                minecraft_jar_path: ctx.minecraft_jar_path,
+                minecraft_version: ctx.mc_version,
+                java_executable: &ctx.options.java_executable,
+                sanitizer: &ctx.options.sanitizer,
             };
-            ProcessorRunner::run(
-                &profile,
-                &proc_opts,
+            ProcessorRunner::run_owned(
+                profile,
+                proc_ctx,
                 cancel,
                 wrap_processor_cb(progress, ForgeInstallEvent::Processor),
             )

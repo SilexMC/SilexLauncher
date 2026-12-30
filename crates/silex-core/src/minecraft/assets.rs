@@ -1,6 +1,6 @@
 //! Minecraft 资源索引（`assetIndex`）解析与 `assets/objects` 下载任务构建。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -105,12 +105,14 @@ impl AssetIndex {
 
     /// 生成去重后的资源对象下载任务列表（相同 SHA-1 仅生成一个任务，避免并发写冲突）。
     pub fn build_download_tasks(&self, assets_root: &Path) -> Result<Vec<DownloadTask>> {
-        let mut seen_hashes = BTreeSet::new();
+        let mut seen_hashes: HashSet<[u8; 40]> = HashSet::with_capacity(self.objects.len());
         let mut tasks = Vec::with_capacity(self.objects.len());
 
         for obj in self.objects.values() {
             let hash = normalize_asset_hash(&obj.hash)?;
-            if !seen_hashes.insert(hash.clone()) {
+            if let Ok(key) = <[u8; 40]>::try_from(hash.as_bytes())
+                && !seen_hashes.insert(key)
+            {
                 continue;
             }
             let prefix = &hash[..2];

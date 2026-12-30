@@ -17,18 +17,18 @@ pub async fn fetch_microsoft_profile_skins_from(
     access_token: &str,
 ) -> Result<RemoteProfileSkins> {
     let url = format!("{}/minecraft/profile", base_url.trim_end_matches('/'));
-    let resp = client
-        .get(&url)
-        .bearer_auth(access_token)
-        .send()
-        .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.to_string(),
-        })?;
+    let resp = match client.get(&url).bearer_auth(access_token).send().await {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.to_string(),
+            });
+        }
+    };
     ensure_success_status(&resp, &url)?;
 
-    let profile: MojangProfileResponse =
+    let mut profile: MojangProfileResponse =
         resp.json()
             .await
             .map_err(|err| CoreError::InvalidMetadata {
@@ -38,13 +38,20 @@ pub async fn fetch_microsoft_profile_skins_from(
     let active_skin = profile
         .skins
         .iter()
-        .find(|s| s.state.eq_ignore_ascii_case("ACTIVE"))
-        .or_else(|| profile.skins.first());
+        .position(|s| s.state.eq_ignore_ascii_case("ACTIVE"))
+        .or_else(|| (!profile.skins.is_empty()).then_some(0))
+        .map(|idx| profile.skins.swap_remove(idx));
 
-    let skin_url = active_skin.map(|s| s.url.clone());
-    let skin_variant = match active_skin.map(|s| s.variant.as_str()) {
-        Some(v) if v.eq_ignore_ascii_case("SLIM") => SkinModelVariant::Slim,
-        _ => SkinModelVariant::Classic,
+    let (skin_url, skin_variant) = match active_skin {
+        Some(skin) => {
+            let variant = if skin.variant.eq_ignore_ascii_case("SLIM") {
+                SkinModelVariant::Slim
+            } else {
+                SkinModelVariant::Classic
+            };
+            (Some(skin.url), variant)
+        }
+        None => (None, SkinModelVariant::Classic),
     };
 
     let capes = profile
@@ -85,16 +92,21 @@ pub async fn upload_microsoft_skin_to(
         .text("variant", variant.as_str().to_string())
         .part("file", file_part);
 
-    let resp = client
+    let resp = match client
         .post(&url)
         .bearer_auth(access_token)
         .multipart(form)
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.to_string(),
+            });
+        }
+    };
     ensure_success_status(&resp, &url)
 }
 
@@ -126,10 +138,15 @@ pub async fn set_microsoft_active_cape_at(
         None => client.delete(&url).bearer_auth(access_token),
     };
 
-    let resp = req.send().await.map_err(|err| CoreError::Mirror {
-        url: url.clone(),
-        detail: err.to_string(),
-    })?;
+    let resp = match req.send().await {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.to_string(),
+            });
+        }
+    };
     ensure_success_status(&resp, &url)
 }
 

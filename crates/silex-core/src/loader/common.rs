@@ -95,17 +95,15 @@ pub(super) fn prepare_version_metadata(
     mc_version: &str,
     custom_version_id: Option<&str>,
     loader_label: &str,
-) -> Result<String> {
-    let version_id = match custom_version_id {
+) -> Result<()> {
+    match custom_version_id {
         Some(custom) => {
             metadata.id = custom.to_owned();
-            custom.to_owned()
         }
         None => {
             validate_safe_id(&format!("{loader_label} version id"), &metadata.id)?;
-            metadata.id.clone()
         }
-    };
+    }
     if metadata
         .inherits_from
         .as_deref()
@@ -115,7 +113,7 @@ pub(super) fn prepare_version_metadata(
     } else if let Some(parent) = metadata.inherits_from.as_deref() {
         validate_safe_id(&format!("{loader_label} inheritsFrom"), parent)?;
     }
-    Ok(version_id)
+    Ok(())
 }
 
 /// 在阻塞线程池中以原子方式写入 `<shared_dir>/versions/<version_id>/<version_id>.json`。
@@ -133,11 +131,12 @@ pub(super) async fn write_version_metadata_atomic(
         serde_json::to_string_pretty(metadata).map_err(|err| CoreError::InvalidMetadata {
             detail: format!("failed to serialize {loader_label} version metadata: {err}"),
         })?;
-    let target = version_json_path.clone();
-    tokio::task::spawn_blocking(move || write_text_atomic(&target, &serialized))
-        .await
-        .map_err(|err| CoreError::join_io(&version_json_path, err))??;
-    Ok(version_json_path)
+    tokio::task::spawn_blocking(move || {
+        write_text_atomic(&version_json_path, &serialized)?;
+        Ok(version_json_path)
+    })
+    .await
+    .map_err(|err| CoreError::join_io(shared_dir, err))?
 }
 
 /// 在阻塞线程池中将已安装 Loader 绑定到目标方案 A 独立实例。
@@ -192,7 +191,7 @@ pub(super) fn unpack_modern_installer_archive(
 /// 安装器依赖库并发下载上下文。
 pub(super) struct InstallerLibraryDownload<'a> {
     pub(super) downloader: &'a Downloader,
-    pub(super) libraries: &'a [Library],
+    pub(super) library_slices: &'a [&'a [Library]],
     pub(super) extracted_paths: &'a [PathBuf],
     pub(super) libraries_root: &'a Path,
     pub(super) rule_context: &'a RuleContext,
@@ -208,12 +207,16 @@ pub(super) async fn download_installer_libraries<F>(
 where
     F: FnOnce(usize),
 {
-    let resolved_libs = resolve_libraries(req.libraries, req.rule_context, req.libraries_root)?;
     let extracted_set: HashSet<&Path> = req.extracted_paths.iter().map(PathBuf::as_path).collect();
-    let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
-        .into_iter()
-        .filter(|task| !extracted_set.contains(task.destination.as_path()))
-        .collect();
+    let mut tasks = Vec::new();
+    for slice in req.library_slices {
+        let resolved = resolve_libraries(slice, req.rule_context, req.libraries_root)?;
+        tasks.extend(
+            extract_library_download_tasks(&resolved)
+                .into_iter()
+                .filter(|task| !extracted_set.contains(task.destination.as_path())),
+        );
+    }
     let total = tasks.len();
     on_total(total);
     let outcomes = req
@@ -258,19 +261,18 @@ pub(super) fn wrap_processor_cb<E: 'static>(
 }
 
 /// 创建带有自动清理守卫的临时工作目录。
-pub(super) async fn create_temp_work_dir(prefix: &str) -> Result<(PathBuf, TempWorkDirGuard)> {
+pub(super) async fn create_temp_work_dir(prefix: &str) -> Result<TempWorkDirGuard> {
     let work_dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4().simple()));
     tokio::fs::create_dir_all(&work_dir)
         .await
         .map_err(|source| CoreError::io(&work_dir, source))?;
-    let guard = TempWorkDirGuard(work_dir.clone());
-    Ok((work_dir, guard))
+    Ok(TempWorkDirGuard(work_dir))
 }
 
 /// 将 Loader 安装器 JAR 下载到临时工作目录下的 `installer.jar`。
 pub(super) async fn download_installer_jar(
     downloader: &Downloader,
-    installer_url: String,
+    installer_url: &str,
     work_dir: &Path,
     cancel: &CancellationToken,
     dl_cb: Option<ProgressCallback>,
@@ -303,17 +305,26 @@ pub(super) async fn finalize_loader_metadata<F>(
 where
     F: FnOnce(&str),
 {
-    let version_id = prepare_version_metadata(
+    prepare_version_metadata(
         &mut version_meta,
         req.mc_version,
         req.custom_version_id,
         req.loader_label,
     )?;
-    on_writing(&version_id);
-    let version_json_path =
-        write_version_metadata_atomic(req.shared_dir, &version_id, &version_meta, req.loader_label)
-            .await?;
-    let instance =
-        bind_instance_loader(req.bind_instance, req.kind, req.loader_version, &version_id).await?;
-    Ok((version_id, version_json_path, instance))
+    on_writing(&version_meta.id);
+    let version_json_path = write_version_metadata_atomic(
+        req.shared_dir,
+        &version_meta.id,
+        &version_meta,
+        req.loader_label,
+    )
+    .await?;
+    let instance = bind_instance_loader(
+        req.bind_instance,
+        req.kind,
+        req.loader_version,
+        &version_meta.id,
+    )
+    .await?;
+    Ok((version_meta.id, version_json_path, instance))
 }

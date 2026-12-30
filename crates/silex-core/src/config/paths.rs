@@ -184,10 +184,7 @@ impl LauncherPaths {
             &self.cache_dir,
             &self.logs_dir,
         ] {
-            std::fs::create_dir_all(dir).map_err(|source| CoreError::Io {
-                path: dir.clone(),
-                source,
-            })?;
+            std::fs::create_dir_all(dir).map_err(|source| CoreError::io(dir, source))?;
         }
         Ok(())
     }

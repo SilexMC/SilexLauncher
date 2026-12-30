@@ -39,6 +39,13 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 作用域结束时自动清理临时工作目录的 RAII 守卫（在 Tokio 运行时内卸载至阻塞线程池）。
 pub(crate) struct TempWorkDirGuard(pub PathBuf);
 
+impl TempWorkDirGuard {
+    /// 返回受保护临时工作目录的路径引用。
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
 impl Drop for TempWorkDirGuard {
     fn drop(&mut self) {
         let path = std::mem::take(&mut self.0);

@@ -118,12 +118,23 @@ impl AccountService {
 
     /// 返回当前选中的活跃账号摘要（若无账号则返回 `Ok(None)`）。
     pub fn active_account(&self) -> Result<Option<AccountSummary>> {
-        Ok(self.load_index()?.index.active_account().cloned())
+        let index = self.load_index()?.index;
+        let Some(active_id) = index.active_account_id else {
+            return Ok(None);
+        };
+        Ok(index
+            .accounts
+            .into_iter()
+            .find(|a| a.record_id == active_id))
     }
 
     /// 根据 `record_id` 查询单个账号摘要。
     pub fn get_account(&self, record_id: Uuid) -> Result<Option<AccountSummary>> {
-        Ok(self.load_index()?.index.find(record_id).cloned())
+        let index = self.load_index()?.index;
+        Ok(index
+            .accounts
+            .into_iter()
+            .find(|a| a.record_id == record_id))
     }
 
     /// 在异步上下文中非阻塞地按 `record_id` 查询单个账号摘要。
@@ -131,12 +142,11 @@ impl AccountService {
         &self,
         record_id: Uuid,
     ) -> Result<Option<AccountSummary>> {
-        Ok(self
-            .load_index_async()
-            .await?
-            .index
-            .find(record_id)
-            .cloned())
+        let index = self.load_index_async().await?.index;
+        Ok(index
+            .accounts
+            .into_iter()
+            .find(|a| a.record_id == record_id))
     }
 
     /// 从凭据库读取指定账号的敏感令牌。
@@ -207,7 +217,7 @@ impl AccountService {
         target.offline_skin_id = skin_id;
         target.offline_skin_variant = skin_id.and(variant);
         let updated = target.clone();
-        self.save_index(&index)?;
+        self.save_index(index)?;
         Ok(updated)
     }
 
@@ -233,9 +243,10 @@ impl AccountService {
                 if let Some(payload) = secrets.filter(|p| !p.is_empty()) {
                     self.vault.store(summary.record_id, payload)?;
                 }
-                let mut index = self.session_index.clone().unwrap_or_default();
-                apply_upsert(&mut index, &summary, set_active);
-                self.session_index = Some(index);
+                let index = self
+                    .session_index
+                    .get_or_insert_with(AccountsIndex::default);
+                apply_upsert(index, &summary, set_active);
                 Ok(summary)
             }
         }
@@ -278,7 +289,7 @@ impl AccountService {
         };
 
         index.active_account_id = Some(record_id);
-        self.save_index(&index)?;
+        self.save_index(index)?;
         Ok(target)
     }
 
@@ -310,16 +321,16 @@ impl AccountService {
             index.active_account_id = index.accounts.first().map(|item| item.record_id);
         }
         index.normalize_active_account();
-        self.save_index(&index)?;
+        self.save_index(index)?;
         Ok(Some(removed))
     }
 
     /// 保存索引：持久化模式原子写盘，内存会话模式仅更新内存副本。
-    fn save_index(&mut self, index: &AccountsIndex) -> Result<()> {
+    fn save_index(&mut self, index: AccountsIndex) -> Result<()> {
         match self.vault_mode {
-            VaultMode::Persistent => self.store.save(index),
+            VaultMode::Persistent => self.store.save(&index),
             VaultMode::InMemorySession => {
-                self.session_index = Some(index.clone());
+                self.session_index = Some(index);
                 Ok(())
             }
         }

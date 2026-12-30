@@ -79,15 +79,20 @@ async fn resolve_latest_stable_via_web(
         "{web_base}/{}/{}/releases/latest",
         options.owner, options.repo
     );
-    let response = client
+    let response = match client
         .get(&url)
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.without_url().to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.without_url().to_string(),
+            });
+        }
+    };
 
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {
@@ -163,7 +168,7 @@ async fn fetch_atom_entries(
         "{web_base}/{}/{}/releases.atom",
         options.owner, options.repo
     );
-    let response = client
+    let response = match client
         .get(&url)
         .header(
             reqwest::header::ACCEPT,
@@ -171,10 +176,15 @@ async fn fetch_atom_entries(
         )
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.without_url().to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.without_url().to_string(),
+            });
+        }
+    };
 
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {
@@ -211,15 +221,20 @@ async fn fetch_expanded_assets(
         "{web_base}/{}/{}/releases/expanded_assets/{tag_name}",
         options.owner, options.repo
     );
-    let response = client
+    let response = match client
         .get(&url)
         .header(reqwest::header::ACCEPT, "text/html")
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.without_url().to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.without_url().to_string(),
+            });
+        }
+    };
 
     let status = response.status();
     if !status.is_success() {

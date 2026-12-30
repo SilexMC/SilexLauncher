@@ -145,16 +145,21 @@ pub async fn check_github_release(
         options.owner, options.repo
     );
 
-    let response = client
+    let response = match client
         .get(&url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
         .await
-        .map_err(|err| CoreError::Mirror {
-            url: url.clone(),
-            detail: err.without_url().to_string(),
-        })?;
+    {
+        Ok(resp) => resp,
+        Err(err) => {
+            return Err(CoreError::Mirror {
+                url,
+                detail: err.without_url().to_string(),
+            });
+        }
+    };
 
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {

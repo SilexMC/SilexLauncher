@@ -43,22 +43,19 @@ where
 
     let part_path = append_extension(dest_path, "part");
     let _ = tokio::fs::remove_file(&part_path).await;
+    let dl_err = |detail: String| CoreError::DownloadFailed {
+        url: asset.download_url.clone(),
+        path: dest_path.to_path_buf(),
+        detail,
+    };
 
     let response = tokio::select! {
         () = cancel.cancelled() => return Err(CoreError::Cancelled),
-        res = client.get(&asset.download_url).send() => res.map_err(|err| CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: err.without_url().to_string(),
-        })?,
+        res = client.get(&asset.download_url).send() => res.map_err(|err| dl_err(err.without_url().to_string()))?,
     };
 
     if !response.status().is_success() {
-        return Err(CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: format!("HTTP {}", response.status().as_u16()),
-        });
+        return Err(dl_err(format!("HTTP {}", response.status().as_u16())));
     }
 
     let total_bytes = response
@@ -67,10 +64,7 @@ where
 
     let mut file = tokio::fs::File::create(&part_path)
         .await
-        .map_err(|source| CoreError::Io {
-            path: part_path.clone(),
-            source,
-        })?;
+        .map_err(|source| CoreError::io(&part_path, source))?;
 
     let mut hasher = Sha256::new();
     let mut downloaded_bytes = 0_u64;
@@ -97,11 +91,7 @@ where
             Err(err) => {
                 drop(file);
                 let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(CoreError::DownloadFailed {
-                    url: asset.download_url.clone(),
-                    path: dest_path.to_path_buf(),
-                    detail: err.without_url().to_string(),
-                });
+                return Err(dl_err(err.without_url().to_string()));
             }
         };
 
@@ -122,23 +112,18 @@ where
         });
     }
 
-    file.flush().await.map_err(|source| CoreError::Io {
-        path: part_path.clone(),
-        source,
-    })?;
+    file.flush()
+        .await
+        .map_err(|source| CoreError::io(&part_path, source))?;
     drop(file);
 
     // 校验文件大小（若资产元数据提供了非零 size）
     if asset.size > 0 && downloaded_bytes != asset.size {
         let _ = tokio::fs::remove_file(&part_path).await;
-        return Err(CoreError::DownloadFailed {
-            url: asset.download_url.clone(),
-            path: dest_path.to_path_buf(),
-            detail: format!(
-                "size mismatch: expected {} bytes, got {} bytes",
-                asset.size, downloaded_bytes
-            ),
-        });
+        return Err(dl_err(format!(
+            "size mismatch: expected {} bytes, got {} bytes",
+            asset.size, downloaded_bytes
+        )));
     }
 
     // 校验 SHA-256（若 GitHub Release API 提供了 digest）

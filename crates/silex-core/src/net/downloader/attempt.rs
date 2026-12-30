@@ -116,11 +116,12 @@ pub(super) async fn download_with_fallback(
     }
 
     let final_url = last_url.unwrap_or(&task.official_url).to_owned();
+    let dest = task.destination.clone();
     Err(match last_error {
-        Some(err) => err.into_core_error(final_url, task.destination.clone()),
+        Some(err) => err.into_core_error(final_url, dest),
         None => CoreError::DownloadFailed {
             url: final_url,
-            path: task.destination.clone(),
+            path: dest,
             detail: "download failed without diagnostic error".to_owned(),
         },
     })

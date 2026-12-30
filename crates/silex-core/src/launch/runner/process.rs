@@ -303,21 +303,22 @@ async fn supervise_child(
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let instance_id = tracker.instance_id.clone();
-        match tokio::task::spawn_blocking(move || {
-            tracker
-                .manager
-                .record_play_session(&tracker.instance_id, elapsed_secs, ended_at)
+        if let Err(err) = tokio::task::spawn_blocking(move || {
+            if let Err(err) =
+                tracker
+                    .manager
+                    .record_play_session(&tracker.instance_id, elapsed_secs, ended_at)
+            {
+                warn!(
+                    instance_id = %tracker.instance_id,
+                    error = %err,
+                    "回写实例游玩时长失败"
+                );
+            }
         })
         .await
         {
-            Ok(Ok(_)) => {}
-            Ok(Err(err)) => {
-                warn!(instance_id = %instance_id, error = %err, "回写实例游玩时长失败");
-            }
-            Err(err) => {
-                warn!(instance_id = %instance_id, error = %err, "回写实例游玩时长后台任务失败");
-            }
+            warn!(error = %err, "回写实例游玩时长后台任务失败");
         }
     }
     control.running.store(false, Ordering::Release);

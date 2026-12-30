@@ -234,18 +234,18 @@ pub fn parse_forge_version_list(
             .collect());
     }
 
-    let meta_map: BTreeMap<String, Vec<String>> =
+    let mut meta_map: BTreeMap<String, Vec<String>> =
         serde_json::from_str(body).map_err(|err| CoreError::InvalidMetadata {
             detail: format!("failed to parse official forge maven-metadata.json: {err}"),
         })?;
-    let Some(raw_versions) = meta_map.get(mc_version) else {
+    let Some(raw_versions) = meta_map.remove(mc_version) else {
         return Ok(Vec::new());
     };
 
     let prefix = format!("{mc_version}-");
     let mut entries = Vec::with_capacity(raw_versions.len());
-    for raw in raw_versions.iter().rev() {
-        let rest = raw.strip_prefix(&prefix).unwrap_or(raw);
+    for raw in raw_versions.into_iter().rev() {
+        let rest = raw.strip_prefix(&prefix).unwrap_or(&raw);
         let (version, branch) = match rest.split_once('-') {
             Some((ver, br)) if !br.is_empty() => (ver.to_owned(), Some(br.to_owned())),
             _ => (rest.to_owned(), None),
@@ -258,7 +258,7 @@ pub fn parse_forge_version_list(
         entries.push(ForgeVersionEntry {
             mc_version: mc_version.to_owned(),
             version,
-            raw_version: raw.clone(),
+            raw_version: raw,
             branch,
             build: None,
             modified: None,

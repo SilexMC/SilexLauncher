@@ -315,24 +315,30 @@ pub async fn ensure_authlib_injector_jar_from_url(
     let task = DownloadTask {
         kind: ResourceKind::AuthlibInjector,
         official_url: artifact.download_url.clone(),
-        destination: jar_path.clone(),
+        destination: jar_path,
         expected_size: None,
-        expected_hash: Some(ExpectedHash::sha256(artifact.checksums.sha256.clone())),
+        expected_hash: Some(ExpectedHash::sha256(&artifact.checksums.sha256)),
     };
 
     let downloader = Downloader::new(client, mirror, downloader_config)?;
     let outcome = downloader.download_file(&task, cancel, progress).await?;
 
     let meta_path = cache_dir.join(AUTHLIB_INJECTOR_META_FILENAME);
-    let artifact_for_meta = artifact.clone();
-    if let Err(err) =
-        tokio::task::spawn_blocking(move || persist_sidecar(&meta_path, &artifact_for_meta)).await
-    {
-        warn!(error = %err, "持久化 authlib-injector 侧车元数据任务失败");
+    match serde_json::to_string(&artifact) {
+        Ok(json) => {
+            if let Err(err) =
+                tokio::task::spawn_blocking(move || persist_sidecar(&meta_path, &json)).await
+            {
+                warn!(error = %err, "持久化 authlib-injector 侧车元数据任务失败");
+            }
+        }
+        Err(err) => {
+            warn!(error = %err, "序列化 authlib-injector 侧车元数据失败");
+        }
     }
 
     Ok(PreparedAuthlibInjector {
-        jar_path,
+        jar_path: task.destination,
         artifact,
         downloaded: !outcome.skipped,
     })

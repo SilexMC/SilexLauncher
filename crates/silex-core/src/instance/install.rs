@@ -3,6 +3,8 @@
 //! 通过在 `instance` 域为 [`VanillaInstaller`] 提供固有方法 [`VanillaInstaller::install_version`]，
 //! 彻底解除 `minecraft -> instance` 的反向依赖，同时对既有调用方保持零破坏兼容。
 
+use std::sync::Arc;
+
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
@@ -22,19 +24,22 @@ impl VanillaInstaller {
         progress: Option<InstallProgressCallback>,
     ) -> Result<InstallReport<InstanceRecord>> {
         let shared_report = self
-            .install_shared_core(version_id, options, cancel, progress.clone(), false)
+            .install_shared_core(
+                version_id,
+                options,
+                cancel,
+                progress.as_ref().map(Arc::clone),
+                false,
+            )
             .await?;
         let instance = if options.auto_init_instance
             && let Some(layout) = &options.storage_layout
         {
             let layout_owned = layout.clone();
-            let inst_name = options
-                .instance_name
-                .clone()
-                .unwrap_or_else(|| version_id.to_owned());
+            let inst_name = options.instance_name.as_deref().unwrap_or(version_id);
             let mut req = CreateInstanceRequest::new(inst_name, version_id);
-            if let Some(custom_id) = &options.instance_id {
-                req = req.with_custom_id(custom_id.clone());
+            if let Some(custom_id) = options.instance_id.as_deref() {
+                req = req.with_custom_id(custom_id);
             }
             let fallback_path = layout.instances_dir();
             let record =

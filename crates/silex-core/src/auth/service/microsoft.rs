@@ -44,7 +44,7 @@ impl AccountService {
             .complete_with_oauth_token(&oauth_token, on_progress)
             .await?;
 
-        self.save_microsoft_account(&ms_account, set_active).await
+        self.save_microsoft_account(ms_account, set_active).await
     }
 }
 
@@ -89,7 +89,7 @@ impl AccountService {
             .complete_with_oauth_token(&oauth_token, on_progress)
             .await?;
 
-        self.save_microsoft_account(&ms_account, options.set_active)
+        self.save_microsoft_account(ms_account, options.set_active)
             .await
     }
 
@@ -166,8 +166,8 @@ impl AccountService {
         let existing = MicrosoftAccount {
             profile: Profile {
                 id: summary.profile_uuid,
-                name: summary.username.clone(),
-                skin: summary.skin_url.clone().map(|url| Skin {
+                name: summary.username,
+                skin: summary.skin_url.map(|url| Skin {
                     id: None,
                     url,
                     variant: None,
@@ -181,14 +181,14 @@ impl AccountService {
 
         let auth = MicrosoftAuth::new(client, config);
         let refreshed = auth.refresh_account(&existing, on_progress).await?;
-        self.save_microsoft_account_with_id(record_id, &refreshed, false)
+        self.save_microsoft_account_with_id(record_id, refreshed, false)
             .await
     }
 
     /// 将 `mc-authkit` 返回的微软账号按 `profile_uuid` 去重写入索引与凭据库。
     async fn save_microsoft_account(
         &mut self,
-        account: &MicrosoftAccount,
+        account: MicrosoftAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
         let index = self.load_index_async().await?.index;
@@ -209,22 +209,22 @@ impl AccountService {
     async fn save_microsoft_account_with_id(
         &mut self,
         record_id: Uuid,
-        account: &MicrosoftAccount,
+        account: MicrosoftAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
         let summary = AccountSummary {
             record_id,
-            username: account.profile.name.clone(),
+            username: account.profile.name,
             profile_uuid: account.profile.id,
             kind: AccountKind::Microsoft,
-            skin_url: account.profile.skin.as_ref().map(|skin| skin.url.clone()),
+            skin_url: account.profile.skin.map(|skin| skin.url),
             token_expires_at: Some(account.expires_at.as_second()),
             offline_skin_id: None,
             offline_skin_variant: None,
         };
         let secrets = StoredSecrets {
-            access_token: Some(account.access_token.clone()),
-            refresh_token: account.refresh_token.clone(),
+            access_token: Some(account.access_token),
+            refresh_token: account.refresh_token,
             client_token: None,
         };
         self.upsert_account_async(summary, Some(secrets), set_active)
