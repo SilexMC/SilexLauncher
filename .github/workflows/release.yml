@@ -152,12 +152,10 @@ jobs:
             label: Windows x64
             os: windows-latest
             artifact_pattern: dist/SilexLauncher-*-windows-x64.exe
-          # 临时跳过 macOS 构建（本次 v1.4.0 仅发布 Windows + Linux，避免 GitHub Actions macOS arm64 runner 容量不足阻塞发版）
-          # 下次发版恢复时取消下方注释即可（已切换至 macos-latest）
-          # - id: macos-arm64
-          #   label: macOS Apple Silicon
-          #   os: macos-latest
-          #   artifact_pattern: dist/SilexLauncher-*-macos-arm64.dmg
+          - id: macos-arm64
+            label: macOS Apple Silicon
+            os: macos-latest
+            artifact_pattern: dist/SilexLauncher-*-macos-arm64.dmg
           - id: linux-x64
             label: Linux x64 AppImage
             os: ubuntu-22.04
@@ -379,7 +377,7 @@ jobs:
           ### 平台说明与校验
 
           - **Windows (x64)**：下载 `.exe` 直接双击运行，数据默认存放在同级 `Silex/` 目录。
-          - **macOS (Apple Silicon)**：本版本因 GitHub Actions `macOS arm64` runner 容量不足暂未提供 `.dmg` 产物，后续版本将恢复发布。
+          - **macOS (Apple Silicon)**：打开 `.dmg` 将 `SilexLauncher.app` 拖入「应用程序」；当前为开源自签名版本，如系统拦截请右键选择「打开」或在终端执行 `xattr -cr /Applications/SilexLauncher.app`。
           - **Linux (x64)**：下载 `.AppImage`，执行 `chmod +x SilexLauncher-*.AppImage` 后直接运行，数据默认存放在 `.AppImage` 同级 `Silex/` 目录。
           - **完整性校验**：全部产物均提供 `SHA256SUMS.txt` 与 GitHub SLSA Build Provenance 构建出处证明，内置自更新器亦会自动校验 SHA-256 摘要。
 
