@@ -212,16 +212,20 @@ fn run_tray_thread(
     }
 }
 
-unsafe fn show_context_menu(hwnd: HWND, ctx: &TrayContext) {
-    // SAFETY: 调用方已确保运行于托盘窗口线程且 `ctx` 在窗口存活期间有效。
+unsafe fn show_context_menu(
+    hwnd: HWND,
+    labels: &TrayLabels,
+    tx: &mpsc::UnboundedSender<TrayCommand>,
+) {
+    // SAFETY: 调用方已确保运行于托盘窗口线程，且已提前克隆所需字段，不跨嵌套消息循环持有 `TrayContext` 引用。
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return;
         }
 
-        let show_text = to_wide_null(&ctx.labels.show);
-        let quit_text = to_wide_null(&ctx.labels.quit);
+        let show_text = to_wide_null(&labels.show);
+        let quit_text = to_wide_null(&labels.quit);
         AppendMenuW(menu, MF_STRING, MENU_ID_SHOW, show_text.as_ptr());
         AppendMenuW(menu, MF_STRING, MENU_ID_QUIT, quit_text.as_ptr());
 
@@ -241,10 +245,10 @@ unsafe fn show_context_menu(hwnd: HWND, ctx: &TrayContext) {
 
             match selected {
                 MENU_ID_SHOW => {
-                    let _ = ctx.tx.send(TrayCommand::Restore);
+                    let _ = tx.send(TrayCommand::Restore);
                 }
                 MENU_ID_QUIT => {
-                    let _ = ctx.tx.send(TrayCommand::Quit);
+                    let _ = tx.send(TrayCommand::Quit);
                 }
                 _ => {}
             }
@@ -261,30 +265,38 @@ unsafe extern "system" fn tray_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     // SAFETY: `GWLP_USERDATA` 仅在 `run_tray_thread` 中写入有效 `Box<TrayContext>`，并在 `WM_NCDESTROY` 中回收。
+    // 每次对 `ptr.as_ref()` 的借用均限制在极小作用域内，严禁跨越可能重入消息循环的 Win32 调用。
     unsafe {
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayContext;
 
-        if let Some(ctx) = ptr.as_ref()
-            && ctx.taskbar_created_msg != 0
-            && msg == ctx.taskbar_created_msg
-        {
-            Shell_NotifyIconW(NIM_ADD, &ctx.nid);
+        let taskbar_nid = ptr.as_ref().and_then(|ctx| {
+            (ctx.taskbar_created_msg != 0 && msg == ctx.taskbar_created_msg).then_some(ctx.nid)
+        });
+        if let Some(nid) = taskbar_nid {
+            Shell_NotifyIconW(NIM_ADD, &nid);
             return 0;
         }
 
         match msg {
             WM_TRAY_ICON => {
-                if let Some(ctx) = ptr.as_ref() {
-                    let event = (lparam & 0xFFFF) as u32;
-                    match event {
-                        WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+                let event = (lparam & 0xFFFF) as u32;
+                match event {
+                    WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+                        if let Some(ctx) = ptr.as_ref() {
                             let _ = ctx.tx.send(TrayCommand::Restore);
                         }
-                        WM_RBUTTONUP => {
-                            show_context_menu(hwnd, ctx);
-                        }
-                        _ => {}
                     }
+                    WM_RBUTTONUP => {
+                        // 在进入 `TrackPopupMenu` 嵌套消息循环前克隆所需字段并立即结束
+                        // `&TrayContext` 借用，防止重入 `WM_CLOSE` -> `WM_NCDESTROY` 释放
+                        // `TrayContext` 后产生悬垂引用。
+                        let menu_args =
+                            ptr.as_ref().map(|ctx| (ctx.labels.clone(), ctx.tx.clone()));
+                        if let Some((labels, tx)) = menu_args {
+                            show_context_menu(hwnd, &labels, &tx);
+                        }
+                    }
+                    _ => {}
                 }
                 0
             }
@@ -293,8 +305,9 @@ unsafe extern "system" fn tray_wnd_proc(
                 0
             }
             WM_DESTROY => {
-                if let Some(ctx) = ptr.as_ref() {
-                    Shell_NotifyIconW(NIM_DELETE, &ctx.nid);
+                let nid = ptr.as_ref().map(|ctx| ctx.nid);
+                if let Some(nid) = nid {
+                    Shell_NotifyIconW(NIM_DELETE, &nid);
                 }
                 PostQuitMessage(0);
                 0
