@@ -21,7 +21,7 @@ crates/silex-core    (纯 Rust 核心引擎：零 GPUI、零 SQLite，#![forbid(
 
 ### `crates/silex-core`（11 顶层扁平域，严格单向 DAG）
 
-采用 Rust 2024 `foo.rs + foo/` 规范，**零 `mod.rs`**、**零循环依赖**、**生产与测试物理分离**（`src/` 根目录 13 个 `.rs` 文件 `<= 16`，所有子目录 `<= 8` 个 `.rs` 文件，单文件 `<= 400` 行）：
+采用 Rust 2024 `foo.rs + foo/` 规范，**零 `mod.rs`**、**零循环依赖**、**生产与测试物理分离**（单向 DAG 由 `just arch-check` 基于 `xtask` + `syn` AST 强制守护）：
 
 ```text
 Layer 4 (编排与执行)    launch
@@ -61,7 +61,7 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-skin`（纯 Rust 3D 皮肤软光栅渲染引擎）
 
-采用 Rust 2024 `foo.rs + foo/` 规范，6 域严格单向 DAG（`error` / `texture` / `model` / `anim` / `raster` / `snapshot`），**零 `mod.rs`**、**零内联测试**、**零 GPUI 与异步依赖**（`src/` 根目录 7 个 `.rs` 文件 `<= 16`，所有子目录 `<= 8` 个 `.rs` 文件）：
+采用 Rust 2024 `foo.rs + foo/` 规范，6 域严格单向 DAG（`error` / `texture` / `model` / `anim` / `raster` / `snapshot`），**零 `mod.rs`**、**零内联测试**、**零 GPUI 与异步依赖**（单向 DAG 由 `just arch-check` 强制守护）：
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
@@ -76,11 +76,11 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-content`（内容生态引擎）
 
-采用 Rust 2024 `foo.rs + foo/` 规范，**零 `mod.rs`**、**零 `#[path]`**、**零 `src/` 内联测试**、最大嵌套深度 `<= 3` 层，所有内部子模块收紧为私有 `mod`，单文件总行数 `<= 352`（红线 `<= 400`），每目录平铺 `<= 7` 个 `.rs` 文件（红线 `<= 8`）：
+采用 Rust 2024 `foo.rs + foo/` 规范，5 域严格单向 DAG（`store` / `cache` / `modrinth` / `mcmod` / `modpack` + `error`），**零 `mod.rs`**、**零 `src/` 内联测试**，所有内部子模块收紧为私有 `mod`（单向 DAG 由 `just arch-check` 强制守护）：
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
-| `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖；提供 `#[doc(hidden)] pub mod test_support` 最小白盒测试导出面 |
+| `src/lib.rs` | `#![forbid(unsafe_code)]`，严格单向依赖 `silex-core`，零 UI 依赖 |
 | `src/error.rs` | 强类型 `ContentError`（透传 `CoreError`、I/O、摘要校验、SQLite 索引、元数据与依赖解析错误） |
 | `src/store.rs` + `src/store/{model,blobs,hash,link,metadata,index,manager}` | XMCL 式全局 CAS 仓库（`blobs.rs` + `hash.rs` 三哈希流式落盘、只读保护与 GC）、硬链接/`.disabled` 启停原语、`metadata/{mod_formats,pack_formats,lenient_json}.rs` 归档解析器、`index/{schema,refs,snapshots}.rs` SQLite 索引库，以及 `manager/{types,sync,inspect,transfer,snapshot}.rs` 实例资源编排与快照回滚 |
 | `src/cache.rs` + `src/cache/{types,policy,storage,remote,image}` | 远程资源缓存 v3：`storage/{schema,codec,counters,touches}.rs` 底层存储与自适应 Raw Deflate、`remote/{metadata_ops,image_ops,eviction,budget,candidates,maintenance}.rs` WAL 读写分离/分类隔离配额/滞后淘汰/维护、`image/{fetch,revalidation,codec,animated}.rs` 单飞去重/HTTP 304 复用/静态 WebP 与动图预算转码 |
@@ -91,7 +91,7 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-app`
 
-采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）、业务垂直切片（Feature-Sliced）与 Rust 2018+ `foo.rs + foo/` 风格（全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试、每目录平铺 <= 8 个 `.rs` 文件、单文件 <= 400 行）：
+采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）、业务垂直切片（Feature-Sliced）与 Rust 2024 `foo.rs + foo/` 风格（全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试，5 层与 8 切片 DAG 由 `just arch-check` 强制守护）：
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |
@@ -100,7 +100,7 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 | `src/infra.rs` + `src/infra/{allocator,assets,config,i18n,network,runtime}.rs`（含 `runtime/throttle.rs`） | L0 基础设施层（零内部上层依赖）：`mimalloc` 内存归还、`SilexAssets`、`client_id` 配置、7 语言探测与热切换、共享 HTTP/图片缓存构建与 `TokioRuntime` 桥接（含 60 ms 节流通道） |
 | `src/ui.rs` + `src/ui/{format,icon_cache,theme,widgets,top_nav,skin_viewport}.rs` | L1 视觉设计系统层（仅依赖 `infra`）：通用体积格式化（`format_file_size`）、GPUI 图标 L1 LRU 缓存（`CachedIcon` / `IconLruCache`）、亮/暗双模 Token 与 8 强调色、`WindowBackdropMode`、通用无业务积木、弹簧胶囊导航与 `SkinViewport` 3D 软光栅视口 |
 | `src/app.rs` + `src/app/{downloads,services,navigation,toast,preferences,maintenance,state,widgets}.rs`（含 `downloads/{loader,store,task}.rs` 与 `state/actions.rs`） | L2 应用内核层（仅依赖 `infra` 与 `ui`）：全局只读/单例服务、`DownloadStoreGlobal`（共享下载队列、原版清单与 Loader 选型模型）、`AppState`、`NavRoute` / `SettingsSection` 与依赖倒置钩子契约（`ConfigPersistHook` / `RouteTransitionHooks` / `TrayHooks` / `FeatureHooks` / `LogWindowOpener`）、全局 Toast 栈渲染、主题/语言/内存/分页偏好、启动后台缓存维护与共享 `render_instance_avatar` |
-| `src/features.rs` + `src/features/{home,session,accounts,wardrobe,settings,downloads,instances,community}.rs` | L3 垂直切片业务域（**8 切片严格单向无环 DAG**，由 `just anti-decay` 静态门禁守护）：底层基础域 `accounts` / `instances` 出度为 0，中层能力域 `wardrobe` / `session` / `community`（含独立 `CommunityView` 实体）单向依赖底层域与 L2 `app`，上层聚合域 `downloads` / `settings` / `home` 单向组合下层切片 |
+| `src/features.rs` + `src/features/{home,session,accounts,wardrobe,settings,downloads,instances,community}.rs` | L3 垂直切片业务域（**8 切片严格 3 层单向无环 DAG**，由 `just arch-check` 静态门禁守护）：底层基础域 `accounts` / `instances` 出度为 0，中层能力域 `wardrobe` / `session` / `community`（含独立 `CommunityView` 实体）单向依赖底层域与 L2 `app`，上层聚合域 `downloads` / `settings` / `home` 单向组合下层切片 |
 | `src/shell.rs` + `src/shell/{bootstrap,launcher_shell,header,window_controls,tray,tray_windows}.rs` | L4 桌面壳层：`bootstrap.rs` 统一按确定顺序初始化全部 `Global` Store 并注入跨层钩子；`launcher_shell.rs` 托管主窗口路由与 `instances_page` 等视图；原生系统托盘收纳/销毁重建主窗口 |
 | `locales/` | 编译期嵌入的 7 语言 YAML 资源（`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`，`_version: 1`） |
 | `tests/integration.rs` + `tests/integration/{infra,ui,features}.rs` | 单入口集成测试二进制，按 `infra` / `ui` / `features`（含 `features/community/` 7 文件）镜像 `src/` |
