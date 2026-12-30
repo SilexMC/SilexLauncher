@@ -12,7 +12,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui_kit::{
+    Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
+};
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType, ProjectVersion};
 
@@ -51,33 +53,66 @@ struct DetailViewSnapshot {
 
 fn read_detail_view_snapshot(cx: &Context<CommunityView>) -> DetailViewSnapshot {
     let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-    let project_icon = mr
-        .detail
-        .selected_project
-        .as_ref()
-        .and_then(|p| p.icon_url.as_deref())
-        .and_then(|u| mr.cached_icon(u));
-    let dep_icons: HashMap<String, CachedIcon> = mr
-        .detail
-        .dependency_projects
-        .iter()
-        .filter_map(|(id, dep)| {
-            let icon = dep.icon_url.as_deref().and_then(|u| mr.cached_icon(u))?;
-            Some((id.clone(), icon))
-        })
-        .collect();
+    let detail = mr.detail.selected_project.as_ref().map(Arc::clone);
+    let Some(project) = detail.as_ref() else {
+        // 详情主体尚未就绪时跳过版本分组与依赖映射的全量克隆
+        return DetailViewSnapshot {
+            detail: None,
+            project_icon: None,
+            versions: Arc::clone(&mr.detail.selected_versions),
+            cached_groups: None,
+            dep_projects: HashMap::new(),
+            dep_icons: HashMap::new(),
+            expanded: HashSet::new(),
+            dep_overrides: HashMap::new(),
+            version_filter: mr.detail.version_filter.clone(),
+            loading: mr.detail.loading,
+            plan: None,
+            planning_deps: mr.install.planning_deps,
+            installing: mr.install.installing,
+            installed_snapshot: Arc::clone(&mr.install.installed_snapshot),
+            last_error: mr.last_error.clone(),
+        };
+    };
+
+    let project_icon = project.icon_url.as_deref().and_then(|u| mr.cached_icon(u));
+    let has_versions_view = !(mr.detail.selected_versions.is_empty() && mr.detail.loading);
+    let (dep_projects, dep_icons, expanded, dep_overrides) = if has_versions_view {
+        let dep_icons = mr
+            .detail
+            .dependency_projects
+            .iter()
+            .filter_map(|(id, dep)| {
+                let icon = dep.icon_url.as_deref().and_then(|u| mr.cached_icon(u))?;
+                Some((id.clone(), icon))
+            })
+            .collect();
+        (
+            mr.detail.dependency_projects.clone(),
+            dep_icons,
+            mr.detail.expanded_version_groups.clone(),
+            mr.detail.dep_section_overrides.clone(),
+        )
+    } else {
+        (
+            HashMap::new(),
+            HashMap::new(),
+            HashSet::new(),
+            HashMap::new(),
+        )
+    };
     DetailViewSnapshot {
-        detail: mr.detail.selected_project.clone(),
+        detail,
         project_icon,
         versions: Arc::clone(&mr.detail.selected_versions),
-        cached_groups: mr.detail.cached_groups.clone(),
-        dep_projects: mr.detail.dependency_projects.clone(),
+        cached_groups: mr.detail.cached_groups.as_ref().map(Arc::clone),
+        dep_projects,
         dep_icons,
-        expanded: mr.detail.expanded_version_groups.clone(),
-        dep_overrides: mr.detail.dep_section_overrides.clone(),
+        expanded,
+        dep_overrides,
         version_filter: mr.detail.version_filter.clone(),
         loading: mr.detail.loading,
-        plan: mr.install.dependency_plan.clone(),
+        plan: mr.install.dependency_plan.as_ref().map(Arc::clone),
         planning_deps: mr.install.planning_deps,
         installing: mr.install.installing,
         installed_snapshot: Arc::clone(&mr.install.installed_snapshot),
@@ -273,7 +308,7 @@ pub(super) fn render_detail_view(
         && snapshot
             .installed_snapshot
             .is_project_installed(&project.id);
-    let title_for_install = project.title.clone();
+    let title_for_install: SharedString = project.title.clone().into();
 
     scroll_col = scroll_col
         .child(header::render_project_header(

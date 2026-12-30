@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::{IntoElement, ParentElement, PathPromptOptions, Styled, div, px};
+use gpui_kit::{IntoElement, ParentElement, PathPromptOptions, SharedString, Styled, div, px};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 use silex_content::store::BlobSearchQuery;
@@ -32,7 +32,7 @@ pub(super) struct ToolbarSnapshot {
     pub(super) library_drawer_open: bool,
     pub(super) snapshots_drawer_open: bool,
     pub(super) snapshots_count: usize,
-    pub(super) instance_id: String,
+    pub(super) instance_id: SharedString,
 }
 
 /// 渲染单行紧凑工具栏（左侧搜索 + 分类胶囊，右侧更多操作 + 刷新 + 浏览内容）。
@@ -81,8 +81,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                 .label(t!("versions.content_rollback_btn").to_string())
                 .disabled(snap.rolling_back)
                 .on_click(|_, _, cx| {
-                    let resources =
-                        crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                 }),
         );
@@ -94,7 +93,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
             .label(t!("common.refresh").to_string())
             .disabled(snap.syncing)
             .on_click(move |_, _, cx| {
-                res_actions::sync_and_load_instance(cx, refresh_id.clone());
+                res_actions::sync_and_load_instance(cx, refresh_id.to_string());
             }),
     )
     .child(
@@ -118,9 +117,9 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                     let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
                     ver.instances
                         .iter()
-                        .find(|i| i.manifest.id == browse_id)
+                        .find(|i| i.manifest.id == browse_id.as_ref())
                         .map(|i| InstanceBrowsePreset {
-                            instance_id: browse_id.clone(),
+                            instance_id: browse_id.to_string(),
                             mc_version: i.manifest.mc_version.clone(),
                             loader_slug: match i.manifest.loader.kind {
                                 LoaderKind::Fabric => Some("fabric".to_owned()),
@@ -172,7 +171,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                             multiple: true,
                             prompt: None,
                         });
-                        let inst_id = import_id.clone();
+                        let inst_id = import_id.to_string();
                         cx.spawn(async move |cx| {
                             if let Ok(Ok(Some(paths))) = receiver.await
                                 && !paths.is_empty()
@@ -199,7 +198,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     tokens,
                     |cx| {
                         let resources =
-                            crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                            crate::features::instances::ResourcesStoreGlobal::entity(cx);
                         let mut opened = false;
                         resources.update(cx, |s, cx| {
                             s.toggle_library_drawer(cx);
@@ -222,7 +221,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     checking_updates || updating || rolling_back,
                     tokens,
                     move |cx| {
-                        res_maintenance::check_instance_updates(cx, check_id.clone());
+                        res_maintenance::check_instance_updates(cx, check_id.to_string());
                     },
                 ))
                 .child(render_menu_item(
@@ -242,7 +241,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     tokens,
                     |cx| {
                         let resources =
-                            crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                            crate::features::instances::ResourcesStoreGlobal::entity(cx);
                         resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                     },
                 ))

@@ -5,31 +5,27 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, px,
+    App, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_content::modrinth::ResourceUpdateCandidate;
 use silex_content::store::InstanceResourceView;
 use silex_core::instance::LoaderKind;
 
-use super::icon::{kind_label, render_resource_icon};
+pub(super) use super::icon::ResourceRowSnapshot;
+use super::icon::render_resource_icon;
 
+use crate::features::instances::ResourcesStoreGlobal;
 use crate::features::instances::resources::actions as res_actions;
-use crate::features::instances::resources::helpers::{
-    format_authors_summary, resource_display_name, resource_file_name,
-};
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::features::instances::resources::version_switch as switch_actions;
-use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 
 /// 实例资源列表行渲染共享的只读上下文。
-pub(super) struct ResourceRowListCtx<'a> {
-    pub(super) instance_id: &'a str,
-    pub(super) mc_version: &'a str,
+pub(super) struct ResourceRowListCtx {
+    pub(super) instance_id: SharedString,
+    pub(super) mc_version: SharedString,
     pub(super) loader_kind: LoaderKind,
-    pub(super) mod_list_style: silex_core::config::ModListStyle,
     pub(super) any_updating: bool,
     pub(super) tokens: ThemeTokens,
 }
@@ -38,9 +34,7 @@ pub(super) struct ResourceRowListCtx<'a> {
 pub(super) struct ResourceRowItem {
     pub(super) idx: usize,
     pub(super) is_last: bool,
-    pub(super) view: InstanceResourceView,
-    pub(super) icon: Option<CachedIcon>,
-    pub(super) update_candidate: Option<ResourceUpdateCandidate>,
+    pub(super) row: ResourceRowSnapshot,
     pub(super) is_updating_this: bool,
 }
 
@@ -50,57 +44,47 @@ struct VersionColumnProps {
     version_text: String,
     version_subtitle: Option<String>,
     enabled: bool,
-    update_candidate: Option<ResourceUpdateCandidate>,
+    has_update: bool,
     is_updating_this: bool,
-    view_for_switch: InstanceResourceView,
+    relative_path: SharedString,
+}
+
+/// 仅在点击回调中按相对路径回表克隆资源视图，避免渲染热路径深拷贝。
+fn find_resource_view(cx: &App, rel_path: &str) -> Option<InstanceResourceView> {
+    ResourcesStoreGlobal::entity(cx)
+        .read(cx)
+        .active
+        .items
+        .iter()
+        .find(|v| v.reference.relative_path == rel_path)
+        .cloned()
 }
 
 /// 渲染单条实例资源表格行（严格对齐设计原型三列布局：项目 | 版本 | 操作）。
 pub(super) fn render_content_row(
     item: ResourceRowItem,
-    ctx: &ResourceRowListCtx<'_>,
+    ctx: &ResourceRowListCtx,
 ) -> impl IntoElement {
     let tokens = ctx.tokens;
     let ResourceRowItem {
         idx,
         is_last,
-        view,
-        icon,
-        update_candidate,
+        row,
         is_updating_this,
     } = item;
-    let kind = view.reference.kind;
-    let enabled = view.reference.enabled;
-    let display_name = resource_display_name(&view);
-    let author_or_kind = view
-        .blob
-        .as_ref()
-        .and_then(|b| format_authors_summary(&b.metadata.authors))
-        .unwrap_or_else(|| kind_label(kind));
-
-    let file_name = resource_file_name(&view.reference.relative_path);
-    let version_text = view
-        .blob
-        .as_ref()
-        .and_then(|b| b.metadata.version.clone())
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| file_name.clone());
-    let (primary_title, project_subtitle, version_subtitle) = match ctx.mod_list_style {
-        silex_core::config::ModListStyle::TitleAndFile => {
-            (display_name, Some(author_or_kind), Some(file_name))
-        }
-        silex_core::config::ModListStyle::FileAndTitle => {
-            let sub = if display_name != file_name {
-                display_name
-            } else {
-                author_or_kind.clone()
-            };
-            (file_name, Some(sub), Some(author_or_kind))
-        }
-        silex_core::config::ModListStyle::FileOnly => (file_name, None, None),
-    };
-    let view_for_jump = view.clone();
-    let view_for_switch = view.clone();
+    let ResourceRowSnapshot {
+        kind,
+        enabled,
+        relative_path,
+        primary_title,
+        project_subtitle,
+        version_text,
+        version_subtitle,
+        icon,
+        has_update,
+    } = row;
+    let rel_for_jump = relative_path.clone();
+    let rel_for_version = relative_path.clone();
 
     let project_col = div()
         .flex_1()
@@ -134,7 +118,9 @@ pub(super) fn render_content_row(
                         .cursor_pointer()
                         .hover(move |s| s.text_color(tokens.accent))
                         .on_click(move |_, _, cx| {
-                            switch_actions::open_resource_in_downloads(cx, view_for_jump.clone());
+                            if let Some(view) = find_resource_view(cx, rel_for_jump.as_ref()) {
+                                switch_actions::open_resource_in_downloads(cx, view);
+                            }
                         })
                         .child(primary_title),
                 )
@@ -156,20 +142,15 @@ pub(super) fn render_content_row(
             version_text,
             version_subtitle,
             enabled,
-            update_candidate,
+            has_update,
             is_updating_this,
-            view_for_switch,
+            relative_path: rel_for_version,
         },
         ctx,
     );
 
-    let actions_col = render_content_actions(
-        idx,
-        view.reference.relative_path,
-        enabled,
-        ctx.instance_id.to_owned(),
-        tokens,
-    );
+    let actions_col =
+        render_content_actions(idx, relative_path, enabled, ctx.instance_id.clone(), tokens);
 
     div()
         .id(("inst-content-row", idx))
@@ -190,24 +171,20 @@ pub(super) fn render_content_row(
         .child(actions_col)
 }
 
-fn render_version_column(
-    props: VersionColumnProps,
-    ctx: &ResourceRowListCtx<'_>,
-) -> impl IntoElement {
+fn render_version_column(props: VersionColumnProps, ctx: &ResourceRowListCtx) -> impl IntoElement {
     let tokens = ctx.tokens;
-    let instance_id = ctx.instance_id.to_owned();
-    let mc_version = ctx.mc_version.to_owned();
+    let instance_id = ctx.instance_id.clone();
     let loader_kind = ctx.loader_kind;
     let VersionColumnProps {
         idx,
         version_text,
         version_subtitle,
         enabled,
-        update_candidate,
+        has_update,
         is_updating_this,
-        view_for_switch,
+        relative_path,
     } = props;
-    let status_icon = if let Some(cand) = update_candidate {
+    let status_icon = if has_update {
         let can_click = !ctx.any_updating && !is_updating_this;
         div()
             .id(("inst-content-upd", idx))
@@ -221,7 +198,17 @@ fn render_version_column(
                 el.cursor_pointer()
                     .hover(move |s| s.bg(tokens.accent_soft))
                     .on_click(move |_, _, cx| {
-                        res_maintenance::apply_single_update(cx, instance_id.clone(), cand.clone());
+                        // 仅在点击时按相对路径查找并克隆更新候选
+                        let cand = ResourcesStoreGlobal::entity(cx)
+                            .read(cx)
+                            .updates
+                            .candidates
+                            .iter()
+                            .find(|c| c.reference.relative_path == relative_path.as_ref())
+                            .cloned();
+                        if let Some(cand) = cand {
+                            res_maintenance::apply_single_update(cx, instance_id.to_string(), cand);
+                        }
                     })
             })
             .child(
@@ -235,6 +222,7 @@ fn render_version_column(
             )
             .into_any_element()
     } else {
+        let mc_version = ctx.mc_version.clone();
         div()
             .id(("inst-content-switch-ver", idx))
             .size(px(28.0))
@@ -247,13 +235,15 @@ fn render_version_column(
             .cursor_pointer()
             .hover(move |s| s.bg(tokens.surface_item).text_color(tokens.text_primary))
             .on_click(move |_, _, cx| {
-                switch_actions::open_version_switch_modal(
-                    cx,
-                    instance_id.clone(),
-                    mc_version.clone(),
-                    loader_kind,
-                    view_for_switch.clone(),
-                );
+                if let Some(view) = find_resource_view(cx, relative_path.as_ref()) {
+                    switch_actions::open_version_switch_modal(
+                        cx,
+                        instance_id.to_string(),
+                        mc_version.to_string(),
+                        loader_kind,
+                        view,
+                    );
+                }
             })
             .child(Icon::new(IconName::ArrowLeftRight).size(px(14.0)))
             .into_any_element()
@@ -303,9 +293,9 @@ fn render_version_column(
 /// 渲染资源行右侧操作区（启用开关与极简垃圾桶按钮）。
 fn render_content_actions(
     idx: usize,
-    relative_path: String,
+    relative_path: SharedString,
     enabled: bool,
-    instance_id: String,
+    instance_id: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let toggle_rel = relative_path.clone();
@@ -333,8 +323,8 @@ fn render_content_actions(
                 .on_change(move |_, _, cx| {
                     res_actions::toggle_resource_enabled(
                         cx,
-                        toggle_inst.clone(),
-                        toggle_rel.clone(),
+                        toggle_inst.to_string(),
+                        toggle_rel.to_string(),
                         target_enabled,
                     );
                 }),
@@ -354,7 +344,11 @@ fn render_content_actions(
                         .text_color(tokens.status_danger)
                 })
                 .on_click(move |_, _, cx| {
-                    res_actions::remove_resource(cx, remove_inst.clone(), remove_rel.clone());
+                    res_actions::remove_resource(
+                        cx,
+                        remove_inst.to_string(),
+                        remove_rel.to_string(),
+                    );
                 })
                 .child(Icon::new(IconName::Trash).size(px(14.0))),
         )

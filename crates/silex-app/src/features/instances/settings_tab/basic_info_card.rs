@@ -64,10 +64,11 @@ pub(crate) fn render_basic_info_card(
     let using_custom_file = inst.manifest.icon_path.as_deref().is_some_and(|p| {
         PixelBlockKind::from_builtin_path(p).is_none() && !p.as_os_str().is_empty()
     });
-    let pick_id_icon = inst.manifest.id.clone();
-    let pick_id_link = inst.manifest.id.clone();
-    let reset_id = inst.manifest.id.clone();
-    let builtin_inst_id = inst.manifest.id.clone();
+    let inst_id: SharedString = inst.manifest.id.clone().into();
+    let pick_id_icon = inst_id.clone();
+    let pick_id_link = inst_id.clone();
+    let reset_id = inst_id.clone();
+    let builtin_inst_id = inst_id.clone();
     let loader_text = loader_badge_label(&inst.manifest.loader)
         .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
 
@@ -100,7 +101,7 @@ pub(crate) fn render_basic_info_card(
                                 .cursor_pointer()
                                 .hover(move |s| s.opacity(0.96))
                                 .on_click(move |_, _, cx| {
-                                    open_icon_picker(pick_id_icon.clone(), cx)
+                                    open_icon_picker(pick_id_icon.to_string(), cx)
                                 })
                                 .child(render_instance_avatar(inst, 68.0, 12.0))
                                 .child(
@@ -150,7 +151,7 @@ pub(crate) fn render_basic_info_card(
                                                 .cursor_pointer()
                                                 .hover(move |s| s.text_color(tokens.accent))
                                                 .on_click(move |_, _, cx| {
-                                                    open_icon_picker(pick_id_link.clone(), cx);
+                                                    open_icon_picker(pick_id_link.to_string(), cx);
                                                 })
                                                 .child(t!("versions.icon_change").to_string()),
                                         )
@@ -166,7 +167,7 @@ pub(crate) fn render_basic_info_card(
                                                         .on_click(move |_, _, cx| {
                                                             version_transfer::clear_instance_icon(
                                                                 cx,
-                                                                reset_id.clone(),
+                                                                reset_id.to_string(),
                                                             );
                                                         })
                                                 })
@@ -215,7 +216,7 @@ pub(crate) fn render_basic_info_card(
                                             .on_click(move |_, _, cx| {
                                                 version_transfer::set_instance_builtin_icon(
                                                     cx,
-                                                    target_id.clone(),
+                                                    target_id.to_string(),
                                                     kind,
                                                 );
                                             })
@@ -246,7 +247,7 @@ pub(crate) fn render_basic_info_card(
                         ))
                         .child(meta_kv_row(
                             t!("versions.settings_instance_id").to_string(),
-                            inst.manifest.id.clone(),
+                            inst_id,
                             mono,
                             tokens,
                         )),
@@ -256,10 +257,11 @@ pub(crate) fn render_basic_info_card(
 
 fn meta_kv_row(
     key: String,
-    val: String,
+    val: impl Into<SharedString>,
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
+    let val = val.into();
     div()
         .w_full()
         .flex()

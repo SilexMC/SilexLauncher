@@ -113,20 +113,18 @@ pub(in crate::features::settings) fn render_remote_cache_card(
         }
     };
 
+    let cache_dir_display = cache_dir.as_ref().map(|dir| dir.display().to_string());
+
     section_card_shell(tokens)
         .child(storage_card_header(
             t!("settings.remote_cache_title").to_string(),
             t!("settings.remote_cache_desc").to_string(),
             "set-open-remote-cache-dir",
-            cache_dir.clone(),
+            cache_dir,
             tokens,
         ))
-        .when_some(cache_dir, |card, dir| {
-            card.child(readonly_path_box(
-                dir.display().to_string(),
-                mono.clone(),
-                tokens,
-            ))
+        .when_some(cache_dir_display, |card, display| {
+            card.child(readonly_path_box(display, mono.clone(), tokens))
         })
         .child(storage_stats_row(
             [

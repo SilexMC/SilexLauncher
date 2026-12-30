@@ -5,7 +5,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    App, ClipboardItem, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
@@ -28,8 +28,6 @@ pub(super) fn render_detail_version_filter_row(
     active: &DetailVersionFilter,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let active_owned = active.clone();
-
     let pills_strip = div()
         .id("mr-detail-ver-strip")
         .flex_1()
@@ -42,8 +40,8 @@ pub(super) fn render_detail_version_filter_row(
         .overflow_x_scroll()
         .child(render_quick_version_pill(
             ("mr-detail-ver-all", 0usize),
-            t!("downloads.community_all").to_string(),
-            active_owned == DetailVersionFilter::All,
+            t!("downloads.community_all").to_string().into(),
+            *active == DetailVersionFilter::All,
             tokens,
             |_, _, cx| {
                 let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
@@ -53,19 +51,19 @@ pub(super) fn render_detail_version_filter_row(
             },
         ))
         .children(major_series.iter().enumerate().map(|(idx, series)| {
-            let is_active =
-                matches!(&active_owned, DetailVersionFilter::Series(cur) if cur == series);
-            let series_click = series.clone();
+            let is_active = matches!(active, DetailVersionFilter::Series(cur) if cur == series);
+            let series_label: SharedString = series.clone().into();
+            let series_click = series_label.clone();
             render_quick_version_pill(
                 ("mr-detail-ver-series", idx),
-                series.clone(),
+                series_label,
                 is_active,
                 tokens,
                 move |_, _, cx| {
                     let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
                     mr.update(cx, |s, cx| {
                         s.set_detail_version_filter(
-                            DetailVersionFilter::Series(series_click.clone()),
+                            DetailVersionFilter::Series(series_click.to_string()),
                             cx,
                         );
                     });
@@ -75,8 +73,8 @@ pub(super) fn render_detail_version_filter_row(
         .when(has_snapshots, |row| {
             row.child(render_quick_version_pill(
                 ("mr-detail-ver-snap", 0usize),
-                t!("downloads.community_snapshots").to_string(),
-                active_owned == DetailVersionFilter::Snapshots,
+                t!("downloads.community_snapshots").to_string().into(),
+                *active == DetailVersionFilter::Snapshots,
                 tokens,
                 |_, _, cx| {
                     let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
@@ -109,7 +107,7 @@ pub(super) fn render_detail_version_filter_row(
 
 fn render_quick_version_pill<F>(
     id: (&'static str, usize),
-    label: String,
+    label: SharedString,
     active: bool,
     tokens: ThemeTokens,
     on_click: F,
@@ -160,15 +158,14 @@ pub(super) fn render_project_header(
     is_installed: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let loaders: Vec<String> = project.loaders.iter().take(6).cloned().collect();
-    let categories: Vec<String> = project.categories.iter().take(6).cloned().collect();
     let modrinth_url = build_modrinth_url(project, project_type);
     let mcmod_url = silex_content::mcmod::project_wiki_url(
         project.project_type.unwrap_or(project_type),
         &project.slug,
         &project.title,
     );
-    let copy_title = project.title.clone();
+    let title: SharedString = project.title.clone().into();
+    let copy_title = title.clone();
 
     let header_icon = render_project_icon(
         ProjectIconProps {
@@ -208,7 +205,7 @@ pub(super) fn render_project_header(
                                 .text_size(px(18.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)
-                                .child(project.title.clone()),
+                                .child(title),
                         )
                         .when(is_installed, |row| {
                             row.child(
@@ -247,11 +244,19 @@ pub(super) fn render_project_header(
                             .tone(Tone::Neutral),
                         )
                         .children(
-                            loaders
-                                .into_iter()
-                                .map(|l| StatusBadge::new(l).tone(Tone::Info)),
+                            project
+                                .loaders
+                                .iter()
+                                .take(6)
+                                .map(|l| StatusBadge::new(l.clone()).tone(Tone::Info)),
                         )
-                        .children(categories.into_iter().map(StatusBadge::new)),
+                        .children(
+                            project
+                                .categories
+                                .iter()
+                                .take(6)
+                                .map(|c| StatusBadge::new(c.clone())),
+                        ),
                 )
                 .child(
                     div()
@@ -281,7 +286,7 @@ pub(super) fn render_project_header(
                                 .icon(IconName::Copy)
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_title.clone(),
+                                        copy_title.to_string(),
                                     ));
                                     AppState::push_toast(
                                         cx,

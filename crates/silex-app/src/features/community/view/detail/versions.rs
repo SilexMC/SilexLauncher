@@ -39,7 +39,7 @@ pub(super) struct VersionGroupsProps<'a> {
     pub(super) dep_icons: &'a HashMap<String, CachedIcon>,
     pub(super) dep_overrides: &'a HashMap<String, bool>,
     pub(super) project_type: ProjectType,
-    pub(super) project_title: String,
+    pub(super) project_title: SharedString,
     pub(super) modpack_input: Entity<InputState>,
     pub(super) installing: bool,
     pub(super) installed_snapshot: &'a InstalledResourcesSnapshot,
@@ -82,9 +82,11 @@ pub(super) fn render_version_groups(
         )));
     }
 
+    let download_store = crate::app::downloads::DownloadStoreGlobal::entity(cx);
+
     for (g_idx, group) in groups.into_iter().enumerate() {
         let is_open = expanded.contains(&group.key);
-        let group_key = group.key.clone();
+        let group_key: SharedString = group.key.clone().into();
         let recommended = group.recommended;
         let anim_id: SharedString = format!("mr-ver-anim-{}", group.key).into();
         let expand_progress = accordion_progress(anim_id, is_open, window, cx);
@@ -210,7 +212,7 @@ pub(super) fn render_version_groups(
                 );
                 let is_installed = project_type != ProjectType::Modpack
                     && installed_snapshot.is_version_installed(ver);
-                let install_ratio = crate::app::downloads::DownloadStoreGlobal::entity(cx)
+                let install_ratio = download_store
                     .read(cx)
                     .running_task_for_version(&ver.id)
                     .map(|task| task.progress_ratio());
@@ -260,7 +262,7 @@ fn format_group_title(group: &VersionMcGroup) -> String {
 
 struct GroupHeaderProps {
     g_idx: usize,
-    group_key: String,
+    group_key: SharedString,
     header_title: String,
     count: usize,
     recommended: bool,
@@ -298,7 +300,7 @@ fn render_group_header(props: GroupHeaderProps) -> impl IntoElement + use<> {
         .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
         .on_click(move |_, _, cx| {
             let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-            let is_expanded = mr.update(cx, |s, cx| s.toggle_version_group(&group_key, cx));
+            let is_expanded = mr.update(cx, |s, cx| s.toggle_version_group(group_key.as_ref(), cx));
             if is_expanded {
                 modrinth_actions::ensure_expanded_dependencies_loaded(cx);
             }

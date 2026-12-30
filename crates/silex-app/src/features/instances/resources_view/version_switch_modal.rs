@@ -60,7 +60,7 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
         .items_center()
         .justify_center()
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
-            let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+            let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
             res.update(cx, |s, cx| s.close_version_switch(cx));
         })
         .child(
@@ -157,7 +157,7 @@ fn render_modal_header(
                         .text_color(tokens.text_primary)
                 })
                 .on_click(|_, _, cx| {
-                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     res.update(cx, |s, cx| s.close_version_switch(cx));
                 })
                 .child(Icon::new(IconName::Close).size(px(14.0))),
@@ -234,7 +234,7 @@ fn render_modal_footer(
                 .disabled(switching)
                 .label(t!("common.cancel").to_string())
                 .on_click(|_, _, cx| {
-                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     res.update(cx, |s, cx| s.close_version_switch(cx));
                 }),
         )

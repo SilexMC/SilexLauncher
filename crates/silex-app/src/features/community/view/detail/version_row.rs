@@ -7,8 +7,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::{
-    Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectType, ProjectVersion, VersionType};
@@ -27,7 +27,7 @@ pub(super) struct VersionRowProps<'a> {
     pub(super) ver_idx: usize,
     pub(super) ver: &'a ProjectVersion,
     pub(super) project_type: ProjectType,
-    pub(super) project_title: String,
+    pub(super) project_title: SharedString,
     pub(super) modpack_input: Entity<InputState>,
     pub(super) installing: bool,
     pub(super) install_ratio: Option<f32>,
@@ -181,7 +181,7 @@ struct VersionRowActionsProps<'a> {
     versions: &'a Arc<[ProjectVersion]>,
     ver_idx: usize,
     project_type: ProjectType,
-    project_title: String,
+    project_title: SharedString,
     modpack_input: Entity<InputState>,
     installing: bool,
     install_ratio: Option<f32>,
@@ -284,14 +284,14 @@ fn render_version_row_actions(
                         let name = modpack_input.read(cx).value().to_string();
                         modrinth_install::install_modpack_version(
                             cx,
-                            project_title.clone(),
+                            project_title.to_string(),
                             ver.clone(),
                             Some(name),
                         );
                     } else if let Some(target) = resolve_install_target(project_type, cx) {
                         modrinth_install::install_project_version(
                             cx,
-                            project_title.clone(),
+                            project_title.to_string(),
                             ver.clone(),
                             target,
                         );

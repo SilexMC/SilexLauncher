@@ -10,7 +10,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
@@ -30,7 +30,7 @@ use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 /// 渲染可展开/收起的全局资源库复用抽屉。
 pub(super) fn render_library_drawer(
     page: &InstancesPage,
-    instance_id: String,
+    instance_id: SharedString,
     installed_hashes: HashSet<String>,
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
@@ -157,8 +157,7 @@ fn render_drawer_header(
                                     let r =
                                         crate::features::instances::ResourcesStoreGlobal::entity(
                                             cx,
-                                        )
-                                        .clone();
+                                        );
                                     r.update(cx, |s, cx| s.set_library_drawer(false, cx));
                                 })
                                 .child(
@@ -203,7 +202,7 @@ fn render_library_row(
     blob: IndexedBlob,
     icon: Option<CachedIcon>,
     installed: bool,
-    instance_id: String,
+    instance_id: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let display_name = if blob.metadata.name.trim().is_empty() {
@@ -304,7 +303,7 @@ fn render_library_row(
                 .on_click(move |_, _, cx| {
                     res_actions::install_from_global_blob(
                         cx,
-                        instance_id.clone(),
+                        instance_id.to_string(),
                         sha.clone(),
                         suggested.clone(),
                         toast_name.clone(),

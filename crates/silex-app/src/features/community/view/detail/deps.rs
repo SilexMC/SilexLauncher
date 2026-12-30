@@ -9,8 +9,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, px,
+    FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType};
@@ -64,7 +64,7 @@ pub(super) fn estimate_drawer_dep_height(
 pub(super) fn render_dependency_banner(
     plan: Arc<DependencyPlan>,
     project_type: ProjectType,
-    project_title: String,
+    project_title: SharedString,
     installing: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -149,7 +149,7 @@ pub(super) fn render_dependency_banner(
                         if let Some(target) = resolve_install_target(project_type, cx) {
                             modrinth_install::install_project_version(
                                 cx,
-                                project_title.clone(),
+                                project_title.to_string(),
                                 plan_for_click.root.clone(),
                                 target,
                             );
@@ -233,7 +233,7 @@ pub(super) fn render_dependency_section(
             let card_id = header_id.1 * 100 + idx;
             list = list.child(render_dependency_card(
                 card_id,
-                dep_id.clone(),
+                SharedString::from(dep_id.clone()),
                 detail,
                 icon,
                 tokens,
@@ -247,13 +247,17 @@ pub(super) fn render_dependency_section(
 
 fn render_dependency_card(
     card_id: usize,
-    dep_id: String,
+    dep_id: SharedString,
     detail: Option<&ProjectDetail>,
     icon: Option<CachedIcon>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let (title, description, downloads) = match detail {
-        Some(p) => (p.title.clone(), p.description.clone(), Some(p.downloads)),
+        Some(p) => (
+            SharedString::from(p.title.clone()),
+            p.description.clone(),
+            Some(p.downloads),
+        ),
         None => (dep_id.clone(), String::new(), None),
     };
 
@@ -288,7 +292,7 @@ fn render_dependency_card(
                 .border_color(tokens.border_subtle)
         })
         .on_click(move |_, _, cx| {
-            modrinth_actions::open_project_detail(cx, dep_id.clone());
+            modrinth_actions::open_project_detail(cx, dep_id.to_string());
         })
         .child(div().flex_shrink_0().child(icon_el))
         .child(

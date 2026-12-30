@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
 use rust_i18n::t;
 use silex_content::store::{InstanceSnapshot, SnapshotReason};
 
@@ -16,7 +16,7 @@ use crate::ui::widgets::{EmptyState, InlineHint, StatusBadge, Tone};
 
 /// 渲染可展开/收起的实例快照回滚面板。
 pub(super) fn render_snapshots_drawer(
-    instance_id: String,
+    instance_id: SharedString,
     snapshots: &[InstanceSnapshot],
     busy: bool,
     rolling_back: bool,
@@ -88,7 +88,7 @@ fn render_drawer_header(tokens: ThemeTokens) -> impl IntoElement {
             Button::new("inst-snapshots-close")
                 .icon(IconName::X)
                 .on_click(|_, _, cx| {
-                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     res.update(cx, |s, cx| s.set_snapshots_drawer(false, cx));
                 }),
         )
@@ -97,7 +97,7 @@ fn render_drawer_header(tokens: ThemeTokens) -> impl IntoElement {
 fn render_snapshot_row(
     idx: usize,
     snap: &InstanceSnapshot,
-    instance_id: String,
+    instance_id: SharedString,
     busy: bool,
     rolling_back: bool,
     tokens: ThemeTokens,
@@ -109,10 +109,11 @@ fn render_snapshot_row(
         count = snap.resource_count
     )
     .to_string();
+    let snap_id: SharedString = snap.id.clone().into();
     let rollback_inst_id = instance_id.clone();
-    let rollback_snap_id = snap.id.clone();
+    let rollback_snap_id = snap_id.clone();
     let delete_inst_id = instance_id;
-    let delete_snap_id = snap.id.clone();
+    let delete_snap_id = snap_id;
 
     div()
         .w_full()
@@ -169,8 +170,8 @@ fn render_snapshot_row(
                         .on_click(move |_, _, cx| {
                             res_maintenance::rollback_instance_snapshot(
                                 cx,
-                                rollback_inst_id.clone(),
-                                rollback_snap_id.clone(),
+                                rollback_inst_id.to_string(),
+                                rollback_snap_id.to_string(),
                             );
                         }),
                 )
@@ -181,8 +182,8 @@ fn render_snapshot_row(
                         .on_click(move |_, _, cx| {
                             res_maintenance::delete_instance_snapshot(
                                 cx,
-                                delete_inst_id.clone(),
-                                delete_snap_id.clone(),
+                                delete_inst_id.to_string(),
+                                delete_snap_id.to_string(),
                             );
                         }),
                 ),

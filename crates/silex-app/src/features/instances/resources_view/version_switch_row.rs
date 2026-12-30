@@ -68,7 +68,7 @@ pub(super) fn render_version_option(
             }
         })
         .on_click(move |_, _, cx| {
-            let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+            let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
             res.update(cx, |s, cx| s.select_switch_version(ver_id.clone(), cx));
         })
         .child(

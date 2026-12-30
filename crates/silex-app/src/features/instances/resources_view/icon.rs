@@ -2,12 +2,88 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::{IntoElement, ObjectFit, ParentElement, Styled, StyledImage as _, div, img, px};
+use gpui_kit::{
+    IntoElement, ObjectFit, ParentElement, SharedString, Styled, StyledImage as _, div, img, px,
+};
 use rust_i18n::t;
-use silex_content::store::ResourceKind;
+use silex_content::modrinth::UpdateDependencyPlan;
+use silex_content::store::{InstanceResourceView, ResourceKind};
+use silex_core::config::ModListStyle;
 
+use crate::features::instances::resources::helpers::{
+    format_authors_summary, resource_display_name, resource_file_name,
+};
 use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
+
+/// 单条实例资源行的轻量渲染快照（避免每帧深拷贝 `InstanceResourceView` 与更新候选）。
+pub(super) struct ResourceRowSnapshot {
+    pub(super) kind: ResourceKind,
+    pub(super) enabled: bool,
+    pub(super) relative_path: SharedString,
+    pub(super) primary_title: String,
+    pub(super) project_subtitle: Option<String>,
+    pub(super) version_text: String,
+    pub(super) version_subtitle: Option<String>,
+    pub(super) icon: Option<CachedIcon>,
+    pub(super) has_update: bool,
+}
+
+impl ResourceRowSnapshot {
+    /// 从借用的资源视图提取本帧渲染所需的轻量展示字段。
+    pub(super) fn from_view(
+        view: &InstanceResourceView,
+        icon: Option<CachedIcon>,
+        has_update: bool,
+        mod_list_style: ModListStyle,
+    ) -> Self {
+        let kind = view.reference.kind;
+        let enabled = view.reference.enabled;
+        let relative_path: SharedString = view.reference.relative_path.clone().into();
+        let file_name = resource_file_name(&view.reference.relative_path);
+        let version_text = view
+            .blob
+            .as_ref()
+            .and_then(|b| b.metadata.version.as_deref())
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| file_name.clone());
+
+        let (primary_title, project_subtitle, version_subtitle) = match mod_list_style {
+            ModListStyle::FileOnly => (file_name, None, None),
+            ModListStyle::TitleAndFile | ModListStyle::FileAndTitle => {
+                let display_name = resource_display_name(view);
+                let author_or_kind = view
+                    .blob
+                    .as_ref()
+                    .and_then(|b| format_authors_summary(&b.metadata.authors))
+                    .unwrap_or_else(|| kind_label(kind));
+                if matches!(mod_list_style, ModListStyle::TitleAndFile) {
+                    (display_name, Some(author_or_kind), Some(file_name))
+                } else {
+                    let sub = if display_name != file_name {
+                        display_name
+                    } else {
+                        author_or_kind.clone()
+                    };
+                    (file_name, Some(sub), Some(author_or_kind))
+                }
+            }
+        };
+
+        Self {
+            kind,
+            enabled,
+            relative_path,
+            primary_title,
+            project_subtitle,
+            version_text,
+            version_subtitle,
+            icon,
+            has_update,
+        }
+    }
+}
 
 /// 根据资源类别返回对应的回退图标。
 pub(super) fn kind_icon(kind: ResourceKind) -> IconName {
@@ -75,4 +151,38 @@ pub(super) fn render_resource_icon(
                 }),
         )
     }
+}
+
+/// 构造批量更新横幅中的缺失前置依赖摘要文案。
+pub(super) fn format_missing_deps_summary(plan: &UpdateDependencyPlan) -> Option<String> {
+    if plan.missing_dependencies.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = plan
+        .missing_dependencies
+        .iter()
+        .take(3)
+        .map(|req| {
+            let name = req.version.name.trim();
+            if !name.is_empty() {
+                name
+            } else {
+                req.version
+                    .primary_file()
+                    .map_or(req.version.project_id.as_str(), |f| f.filename.as_str())
+            }
+        })
+        .collect();
+    let mut joined = names.join("、");
+    if plan.missing_dependencies.len() > 3 {
+        joined.push_str("...");
+    }
+    Some(
+        t!(
+            "versions.content_updates_new_deps",
+            count = plan.missing_dependencies.len(),
+            names = joined
+        )
+        .to_string(),
+    )
 }

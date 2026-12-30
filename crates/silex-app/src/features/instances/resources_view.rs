@@ -15,25 +15,24 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
 use rust_i18n::t;
-use silex_content::modrinth::{ResourceUpdateCandidate, UpdateDependencyPlan};
-use silex_content::store::{InstanceResourceView, InstanceSnapshot};
+use silex_content::store::InstanceSnapshot;
+use silex_core::config::ModListStyle;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::AppState;
 use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::maintenance as res_maintenance;
-use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 内容标签渲染所需的只读状态快照。
 struct ContentTabSnapshot {
     toolbar: toolbar::ToolbarSnapshot,
-    filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
-    updates: Vec<ResourceUpdateCandidate>,
-    update_dep_plan: Option<UpdateDependencyPlan>,
+    filtered_items: Vec<row::ResourceRowSnapshot>,
+    updates_count: usize,
+    missing_deps_summary: Option<String>,
     snapshots: Vec<InstanceSnapshot>,
     snapshots_drawer_open: bool,
     rolling_back: bool,
@@ -50,13 +49,14 @@ pub(crate) fn render_content_tab(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let inst_id = inst.manifest.id.clone();
-    let snap = read_content_snapshot(inst_id.clone(), cx);
+    let inst_id: SharedString = inst.manifest.id.clone().into();
+    let mc_version: SharedString = inst.manifest.mc_version.clone().into();
+    let mod_list_style = cx.global::<AppState>().config.mod_list_style;
+    let snap = read_content_snapshot(inst_id.clone(), mod_list_style, cx);
 
     let any_updating =
         snap.toolbar.updating || snap.updating_single_path.is_some() || snap.rolling_back;
     let library_drawer_open = snap.toolbar.library_drawer_open;
-    let snapshots_drawer_open = snap.snapshots_drawer_open;
     let syncing = snap.toolbar.syncing;
     let total_count = snap.toolbar.total_count;
 
@@ -69,18 +69,16 @@ pub(crate) fn render_content_tab(
     if let Some(err) = snap.last_error {
         container = container.child(InlineHint::new(Tone::Danger, err));
     }
-
-    if !snap.updates.is_empty() {
+    if snap.updates_count > 0 {
         container = container.child(render_updates_banner(
-            snap.updates.len(),
-            snap.update_dep_plan.as_ref(),
+            snap.updates_count,
+            snap.missing_deps_summary,
             any_updating,
             inst_id.clone(),
             tokens,
         ));
     }
-
-    if snapshots_drawer_open {
+    if snap.snapshots_drawer_open {
         container = container.child(snapshots_drawer::render_snapshots_drawer(
             inst_id.clone(),
             &snap.snapshots,
@@ -89,7 +87,6 @@ pub(crate) fn render_content_tab(
             tokens,
         ));
     }
-
     if library_drawer_open {
         container = container.child(library_drawer::render_library_drawer(
             page,
@@ -101,40 +98,70 @@ pub(crate) fn render_content_tab(
     }
 
     let list_ctx = row::ResourceRowListCtx {
-        instance_id: &inst_id,
-        mc_version: &inst.manifest.mc_version,
+        instance_id: inst_id,
+        mc_version,
         loader_kind: inst.manifest.loader.kind,
-        mod_list_style: cx.global::<AppState>().config.mod_list_style,
         any_updating,
         tokens,
     };
-    let list_body = render_content_list_body(
+    container.child(render_content_list_body(
         snap.filtered_items,
-        &snap.updates,
         snap.updating_single_path.as_deref(),
         (syncing, total_count, snap.has_search),
         &list_ctx,
-    );
-
-    container.child(list_body)
+    ))
 }
 
-/// 从资源状态实体读取本帧渲染所需的完整快照。
-fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> ContentTabSnapshot {
+/// 从资源状态实体读取本帧渲染所需的轻量快照（抽屉闭合时惰性跳过其数据构造）。
+fn read_content_snapshot(
+    instance_id: SharedString,
+    mod_list_style: ModListStyle,
+    cx: &Context<InstancesPage>,
+) -> ContentTabSnapshot {
     let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-    let installed_hashes = res
-        .active
-        .items
-        .iter()
-        .map(|v| v.reference.blob_sha256.clone())
-        .collect();
+    let library_drawer_open = res.library.drawer_open;
+    let snapshots_drawer_open = res.maintenance.snapshots_drawer_open;
+    let installed_hashes = if library_drawer_open {
+        res.active
+            .items
+            .iter()
+            .map(|v| v.reference.blob_sha256.clone())
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let snapshots = if snapshots_drawer_open {
+        res.maintenance.snapshots.clone()
+    } else {
+        Vec::new()
+    };
+    let updates_count = res.updates.candidates.len();
+    let update_paths: HashSet<&str> = if updates_count > 0 {
+        res.updates
+            .candidates
+            .iter()
+            .map(|c| c.reference.relative_path.as_str())
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let missing_deps_summary = (updates_count > 0)
+        .then(|| {
+            res.updates
+                .dep_plan
+                .as_ref()
+                .and_then(icon::format_missing_deps_summary)
+        })
+        .flatten();
 
     let filtered_items = res
         .filtered_items()
         .into_iter()
         .map(|view| {
             let icon = res.library.icon_cache.get(&view.reference.blob_sha256);
-            (view.clone(), icon)
+            let has_update = !update_paths.is_empty()
+                && update_paths.contains(view.reference.relative_path.as_str());
+            row::ResourceRowSnapshot::from_view(view, icon, has_update, mod_list_style)
         })
         .collect();
 
@@ -146,16 +173,16 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
             checking_updates: res.updates.checking,
             updating: res.updates.updating,
             rolling_back: res.maintenance.rolling_back,
-            library_drawer_open: res.library.drawer_open,
-            snapshots_drawer_open: res.maintenance.snapshots_drawer_open,
+            library_drawer_open,
+            snapshots_drawer_open,
             snapshots_count: res.maintenance.snapshots.len(),
             instance_id,
         },
         filtered_items,
-        updates: res.updates.candidates.clone(),
-        update_dep_plan: res.updates.dep_plan.clone(),
-        snapshots: res.maintenance.snapshots.clone(),
-        snapshots_drawer_open: res.maintenance.snapshots_drawer_open,
+        updates_count,
+        missing_deps_summary,
+        snapshots,
+        snapshots_drawer_open,
         rolling_back: res.maintenance.rolling_back,
         updating_single_path: res.updates.updating_single_path.clone(),
         last_error: res.maintenance.last_error.clone(),
@@ -166,28 +193,26 @@ fn read_content_snapshot(instance_id: String, cx: &Context<InstancesPage>) -> Co
 
 /// 渲染资源三列表格主体或空状态卡片。
 fn render_content_list_body(
-    filtered_items: Vec<(InstanceResourceView, Option<CachedIcon>)>,
-    updates: &[ResourceUpdateCandidate],
+    filtered_items: Vec<row::ResourceRowSnapshot>,
     updating_single_path: Option<&str>,
     empty_flags: (bool, usize, bool),
-    list_ctx: &row::ResourceRowListCtx<'_>,
+    list_ctx: &row::ResourceRowListCtx,
 ) -> impl IntoElement {
     let (syncing, total_count, has_search) = empty_flags;
     let tokens = list_ctx.tokens;
     if filtered_items.is_empty() {
-        let message = if syncing {
-            t!("versions.content_syncing").to_string()
+        let (icon, message) = if syncing {
+            (
+                IconName::RefreshCw,
+                t!("versions.content_syncing").to_string(),
+            )
         } else if total_count > 0 || has_search {
-            t!("versions.content_empty_filtered").to_string()
+            (
+                IconName::Search,
+                t!("versions.content_empty_filtered").to_string(),
+            )
         } else {
-            t!("versions.content_empty").to_string()
-        };
-        let icon = if syncing {
-            IconName::RefreshCw
-        } else if total_count > 0 || has_search {
-            IconName::Search
-        } else {
-            IconName::Box
+            (IconName::Box, t!("versions.content_empty").to_string())
         };
         return div()
             .w_full()
@@ -211,30 +236,18 @@ fn render_content_list_body(
         .flex()
         .flex_col()
         .child(render_table_header(tokens))
-        .children(
-            filtered_items
-                .into_iter()
-                .enumerate()
-                .map(|(idx, (view, icon))| {
-                    let update_candidate = updates
-                        .iter()
-                        .find(|c| c.reference.relative_path == view.reference.relative_path)
-                        .cloned();
-                    let is_updating_this =
-                        updating_single_path == Some(view.reference.relative_path.as_str());
-                    row::render_content_row(
-                        row::ResourceRowItem {
-                            idx,
-                            is_last: idx + 1 == total_rows,
-                            view,
-                            icon,
-                            update_candidate,
-                            is_updating_this,
-                        },
-                        list_ctx,
-                    )
-                }),
-        )
+        .children(filtered_items.into_iter().enumerate().map(|(idx, row)| {
+            let is_updating_this = updating_single_path == Some(row.relative_path.as_ref());
+            row::render_content_row(
+                row::ResourceRowItem {
+                    idx,
+                    is_last: idx + 1 == total_rows,
+                    row,
+                    is_updating_this,
+                },
+                list_ctx,
+            )
+        }))
         .into_any_element()
 }
 
@@ -278,41 +291,11 @@ fn render_table_header(tokens: ThemeTokens) -> impl IntoElement {
 
 fn render_updates_banner(
     count: usize,
-    dep_plan: Option<&UpdateDependencyPlan>,
+    missing_deps_summary: Option<String>,
     busy: bool,
-    instance_id: String,
+    instance_id: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let missing_deps_summary = dep_plan
-        .filter(|plan| !plan.missing_dependencies.is_empty())
-        .map(|plan| {
-            let names: Vec<String> = plan
-                .missing_dependencies
-                .iter()
-                .take(3)
-                .map(|req| {
-                    let name = req.version.name.trim();
-                    if !name.is_empty() {
-                        name.to_owned()
-                    } else if let Some(file) = req.version.primary_file() {
-                        file.filename.clone()
-                    } else {
-                        req.version.project_id.clone()
-                    }
-                })
-                .collect();
-            let mut joined = names.join("、");
-            if plan.missing_dependencies.len() > 3 {
-                joined.push_str("...");
-            }
-            t!(
-                "versions.content_updates_new_deps",
-                count = plan.missing_dependencies.len(),
-                names = joined
-            )
-            .to_string()
-        });
-
     let mut left = div()
         .flex_1()
         .min_w_0()
@@ -386,7 +369,7 @@ fn render_updates_banner(
                 })
                 .disabled(busy)
                 .on_click(move |_, _, cx| {
-                    res_maintenance::apply_instance_updates(cx, instance_id.clone());
+                    res_maintenance::apply_instance_updates(cx, instance_id.to_string());
                 }),
         )
 }
