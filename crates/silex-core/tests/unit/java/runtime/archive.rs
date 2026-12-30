@@ -64,6 +64,8 @@ fn validates_safe_relative_symlink_targets() {
 fn rejects_escaping_or_absolute_symlink_targets() {
     assert!(validate_symlink_target(Path::new("bin/evil"), "/etc/passwd").is_err());
     assert!(validate_symlink_target(Path::new("bin/evil"), "C:/Windows/System32").is_err());
+    assert!(validate_symlink_target(Path::new("bin/evil"), r"c:\Windows\System32").is_err());
+    assert!(validate_symlink_target(Path::new("bin/evil"), r"\\server\share\file").is_err());
     assert!(validate_symlink_target(Path::new("bin/evil"), "../../outside").is_err());
     assert!(validate_symlink_target(Path::new("top_link"), "../outside").is_err());
     assert!(validate_symlink_target(Path::new("bin/self"), "..").is_err());

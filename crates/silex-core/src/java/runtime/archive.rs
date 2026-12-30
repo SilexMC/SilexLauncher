@@ -16,9 +16,23 @@ use crate::error::{CoreError, Result};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::net::hash::{ExpectedHash, verify_file};
 
+/// 判断字符串是否带有 Windows 驱动器前缀（如 `C:/...`、`c:\...` 或 `C:foo`）。
+///
+/// `std::path::Component::Prefix` 仅在 Windows 上生效，此处显式检查以确保 Linux/macOS
+/// 上同样拒绝归档内携带盘符前缀的路径或符号链接目标。
+fn has_windows_drive_prefix(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
 /// 校验归档或清单内的相对路径，严禁路径穿越、绝对路径或驱动器前缀。
 pub(super) fn validate_relative_path(raw: &str) -> Result<PathBuf> {
     let normalized = raw.replace('\\', "/");
+    if has_windows_drive_prefix(&normalized) {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsafe relative runtime path: '{raw}'"),
+        });
+    }
     let mut clean = PathBuf::new();
     for comp in Path::new(&normalized).components() {
         match comp {
@@ -50,6 +64,14 @@ pub(super) fn validate_symlink_target(link_rel: &Path, raw_target: &str) -> Resu
     }
 
     let normalized = raw_target.replace('\\', "/");
+    if has_windows_drive_prefix(&normalized) {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
+                link_rel.display()
+            ),
+        });
+    }
     let mut stack: Vec<OsString> = Vec::new();
     if let Some(parent) = link_rel.parent() {
         for comp in parent.components() {
