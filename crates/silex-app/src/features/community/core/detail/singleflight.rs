@@ -1,5 +1,6 @@
 //! Modrinth 项目详情单飞拉取执行器、异步落盘与后台刷新派发。
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp, Entity};
@@ -88,10 +89,16 @@ pub(super) fn spawn_persist_bundle_async(
     }
 }
 
+struct SingleflightBundleOutcome {
+    detail: Arc<ProjectDetail>,
+    versions: Arc<[ProjectVersion]>,
+    any_changed: bool,
+}
+
 /// 通过单飞注册表拉取或复用在途的项目详情与版本列表，并回填 L1 缓存与 SQLite。
 async fn execute_singleflight_bundle(
     params: SingleflightBundleParams,
-) -> silex_content::Result<ProjectBundleResult> {
+) -> silex_content::Result<SingleflightBundleOutcome> {
     let SingleflightBundleParams {
         http_client,
         mirror,
@@ -117,60 +124,69 @@ async fn execute_singleflight_bundle(
                 any_changed,
             }) => {
                 let hot = registry.take_hover_hot_slot(&project_id);
+                let had_hot = hot.is_some();
                 let (proj_validators, vers_validators) = hot
-                    .as_ref()
-                    .map(|b| (b.proj_validators.clone(), b.vers_validators.clone()))
+                    .map(|b| (b.proj_validators, b.vers_validators))
                     .unwrap_or_default();
-                l1_cache.put_project(
-                    project_id.clone(),
-                    Arc::clone(&detail),
-                    proj_validators.clone(),
-                );
-                l1_cache.put_versions(
-                    project_id.clone(),
-                    Arc::clone(&versions),
-                    vers_validators.clone(),
-                );
-                if hot.is_some() && remote_cache.is_some() {
-                    let cache_bg = remote_cache;
-                    let pid_bg = project_id;
+                if had_hot && remote_cache.is_some() {
+                    l1_cache.put_project(
+                        project_id.clone(),
+                        Arc::clone(&detail),
+                        proj_validators.clone(),
+                    );
+                    l1_cache.put_versions(
+                        project_id.clone(),
+                        Arc::clone(&versions),
+                        vers_validators.clone(),
+                    );
                     let d_bg = Arc::clone(&detail);
                     let v_bg = Arc::clone(&versions);
-                    let pv_bg = proj_validators.clone();
-                    let vv_bg = vers_validators.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        cache_put_project_bundle(&cache_bg, &pid_bg, &d_bg, &pv_bg, &v_bg, &vv_bg);
+                        cache_put_project_bundle(
+                            &remote_cache,
+                            &project_id,
+                            &d_bg,
+                            &proj_validators,
+                            &v_bg,
+                            &vers_validators,
+                        );
                     })
                     .await;
+                } else {
+                    l1_cache.put_project(project_id.clone(), Arc::clone(&detail), proj_validators);
+                    l1_cache.put_versions(project_id, Arc::clone(&versions), vers_validators);
                 }
-                Ok(ProjectBundleResult {
+                Ok(SingleflightBundleOutcome {
                     detail,
                     versions,
-                    proj_validators,
-                    vers_validators,
                     any_changed,
                 })
             }
             Some(PrefetchBundleOutcome::Failed) => {
-                let cache_for_read = remote_cache.clone();
-                let pk_r = proj_key.clone();
-                let vk_r = vers_key.clone();
-                let (refreshed_proj, refreshed_vers) = tokio::task::spawn_blocking(move || {
-                    (
-                        CachedSlot::from(cache_get_json_with_meta::<ProjectDetail>(
-                            &cache_for_read,
-                            &pk_r,
+                let (remote_cache, proj_key, vers_key, refreshed_proj, refreshed_vers) =
+                    tokio::task::spawn_blocking(move || {
+                        let p = CachedSlot::from(cache_get_json_with_meta::<ProjectDetail>(
+                            &remote_cache,
+                            &proj_key,
                             PROJECT_SOFT_TTL,
-                        )),
-                        CachedSlot::from(cache_get_json_with_meta::<Vec<ProjectVersion>>(
-                            &cache_for_read,
-                            &vk_r,
+                        ));
+                        let v = CachedSlot::from(cache_get_json_with_meta::<Vec<ProjectVersion>>(
+                            &remote_cache,
+                            &vers_key,
                             VERSIONS_SOFT_TTL,
-                        )),
-                    )
-                })
-                .await
-                .unwrap_or((CachedSlot::Miss, CachedSlot::Miss));
+                        ));
+                        (remote_cache, proj_key, vers_key, p, v)
+                    })
+                    .await
+                    .unwrap_or_else(|_| {
+                        (
+                            None,
+                            String::new(),
+                            String::new(),
+                            CachedSlot::Miss,
+                            CachedSlot::Miss,
+                        )
+                    });
 
                 let bundle = fetch_project_bundle(ProjectBundleRequest {
                     http_client,
@@ -185,8 +201,7 @@ async fn execute_singleflight_bundle(
                     cancel,
                 })
                 .await?;
-                store_bundle_in_l1(&l1_cache, &project_id, &bundle);
-                Ok(bundle)
+                Ok(store_bundle_in_l1(&l1_cache, project_id, bundle))
             }
         },
         Some(SingleflightSlot::Leader(guard)) => {
@@ -207,13 +222,13 @@ async fn execute_singleflight_bundle(
 
             match result {
                 Ok(bundle) => {
-                    store_bundle_in_l1(&l1_cache, &project_id, &bundle);
+                    let outcome = store_bundle_in_l1(&l1_cache, project_id, bundle);
                     guard.complete(PrefetchBundleOutcome::Ready {
-                        detail: Arc::clone(&bundle.detail),
-                        versions: Arc::clone(&bundle.versions),
-                        any_changed: bundle.any_changed,
+                        detail: Arc::clone(&outcome.detail),
+                        versions: Arc::clone(&outcome.versions),
+                        any_changed: outcome.any_changed,
                     });
-                    Ok(bundle)
+                    Ok(outcome)
                 }
                 Err(err) => {
                     guard.complete(PrefetchBundleOutcome::Failed);
@@ -235,23 +250,31 @@ async fn execute_singleflight_bundle(
                 cancel,
             })
             .await?;
-            store_bundle_in_l1(&l1_cache, &project_id, &bundle);
-            Ok(bundle)
+            Ok(store_bundle_in_l1(&l1_cache, project_id, bundle))
         }
     }
 }
 
-fn store_bundle_in_l1(l1_cache: &CommunityL1Cache, project_id: &str, bundle: &ProjectBundleResult) {
+fn store_bundle_in_l1(
+    l1_cache: &CommunityL1Cache,
+    project_id: String,
+    bundle: ProjectBundleResult,
+) -> SingleflightBundleOutcome {
     l1_cache.put_project(
-        project_id.to_owned(),
+        project_id.clone(),
         Arc::clone(&bundle.detail),
-        bundle.proj_validators.clone(),
+        bundle.proj_validators,
     );
     l1_cache.put_versions(
-        project_id.to_owned(),
+        project_id,
         Arc::clone(&bundle.versions),
-        bundle.vers_validators.clone(),
+        bundle.vers_validators,
     );
+    SingleflightBundleOutcome {
+        detail: bundle.detail,
+        versions: bundle.versions,
+        any_changed: bundle.any_changed,
+    }
 }
 
 /// 派发后台单飞网络刷新任务并将结果回填至社区状态实体。
@@ -325,8 +348,8 @@ pub(super) fn spawn_network_detail_refresh(
                                 ApplyProjectDetailParams {
                                     instances: &instances,
                                     project_type,
-                                    preferred_mc: &preferred_mc,
-                                    preferred_loader: &preferred_loader,
+                                    preferred_mc: preferred_mc.map(Cow::Owned),
+                                    preferred_loader: preferred_loader.map(Cow::Owned),
                                     detail: bundle.detail,
                                     versions: bundle.versions,
                                     preserve_expanded: silent_revalidate,

@@ -18,8 +18,8 @@ impl CommunityStoreState {
         self.detail.cached_groups = None;
         self.detail.dependency_projects.clear();
         self.detail.dep_in_flight.clear();
-        self.detail.expanded_version_groups.clear();
-        self.detail.dep_section_overrides.clear();
+        Arc::make_mut(&mut self.detail.expanded_version_groups).clear();
+        Arc::make_mut(&mut self.detail.dep_section_overrides).clear();
         self.detail.version_filter = DetailVersionFilter::All;
         self.install.dependency_plan = None;
         self.install.planned_version_id = None;
@@ -162,9 +162,7 @@ impl CommunityStoreState {
         cx: &mut Context<Self>,
     ) {
         let cur = self.is_dep_section_open(key, default_open);
-        self.detail
-            .dep_section_overrides
-            .insert(key.to_owned(), !cur);
+        Arc::make_mut(&mut self.detail.dep_section_overrides).insert(key.to_owned(), !cur);
         cx.notify();
     }
 
@@ -174,9 +172,10 @@ impl CommunityStoreState {
         key: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.detail.expanded_version_groups.clear();
+        let expanded = Arc::make_mut(&mut self.detail.expanded_version_groups);
+        expanded.clear();
         if let Some(k) = key {
-            self.detail.expanded_version_groups.insert(k);
+            expanded.insert(k);
         }
         cx.notify();
     }
@@ -187,10 +186,9 @@ impl CommunityStoreState {
         mc_version: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let expanded = if !self.detail.expanded_version_groups.remove(mc_version) {
-            self.detail
-                .expanded_version_groups
-                .insert(mc_version.to_owned());
+        let groups = Arc::make_mut(&mut self.detail.expanded_version_groups);
+        let expanded = if !groups.remove(mc_version) {
+            groups.insert(mc_version.to_owned());
             true
         } else {
             false

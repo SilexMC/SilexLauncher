@@ -2,15 +2,41 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::input::Input;
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, Window, div, px,
 };
 use rust_i18n::t;
 
+use crate::features::community::view::CommunityView;
 use crate::features::instances::core::worlds as worlds_actions;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
+
+/// 渲染整合包目标新实例名输入区块。
+pub(super) fn render_modpack_target_embedded(
+    page: &CommunityView,
+    tokens: ThemeTokens,
+) -> impl IntoElement + use<> {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens.text_strong)
+                .child(t!("downloads.modpack_instance_name").to_string()),
+        )
+        .child(Input::new(&page.modpack_name_input))
+        .child(InlineHint::new(
+            Tone::Info,
+            t!("downloads.modpack_install_hint").to_string(),
+        ))
+}
 
 /// 渲染数据包目标世界存档选择区块。
 pub(super) fn render_world_row(
@@ -20,7 +46,6 @@ pub(super) fn render_world_row(
     loading: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let selected_owned = selected_world.map(str::to_owned);
     let inst_for_refresh = inst_id;
     let mut section = div().w_full().flex().flex_col().gap(px(8.0)).child(
         div()
@@ -71,7 +96,7 @@ pub(super) fn render_world_row(
                         .into_iter()
                         .enumerate()
                         .map(|(idx, (folder, level_name))| {
-                            let active = selected_owned.as_deref() == Some(folder.as_str());
+                            let active = selected_world == Some(folder.as_str());
                             let label = if level_name.trim().is_empty() {
                                 folder.clone()
                             } else {

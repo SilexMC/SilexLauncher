@@ -4,7 +4,6 @@ mod worlds;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::Input;
 use gpui_kit::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
@@ -17,7 +16,7 @@ use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::community::instance_loader_slug;
 use crate::features::community::view::CommunityView;
 use crate::features::community::view::target_picker::worlds::{
-    render_target_chip, render_world_row,
+    render_modpack_target_embedded, render_target_chip, render_world_row,
 };
 use crate::features::instances::core::loader_badge_label;
 use crate::features::instances::core::worlds as worlds_actions;
@@ -34,6 +33,11 @@ pub(super) enum TargetPickerMode {
 
 type InstanceTargetItem = (String, String, String, Option<String>, Option<&'static str>);
 
+struct TargetPickerHeaderInfo {
+    selected_summary: Option<String>,
+    has_instances: bool,
+}
+
 struct TargetPickerSnapshot {
     instances: Vec<InstanceTargetItem>,
     selected_instance_id: Option<String>,
@@ -42,17 +46,55 @@ struct TargetPickerSnapshot {
     worlds_loading: bool,
 }
 
-fn read_target_picker_snapshot(cx: &App) -> TargetPickerSnapshot {
+fn read_target_picker_header(project_type: ProjectType, cx: &App) -> TargetPickerHeaderInfo {
     let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
     let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-    let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
-    let home_active_id = ver.active_instance().map(|i| i.manifest.id.clone());
+    let selected_inst = mr
+        .install
+        .target_instance_id
+        .as_deref()
+        .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
+        .or_else(|| ver.active_instance());
+    let selected_summary = selected_inst.map(|inst| {
+        let base = match loader_badge_label(&inst.manifest.loader) {
+            Some(l) => format!(
+                "{} ({} / {l})",
+                inst.manifest.name, inst.manifest.mc_version
+            ),
+            None => format!("{} ({})", inst.manifest.name, inst.manifest.mc_version),
+        };
+        if project_type == ProjectType::DataPack
+            && let Some(world) = mr.install.target_world_folder.as_deref()
+        {
+            let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
+            let world_label = ws
+                .worlds
+                .iter()
+                .find(|w| w.folder_name == world)
+                .map(|w| w.level_name.as_str())
+                .unwrap_or(world);
+            format!("{base} · {world_label}")
+        } else {
+            base
+        }
+    });
+    TargetPickerHeaderInfo {
+        selected_summary,
+        has_instances: !ver.instances.is_empty(),
+    }
+}
+
+fn read_target_picker_snapshot(project_type: ProjectType, cx: &App) -> TargetPickerSnapshot {
+    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+    let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
+    let home_active_id = ver.active_instance().map(|i| i.manifest.id.as_str());
     let selected_instance_id = mr
         .install
         .target_instance_id
-        .clone()
-        .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
-        .or_else(|| home_active_id.clone());
+        .as_deref()
+        .filter(|id| ver.instances.iter().any(|i| i.manifest.id == *id))
+        .or(home_active_id)
+        .map(str::to_owned);
     let mut instances: Vec<InstanceTargetItem> = ver
         .instances
         .iter()
@@ -66,53 +108,31 @@ fn read_target_picker_snapshot(cx: &App) -> TargetPickerSnapshot {
             )
         })
         .collect();
-    if let Some(ref home_id) = home_active_id
+    if let Some(home_id) = home_active_id
         && let Some(pos) = instances.iter().position(|(id, ..)| id == home_id)
         && pos > 0
     {
         let home_item = instances.remove(pos);
         instances.insert(0, home_item);
     }
-    let worlds = ws
-        .worlds
-        .iter()
-        .map(|w| (w.folder_name.clone(), w.level_name.clone()))
-        .collect();
+    let (worlds, worlds_loading, selected_world) = if project_type == ProjectType::DataPack {
+        let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
+        let list = ws
+            .worlds
+            .iter()
+            .map(|w| (w.folder_name.clone(), w.level_name.clone()))
+            .collect();
+        (list, ws.loading, mr.install.target_world_folder.clone())
+    } else {
+        (Vec::new(), false, None)
+    };
     TargetPickerSnapshot {
         instances,
         selected_instance_id,
-        selected_world: mr.install.target_world_folder.clone(),
+        selected_world,
         worlds,
-        worlds_loading: ws.loading,
+        worlds_loading,
     }
-}
-
-fn format_selected_summary_with_world(
-    snapshot: &TargetPickerSnapshot,
-    project_type: ProjectType,
-) -> Option<String> {
-    let sel_id = snapshot.selected_instance_id.as_deref()?;
-    let summary = snapshot
-        .instances
-        .iter()
-        .find_map(|(id, name, mc_ver, loader, _)| {
-            (id == sel_id).then(|| match loader {
-                Some(l) => format!("{name} ({mc_ver} / {l})"),
-                None => format!("{name} ({mc_ver})"),
-            })
-        })?;
-    if project_type == ProjectType::DataPack
-        && let Some(ref world) = snapshot.selected_world
-    {
-        let world_label = snapshot
-            .worlds
-            .iter()
-            .find(|(folder, _)| folder == world)
-            .map(|(_, name)| name.as_str())
-            .unwrap_or(world.as_str());
-        return Some(format!("{summary} · {world_label}"));
-    }
-    Some(summary)
 }
 
 /// 渲染内嵌在筛选卡片底部的目标安装选择器（无独立外框，支持平滑折叠/展开）。
@@ -145,13 +165,12 @@ pub(super) fn render_target_picker_embedded(
         ),
     };
 
-    let snapshot = read_target_picker_snapshot(cx);
     let open_state = window.use_keyed_state(open_key, cx, |_, _| false);
     let is_open = *open_state.read(cx);
     let expand_progress = accordion_progress(anim_key, is_open, window, cx);
     let show_drawer = is_open || expand_progress > 0.01;
-    let selected_summary = format_selected_summary_with_world(&snapshot, project_type);
-    let card_group: SharedString = group_key.into();
+    let header_info = read_target_picker_header(project_type, cx);
+    let card_group = SharedString::new_static(group_key);
 
     let header = div()
         .id(header_id)
@@ -189,12 +208,14 @@ pub(super) fn render_target_picker_embedded(
                         } else {
                             tokens.text_strong
                         })
-                        .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent))
+                        .group_hover(SharedString::new_static(group_key), move |s| {
+                            s.text_color(tokens.accent)
+                        })
                         .child(t!("downloads.target_instance_title").to_string()),
                 )
-                .child(match selected_summary {
+                .child(match header_info.selected_summary {
                     Some(summary) => StatusBadge::new(summary).tone(Tone::Accent),
-                    None if snapshot.instances.is_empty() => {
+                    None if !header_info.has_instances => {
                         StatusBadge::new(t!("versions.empty_title").to_string()).tone(Tone::Warning)
                     }
                     None => {
@@ -210,7 +231,9 @@ pub(super) fn render_target_picker_embedded(
                 } else {
                     tokens.text_muted
                 })
-                .group_hover(card_group.clone(), move |s| s.text_color(tokens.accent))
+                .group_hover(SharedString::new_static(group_key), move |s| {
+                    s.text_color(tokens.accent)
+                })
                 .child(
                     Icon::new(if is_open {
                         IconName::ChevronUp
@@ -231,6 +254,8 @@ pub(super) fn render_target_picker_embedded(
     if !show_drawer {
         return container.into_any_element();
     }
+
+    let snapshot = read_target_picker_snapshot(project_type, cx);
 
     let is_datapack = project_type == ProjectType::DataPack;
     let max_drawer_h = if is_datapack { 260.0 } else { 160.0 };
@@ -368,27 +393,4 @@ fn render_picker_drawer_body(
     }
 
     drawer_body
-}
-
-fn render_modpack_target_embedded(
-    page: &CommunityView,
-    tokens: ThemeTokens,
-) -> impl IntoElement + use<> {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .text_size(px(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.text_strong)
-                .child(t!("downloads.modpack_instance_name").to_string()),
-        )
-        .child(Input::new(&page.modpack_name_input))
-        .child(InlineHint::new(
-            Tone::Info,
-            t!("downloads.modpack_install_hint").to_string(),
-        ))
 }

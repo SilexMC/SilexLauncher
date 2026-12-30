@@ -145,11 +145,14 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
     }
 
     // 路径 B：L1 未命中，将 SQLite 读取 + Deflate 解压 + 反序列化移出 GPUI 主线程
-    let cache_for_l2 = remote_cache.clone();
-    let key_for_l2 = cache_key.clone();
     let Some(l2_task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
-            cache_get_json_with_meta::<SearchResult>(&cache_for_l2, &key_for_l2, SEARCH_SOFT_TTL)
+            let lookup = cache_get_json_with_meta::<SearchResult>(
+                &remote_cache,
+                &cache_key,
+                SEARCH_SOFT_TTL,
+            );
+            (remote_cache, cache_key, lookup)
         })
         .await
     }) else {
@@ -157,7 +160,7 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let Ok(Ok(lookup)) = l2_task.await else {
+        let Ok(Ok((remote_cache, cache_key, lookup))) = l2_task.await else {
             return;
         };
         cx.update(|cx| {

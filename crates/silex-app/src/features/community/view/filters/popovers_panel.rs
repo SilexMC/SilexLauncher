@@ -1,6 +1,6 @@
 //! Modrinth 筛选栏弹出菜单面板内容：分类多选、加载器、排序与 MC 版本列表构建器。
 
-use gpui_kit::{App, Div, Entity, Window};
+use gpui_kit::{App, Div, Entity, SharedString, Window};
 use rust_i18n::t;
 use silex_content::modrinth::SearchSort;
 
@@ -25,11 +25,10 @@ pub(super) fn render_category_popover_list(
     cx: &mut App,
 ) -> Div {
     let all_selected = selected.is_empty();
-    let entity_all = page_entity.clone();
     let mut rows = Vec::with_capacity(options.len());
     for (idx, opt) in options.iter().enumerate() {
         let is_checked = selected.iter().any(|s| s == opt.value);
-        let val_owned = opt.value.to_owned();
+        let val_static = opt.value;
         let entity = page_entity.clone();
         rows.push(render_checkbox_option_row(
             CheckboxOptionRowProps {
@@ -38,9 +37,8 @@ pub(super) fn render_category_popover_list(
                 active: is_checked,
                 tokens,
                 on_click: move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
-                    let val = val_owned.clone();
                     entity.update(cx, |this, cx| {
-                        this.toggle_community_category(val, cx);
+                        this.toggle_community_category(val_static, cx);
                     });
                 },
             },
@@ -55,7 +53,7 @@ pub(super) fn render_category_popover_list(
             width: 200.0,
             all_selected,
             on_clear: move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
-                entity_all.update(cx, |this, cx| {
+                page_entity.update(cx, |this, cx| {
                     this.clear_community_categories(cx);
                 });
             },
@@ -77,20 +75,18 @@ pub(super) fn render_loader_popover_list(
     cx: &mut App,
 ) -> Div {
     let all_selected = active.is_none();
-    let entity_all = page_entity.clone();
     let items = options
         .iter()
         .map(|opt| {
             let is_selected = active.is_some_and(|val| val.eq_ignore_ascii_case(opt.value));
-            let val_owned = opt.value.to_owned();
+            let val_static = opt.value;
             let entity = page_entity.clone();
             (
-                t!(opt.i18n_key).to_string(),
+                SharedString::from(t!(opt.i18n_key).to_string()),
                 is_selected,
                 move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
-                    let picked = val_owned.clone();
                     entity.update(cx, |this, cx| {
-                        this.apply_community_loader(Some(picked), cx);
+                        this.apply_community_loader(Some(val_static), cx);
                     });
                 },
             )
@@ -105,7 +101,7 @@ pub(super) fn render_loader_popover_list(
             all_row: Some((
                 all_selected,
                 Box::new(move |_, _window, cx| {
-                    entity_all.update(cx, |this, cx| {
+                    page_entity.update(cx, |this, cx| {
                         this.apply_community_loader(None, cx);
                     });
                 }),
@@ -133,7 +129,7 @@ pub(super) fn render_sort_popover_list(
             let is_selected = active == sort_val;
             let entity = page_entity.clone();
             (
-                t!(*key).to_string(),
+                SharedString::from(t!(*key).to_string()),
                 is_selected,
                 move |_: &gpui_kit::ClickEvent, _window: &mut Window, cx: &mut App| {
                     entity.update(cx, |this, cx| {
@@ -168,18 +164,18 @@ pub(super) fn render_mc_version_popover_list(
     cx: &mut App,
 ) -> Div {
     let all_selected = active.is_none();
-    let entity_all = page_entity.clone();
     let items = versions
         .iter()
         .map(|ver| {
             let is_selected = active == Some(ver.as_str());
-            let ver_owned = ver.clone();
+            let ver_shared: SharedString = ver.clone().into();
+            let ver_for_click = ver_shared.clone();
             let entity = page_entity.clone();
             (
-                ver.clone(),
+                ver_shared,
                 is_selected,
                 move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                    let picked = ver_owned.clone();
+                    let picked = ver_for_click.to_string();
                     entity.update(cx, |this, cx| {
                         this.apply_community_mc_version(Some(picked), window, cx);
                     });
@@ -196,7 +192,7 @@ pub(super) fn render_mc_version_popover_list(
             all_row: Some((
                 all_selected,
                 Box::new(move |_, window, cx| {
-                    entity_all.update(cx, |this, cx| {
+                    page_entity.update(cx, |this, cx| {
                         this.apply_community_mc_version(None, window, cx);
                     });
                 }),

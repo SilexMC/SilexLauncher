@@ -1,5 +1,7 @@
 //! Modrinth 筛选栏弹出菜单控件：可手输 MC 版本组合框、加载器/排序弹性单选与分类多选弹出列表。
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -26,13 +28,12 @@ use crate::ui::theme::ThemeTokens;
 /// 渲染支持手输与下拉选择的 Minecraft 版本组合框列。
 pub(super) fn render_mc_combobox_column(
     page: &CommunityView,
-    versions: Vec<String>,
-    active_mc: Option<&str>,
+    versions: Option<Arc<Vec<String>>>,
+    active_mc: Option<String>,
     tokens: ThemeTokens,
     cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = active_mc.is_some();
-    let active_owned = active_mc.map(str::to_owned);
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
 
@@ -69,9 +70,10 @@ pub(super) fn render_mc_combobox_column(
                 })),
         )
         .content(move |_state, window, cx| {
+            let slice = versions.as_deref().map(Vec::as_slice).unwrap_or(&[]);
             render_mc_version_popover_list(
-                &versions,
-                active_owned.as_deref(),
+                slice,
+                active_mc.as_deref(),
                 mc_epoch,
                 page_entity_pick.clone(),
                 tokens,
@@ -124,12 +126,13 @@ pub(super) fn render_mc_combobox_column(
 pub(super) fn render_loader_popover_column(
     page: &CommunityView,
     options: &'static [FilterOption],
-    active_loader: Option<&str>,
+    active_loader: Option<String>,
     tokens: ThemeTokens,
     cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
     let is_active = active_loader.is_some();
     let summary = active_loader
+        .as_deref()
         .and_then(|val| {
             options
                 .iter()
@@ -137,7 +140,6 @@ pub(super) fn render_loader_popover_column(
         })
         .map(|opt| t!(opt.i18n_key).to_string())
         .unwrap_or_else(|| t!("downloads.community_all").to_string());
-    let active_owned = active_loader.map(str::to_owned);
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
     let loader_open = page.loader_popover_open;
@@ -165,7 +167,7 @@ pub(super) fn render_loader_popover_column(
         .content(move |_state, window, cx| {
             render_loader_popover_list(
                 options,
-                active_owned.as_deref(),
+                active_loader.as_deref(),
                 loader_epoch,
                 page_entity_pick.clone(),
                 tokens,

@@ -224,7 +224,8 @@ pub(super) fn render_version_groups(
                         ver,
                         project_type,
                         project_title: project_title.clone(),
-                        modpack_input: modpack_input.clone(),
+                        modpack_input:
+                            (project_type == ProjectType::Modpack).then(|| modpack_input.clone()),
                         installing,
                         install_ratio,
                         is_installed,

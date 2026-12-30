@@ -12,7 +12,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
@@ -44,7 +44,7 @@ struct ResultListSnapshot {
     limit: u32,
     searching: bool,
     last_error: Option<String>,
-    first_project_id: Option<String>,
+    first_project_id: Option<SharedString>,
     has_target_instance: bool,
 }
 
@@ -58,7 +58,11 @@ fn read_result_list_snapshot(cx: &Context<CommunityView>) -> ResultListSnapshot 
         limit: mr.search.limit,
         searching: mr.search.searching,
         last_error: mr.last_error.clone(),
-        first_project_id: mr.search.hits.first().map(|h| h.project_id.clone()),
+        first_project_id: mr
+            .search
+            .hits
+            .first()
+            .map(|h| SharedString::from(h.project_id.clone())),
         has_target_instance: !ver.instances.is_empty(),
     }
 }
@@ -264,7 +268,7 @@ pub(super) fn render_result_list(
     window: &mut Window,
     cx: &mut Context<CommunityView>,
 ) -> impl IntoElement + use<> {
-    let snapshot = read_result_list_snapshot(cx);
+    let mut snapshot = read_result_list_snapshot(cx);
     let pagination = compute_pagination(
         snapshot.offset,
         snapshot.limit,
@@ -273,7 +277,7 @@ pub(super) fn render_result_list(
     );
     let mut col = div().w_full().flex().flex_col().gap(px(12.0));
 
-    if let Some(err) = snapshot.last_error.clone() {
+    if let Some(err) = snapshot.last_error.take() {
         col = col.child(InlineHint::new(Tone::Danger, err));
     }
 

@@ -62,28 +62,28 @@ impl CommunityView {
         let mr_sub = cx.observe(&modrinth, |_, _, cx| cx.notify());
         let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
         let res_sub = cx.observe(&resources, |_, res, cx| {
-            let (syncing, active_id) = {
+            let should_invalidate = {
                 let state = res.read(cx);
-                (
-                    state.active.syncing,
-                    state.active.active_instance_id.clone(),
-                )
-            };
-            if !syncing && let Some(inst_id) = active_id {
-                let mr = CommunityStoreGlobal::entity(cx);
-                let should_invalidate = mr
-                    .read(cx)
-                    .install
-                    .installed_snapshot
-                    .instance_id
-                    .as_deref()
-                    == Some(inst_id.as_str());
-                if should_invalidate {
-                    mr.update(cx, |s, cx| {
-                        s.invalidate_installed_snapshot();
-                        cx.notify();
-                    });
+                if state.active.syncing {
+                    false
+                } else if let Some(inst_id) = state.active.active_instance_id.as_deref() {
+                    CommunityStoreGlobal::entity(cx)
+                        .read(cx)
+                        .install
+                        .installed_snapshot
+                        .instance_id
+                        .as_deref()
+                        == Some(inst_id)
+                } else {
+                    false
                 }
+            };
+            if should_invalidate {
+                let mr = CommunityStoreGlobal::entity(cx);
+                mr.update(cx, |s, cx| {
+                    s.invalidate_installed_snapshot();
+                    cx.notify();
+                });
             }
         });
 
@@ -107,15 +107,16 @@ impl CommunityView {
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
                     let raw = input.read(cx).value().trim().to_owned();
                     let next = if raw.is_empty() { None } else { Some(raw) };
-                    let current = CommunityStoreGlobal::entity(cx)
+                    let changed = CommunityStoreGlobal::entity(cx)
                         .read(cx)
                         .search
                         .game_version
-                        .clone();
+                        .as_deref()
+                        != next.as_deref();
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         this.mc_version_popover_open = false;
                     }
-                    if next != current {
+                    if changed {
                         let mr = CommunityStoreGlobal::entity(cx);
                         mr.update(cx, |s, cx| s.set_game_version(next, cx));
                         modrinth_actions::search_projects(cx, true);
@@ -158,7 +159,7 @@ impl CommunityView {
     }
 
     /// 切换某个分类标签的选中状态（多选，不关闭弹层）并立即触发搜索。
-    pub(crate) fn toggle_community_category(&mut self, category: String, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_community_category(&mut self, category: &str, cx: &mut Context<Self>) {
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.toggle_category(category, cx));
         modrinth_actions::search_projects(cx, true);
@@ -192,11 +193,7 @@ impl CommunityView {
     }
 
     /// 选中或清空加载器筛选，关闭弹出列表并立即触发搜索。
-    pub(crate) fn apply_community_loader(
-        &mut self,
-        loader: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn apply_community_loader(&mut self, loader: Option<&str>, cx: &mut Context<Self>) {
         self.loader_popover_open = false;
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_loader(loader, cx));
@@ -261,7 +258,7 @@ impl CommunityView {
     ) {
         let (
             needs_search,
-            selected_modpack,
+            modpack_sync,
             datapack_world_inst,
             installed_refresh_inst,
             filter_sync_seq,
@@ -274,42 +271,50 @@ impl CommunityView {
 
             let needs_search =
                 mr.search.loaded_project_type != Some(project_type) && !mr.search.searching;
-            let modpack_info = if project_type == ProjectType::Modpack {
-                mr.detail
-                    .selected_project
-                    .as_ref()
-                    .map(|p| (p.id.clone(), p.title.clone()))
+            // 仅在整合包选中项实际变更时提取 (id, title)，避免常规帧克隆
+            let modpack_sync = if project_type == ProjectType::Modpack {
+                match mr.detail.selected_project.as_ref() {
+                    Some(p) if self.last_modpack_project_id.as_deref() != Some(p.id.as_str()) => {
+                        Some(Some((p.id.clone(), p.title.clone())))
+                    }
+                    Some(_) => None,
+                    None => self.last_modpack_project_id.is_some().then_some(None),
+                }
             } else {
-                None
+                self.last_modpack_project_id.is_some().then_some(None)
             };
-            let effective_target_id = mr
+            let effective_target_id: Option<&str> = mr
                 .install
                 .target_instance_id
-                .clone()
-                .filter(|id| ver.instances.iter().any(|i| &i.manifest.id == id))
-                .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
+                .as_deref()
+                .filter(|id| ver.instances.iter().any(|i| i.manifest.id == *id))
+                .or_else(|| ver.active_instance().map(|i| i.manifest.id.as_str()));
             let dp_inst = if project_type == ProjectType::DataPack {
                 effective_target_id
-                    .clone()
-                    .filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(id))
+                    .filter(|id| !ws.loading && ws.active_instance_id.as_deref() != Some(*id))
+                    .map(str::to_owned)
             } else {
                 None
             };
-            let installed_inst =
-                if project_type != ProjectType::Modpack && !mr.install.installed_loading {
-                    effective_target_id.filter(|id| {
-                        mr.install.installed_snapshot.instance_id.as_deref() != Some(id.as_str())
-                    })
-                } else {
-                    None
-                };
+            let installed_inst = if project_type != ProjectType::Modpack
+                && !mr.install.installed_loading
+            {
+                effective_target_id
+                    .filter(|id| mr.install.installed_snapshot.instance_id.as_deref() != Some(*id))
+                    .map(str::to_owned)
+            } else {
+                None
+            };
+            let synced_mc = (self.last_filter_sync_seq != mr.search.filter_sync_seq)
+                .then(|| mr.search.game_version.clone())
+                .flatten();
             (
                 needs_search,
-                modpack_info,
+                modpack_sync,
                 dp_inst,
                 installed_inst,
                 mr.search.filter_sync_seq,
-                mr.search.game_version.clone(),
+                synced_mc,
                 (
                     project_type,
                     mr.search.offset,
@@ -345,14 +350,14 @@ impl CommunityView {
         if needs_search {
             modrinth_actions::switch_project_type_and_search(cx, project_type);
         }
-        if let Some((pid, title)) = selected_modpack {
-            if self.last_modpack_project_id.as_deref() != Some(pid.as_str()) {
+        if let Some(next_modpack) = modpack_sync {
+            if let Some((pid, title)) = next_modpack {
                 self.modpack_name_input
                     .update(cx, |inp, cx| inp.set_value(title, window, cx));
                 self.last_modpack_project_id = Some(pid);
+            } else {
+                self.last_modpack_project_id = None;
             }
-        } else {
-            self.last_modpack_project_id = None;
         }
         if let Some(inst_id) = datapack_world_inst {
             worlds_actions::refresh_instance_worlds(cx, inst_id);

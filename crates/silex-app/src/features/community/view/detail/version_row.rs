@@ -1,5 +1,6 @@
 //! Modrinth 详情页单条版本行渲染（版本通道徽章、元数据摘要与安装按钮）。
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -28,7 +29,7 @@ pub(super) struct VersionRowProps<'a> {
     pub(super) ver: &'a ProjectVersion,
     pub(super) project_type: ProjectType,
     pub(super) project_title: SharedString,
-    pub(super) modpack_input: Entity<InputState>,
+    pub(super) modpack_input: Option<Entity<InputState>>,
     pub(super) installing: bool,
     pub(super) install_ratio: Option<f32>,
     pub(super) is_installed: bool,
@@ -96,7 +97,7 @@ fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl In
         VersionType::Unknown => ("?", tokens.surface_item, tokens.text_muted),
     };
 
-    let primary_label = ver
+    let primary_label: &str = ver
         .primary_file()
         .map(|f| {
             f.filename
@@ -104,27 +105,28 @@ fn render_version_row_info(ver: &ProjectVersion, tokens: ThemeTokens) -> impl In
                 .or_else(|| f.filename.strip_suffix(".zip"))
                 .or_else(|| f.filename.strip_suffix(".mrpack"))
                 .unwrap_or(&f.filename)
-                .to_owned()
         })
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| ver.version_number.clone());
+        .unwrap_or(ver.version_number.as_str());
 
-    let mut meta_parts = vec![primary_label];
+    let mut meta_parts: Vec<Cow<'_, str>> = vec![Cow::Borrowed(primary_label)];
     let req_deps = required_dependency_count(ver);
     if req_deps > 0 {
-        meta_parts.push(t!("downloads.dep_count_inline", count = req_deps).to_string());
+        meta_parts.push(Cow::Owned(
+            t!("downloads.dep_count_inline", count = req_deps).to_string(),
+        ));
     }
     if let Some(file) = ver.primary_file() {
-        meta_parts.push(format_file_size(file.size));
+        meta_parts.push(Cow::Owned(format_file_size(file.size)));
     }
     if ver.downloads > 0 {
-        meta_parts.push(
+        meta_parts.push(Cow::Owned(
             t!(
                 "downloads.ver_downloads_inline",
                 count = format_compact_count(ver.downloads)
             )
             .to_string(),
-        );
+        ));
     }
     let meta_line = meta_parts.join("  |  ");
 
@@ -182,7 +184,7 @@ struct VersionRowActionsProps<'a> {
     ver_idx: usize,
     project_type: ProjectType,
     project_title: SharedString,
-    modpack_input: Entity<InputState>,
+    modpack_input: Option<Entity<InputState>>,
     installing: bool,
     install_ratio: Option<f32>,
     is_installed: bool,
@@ -281,12 +283,14 @@ fn render_version_row_actions(
                         return;
                     };
                     if project_type == ProjectType::Modpack {
-                        let name = modpack_input.read(cx).value().to_string();
+                        let name = modpack_input
+                            .as_ref()
+                            .map(|inp| inp.read(cx).value().to_string());
                         modrinth_install::install_modpack_version(
                             cx,
                             project_title.to_string(),
                             ver.clone(),
-                            Some(name),
+                            name,
                         );
                     } else if let Some(target) = resolve_install_target(project_type, cx) {
                         modrinth_install::install_project_version(

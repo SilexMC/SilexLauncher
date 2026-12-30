@@ -5,6 +5,8 @@ mod popover_list_rows;
 mod popovers;
 mod popovers_panel;
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -38,11 +40,9 @@ pub(super) fn render_filters(
     let (sort, active_mc, active_loader, active_categories, has_filters, mc_versions) = {
         let downloads_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-        let mc_versions = if page.mc_version_popover_open {
-            (*downloads_entity.read(cx).cached_mc_versions).clone()
-        } else {
-            Vec::new()
-        };
+        let mc_versions = page
+            .mc_version_popover_open
+            .then(|| Arc::clone(&downloads_entity.read(cx).cached_mc_versions));
         (
             mr.search.sort,
             mr.search.game_version.clone(),
@@ -105,7 +105,7 @@ pub(super) fn render_filters(
         .child(render_mc_combobox_column(
             page,
             mc_versions,
-            active_mc.as_deref(),
+            active_mc,
             tokens,
             cx,
         ))
@@ -113,7 +113,7 @@ pub(super) fn render_filters(
             row.child(render_loader_popover_column(
                 page,
                 loader_opts,
-                active_loader.as_deref(),
+                active_loader,
                 tokens,
                 cx,
             ))
@@ -168,7 +168,7 @@ pub(super) fn format_category_summary(options: &[FilterOption], selected: &[Stri
         .collect();
     match labels.len() {
         0 => t!("downloads.community_all").to_string(),
-        1 => labels[0].clone(),
+        1 => labels.into_iter().next().unwrap_or_default(),
         2 => format!("{}、{}", labels[0], labels[1]),
         n => format!("{}、{} +{}", labels[0], labels[1], n - 2),
     }

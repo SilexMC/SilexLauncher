@@ -40,8 +40,8 @@ struct DetailViewSnapshot {
     cached_groups: Option<Arc<CachedDetailGroups>>,
     dep_projects: HashMap<String, Arc<ProjectDetail>>,
     dep_icons: HashMap<String, CachedIcon>,
-    expanded: HashSet<String>,
-    dep_overrides: HashMap<String, bool>,
+    expanded: Arc<HashSet<String>>,
+    dep_overrides: Arc<HashMap<String, bool>>,
     version_filter: DetailVersionFilter,
     loading: bool,
     plan: Option<Arc<DependencyPlan>>,
@@ -59,13 +59,13 @@ fn read_detail_view_snapshot(cx: &Context<CommunityView>) -> DetailViewSnapshot 
         return DetailViewSnapshot {
             detail: None,
             project_icon: None,
-            versions: Arc::clone(&mr.detail.selected_versions),
+            versions: Arc::from([]),
             cached_groups: None,
             dep_projects: HashMap::new(),
             dep_icons: HashMap::new(),
-            expanded: HashSet::new(),
-            dep_overrides: HashMap::new(),
-            version_filter: mr.detail.version_filter.clone(),
+            expanded: Arc::new(HashSet::new()),
+            dep_overrides: Arc::new(HashMap::new()),
+            version_filter: DetailVersionFilter::All,
             loading: mr.detail.loading,
             plan: None,
             planning_deps: mr.install.planning_deps,
@@ -90,15 +90,15 @@ fn read_detail_view_snapshot(cx: &Context<CommunityView>) -> DetailViewSnapshot 
         (
             mr.detail.dependency_projects.clone(),
             dep_icons,
-            mr.detail.expanded_version_groups.clone(),
-            mr.detail.dep_section_overrides.clone(),
+            Arc::clone(&mr.detail.expanded_version_groups),
+            Arc::clone(&mr.detail.dep_section_overrides),
         )
     } else {
         (
             HashMap::new(),
             HashMap::new(),
-            HashSet::new(),
-            HashMap::new(),
+            Arc::new(HashSet::new()),
+            Arc::new(HashMap::new()),
         )
     };
     DetailViewSnapshot {
@@ -120,45 +120,54 @@ fn read_detail_view_snapshot(cx: &Context<CommunityView>) -> DetailViewSnapshot 
     }
 }
 
-fn resolve_detail_target_filter(
-    project_type: ProjectType,
-    cx: &Context<CommunityView>,
-) -> (Option<String>, Option<String>) {
-    let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
-    if project_type == ProjectType::Modpack {
-        return (mr.search.game_version.clone(), mr.search.loader.clone());
-    }
-    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-    let target_inst = mr
-        .install
-        .target_instance_id
-        .as_deref()
-        .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
-        .or_else(|| ver.active_instance());
-    match target_inst {
-        Some(inst) => (
-            Some(inst.manifest.mc_version.clone()),
-            instance_loader_slug(inst.manifest.loader.kind).map(str::to_owned),
-        ),
-        None => (mr.search.game_version.clone(), mr.search.loader.clone()),
-    }
-}
-
 fn ensure_cached_detail_groups(
     cached_groups: Option<Arc<CachedDetailGroups>>,
     versions: &[ProjectVersion],
     project_type: ProjectType,
-    target_mc: Option<String>,
-    target_loader: Option<String>,
     cx: &mut Context<CommunityView>,
 ) -> Arc<CachedDetailGroups> {
-    match cached_groups {
-        Some(cached)
-            if cached.matches(project_type, target_mc.as_deref(), target_loader.as_deref()) =>
+    let mismatch_target = {
+        let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
+        let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+        let (target_mc, target_loader): (Option<&str>, Option<&str>) =
+            if project_type == ProjectType::Modpack {
+                (
+                    mr.search.game_version.as_deref(),
+                    mr.search.loader.as_deref(),
+                )
+            } else {
+                let target_inst = mr
+                    .install
+                    .target_instance_id
+                    .as_deref()
+                    .and_then(|id| ver.instances.iter().find(|i| i.manifest.id == id))
+                    .or_else(|| ver.active_instance());
+                match target_inst {
+                    Some(inst) => (
+                        Some(inst.manifest.mc_version.as_str()),
+                        instance_loader_slug(inst.manifest.loader.kind),
+                    ),
+                    None => (
+                        mr.search.game_version.as_deref(),
+                        mr.search.loader.as_deref(),
+                    ),
+                }
+            };
+        if let Some(ref cached) = cached_groups
+            && cached.matches(project_type, target_mc, target_loader)
         {
-            cached
+            None
+        } else {
+            Some((
+                target_mc.map(str::to_owned),
+                target_loader.map(str::to_owned),
+            ))
         }
-        _ => {
+    };
+
+    match (cached_groups, mismatch_target) {
+        (Some(cached), None) => cached,
+        (_, Some((target_mc, target_loader))) => {
             let rebuilt = Arc::new(build_cached_detail_groups(
                 versions,
                 project_type,
@@ -171,6 +180,12 @@ fn ensure_cached_detail_groups(
             });
             rebuilt
         }
+        (None, None) => Arc::new(build_cached_detail_groups(
+            versions,
+            project_type,
+            None,
+            None,
+        )),
     }
 }
 
@@ -294,15 +309,8 @@ pub(super) fn render_detail_view(
             .into_any_element();
     };
 
-    let (target_mc, target_loader) = resolve_detail_target_filter(project_type, cx);
-    let cached_groups = ensure_cached_detail_groups(
-        snapshot.cached_groups,
-        &snapshot.versions,
-        project_type,
-        target_mc,
-        target_loader,
-        cx,
-    );
+    let cached_groups =
+        ensure_cached_detail_groups(snapshot.cached_groups, &snapshot.versions, project_type, cx);
     let groups = filter_detail_groups(&cached_groups, &snapshot.version_filter);
     let is_project_installed = project_type != ProjectType::Modpack
         && snapshot

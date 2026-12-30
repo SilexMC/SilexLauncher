@@ -88,7 +88,7 @@ pub(super) struct SingleSelectPopoverProps<G> {
     pub(super) open_epoch: u64,
     pub(super) width: f32,
     pub(super) all_row: Option<(bool, ClearRowHandler)>,
-    pub(super) items: Vec<(String, bool, G)>,
+    pub(super) items: Vec<(SharedString, bool, G)>,
     pub(super) tokens: ThemeTokens,
 }
 

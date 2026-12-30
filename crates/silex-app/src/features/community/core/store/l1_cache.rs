@@ -215,8 +215,8 @@ impl CommunityL1Cache {
     pub(crate) fn touch_search(
         &self,
         cache_key: &str,
-        etag: Option<String>,
-        last_modified: Option<String>,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
     ) {
         if let Ok(mut inner) = self.inner.lock()
             && let Some(entry) = inner.searches.get_mut(cache_key)
@@ -253,14 +253,14 @@ fn lookup_l1<T: ?Sized>(
 
 fn refresh_entry<T: ?Sized>(
     entry: &mut L1Entry<T>,
-    etag: Option<String>,
-    last_modified: Option<String>,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
 ) {
     entry.stored_at = Instant::now();
-    if etag.is_some() {
-        entry.validators.etag = etag;
+    if let Some(etag) = etag {
+        entry.validators.etag = Some(etag.to_owned());
     }
-    if last_modified.is_some() {
-        entry.validators.last_modified = last_modified;
+    if let Some(last_modified) = last_modified {
+        entry.validators.last_modified = Some(last_modified.to_owned());
     }
 }

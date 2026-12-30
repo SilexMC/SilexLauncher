@@ -1,6 +1,6 @@
 //! Modrinth 项目详情与版本列表的条件请求、单事务落盘与离线陈旧降级（Stale-If-Error）逻辑。
 
-use std::future::Future;
+use std::ops::AsyncFnOnce;
 use std::sync::Arc;
 
 use silex_content::cache::{CacheLookup, RemoteCache};
@@ -27,11 +27,6 @@ pub enum CachedSlot<T: ?Sized> {
 }
 
 impl<T: ?Sized> CachedSlot<T> {
-    /// 判断槽位是否命中且仍处于软 TTL 新鲜期。
-    pub(crate) fn is_fresh(&self) -> bool {
-        matches!(self, Self::Fresh(_))
-    }
-
     /// 借用槽位中的共享缓存条目（Fresh 或 Stale）。
     pub(crate) fn cached(&self) -> Option<&CachedJson<Arc<T>>> {
         match self {
@@ -155,7 +150,7 @@ async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
     remote_cache: &Option<Arc<RemoteCache>>,
     key: &str,
 ) -> Option<T> {
-    let cache = remote_cache.clone();
+    let cache = remote_cache.as_ref().map(Arc::clone);
     let key = key.to_owned();
     tokio::task::spawn_blocking(move || cache_get_json_stale_fallback::<T>(&cache, &key))
         .await
@@ -164,7 +159,7 @@ async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
 }
 
 /// 通用条件请求执行器：覆盖 Fresh 短路、Stale 304 校验、Modified 包装与 Stale-If-Error 降级。
-async fn resolve_slot<Raw, T, F, Fut, W>(
+async fn resolve_slot<Raw, T, F, W>(
     remote_cache: &Option<Arc<RemoteCache>>,
     project_id: &str,
     cache_key: &str,
@@ -176,8 +171,7 @@ async fn resolve_slot<Raw, T, F, Fut, W>(
 where
     Raw: serde::de::DeserializeOwned + Send + 'static,
     T: ?Sized,
-    F: FnOnce(Option<CacheValidators>) -> Fut,
-    Fut: Future<Output = silex_content::Result<ConditionalResponse<Raw>>>,
+    F: AsyncFnOnce(Option<&CacheValidators>) -> silex_content::Result<ConditionalResponse<Raw>>,
     W: FnOnce(Raw) -> Arc<T>,
 {
     let make_modified = |value: Raw, etag, last_modified, wrap: W| {
@@ -191,7 +185,7 @@ where
     };
     match slot {
         CachedSlot::Fresh(cached) => Ok(FetchOutcome::FromFresh(cached)),
-        CachedSlot::Stale(stale) => match fetch(Some(stale.validators.clone())).await {
+        CachedSlot::Stale(stale) => match fetch(Some(&stale.validators)).await {
             Ok(ConditionalResponse::NotModified {
                 etag,
                 last_modified,
@@ -260,36 +254,26 @@ pub async fn fetch_project_bundle(
     let proj_cancel = cancel.clone();
 
     let (proj_res, vers_res) = tokio::join!(
-        resolve_slot::<ProjectDetail, _, _, _, _>(
+        resolve_slot::<ProjectDetail, _, _, _>(
             &remote_cache,
             &project_id,
             &proj_key,
             "project",
             proj_slot,
-            |v| {
-                let api = &api;
-                let pid = project_id.as_str();
-                async move {
-                    api.get_project_conditional(pid, v.as_ref(), proj_cancel)
-                        .await
-                }
-            },
+            async |v| api
+                .get_project_conditional(project_id.as_str(), v, proj_cancel)
+                .await,
             Arc::new,
         ),
-        resolve_slot::<Vec<ProjectVersion>, _, _, _, _>(
+        resolve_slot::<Vec<ProjectVersion>, _, _, _>(
             &remote_cache,
             &project_id,
             &vers_key,
             "versions",
             vers_slot,
-            |v| {
-                let api = &api;
-                let pid = project_id.as_str();
-                let q = &query;
-                async move {
-                    api.list_project_versions_conditional(pid, q, v.as_ref(), cancel)
-                        .await
-                }
+            async |v| {
+                api.list_project_versions_conditional(project_id.as_str(), &query, v, cancel)
+                    .await
             },
             |mut versions| {
                 strip_versions_changelog(&mut versions);
@@ -308,28 +292,33 @@ pub async fn fetch_project_bundle(
     let proj_cached = proj_outcome.into_cached();
     let vers_cached = vers_outcome.into_cached();
 
-    if persist_to_disk && remote_cache.is_some() {
+    let (proj_validators, vers_validators) = if persist_to_disk && remote_cache.is_some() {
         let task = BundlePersistTask {
             cache: remote_cache,
             project_id,
             proj_key,
             vers_key,
-            detail_for_disk: proj_changed.then(|| Arc::clone(&proj_cached.value)),
-            detail_id: proj_cached.value.id.clone(),
-            versions_for_disk: vers_changed.then(|| Arc::clone(&vers_cached.value)),
+            detail: Arc::clone(&proj_cached.value),
+            proj_changed,
+            versions: Arc::clone(&vers_cached.value),
+            vers_changed,
             proj_not_mod,
             vers_not_mod,
-            proj_validators: proj_cached.validators.clone(),
-            vers_validators: vers_cached.validators.clone(),
+            proj_validators: proj_cached.validators,
+            vers_validators: vers_cached.validators,
         };
-        let _ = tokio::task::spawn_blocking(move || persist_bundle_blocking(task)).await;
-    }
+        tokio::task::spawn_blocking(move || persist_bundle_blocking(task))
+            .await
+            .unwrap_or_default()
+    } else {
+        (proj_cached.validators, vers_cached.validators)
+    };
 
     Ok(ProjectBundleResult {
         detail: proj_cached.value,
         versions: vers_cached.value,
-        proj_validators: proj_cached.validators,
-        vers_validators: vers_cached.validators,
+        proj_validators,
+        vers_validators,
         any_changed: proj_changed || vers_changed,
     })
 }

@@ -48,13 +48,24 @@ pub fn collect_expanded_dependency_ids(
     dep_ids
 }
 
-#[derive(Clone)]
 struct DepFetchServices {
     http_client: reqwest::Client,
     mirror: Arc<dyn MirrorProvider>,
     remote_cache: Option<Arc<RemoteCache>>,
     l1_cache: Arc<CommunityL1Cache>,
     modrinth: Entity<CommunityStoreState>,
+}
+
+impl DepFetchServices {
+    fn clone_handles(&self) -> Self {
+        Self {
+            http_client: self.http_client.clone(),
+            mirror: Arc::clone(&self.mirror),
+            remote_cache: self.remote_cache.as_ref().map(Arc::clone),
+            l1_cache: Arc::clone(&self.l1_cache),
+            modrinth: self.modrinth.clone(),
+        }
+    }
 }
 
 fn clear_dep_in_flight(
@@ -89,7 +100,8 @@ fn spawn_fetch_dependencies(
         return;
     }
 
-    let requested_ids = dep_ids.clone();
+    let requested_ids: Arc<[String]> = Arc::from(dep_ids);
+    let ids_for_task = Arc::clone(&requested_ids);
     let DepFetchServices {
         http_client,
         mirror,
@@ -100,23 +112,27 @@ fn spawn_fetch_dependencies(
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
-        let fetched = api.get_projects(&dep_ids, cancel).await?;
+        let fetched: Vec<Arc<ProjectDetail>> = api
+            .get_projects(&ids_for_task, cancel)
+            .await?
+            .into_iter()
+            .map(Arc::new)
+            .collect();
         if !fetched.is_empty() {
             for dep in &fetched {
-                l1_cache.put_project(
-                    dep.id.clone(),
-                    Arc::new(dep.clone()),
-                    CacheValidators::default(),
-                );
+                l1_cache.put_project(dep.id.clone(), Arc::clone(dep), CacheValidators::default());
             }
-            let cache_bg = remote_cache.clone();
-            let batch_bg = fetched.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                cache_put_projects_batch(&cache_bg, &batch_bg);
-            })
-            .await;
+            if remote_cache.is_some() {
+                let fetched = tokio::task::spawn_blocking(move || {
+                    cache_put_projects_batch(&remote_cache, &fetched);
+                    fetched
+                })
+                .await
+                .unwrap_or_default();
+                return Ok::<Vec<Arc<ProjectDetail>>, silex_content::ContentError>(fetched);
+            }
         }
-        Ok::<Vec<ProjectDetail>, silex_content::ContentError>(fetched)
+        Ok::<Vec<Arc<ProjectDetail>>, silex_content::ContentError>(fetched)
     }) else {
         clear_dep_in_flight(&modrinth, seq, &requested_ids, cx);
         return;
@@ -129,7 +145,7 @@ fn spawn_fetch_dependencies(
                 if s.detail.seq != seq {
                     return None;
                 }
-                for id in &requested_ids {
+                for id in requested_ids.iter() {
                     s.detail.dep_in_flight.remove(id);
                 }
                 match outcome {
@@ -139,9 +155,7 @@ fn spawn_fetch_dependencies(
                             if let Some(url) = &dep.icon_url {
                                 urls.push(url.clone());
                             }
-                            s.detail
-                                .dependency_projects
-                                .insert(dep.id.clone(), Arc::new(dep));
+                            s.detail.dependency_projects.insert(dep.id.clone(), dep);
                         }
                         cx.notify();
                         Some(urls)
@@ -170,7 +184,7 @@ fn spawn_fetch_dependencies(
 
 fn apply_cached_deps_and_fetch(
     cx: &mut App,
-    services: DepFetchServices,
+    services: &DepFetchServices,
     seq: u64,
     newly_cached: Vec<Arc<ProjectDetail>>,
     icon_urls: Vec<String>,
@@ -222,22 +236,26 @@ fn apply_cached_deps_and_fetch(
         (cancel, icon_cancel, actual_fetch)
     });
 
-    if !icon_urls.is_empty()
-        && let Some(ref ic) = icon_cancel
+    if !fetch_ids.is_empty() {
+        if !icon_urls.is_empty()
+            && let Some(ref ic) = icon_cancel
+        {
+            icons::prefetch_icons(icon_urls, ic.clone(), cx);
+        }
+        if let (Some(cancel), Some(icon_cancel)) = (cancel, icon_cancel) {
+            spawn_fetch_dependencies(
+                cx,
+                services.clone_handles(),
+                fetch_ids,
+                seq,
+                cancel.child_token(),
+                icon_cancel,
+            );
+        }
+    } else if !icon_urls.is_empty()
+        && let Some(ic) = icon_cancel
     {
-        icons::prefetch_icons(icon_urls, ic.clone(), cx);
-    }
-    if !fetch_ids.is_empty()
-        && let (Some(cancel), Some(icon_cancel)) = (cancel, icon_cancel)
-    {
-        spawn_fetch_dependencies(
-            cx,
-            services,
-            fetch_ids,
-            seq,
-            cancel.child_token(),
-            icon_cancel,
-        );
+        icons::prefetch_icons(icon_urls, ic, cx);
     }
 }
 
@@ -253,7 +271,7 @@ pub(crate) fn ensure_expanded_dependencies_loaded(cx: &mut App) {
         )
     };
 
-    let (dep_ids, seq, existing_deps, in_flight, l1_cache) = {
+    let (seq, l1_cache, l1_hits, l1_icon_urls, l1_stale_fetch, l2_candidates) = {
         let s = modrinth.read(cx);
         if s.detail.selected_versions.is_empty() || s.detail.expanded_version_groups.is_empty() {
             return;
@@ -268,71 +286,54 @@ pub(crate) fn ensure_expanded_dependencies_loaded(cx: &mut App) {
         if dep_ids.is_empty() {
             return;
         }
-        (
-            dep_ids,
-            s.detail.seq,
-            s.detail
-                .dependency_projects
-                .keys()
-                .cloned()
-                .collect::<HashSet<_>>(),
-            s.detail.dep_in_flight.clone(),
-            Arc::clone(&s.prefetch.l1_cache),
-        )
-    };
-
-    let mut l1_hits = Vec::new();
-    let mut l1_icon_urls = Vec::new();
-    let mut l1_stale_fetch = Vec::new();
-    let mut l2_candidates = Vec::new();
-
-    for dep_id in dep_ids {
-        let already_loaded = existing_deps.contains(&dep_id);
-        let already_in_flight = in_flight.contains(&dep_id);
-        match l1_cache.get_project(&dep_id, PROJECT_SOFT_TTL) {
-            CacheLookup::Fresh(entry) => {
-                if !already_loaded {
+        let (mut l1_hits, mut l1_icon_urls, mut l1_stale_fetch, mut l2_candidates) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for dep_id in dep_ids {
+            let already_loaded = s.detail.dependency_projects.contains_key(&dep_id);
+            let already_in_flight = s.detail.dep_in_flight.contains(&dep_id);
+            match s.prefetch.l1_cache.get_project(&dep_id, PROJECT_SOFT_TTL) {
+                CacheLookup::Fresh(entry) if !already_loaded => {
                     if let Some(url) = &entry.value.icon_url {
                         l1_icon_urls.push(url.clone());
                     }
                     l1_hits.push(entry.value);
                 }
-            }
-            CacheLookup::Stale(entry) => {
-                if !already_loaded {
-                    if let Some(url) = &entry.value.icon_url {
-                        l1_icon_urls.push(url.clone());
+                CacheLookup::Stale(entry) => {
+                    if !already_loaded {
+                        if let Some(url) = &entry.value.icon_url {
+                            l1_icon_urls.push(url.clone());
+                        }
+                        l1_hits.push(entry.value);
                     }
-                    l1_hits.push(entry.value);
+                    if !already_in_flight {
+                        l1_stale_fetch.push(dep_id);
+                    }
                 }
-                if !already_in_flight {
-                    l1_stale_fetch.push(dep_id);
-                }
-            }
-            CacheLookup::Miss => {
-                if !already_loaded && !already_in_flight {
+                CacheLookup::Miss if !already_loaded && !already_in_flight => {
                     l2_candidates.push(dep_id);
                 }
+                _ => {}
             }
         }
-    }
+        (
+            s.detail.seq,
+            Arc::clone(&s.prefetch.l1_cache),
+            l1_hits,
+            l1_icon_urls,
+            l1_stale_fetch,
+            l2_candidates,
+        )
+    };
 
     let services = DepFetchServices {
         http_client,
         mirror,
-        remote_cache: remote_cache.clone(),
+        remote_cache: remote_cache.as_ref().map(Arc::clone),
         l1_cache: Arc::clone(&l1_cache),
         modrinth,
     };
 
-    apply_cached_deps_and_fetch(
-        cx,
-        services.clone(),
-        seq,
-        l1_hits,
-        l1_icon_urls,
-        l1_stale_fetch,
-    );
+    apply_cached_deps_and_fetch(cx, &services, seq, l1_hits, l1_icon_urls, l1_stale_fetch);
     if l2_candidates.is_empty() {
         return;
     }
@@ -381,7 +382,7 @@ pub(crate) fn ensure_expanded_dependencies_loaded(cx: &mut App) {
             return;
         };
         cx.update(|cx| {
-            apply_cached_deps_and_fetch(cx, services, seq, newly_cached, icon_urls, to_fetch);
+            apply_cached_deps_and_fetch(cx, &services, seq, newly_cached, icon_urls, to_fetch);
         });
     })
     .detach();

@@ -261,11 +261,11 @@ impl CommunityStoreState {
     /// 设置加载器筛选并重置分页。
     pub(in crate::features::community) fn set_loader(
         &mut self,
-        loader: Option<String>,
+        loader: Option<&str>,
         cx: &mut Context<Self>,
     ) {
-        if self.search.loader != loader {
-            self.search.loader = loader;
+        if self.search.loader.as_deref() != loader {
+            self.search.loader = loader.map(str::to_owned);
             self.search.offset = 0;
             self.detail.cached_groups = None;
             cx.notify();
@@ -275,13 +275,13 @@ impl CommunityStoreState {
     /// 切换某个分类标签的选中态（支持多选）并重置分页。
     pub(in crate::features::community) fn toggle_category(
         &mut self,
-        category: String,
+        category: &str,
         cx: &mut Context<Self>,
     ) {
-        if let Some(pos) = self.search.categories.iter().position(|c| c == &category) {
+        if let Some(pos) = self.search.categories.iter().position(|c| c == category) {
             self.search.categories.remove(pos);
         } else {
-            self.search.categories.push(category);
+            self.search.categories.push(category.to_owned());
         }
         self.search.offset = 0;
         cx.notify();

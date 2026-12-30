@@ -67,14 +67,24 @@ pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
     let community = CommunityStoreGlobal::entity(cx);
     let batch = community.update(cx, |s, _cx| {
         let is_detail = s.detail.selected_project.is_some();
+        let needs_fetch = |raw: &str| {
+            let trimmed = raw.trim();
+            is_http_icon_url(trimmed)
+                && !s.icons.lru.contains(trimmed)
+                && !s.icons.in_flight.contains(trimmed)
+        };
         let mut urls = Vec::new();
         if let Some(detail) = &s.detail.selected_project {
-            if let Some(url) = &detail.icon_url {
-                urls.push(url.clone());
+            if let Some(url) = detail.icon_url.as_deref()
+                && needs_fetch(url)
+            {
+                urls.push(url.to_owned());
             }
             for dep in s.detail.dependency_projects.values() {
-                if let Some(url) = &dep.icon_url {
-                    urls.push(url.clone());
+                if let Some(url) = dep.icon_url.as_deref()
+                    && needs_fetch(url)
+                {
+                    urls.push(url.to_owned());
                 }
             }
         } else {
@@ -82,21 +92,15 @@ pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
                 return None;
             }
             for hit in &s.search.hits {
-                if let Some(url) = &hit.icon_url {
-                    urls.push(url.clone());
+                if let Some(url) = hit.icon_url.as_deref()
+                    && needs_fetch(url)
+                {
+                    urls.push(url.to_owned());
                 }
             }
         }
 
-        // 仅当确实存在尚未入缓存且未在途拉取的图标时才重置批次令牌，
-        // 避免误取消刚发起的搜索/详情预取批次导致整页图标全部被跳过。
-        let has_missing = urls.iter().any(|raw| {
-            let trimmed = raw.trim();
-            is_http_icon_url(trimmed)
-                && !s.icons.lru.contains(trimmed)
-                && !s.icons.in_flight.contains(trimmed)
-        });
-        if !has_missing {
+        if urls.is_empty() {
             return None;
         }
 
@@ -142,7 +146,11 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
             {
                 continue;
             }
-            let normalized = trimmed.to_owned();
+            let normalized = if trimmed.len() == raw.len() {
+                raw
+            } else {
+                trimmed.to_owned()
+            };
             s.icons.in_flight.insert(normalized.clone());
             accepted.push(normalized);
         }
@@ -269,10 +277,10 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
         }
 
         // 清理因中途取消而未进入网络队列的残留 in_flight 键
-        let queued_urls: HashSet<String> = network_queue.iter().map(|(u, _)| u.clone()).collect();
+        let queued_urls: HashSet<&str> = network_queue.iter().map(|(u, _)| u.as_str()).collect();
         let leftover: Vec<String> = remaining
             .into_iter()
-            .filter(|u| !queued_urls.contains(u))
+            .filter(|u| !queued_urls.contains(u.as_str()))
             .collect();
         if !leftover.is_empty() {
             cx.update(|cx| release_in_flight_batch(&community, epoch, leftover, cx));

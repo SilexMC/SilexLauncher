@@ -51,10 +51,8 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
         hovered_state,
         tokens,
     } = props;
-    let project_id = hit.project_id.clone();
-    let project_id_for_hover = hit.project_id.clone();
-    let project_id_for_install = hit.project_id.clone();
-    let title_for_install = hit.title.clone();
+    let project_id: SharedString = hit.project_id.clone().into();
+    let project_id_for_hover = project_id.clone();
     let downloads_label = format_compact_count(hit.downloads);
     let follows_label = format_compact_count(hit.follows);
     let row_group: SharedString = format!("mr-hit-group-{idx}").into();
@@ -84,11 +82,14 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
                 });
                 if changed {
                     window.refresh();
-                    modrinth_actions::schedule_hover_prefetch(cx, project_id_for_hover.clone());
+                    modrinth_actions::schedule_hover_prefetch(cx, project_id_for_hover.to_string());
                 }
             }
         })
-        .on_click(move |_, _, cx| modrinth_actions::open_project_detail(cx, project_id.clone()))
+        .on_click({
+            let project_id = project_id.clone();
+            move |_, _, cx| modrinth_actions::open_project_detail(cx, project_id.to_string())
+        })
         .child(render_project_icon(
             ProjectIconProps {
                 img_id: SharedString::from(format!("mr-hit-icon-{idx}")),
@@ -107,8 +108,8 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
             row.child(render_hit_install_action(
                 HitInstallActionProps {
                     idx,
-                    project_id: project_id_for_install,
-                    title: title_for_install,
+                    project_id,
+                    title: hit.title.as_str(),
                     project_type,
                     is_installed,
                     is_installing,
@@ -125,10 +126,10 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
         )
 }
 
-struct HitInstallActionProps {
+struct HitInstallActionProps<'a> {
     idx: usize,
-    project_id: String,
-    title: String,
+    project_id: SharedString,
+    title: &'a str,
     project_type: ProjectType,
     is_installed: bool,
     is_installing: bool,
@@ -136,7 +137,7 @@ struct HitInstallActionProps {
 }
 
 fn render_hit_install_action(
-    props: HitInstallActionProps,
+    props: HitInstallActionProps<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let HitInstallActionProps {
@@ -211,6 +212,7 @@ fn render_hit_install_action(
                 .child(label),
         );
     } else {
+        let title_owned = title.to_owned();
         wrap = wrap.child(
             Button::new(("mr-hit-install-btn", idx))
                 .small()
@@ -221,8 +223,8 @@ fn render_hit_install_action(
                     cx.stop_propagation();
                     modrinth_install::quick_install_project(
                         cx,
-                        project_id.clone(),
-                        title.clone(),
+                        project_id.to_string(),
+                        title_owned.clone(),
                         project_type,
                     );
                 }),

@@ -56,17 +56,16 @@ impl InstalledResourcesSnapshot {
 /// 对本地尚未缓存 `modrinth_project_id` 的文件会顺带执行一次尽力而为的 SHA-512 批量反查并回写本地索引，
 /// 使手动放入 `mods/` 等目录的资源也能被准确识别为「已安装」。
 pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
-    let (config, http_client, mirror, remote_cache, modrinth) = {
+    let (layout, http_client, mirror, remote_cache, modrinth) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
+            app.config.storage_layout(),
             app.http_client(),
             app.mirror_provider(),
             app.remote_cache(),
             crate::features::community::CommunityStoreGlobal::entity(cx),
         )
     };
-    let layout = config.storage_layout();
     let seq = modrinth.update(cx, |s, cx| {
         s.install.installed_refresh_seq = s.install.installed_refresh_seq.wrapping_add(1);
         s.install.installed_loading = true;
@@ -80,13 +79,12 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
         s.install.installed_refresh_seq
     });
 
-    let inst_for_bg = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let mgr = ResourceManager::open(layout)?;
-        let views = mgr.list_instance_resources(&inst_for_bg, None)?;
+        let views = mgr.list_instance_resources(&instance_id, None)?;
 
         let mut snap = InstalledResourcesSnapshot {
-            instance_id: Some(inst_for_bg),
+            instance_id: Some(instance_id),
             ..InstalledResourcesSnapshot::default()
         };
         let mut unknown_sha512s = Vec::new();
@@ -102,37 +100,31 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                 if !sha1.is_empty() {
                     snap.sha1s.insert(sha1);
                 }
+                let has_pid = if let Some(pid) = blob.modrinth_project_id.filter(|s| !s.is_empty())
+                {
+                    snap.project_ids.insert(pid);
+                    true
+                } else {
+                    false
+                };
+                if let Some(vid) = blob.modrinth_version_id.filter(|s| !s.is_empty()) {
+                    snap.version_ids.insert(vid);
+                }
                 let sha512 = blob.hashes.sha512.trim().to_ascii_lowercase();
                 if !sha512.is_empty() {
-                    snap.sha512s.insert(sha512.clone());
-                }
-                let has_pid = blob
-                    .modrinth_project_id
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty());
-                if let Some(pid) = blob
-                    .modrinth_project_id
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                {
-                    snap.project_ids.insert(pid.to_owned());
-                }
-                if let Some(vid) = blob
-                    .modrinth_version_id
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                {
-                    snap.version_ids.insert(vid.to_owned());
-                }
-                if !has_pid && !sha512.is_empty() {
-                    sha512_to_sha256.insert(sha512.clone(), blob.hashes.sha256);
-                    unknown_sha512s.push(sha512);
+                    if !has_pid {
+                        snap.sha512s.insert(sha512.clone());
+                        sha512_to_sha256.insert(sha512.clone(), blob.hashes.sha256);
+                        unknown_sha512s.push(sha512);
+                    } else {
+                        snap.sha512s.insert(sha512);
+                    }
                 }
             }
         }
 
         if !unknown_sha512s.is_empty() {
-            let query_sha512s = if let Some(cache) = remote_cache.clone() {
+            let query_sha512s = if let Some(cache) = remote_cache.as_ref().map(Arc::clone) {
                 let candidates = unknown_sha512s;
                 tokio::task::spawn_blocking(move || {
                     candidates
@@ -159,19 +151,19 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                     let mut matched_hashes = HashSet::with_capacity(found.len());
                     for (sha512, ver) in found {
                         let lower = sha512.to_ascii_lowercase();
-                        matched_hashes.insert(lower.clone());
-                        if !ver.project_id.is_empty() {
-                            snap.project_ids.insert(ver.project_id.clone());
-                        }
-                        if !ver.id.is_empty() {
-                            snap.version_ids.insert(ver.id.clone());
-                        }
                         if let Some(sha256) = sha512_to_sha256.get(&lower) {
                             let _ = mgr.index().update_modrinth_cache(
                                 sha256,
                                 Some(&ver.project_id),
                                 Some(&ver.id),
                             );
+                        }
+                        matched_hashes.insert(lower);
+                        if !ver.project_id.is_empty() {
+                            snap.project_ids.insert(ver.project_id);
+                        }
+                        if !ver.id.is_empty() {
+                            snap.version_ids.insert(ver.id);
                         }
                     }
 
@@ -180,7 +172,7 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                         .filter(|h| !matched_hashes.contains(&h.to_ascii_lowercase()))
                         .collect();
                     if !missed_hashes.is_empty()
-                        && let Some(cache) = remote_cache.clone()
+                        && let Some(cache) = remote_cache.as_ref().map(Arc::clone)
                     {
                         let _ = tokio::task::spawn_blocking(move || {
                             if let Err(err) = cache.put_hash_misses_batch("sha512", &missed_hashes)

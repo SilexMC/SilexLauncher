@@ -57,25 +57,30 @@ pub(crate) fn resolve_install_target(
     project_type: ProjectType,
     cx: &mut App,
 ) -> Option<InstallTarget> {
-    let (inst_id, world_folder) = {
+    let (has_instance, target) = {
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-        let id = mr
+        let inst_id = mr
             .install
             .target_instance_id
-            .clone()
-            .or_else(|| ver.active_instance().map(|i| i.manifest.id.clone()));
-        (id, mr.install.target_world_folder.clone())
+            .as_deref()
+            .or_else(|| ver.active_instance().map(|i| i.manifest.id.as_str()));
+        match inst_id {
+            Some(id) => (
+                true,
+                build_install_target(project_type, id, mr.install.target_world_folder.as_deref()),
+            ),
+            None => (false, None),
+        }
     };
-    let Some(instance_id) = inst_id else {
+    if !has_instance {
         AppState::push_toast(
             cx,
             ToastKind::Warning,
             t!("downloads.target_select_instance_first").to_string(),
         );
         return None;
-    };
-    let target = build_install_target(project_type, &instance_id, world_folder.as_deref());
+    }
     if target.is_none() && project_type == ProjectType::DataPack {
         AppState::push_toast(
             cx,

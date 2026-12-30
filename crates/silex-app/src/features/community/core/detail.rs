@@ -22,13 +22,17 @@ use crate::features::community::core::store::cache::{PROJECT_SOFT_TTL, VERSIONS_
 use crate::features::community::core::store::l1_cache::{CommunityL1Cache, L1Entry};
 use crate::features::instances::core::InstanceStoreState;
 
-use apply::{ApplyProjectDetailParams, apply_project_detail_to_store};
+use apply::{
+    ApplyProjectDetailParams, apply_project_detail_to_store,
+    apply_project_detail_using_search_prefs,
+};
 pub(crate) use deps::ensure_expanded_dependencies_loaded;
 pub(crate) use fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
 use l2_open::open_from_l2_and_network;
 use singleflight::{
     DetailRefreshContext, spawn_network_detail_refresh, spawn_persist_bundle_async,
 };
+use std::borrow::Cow;
 
 pub(super) struct DetailOpenServices {
     pub(super) http_client: reqwest::Client,
@@ -69,18 +73,6 @@ impl DetailOpenServices {
             icon_cancel: meta.icon_cancel,
         }
     }
-
-    fn clone_services(&self) -> Self {
-        Self {
-            http_client: self.http_client.clone(),
-            mirror: Arc::clone(&self.mirror),
-            remote_cache: self.remote_cache.clone(),
-            modrinth: self.modrinth.clone(),
-            instances: self.instances.clone(),
-            prefetch_registry: Arc::clone(&self.prefetch_registry),
-            l1_cache: Arc::clone(&self.l1_cache),
-        }
-    }
 }
 
 /// 将已就绪的项目详情与版本列表立即提交到状态实体，并触发图标预取与依赖补齐。
@@ -95,23 +87,15 @@ fn commit_immediate_detail(
         s.cancel_hover_prefetch_debounce();
         s.cancel_detail();
         let icon_cancel = s.reset_detail_icon_batch();
-        let preferred_mc = s.search.game_version.clone();
-        let preferred_loader = s.search.loader.clone();
-        let project_type = s.search.project_type;
         s.reset_detail_fields();
         s.detail.cancel = None;
         s.detail.loading = false;
-        apply_project_detail_to_store(
+        apply_project_detail_using_search_prefs(
             s,
-            ApplyProjectDetailParams {
-                instances: &services.instances,
-                project_type,
-                preferred_mc: &preferred_mc,
-                preferred_loader: &preferred_loader,
-                detail,
-                versions,
-                preserve_expanded: false,
-            },
+            &services.instances,
+            detail,
+            versions,
+            false,
             cx,
         );
         cx.notify();
@@ -124,21 +108,23 @@ fn commit_immediate_detail(
 }
 
 /// 路径 A：命中悬停短期内存热槽，立即展示、写 L1 并异步单事务落盘到 SQLite。
+///
+/// 命中时返回 `Ok(())`；未命中时原样归还 `project_id` 以避免后续克隆。
 fn try_open_from_hover_hot_slot(
     cx: &mut App,
     services: &DetailOpenServices,
-    project_id: &str,
-) -> bool {
-    let Some(hot) = services.prefetch_registry.take_hover_hot_slot(project_id) else {
-        return false;
+    project_id: String,
+) -> Result<(), String> {
+    let Some(hot) = services.prefetch_registry.take_hover_hot_slot(&project_id) else {
+        return Err(project_id);
     };
     services.l1_cache.put_project(
-        project_id.to_owned(),
+        project_id.clone(),
         Arc::clone(&hot.detail),
         hot.proj_validators.clone(),
     );
     services.l1_cache.put_versions(
-        project_id.to_owned(),
+        project_id.clone(),
         Arc::clone(&hot.versions),
         hot.vers_validators.clone(),
     );
@@ -150,31 +136,31 @@ fn try_open_from_hover_hot_slot(
     );
     spawn_persist_bundle_async(
         cx,
-        services.remote_cache.clone(),
-        project_id.to_owned(),
+        services.remote_cache.as_ref().map(Arc::clone),
+        project_id,
         hot.detail,
         hot.proj_validators,
         hot.versions,
         hot.vers_validators,
     );
-    true
+    Ok(())
 }
 
 /// 路径 B：检查社区 L1 内存热缓存（新鲜时直出；过期但完整时先展示再后台静默刷新）。
 ///
-/// 返回 `None` 表示已完全处理完毕；返回 `Some(l1_proj_val)` 表示需要进入路径 C。
+/// 返回 `None` 表示已完全处理完毕；返回 `Some(...)` 表示需要进入路径 C。
 fn try_open_from_l1_cache(
     cx: &mut App,
-    services: &DetailOpenServices,
-    project_id: &str,
-) -> Option<Option<L1Entry<ProjectDetail>>> {
-    let l1_proj = services.l1_cache.get_project(project_id, PROJECT_SOFT_TTL);
+    services: DetailOpenServices,
+    project_id: String,
+) -> Option<(DetailOpenServices, String, Option<L1Entry<ProjectDetail>>)> {
+    let l1_proj = services.l1_cache.get_project(&project_id, PROJECT_SOFT_TTL);
     let l1_vers = services
         .l1_cache
-        .get_versions(project_id, VERSIONS_SOFT_TTL);
+        .get_versions(&project_id, VERSIONS_SOFT_TTL);
     if l1_proj.is_fresh() && l1_vers.is_fresh() {
         if let (CacheLookup::Fresh(p), CacheLookup::Fresh(v)) = (l1_proj, l1_vers) {
-            commit_immediate_detail(cx, services, p.value, v.value);
+            commit_immediate_detail(cx, &services, p.value, v.value);
         }
         return None;
     }
@@ -201,8 +187,8 @@ fn try_open_from_l1_cache(
                     ApplyProjectDetailParams {
                         instances: &services.instances,
                         project_type,
-                        preferred_mc: &preferred_mc,
-                        preferred_loader: &preferred_loader,
+                        preferred_mc: preferred_mc.as_deref().map(Cow::Borrowed),
+                        preferred_loader: preferred_loader.as_deref().map(Cow::Borrowed),
                         detail,
                         versions,
                         preserve_expanded: false,
@@ -224,7 +210,7 @@ fn try_open_from_l1_cache(
         ensure_expanded_dependencies_loaded(cx);
 
         let meta = DetailSessionMeta {
-            project_id: project_id.to_owned(),
+            project_id,
             project_type,
             preferred_mc,
             preferred_loader,
@@ -234,7 +220,7 @@ fn try_open_from_l1_cache(
         };
         spawn_network_detail_refresh(
             cx,
-            services.clone_services().into_refresh_context(meta),
+            services.into_refresh_context(meta),
             CachedSlot::from(l1_proj),
             CachedSlot::from(l1_vers),
             true,
@@ -242,7 +228,7 @@ fn try_open_from_l1_cache(
         return None;
     }
 
-    Some(l1_proj.into_value())
+    Some((services, project_id, l1_proj.into_value()))
 }
 
 /// 打开指定项目的详情与全量版本列表（悬停热槽消费落盘 + L1 内存热缓存 + 后台 L2 读取 + 单飞去重）。
@@ -274,10 +260,13 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
         l1_cache,
     };
 
-    if try_open_from_hover_hot_slot(cx, &services, &project_id) {
-        return;
-    }
-    let Some(l1_proj_val) = try_open_from_l1_cache(cx, &services, &project_id) else {
+    let project_id = match try_open_from_hover_hot_slot(cx, &services, project_id) {
+        Ok(()) => return,
+        Err(project_id) => project_id,
+    };
+    let Some((services, project_id, l1_proj_val)) =
+        try_open_from_l1_cache(cx, services, project_id)
+    else {
         return;
     };
     open_from_l2_and_network(cx, services, project_id, l1_proj_val);

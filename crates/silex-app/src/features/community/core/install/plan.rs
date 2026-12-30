@@ -191,7 +191,7 @@ pub(crate) fn quick_install_project(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| {
-            let versions = match outcome {
+            let mut versions = match outcome {
                 Ok(Ok(v)) => v,
                 Ok(Err(err)) if err.is_cancelled() => {
                     modrinth.update(cx, |s, cx| {
@@ -224,15 +224,18 @@ pub(crate) fn quick_install_project(
                 }
             };
 
-            let best = pick_best_compatible_version(
+            let best_idx = pick_best_compatible_version(
                 &versions,
                 project_type,
                 &target_mc,
                 target_loader.as_deref(),
             )
-            .cloned();
+            .and_then(|best| {
+                let ptr = std::ptr::from_ref(best);
+                versions.iter().position(|v| std::ptr::eq(v, ptr))
+            });
 
-            let Some(chosen) = best else {
+            let Some(idx) = best_idx else {
                 let msg = t!(
                     "downloads.quick_install_no_compatible",
                     name = title,
@@ -248,6 +251,7 @@ pub(crate) fn quick_install_project(
                 AppState::push_toast(cx, ToastKind::Warning, msg);
                 return;
             };
+            let chosen = versions.swap_remove(idx);
 
             downloads.update(cx, |s, cx| {
                 s.set_task_community_version(

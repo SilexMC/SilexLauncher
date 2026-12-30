@@ -78,13 +78,11 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                 etag,
                 last_modified,
             }) => {
-                l1_cache.touch_search(&cache_key, etag.clone(), last_modified.clone());
-                let cache_bg = remote_cache.clone();
-                let key_bg = cache_key.clone();
+                l1_cache.touch_search(&cache_key, etag.as_deref(), last_modified.as_deref());
                 let _ = tokio::task::spawn_blocking(move || {
                     cache_touch_revalidated(
-                        &cache_bg,
-                        &key_bg,
+                        &remote_cache,
+                        &cache_key,
                         etag.as_deref(),
                         last_modified.as_deref(),
                     );

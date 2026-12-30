@@ -1,7 +1,6 @@
 //! Modrinth 单个资源版本安装执行器与任务进度节流泵。
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp, Entity};
 use rust_i18n::t;
@@ -10,10 +9,7 @@ use silex_content::modrinth::{
     ModrinthInstaller, ProjectVersion,
 };
 use silex_content::store::ResourceManager;
-use silex_core::net::{
-    DefaultMirrorProvider, DownloadProgressEvent, HttpClientOptions, MirrorProvider,
-    build_http_client,
-};
+use silex_core::net::DownloadProgressEvent;
 use uuid::Uuid;
 
 use crate::app::downloads::{
@@ -144,15 +140,22 @@ pub(super) fn run_install_project_version_with_task(
     task_id: String,
     cancel: tokio_util::sync::CancellationToken,
 ) {
-    let (config, modrinth, downloads) = {
+    let (client, mirror, layout, root_file_name, modrinth, downloads) = {
         let app = cx.global::<AppState>();
+        let root_file_name = version.primary_file().map(|f| {
+            app.config
+                .community_file_name_format
+                .format_file_name(&f.filename, Some(&title))
+        });
         (
-            app.config.clone(),
+            app.http_client(),
+            app.mirror_provider(),
+            app.config.storage_layout(),
+            root_file_name,
             CommunityStoreGlobal::entity(cx),
             DownloadStoreGlobal::entity(cx),
         )
     };
-    let layout = config.storage_layout();
     let instance_id = target.instance_id().to_owned();
     let project_id = version.project_id.clone();
     let (game_version, loader) = modrinth.update(cx, |s, cx| {
@@ -175,20 +178,11 @@ pub(super) fn run_install_project_version_with_task(
         (gv, ld)
     });
 
-    let root_file_name = version.primary_file().map(|f| {
-        config
-            .community_file_name_format
-            .format_file_name(&f.filename, Some(&title))
-    });
-
     let (tx, rx) = throttled_channel::<InstallTaskEvent>(256);
     spawn_task_event_pump(cx, downloads.clone(), task_id.clone(), rx);
     let resolving_deps_label = t!("downloads.stage_resolving_deps").to_string();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let mirror: Arc<dyn MirrorProvider> =
-            Arc::new(DefaultMirrorProvider::from_app_config(&config));
         let mgr = ResourceManager::open(layout)?;
         let installer = ModrinthInstaller::new(
             ModrinthClient::new(client).with_mirror_provider(mirror),

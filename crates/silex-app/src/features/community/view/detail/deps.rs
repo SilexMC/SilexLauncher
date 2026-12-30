@@ -70,7 +70,6 @@ pub(super) fn render_dependency_banner(
 ) -> impl IntoElement + use<> {
     let dep_count = plan.dependencies.len();
     let skipped = plan.skipped_existing_projects.len();
-    let plan_for_click = Arc::clone(&plan);
 
     div()
         .w_full()
@@ -150,7 +149,7 @@ pub(super) fn render_dependency_banner(
                             modrinth_install::install_project_version(
                                 cx,
                                 project_title.to_string(),
-                                plan_for_click.root.clone(),
+                                plan.root.clone(),
                                 target,
                             );
                         }

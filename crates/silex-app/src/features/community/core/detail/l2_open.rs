@@ -1,5 +1,6 @@
 //! 项目详情打开路径 C：乐观首屏展示、后台 L2 SQLite 读取与单飞网络刷新衔接。
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp};
@@ -21,32 +22,36 @@ use crate::features::community::core::store::cache::{
 use crate::features::community::core::store::l1_cache::L1Entry;
 use crate::infra::runtime::TokioRuntime;
 
-fn apply_l2_detail_hit(
-    cx: &mut App,
-    services: &DetailOpenServices,
-    meta: &DetailSessionMeta,
+struct L2DetailHit<'a> {
+    seq: u64,
+    project_type: silex_content::modrinth::ProjectType,
+    preferred_mc: Option<Cow<'a, str>>,
+    preferred_loader: Option<Cow<'a, str>>,
+    icon_cancel: CancellationToken,
     detail: Arc<ProjectDetail>,
     versions: Arc<[ProjectVersion]>,
     clear_cancel: bool,
-) {
-    let urls: Vec<String> = detail.icon_url.clone().into_iter().collect();
+}
+
+fn apply_l2_detail_hit(cx: &mut App, services: &DetailOpenServices, hit: L2DetailHit<'_>) {
+    let urls: Vec<String> = hit.detail.icon_url.clone().into_iter().collect();
     services.modrinth.update(cx, |s, cx| {
-        if s.detail.seq != meta.seq {
+        if s.detail.seq != hit.seq {
             return;
         }
         s.detail.loading = false;
-        if clear_cancel {
+        if hit.clear_cancel {
             s.detail.cancel = None;
         }
         apply_project_detail_to_store(
             s,
             ApplyProjectDetailParams {
                 instances: &services.instances,
-                project_type: meta.project_type,
-                preferred_mc: &meta.preferred_mc,
-                preferred_loader: &meta.preferred_loader,
-                detail,
-                versions,
+                project_type: hit.project_type,
+                preferred_mc: hit.preferred_mc,
+                preferred_loader: hit.preferred_loader,
+                detail: hit.detail,
+                versions: hit.versions,
                 preserve_expanded: false,
             },
             cx,
@@ -54,7 +59,7 @@ fn apply_l2_detail_hit(
         cx.notify();
     });
     if !urls.is_empty() {
-        icons::prefetch_icons(urls, meta.icon_cancel.clone(), cx);
+        icons::prefetch_icons(urls, hit.icon_cancel, cx);
     }
     ensure_expanded_dependencies_loaded(cx);
 }
@@ -104,7 +109,7 @@ pub(super) fn open_from_l2_and_network(
 
     let proj_key = project_cache_key(&project_id);
     let vers_key = versions_cache_key(&project_id);
-    let cache_for_l2 = services.remote_cache.clone();
+    let cache_for_l2 = services.remote_cache.as_ref().map(Arc::clone);
     let Some(l2_task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
             let p = cache_get_json_with_meta::<ProjectDetail>(
@@ -142,52 +147,82 @@ pub(super) fn open_from_l2_and_network(
             if services.modrinth.read(cx).detail.seq != meta.seq {
                 return;
             }
-            let proj_slot = CachedSlot::from(proj_lookup);
-            let vers_slot = CachedSlot::from(vers_lookup);
-            if let Some(p) = proj_slot.cached() {
-                services.l1_cache.put_project(
-                    meta.project_id.clone(),
-                    Arc::clone(&p.value),
-                    p.validators.clone(),
-                );
-            }
-            if let Some(v) = vers_slot.cached() {
-                services.l1_cache.put_versions(
-                    meta.project_id.clone(),
-                    Arc::clone(&v.value),
-                    v.validators.clone(),
-                );
-            }
-
-            if proj_slot.is_fresh() && vers_slot.is_fresh() {
-                if let (CachedSlot::Fresh(p), CachedSlot::Fresh(v)) = (proj_slot, vers_slot) {
-                    apply_l2_detail_hit(cx, &services, &meta, p.value, v.value, true);
-                }
-                return;
-            }
-
-            let silent_revalidate = match (proj_slot.cached(), vers_slot.cached()) {
-                (Some(p), Some(v)) => {
+            match (CachedSlot::from(proj_lookup), CachedSlot::from(vers_lookup)) {
+                (CachedSlot::Fresh(p), CachedSlot::Fresh(v)) => {
+                    services.l1_cache.put_project(
+                        meta.project_id.clone(),
+                        Arc::clone(&p.value),
+                        p.validators,
+                    );
+                    services.l1_cache.put_versions(
+                        meta.project_id,
+                        Arc::clone(&v.value),
+                        v.validators,
+                    );
                     apply_l2_detail_hit(
                         cx,
                         &services,
-                        &meta,
-                        Arc::clone(&p.value),
-                        Arc::clone(&v.value),
-                        false,
+                        L2DetailHit {
+                            seq: meta.seq,
+                            project_type: meta.project_type,
+                            preferred_mc: meta.preferred_mc.map(Cow::Owned),
+                            preferred_loader: meta.preferred_loader.map(Cow::Owned),
+                            icon_cancel: meta.icon_cancel,
+                            detail: p.value,
+                            versions: v.value,
+                            clear_cancel: true,
+                        },
                     );
-                    true
                 }
-                _ => false,
-            };
+                (proj_slot, vers_slot) => {
+                    if let Some(p) = proj_slot.cached() {
+                        services.l1_cache.put_project(
+                            meta.project_id.clone(),
+                            Arc::clone(&p.value),
+                            p.validators.clone(),
+                        );
+                    }
+                    if let Some(v) = vers_slot.cached() {
+                        services.l1_cache.put_versions(
+                            meta.project_id.clone(),
+                            Arc::clone(&v.value),
+                            v.validators.clone(),
+                        );
+                    }
 
-            spawn_network_detail_refresh(
-                cx,
-                services.into_refresh_context(meta),
-                proj_slot,
-                vers_slot,
-                silent_revalidate,
-            );
+                    let silent_revalidate = match (proj_slot.cached(), vers_slot.cached()) {
+                        (Some(p), Some(v)) => {
+                            apply_l2_detail_hit(
+                                cx,
+                                &services,
+                                L2DetailHit {
+                                    seq: meta.seq,
+                                    project_type: meta.project_type,
+                                    preferred_mc: meta.preferred_mc.as_deref().map(Cow::Borrowed),
+                                    preferred_loader: meta
+                                        .preferred_loader
+                                        .as_deref()
+                                        .map(Cow::Borrowed),
+                                    icon_cancel: meta.icon_cancel.clone(),
+                                    detail: Arc::clone(&p.value),
+                                    versions: Arc::clone(&v.value),
+                                    clear_cancel: false,
+                                },
+                            );
+                            true
+                        }
+                        _ => false,
+                    };
+
+                    spawn_network_detail_refresh(
+                        cx,
+                        services.into_refresh_context(meta),
+                        proj_slot,
+                        vers_slot,
+                        silent_revalidate,
+                    );
+                }
+            }
         });
     })
     .detach();

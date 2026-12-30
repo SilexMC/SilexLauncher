@@ -46,11 +46,11 @@ pub fn filter_batch_prefetch_ids_with_ttl(
     limit: usize,
     soft_ttl: Duration,
 ) -> Vec<String> {
-    let mut seen = HashSet::with_capacity(project_ids.len().min(limit));
+    let mut seen: HashSet<&str> = HashSet::with_capacity(project_ids.len().min(limit));
     let mut missing = Vec::new();
     for raw_id in project_ids {
         let id = raw_id.trim();
-        if id.is_empty() || !seen.insert(id.to_owned()) {
+        if id.is_empty() || !seen.insert(id) {
             continue;
         }
         if !cache_peek_metadata(remote_cache, &project_cache_key(id), soft_ttl).is_fresh() {
@@ -91,10 +91,10 @@ pub(super) fn prefetch_search_projects_batch(cx: &mut App, project_ids: Vec<Stri
         if cancel.is_cancelled() {
             return;
         }
-        let cache_for_filter = remote_cache.clone();
-        let ids_for_filter = project_ids;
-        let Ok(missing_ids) = tokio::task::spawn_blocking(move || {
-            filter_batch_prefetch_ids(&cache_for_filter, &ids_for_filter, BATCH_PREFETCH_LIMIT)
+        let Ok((remote_cache, missing_ids)) = tokio::task::spawn_blocking(move || {
+            let missing =
+                filter_batch_prefetch_ids(&remote_cache, &project_ids, BATCH_PREFETCH_LIMIT);
+            (remote_cache, missing)
         })
         .await
         else {
@@ -141,7 +141,11 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
         cancel_hover_prefetch_debounce(cx);
         return;
     }
-    let project_id = trimmed.to_owned();
+    let project_id = if trimmed.len() == project_id.len() {
+        project_id
+    } else {
+        trimmed.to_owned()
+    };
 
     let (http_client, mirror, remote_cache, community) = {
         let app = cx.global::<AppState>();
@@ -188,16 +192,13 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
         let vers_key = versions_cache_key(&project_id);
 
         // 先用 peek_metadata_meta 做零反序列化、零解压新鲜度预检
-        let cache_for_peek = remote_cache.clone();
-        let pk_for_peek = proj_key.clone();
-        let vk_for_peek = vers_key.clone();
-        let Ok((proj_meta, vers_meta)) = tokio::task::spawn_blocking(move || {
-            (
-                cache_peek_metadata(&cache_for_peek, &pk_for_peek, PROJECT_SOFT_TTL),
-                cache_peek_metadata(&cache_for_peek, &vk_for_peek, VERSIONS_SOFT_TTL),
-            )
-        })
-        .await
+        let Ok((remote_cache, proj_key, vers_key, proj_meta, vers_meta)) =
+            tokio::task::spawn_blocking(move || {
+                let pm = cache_peek_metadata(&remote_cache, &proj_key, PROJECT_SOFT_TTL);
+                let vm = cache_peek_metadata(&remote_cache, &vers_key, VERSIONS_SOFT_TTL);
+                (remote_cache, proj_key, vers_key, pm, vm)
+            })
+            .await
         else {
             return;
         };
@@ -211,33 +212,31 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
         let fetch_cancel = guard.cancel_token();
 
         // 仅在需要携带旧缓存做条件校验或补齐单侧 Fresh 数据时才在后台读盘反序列化
-        let cache_for_read = remote_cache.clone();
-        let pk_for_read = proj_key.clone();
-        let vk_for_read = vers_key.clone();
         let proj_is_miss = proj_meta.is_miss();
         let vers_is_miss = vers_meta.is_miss();
-        let Ok((proj_slot, vers_slot)) = tokio::task::spawn_blocking(move || {
-            let p = if proj_is_miss {
-                CachedSlot::Miss
-            } else {
-                CachedSlot::from(cache_get_json_with_meta::<ProjectDetail>(
-                    &cache_for_read,
-                    &pk_for_read,
-                    PROJECT_SOFT_TTL,
-                ))
-            };
-            let v = if vers_is_miss {
-                CachedSlot::Miss
-            } else {
-                CachedSlot::from(cache_get_json_with_meta::<Vec<ProjectVersion>>(
-                    &cache_for_read,
-                    &vk_for_read,
-                    VERSIONS_SOFT_TTL,
-                ))
-            };
-            (p, v)
-        })
-        .await
+        let Ok((remote_cache, proj_key, vers_key, proj_slot, vers_slot)) =
+            tokio::task::spawn_blocking(move || {
+                let p = if proj_is_miss {
+                    CachedSlot::Miss
+                } else {
+                    CachedSlot::from(cache_get_json_with_meta::<ProjectDetail>(
+                        &remote_cache,
+                        &proj_key,
+                        PROJECT_SOFT_TTL,
+                    ))
+                };
+                let v = if vers_is_miss {
+                    CachedSlot::Miss
+                } else {
+                    CachedSlot::from(cache_get_json_with_meta::<Vec<ProjectVersion>>(
+                        &remote_cache,
+                        &vers_key,
+                        VERSIONS_SOFT_TTL,
+                    ))
+                };
+                (remote_cache, proj_key, vers_key, p, v)
+            })
+            .await
         else {
             guard.complete(PrefetchBundleOutcome::Failed);
             return;

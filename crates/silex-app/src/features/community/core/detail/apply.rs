@@ -1,5 +1,6 @@
 //! 项目详情与版本列表状态写入、乐观首屏构造与目标实例解析辅助。
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::{Context, Entity};
@@ -13,8 +14,8 @@ use crate::features::instances::core::InstanceStoreState;
 pub(in crate::features::community) struct ApplyProjectDetailParams<'a> {
     pub(in crate::features::community) instances: &'a Entity<InstanceStoreState>,
     pub(in crate::features::community) project_type: ProjectType,
-    pub(in crate::features::community) preferred_mc: &'a Option<String>,
-    pub(in crate::features::community) preferred_loader: &'a Option<String>,
+    pub(in crate::features::community) preferred_mc: Option<Cow<'a, str>>,
+    pub(in crate::features::community) preferred_loader: Option<Cow<'a, str>>,
     pub(in crate::features::community) detail: Arc<ProjectDetail>,
     pub(in crate::features::community) versions: Arc<[ProjectVersion]>,
     pub(in crate::features::community) preserve_expanded: bool,
@@ -24,12 +25,15 @@ fn resolve_detail_target(
     s: &CommunityStoreState,
     instances: &Entity<InstanceStoreState>,
     project_type: ProjectType,
-    preferred_mc: &Option<String>,
-    preferred_loader: &Option<String>,
+    preferred_mc: Option<Cow<'_, str>>,
+    preferred_loader: Option<Cow<'_, str>>,
     cx: &Context<CommunityStoreState>,
 ) -> (Option<String>, Option<String>) {
     if project_type == ProjectType::Modpack {
-        return (preferred_mc.clone(), preferred_loader.clone());
+        return (
+            preferred_mc.map(Cow::into_owned),
+            preferred_loader.map(Cow::into_owned),
+        );
     }
     let ver_store = instances.read(cx);
     let target_inst = s
@@ -43,8 +47,40 @@ fn resolve_detail_target(
             Some(inst.manifest.mc_version.clone()),
             instance_loader_slug(inst.manifest.loader.kind).map(str::to_owned),
         ),
-        None => (preferred_mc.clone(), preferred_loader.clone()),
+        None => (
+            preferred_mc.map(Cow::into_owned),
+            preferred_loader.map(Cow::into_owned),
+        ),
     }
+}
+
+/// 将项目详情与版本列表写入状态实体（使用当前搜索条件作为回退偏好，避免调用方预先克隆）。
+pub(in crate::features::community) fn apply_project_detail_using_search_prefs(
+    s: &mut CommunityStoreState,
+    instances: &Entity<InstanceStoreState>,
+    detail: Arc<ProjectDetail>,
+    versions: Arc<[ProjectVersion]>,
+    preserve_expanded: bool,
+    cx: &mut Context<CommunityStoreState>,
+) {
+    let project_type = s.search.project_type;
+    let (target_mc, target_loader) = resolve_detail_target(
+        s,
+        instances,
+        project_type,
+        s.search.game_version.as_deref().map(Cow::Borrowed),
+        s.search.loader.as_deref().map(Cow::Borrowed),
+        cx,
+    );
+    commit_detail_with_target(
+        s,
+        project_type,
+        target_mc,
+        target_loader,
+        detail,
+        versions,
+        preserve_expanded,
+    );
 }
 
 /// 将项目详情与版本列表写入状态实体，一次性构建分组缓存并自动展开首个推荐分组。
@@ -70,15 +106,36 @@ pub(in crate::features::community) fn apply_project_detail_to_store(
         preferred_loader,
         cx,
     );
+    commit_detail_with_target(
+        s,
+        project_type,
+        target_mc,
+        target_loader,
+        detail,
+        versions,
+        preserve_expanded,
+    );
+}
+
+fn commit_detail_with_target(
+    s: &mut CommunityStoreState,
+    project_type: ProjectType,
+    target_mc: Option<String>,
+    target_loader: Option<String>,
+    detail: Arc<ProjectDetail>,
+    versions: Arc<[ProjectVersion]>,
+    preserve_expanded: bool,
+) {
     s.detail.selected_project = Some(detail);
     s.detail.selected_versions = versions;
     let cached = s.rebuild_detail_groups(project_type, target_mc, target_loader);
 
     if !preserve_expanded || s.detail.expanded_version_groups.is_empty() {
         let auto_expand = cached.groups.first().map(|g| g.key.clone());
-        s.detail.expanded_version_groups.clear();
+        let expanded = Arc::make_mut(&mut s.detail.expanded_version_groups);
+        expanded.clear();
         if let Some(key) = auto_expand {
-            s.detail.expanded_version_groups.insert(key);
+            expanded.insert(key);
         }
     }
     s.last_error = None;
