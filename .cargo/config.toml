@@ -1,10 +1,13 @@
 # SilexLauncher Cargo 工作区配置
 
 [alias]
-# 快速核心验证（跳过 GPUI 编译，适合高频迭代核心引擎）
-check-core = "check -p silex-core -p silex-content --all-targets"
-clippy-core = "clippy -q -p silex-core -p silex-content --all-targets -- -D warnings"
-test-core = "test -q -p silex-core -p silex-content"
+# 快速核心验证（跳过 GPUI 编译，适合高频迭代核心引擎，与 CI core-gate 对齐）
+check-core = "check -p silex-core -p silex-content -p silex-skin --all-targets"
+clippy-core = "clippy -q -p silex-core -p silex-content -p silex-skin --all-targets -- -D warnings"
+test-core = "test -q -p silex-core -p silex-content -p silex-skin"
+
+# 跨平台工程治理与静态架构门禁（xtask）
+xtask = "run -q -p xtask --"
 
 clippy-all = "clippy -q --workspace --all-targets -- -D warnings"
 # 全量 Workspace 门禁（提交前必跑）

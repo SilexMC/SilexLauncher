@@ -5,6 +5,7 @@ members = [
     "crates/silex-content",
     "crates/silex-core",
     "crates/silex-skin",
+    "xtask",
 ]
 
 [workspace.package]
@@ -65,6 +66,7 @@ sha2 = "0.11"
 silex-content = { path = "crates/silex-content" }
 silex-core = { path = "crates/silex-core" }
 silex-skin = { path = "crates/silex-skin" }
+syn = { version = "2", features = ["full", "visit"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tar = "0.4"
 thiserror = "2"
@@ -102,20 +104,38 @@ zeroize = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
 clone_on_ref_ptr = "warn"
+cloned_instead_of_copied = "warn"
+cognitive_complexity = "warn"
 dbg_macro = "deny"
+exit = "deny"
 expect_used = "deny"
 implicit_clone = "warn"
+inefficient_to_string = "warn"
+large_futures = "warn"
+mem_forget = "deny"
+needless_pass_by_value = "warn"
 panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
 redundant_clone = "warn"
-todo = "warn"
+redundant_closure_for_method_calls = "warn"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
 unimplemented = "deny"
+unnecessary_box_returns = "warn"
 unnecessary_to_owned = "warn"
 unwrap_used = "deny"
 
 [workspace.lints.rust]
 missing_docs = "warn"
+redundant_lifetimes = "warn"
 unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unused_macro_rules = "warn"
+unused_qualifications = "warn"
 
 # 开发期精简调试符号（保留行号表用于 panic 堆栈，大幅降低 PDB 与增量缓存磁盘占用）
 [profile.dev]

@@ -43,6 +43,7 @@ jobs:
           filters: |
             code:
               - 'crates/**'
+              - 'xtask/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -132,11 +133,14 @@ jobs:
         with:
           key: core-linux
 
+      - name: Run xtask arch-check gate
+        run: cargo xtask arch-check
+
       - name: Run Clippy (core crates)
-        run: cargo clippy -q -p silex-core -p silex-content -p silex-skin --all-targets -- -D warnings
+        run: cargo clippy -q -p silex-core -p silex-content -p silex-skin -p xtask --all-targets -- -D warnings
 
       - name: Run tests (core crates)
-        run: cargo test -q -p silex-core -p silex-content -p silex-skin
+        run: cargo test -q -p silex-core -p silex-content -p silex-skin -p xtask
 
   # 第 3 层：完整桌面端门禁（Windows，仅在涉及 silex-app / 依赖或 push main 时触发）
   app-windows:

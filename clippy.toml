@@ -1,8 +1,14 @@
 # SilexLauncher Clippy 行为参数配置
 # lint 开关与级别统一在根 Cargo.toml 的 [workspace.lints.clippy] 中维护
 
-# 生产代码严禁 panic / unwrap / expect / dbg!，单元测试内允许直接断言、解包与调试输出
+# 生产代码严禁 panic / unwrap / expect / dbg! / print，单元测试内允许直接断言、解包与调试输出
 allow-dbg-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+allow-print-in-tests = true
 allow-unwrap-in-tests = true
+
+# 禁止绕过共享网络构建器发起裸请求（确保继承代理与超时策略）
+disallowed-methods = [
+    { path = "reqwest::get", reason = "必须经由 silex_core::net::client 共享构建器发起请求，确保继承代理与超时策略" },
+]

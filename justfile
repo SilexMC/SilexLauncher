@@ -49,12 +49,20 @@ test:
 deny:
     cargo deny check
 
-# 提交前完整门禁（格式 + TOML + Clippy + 单测 + 依赖审计）
-gate: fmt-check lint-toml clippy test deny
+# 提交前完整门禁（格式 + TOML + 静态架构门禁 + Clippy + 单测 + 依赖审计）
+gate: fmt-check lint-toml arch-check clippy test deny
 
-# 防腐静态门禁（src 零内联测试、零测试文件、生产文件 <= 400 行、crate 根 src/ <= 16、子目录 <= 8 个 .rs 文件，核心、皮肤与宿主 crate 零 mod.rs，且 silex-app/src/features 严格单向无环）
-anti-decay:
-    @Get-ChildItem -Recurse -Filter *.rs crates/*/src | ForEach-Object { if ($_.Name -eq 'tests.rs' -or $_.Name -like '*_tests.rs') { throw "Test file in src gate failed: $($_.FullName)" }; $c = (Get-Content $_.FullName).Count; $r = Get-Content $_.FullName -Raw; if ($c -gt 400 -or ($r -match '(?s)#\[cfg\(test\)\]\s*mod\s+tests\s*\{')) { throw "Anti-decay gate failed: $($_.FullName) ($c lines)" } }; Get-ChildItem -Directory crates/*/src | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 16) { throw "Crate root fan-out gate failed: $($_.FullName) ($n files)" } }; Get-ChildItem -Directory -Recurse crates/*/src, crates/*/tests | ForEach-Object { $n = (Get-ChildItem -File -Filter *.rs $_.FullName).Count; if ($n -gt 8) { throw "Directory fan-out gate failed: $($_.FullName) ($n files)" } }; Get-ChildItem -Recurse -Filter mod.rs crates/silex-core/src, crates/silex-core/tests, crates/silex-skin/src, crates/silex-skin/tests, crates/silex-app/src, crates/silex-app/tests | ForEach-Object { throw "mod.rs gate failed: $($_.FullName)" }; $root = (Resolve-Path crates/silex-app/src/features).Path + [IO.Path]::DirectorySeparatorChar; $adj = @{}; Get-ChildItem -Recurse -Filter *.rs crates/silex-app/src/features | ForEach-Object { $rel = $_.FullName.Substring($root.Length); $src = ($rel -split '[\\/]')[0] -replace '\.rs$',''; if (-not $adj.ContainsKey($src)) { $adj[$src] = New-Object System.Collections.Generic.HashSet[string] }; Select-String -Path $_.FullName -Pattern 'crate::features::([a-z_]+)' -AllMatches | ForEach-Object { foreach ($m in $_.Matches) { $dst = $m.Groups[1].Value; if ($dst -ne $src) { [void]$adj[$src].Add($dst) } } } }; $color = @{}; function Visit-Feature($u, $path) { $color[$u] = 1; if ($adj.ContainsKey($u)) { foreach ($v in $adj[$u]) { if ($color[$v] -eq 1) { throw "Feature DAG cycle detected: $($path -join ' -> ') -> $v" }; if ($color[$v] -ne 2) { Visit-Feature $v ($path + $v) } } }; $color[$u] = 2 }; foreach ($k in @($adj.Keys)) { if ($color[$k] -ne 2) { Visit-Feature $k @($k) } }; Write-Output "anti-decay gate passed"
+# 跨平台架构与卫生静态门禁（基于 xtask + syn AST：4-Crate 与全仓模块 DAG / 零 mod.rs / 零内联测试 / 零 #[allow] / unsafe 围栏 / 零 Emoji / 1000 行防巨石安全阀 / 7 语种 i18n 一致性）
+arch-check:
+    cargo xtask arch-check
+
+# 仅运行 Crate 依赖边界与全仓模块单向 DAG 校验
+check-dag:
+    cargo xtask check-dag
+
+# 仅运行 7 语种国际化键与占位符一致性校验
+check-i18n:
+    cargo xtask check-i18n
 
 # 启动桌面应用（Debug 模式）
 run-app:

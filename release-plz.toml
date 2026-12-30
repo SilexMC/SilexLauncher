@@ -93,3 +93,8 @@ release = false
 name = "silex-skin"
 changelog_update = false
 release = false
+
+[[package]]
+name = "xtask"
+changelog_update = false
+release = false
