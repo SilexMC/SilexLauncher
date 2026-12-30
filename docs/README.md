@@ -8,7 +8,7 @@
 
 | 文档 | 覆盖范围 | 必须更新的触发时机 |
 | --- | --- | --- |
-| [status.md](status.md) | 各子系统能力实现与测试覆盖活态看板（当前 `1.2.0`） | 任何子系统进入骨架、实现或验证状态时 |
+| [status.md](status.md) | 各子系统能力实现与测试覆盖活态看板 | 任何子系统进入骨架、实现或验证状态时 |
 
 ### 决策记录（`decisions/`）
 
@@ -35,7 +35,7 @@
 
 ## 按角色推荐阅读路径
 
-- **新协作者 / 新 AI 会话**：[AGENTS.md](../AGENTS.md) -> [reference/architecture.md](reference/architecture.md) -> [status.md](status.md) -> 目标子系统规范。
+- **新协作者 / 新 AI 会话**：先读 [AGENTS.md](../AGENTS.md)，再按任务域按需读取对应规范（无需开局通读全量文档）。
 - **推进核心下载、Loader 与启动引擎**：[reference/architecture.md](reference/architecture.md) -> [reference/specs/download-and-mirrors.md](reference/specs/download-and-mirrors.md) -> [reference/specs/launch-and-isolation.md](reference/specs/launch-and-isolation.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
 - **推进账号与安全存储**：[reference/specs/auth-and-keyring.md](reference/specs/auth-and-keyring.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
 - **推进 GPUI 桌面端界面**：[reference/architecture.md](reference/architecture.md) -> [reference/specs/ui-design.md](reference/specs/ui-design.md) -> [decisions/adr.md](decisions/adr.md) -> [guides/pitfalls.md](guides/pitfalls.md)。
