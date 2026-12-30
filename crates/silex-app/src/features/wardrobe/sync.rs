@@ -32,14 +32,14 @@ impl WardrobePage {
             } else {
                 self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
                 if let Some(bound_id) = acc.offline_skin_id
-                    && let Some(skin) = self
+                    && let Some(skin_variant) = self
                         .library
                         .skins
                         .iter()
                         .find(|s| s.id == bound_id)
-                        .cloned()
+                        .map(|s| s.variant)
                 {
-                    let variant = acc.offline_skin_variant.unwrap_or(skin.variant);
+                    let variant = acc.offline_skin_variant.unwrap_or(skin_variant);
                     self.account_sync.applied_skin_id = Some(bound_id);
                     self.account_sync.applied_variant = Some(variant);
                     self.library.selected_id = Some(bound_id);
@@ -70,7 +70,7 @@ impl WardrobePage {
         cx.notify();
 
         let Some(bg_task) = sync_tasks::spawn_sync_account_task(
-            &ctx.account,
+            ctx.account,
             store,
             ctx.http_client,
             ctx.account_service,
@@ -173,7 +173,7 @@ impl WardrobePage {
 
         let record_id = ctx.account.record_id;
         let Some(bg_task) = sync_tasks::spawn_upload_skin_task(
-            &ctx.account,
+            ctx.account,
             skin,
             variant,
             store,
@@ -352,7 +352,7 @@ impl WardrobePage {
             let _ = this.update(cx, |page, cx| {
                 match result {
                     Ok(Ok(cape_tex)) => {
-                        page.account_sync.active_cape_id = next_cape_id.clone();
+                        page.account_sync.active_cape_id = next_cape_id;
                         if let Some(tex) = cape_tex {
                             page.viewport.update(cx, |vp, cx| {
                                 vp.set_cape(Some(tex), cx);

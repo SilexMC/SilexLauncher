@@ -1,5 +1,8 @@
 //! 四大 Mod Loader 选型、互斥/共存规则、版本列表缓存槽位与联合安装事件模型。
 
+use std::sync::Arc;
+
+use gpui_kit::SharedString;
 use silex_core::instance::LoaderKind;
 use silex_core::loader::LoaderVersionSummary;
 use silex_core::minecraft::InstallEvent;
@@ -47,10 +50,10 @@ pub(crate) enum LoaderListSlot {
     Idle,
     /// 正在从远程拉取。
     Loading,
-    /// 拉取成功并缓存结果。
-    Loaded(Vec<LoaderVersionSummary>),
+    /// 拉取成功并缓存结果（以 `Arc` 切片共享避免渲染期整表深拷贝）。
+    Loaded(Arc<[LoaderVersionSummary]>),
     /// 拉取失败并保留诊断摘要。
-    Error(String),
+    Error(SharedString),
 }
 
 /// 安装配置页当前的 Mod Loader 组合选择（支持 Forge + OptiFine 共存）。

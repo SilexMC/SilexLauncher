@@ -146,7 +146,7 @@ impl SettingsPage {
             java: JavaSettingsState {
                 java_auto: config.java.auto_select,
                 java_mode_select: rt.java_mode_select,
-                selected_java_path: config.java.selected_java_path.clone(),
+                selected_java_path: config.java.selected_java_path,
                 java_download_open: false,
                 java_download_source: config.java.download_source,
                 java_source_select: rt.java_source_select,

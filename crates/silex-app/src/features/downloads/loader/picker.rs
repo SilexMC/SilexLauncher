@@ -23,8 +23,8 @@ use crate::ui::widgets::{StatusBadge, Tone};
 const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;
 
 /// Loader 卡片头部渲染状态快照。
-struct CardHeaderState {
-    selected: Option<String>,
+struct CardHeaderState<'a> {
+    selected: Option<&'a str>,
     compat_note: Option<LoaderCompatNote>,
     effective_expanded: bool,
     show_drawer: bool,
@@ -55,7 +55,7 @@ pub(crate) fn render_loader_card(
         selection,
         is_expanded,
     } = props;
-    let selected = selection.selected_version(kind).map(str::to_owned);
+    let selected = selection.selected_version(kind);
     let compat_note = selection.compat_note(kind);
     let is_unavailable = matches!(slot, LoaderListSlot::Loaded(list) if list.is_empty());
     let needs_fetch = matches!(slot, LoaderListSlot::Idle);
@@ -69,7 +69,7 @@ pub(crate) fn render_loader_card(
         version_id,
         kind,
         CardHeaderState {
-            selected: selected.clone(),
+            selected,
             compat_note,
             effective_expanded,
             show_drawer,
@@ -114,7 +114,7 @@ pub(crate) fn render_loader_card(
                             version_id,
                             kind,
                             slot,
-                            selected: selected.as_deref(),
+                            selected,
                             is_expanded: effective_expanded,
                         },
                         tokens,
@@ -128,7 +128,7 @@ pub(crate) fn render_loader_card(
 fn render_loader_card_header(
     version_id: &str,
     kind: LoaderKind,
-    state: CardHeaderState,
+    state: CardHeaderState<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let mc_for_header = version_id.to_owned();
@@ -241,7 +241,7 @@ fn render_loader_chevron(
 
 fn render_status_slot(
     kind: LoaderKind,
-    selected: Option<String>,
+    selected: Option<&str>,
     compat_note: Option<LoaderCompatNote>,
     is_expanded: bool,
     is_unavailable: bool,
@@ -254,7 +254,7 @@ fn render_status_slot(
             .flex_row()
             .items_center()
             .gap(px(8.0))
-            .child(StatusBadge::new(ver).tone(Tone::Accent))
+            .child(StatusBadge::new(ver.to_owned()).tone(Tone::Accent))
             .child(
                 div()
                     .id(clear_id)

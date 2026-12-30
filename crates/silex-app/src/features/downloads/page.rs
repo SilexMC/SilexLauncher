@@ -168,11 +168,16 @@ impl Render for DownloadsPage {
             }
         }
 
-        let selected_version = DownloadStoreGlobal::entity(cx)
-            .read(cx)
-            .selected_version_id
-            .clone();
-        if selected_version != self.inputs.last_selected_version {
+        let selection_changed = {
+            let dl_entity = DownloadStoreGlobal::entity(cx);
+            dl_entity.read(cx).selected_version_id.as_deref()
+                != self.inputs.last_selected_version.as_deref()
+        };
+        if selection_changed {
+            let selected_version = DownloadStoreGlobal::entity(cx)
+                .read(cx)
+                .selected_version_id
+                .clone();
             if let Some(ref ver) = selected_version {
                 let ver_text = ver.clone();
                 self.inputs

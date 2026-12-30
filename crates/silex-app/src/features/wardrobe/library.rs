@@ -202,15 +202,15 @@ impl WardrobePage {
 
     /// 加载指定皮肤纹理并同步至中央 3D 视口。
     pub(super) fn apply_skin_to_viewport(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
-        let Some(skin) = self.library.skins.iter().find(|s| s.id == skin_id).cloned() else {
+        let Some(skin) = self.library.skins.iter().find(|s| s.id == skin_id) else {
             return;
         };
         let Some(store) = self.library.store.as_ref() else {
             return;
         };
-        match store.load_texture(&skin) {
+        let variant = SkinVariant::from(skin.variant);
+        match store.load_texture(skin) {
             Ok(texture) => {
-                let variant = SkinVariant::from(skin.variant);
                 self.viewport
                     .update(cx, |vp, cx| vp.set_skin(texture, Some(variant), cx));
             }
@@ -223,9 +223,9 @@ impl WardrobePage {
 
     /// 扫描皮肤列表：已命中磁盘 `.webp` 缓存的立即挂载，未命中的通过限流后台队列异步生成。
     pub(super) fn schedule_missing_previews(&mut self, cx: &mut Context<Self>) {
-        let (Some(store), Some(cache)) = (
-            self.library.store.clone(),
-            self.library.preview_cache.clone(),
+        let (Some(_), Some(cache)) = (
+            self.library.store.as_ref(),
+            self.library.preview_cache.as_ref(),
         ) else {
             return;
         };
@@ -246,10 +246,22 @@ impl WardrobePage {
             }
         }
 
+        if pending.is_empty() {
+            return;
+        }
+        let (Some(store), Some(cache)) = (
+            self.library.store.as_ref(),
+            self.library.preview_cache.as_ref(),
+        ) else {
+            return;
+        };
+        let store_ref = store.clone();
+        let cache_ref = cache.clone();
+
         for skin in pending {
             let key = skin.preview_cache_key();
-            let store = store.clone();
-            let cache = cache.clone();
+            let store = store_ref.clone();
+            let cache = cache_ref.clone();
             let semaphore = Arc::clone(&self.library.render_semaphore);
 
             let Some(bg_task) = TokioRuntime::spawn(cx, async move {

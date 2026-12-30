@@ -48,22 +48,24 @@ pub(crate) fn update_and_persist_config(
     mutate: impl FnOnce(&mut AppConfig),
     success_toast: Option<String>,
 ) {
-    let (snapshot, paths) = {
+    let (snapshot, config_targets) = {
         let app = cx.global_mut::<AppState>();
         mutate(&mut app.config);
-        (app.config.clone(), app.paths.clone())
+        let targets = app
+            .paths
+            .as_ref()
+            .map(|p| (p.config_file(), p.default_minecraft_dir()));
+        (app.config.clone(), targets)
     };
     cx.refresh_windows();
 
-    let Some(p) = paths else {
+    let Some((config_file, default_mc)) = config_targets else {
         if let Some(msg) = success_toast {
             AppState::push_toast(cx, ToastKind::Success, msg);
         }
         return;
     };
 
-    let config_file = p.config_file();
-    let default_mc = p.default_minecraft_dir();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
             ConfigStore::new(config_file, default_mc).save(&snapshot)

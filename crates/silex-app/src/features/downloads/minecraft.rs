@@ -1,6 +1,7 @@
 //! Minecraft 原版清单浏览、可折叠手风琴分类与搜索过滤视图。
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -56,20 +57,20 @@ pub(crate) fn render_minecraft_view(
             dl.manifest_loading,
             dl.last_error.clone(),
             dl.search_query.trim().to_ascii_lowercase(),
-            dl.manifest.clone(),
+            dl.manifest.as_ref().map(Arc::clone),
         )
     };
 
-    let body = match manifest {
+    let body = match manifest.as_deref() {
         None => render_empty_manifest(loading, tokens).into_any_element(),
         Some(m) if !search_kw.is_empty() => {
-            let matched: Vec<VersionEntry> = m
+            let matched: Vec<&VersionEntry> = m
                 .versions
-                .into_iter()
+                .iter()
                 .filter(|e| e.id.to_ascii_lowercase().contains(&search_kw))
                 .take(MAX_GROUP_ROWS)
                 .collect();
-            render_search_results(matched, &installed_ids, loading, tokens).into_any_element()
+            render_search_results(&matched, &installed_ids, loading, tokens).into_any_element()
         }
         Some(m) => {
             render_accordions_body(page, m, &installed_ids, tokens, window, cx).into_any_element()
@@ -110,7 +111,7 @@ fn card_shell(tokens: ThemeTokens) -> gpui_kit::Div {
 
 fn render_accordions_body(
     page: &DownloadsPage,
-    manifest: VersionManifest,
+    manifest: &VersionManifest,
     installed_ids: &HashSet<String>,
     tokens: ThemeTokens,
     window: &mut Window,
@@ -120,9 +121,8 @@ fn render_accordions_body(
         .versions
         .iter()
         .find(|v| v.id == manifest.latest.release)
-        .or_else(|| manifest.versions.first())
-        .cloned();
-    let (releases, snapshots, olds, april_fools) = partition_versions(manifest.versions);
+        .or_else(|| manifest.versions.first());
+    let (releases, snapshots, olds, april_fools) = partition_versions(&manifest.versions);
     let accordions = page.minecraft.accordions;
     let groups = [
         (ManifestGroup::Release, releases, accordions.release),
@@ -140,12 +140,12 @@ fn render_accordions_body(
         .flex_col()
         .gap(px(12.0))
         .when_some(latest_entry, |col, entry| {
-            col.child(render_latest_card(&entry, installed_ids, tokens))
+            col.child(render_latest_card(entry, installed_ids, tokens))
         });
     for (group, entries, open) in groups {
         col = col.child(render_accordion_card(
             group,
-            entries,
+            &entries,
             open,
             installed_ids,
             tokens,
@@ -215,7 +215,7 @@ fn render_latest_card(
 
 fn render_accordion_card(
     group: ManifestGroup,
-    entries: Vec<VersionEntry>,
+    entries: &[&VersionEntry],
     open: bool,
     installed_ids: &HashSet<String>,
     tokens: ThemeTokens,
@@ -304,28 +304,31 @@ fn render_accordion_card(
                     .flex_col()
                     .children({
                         let visible_count = entries.len().min(MAX_GROUP_ROWS);
-                        entries.into_iter().take(MAX_GROUP_ROWS).enumerate().map(
-                            move |(idx, entry)| {
+                        entries
+                            .iter()
+                            .copied()
+                            .take(MAX_GROUP_ROWS)
+                            .enumerate()
+                            .map(move |(idx, entry)| {
                                 let installed = installed_ids.contains(&entry.id);
                                 let is_last = idx + 1 == visible_count;
                                 render_version_row(
                                     (prefix, idx),
-                                    &entry,
+                                    entry,
                                     kind,
                                     installed,
                                     false,
                                     is_last,
                                     tokens,
                                 )
-                            },
-                        )
+                            })
                     }),
             )
         })
 }
 
 fn render_search_results(
-    entries: Vec<VersionEntry>,
+    entries: &[&VersionEntry],
     installed_ids: &HashSet<String>,
     loading: bool,
     tokens: ThemeTokens,
@@ -335,12 +338,12 @@ fn render_search_results(
     }
     let total = entries.len();
     card_shell(tokens)
-        .children(entries.into_iter().enumerate().map(|(idx, entry)| {
+        .children(entries.iter().copied().enumerate().map(|(idx, entry)| {
             let installed = installed_ids.contains(&entry.id);
-            let (_, _, kind) = classify_version(&entry).meta();
+            let (_, _, kind) = classify_version(entry).meta();
             render_version_row(
                 ("dl-search-row", idx),
-                &entry,
+                entry,
                 kind,
                 installed,
                 idx == 0,

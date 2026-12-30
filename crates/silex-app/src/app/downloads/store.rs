@@ -19,7 +19,7 @@ pub(crate) const CURATED_MC_VERSIONS: &[&str] = &[
 
 /// 基于当前版本清单生成可用的 Minecraft 正式版号筛选列表（优先清单最新 20 个正式版，并追加常用兜底版本去重）。
 pub fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> {
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut out = Vec::new();
     if let Some(m) = manifest {
         for entry in m
@@ -28,13 +28,13 @@ pub fn available_mc_versions(manifest: Option<&VersionManifest>) -> Vec<String> 
             .filter(|v| v.version_type == VersionType::Release)
             .take(20)
         {
-            if seen.insert(entry.id.clone()) {
+            if seen.insert(entry.id.as_str()) {
                 out.push(entry.id.clone());
             }
         }
     }
     for &ver in CURATED_MC_VERSIONS {
-        if seen.insert(ver.to_owned()) {
+        if seen.insert(ver) {
             out.push(ver.to_owned());
         }
     }
@@ -74,7 +74,8 @@ pub(crate) struct ContentTaskSpec {
 /// 下载中心状态实体。
 pub(crate) struct DownloadStoreState {
     pub(crate) category: DownloadCategory,
-    pub(crate) manifest: Option<VersionManifest>,
+    /// Minecraft 官方版本总清单（按 `Arc` 共享避免渲染期整表深拷贝）。
+    pub(crate) manifest: Option<Arc<VersionManifest>>,
     /// 基于当前版本清单预计算的 Minecraft 正式版号列表缓存（按 `Arc` 共享避免渲染期克隆）。
     pub(crate) cached_mc_versions: Arc<Vec<String>>,
     pub(crate) manifest_loading: bool,
@@ -107,8 +108,9 @@ impl DownloadStoreState {
 
     /// 写入 Minecraft 官方版本总清单，并同步刷新缓存的正式版号列表。
     pub(crate) fn set_manifest(&mut self, manifest: VersionManifest) {
-        self.manifest = Some(manifest);
-        self.cached_mc_versions = Arc::new(available_mc_versions(self.manifest.as_ref()));
+        let shared = Arc::new(manifest);
+        self.cached_mc_versions = Arc::new(available_mc_versions(Some(&shared)));
+        self.manifest = Some(shared);
     }
 
     /// 离开下载页路由时裁剪可按需重建的 Loader 列表缓存，保留任务队列、清单与筛选状态。

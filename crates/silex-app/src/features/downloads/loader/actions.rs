@@ -39,11 +39,11 @@ const fn loader_cache_id(kind: LoaderKind) -> &'static str {
 
 /// 异步拉取指定 `(mc_version, loader_kind)` 的可安装 Loader 版本列表（启用 SWR 本地缓存）。
 pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: LoaderKind) {
-    let (downloads, config, http_client, mirror, remote_cache) = {
+    let (downloads, max_concurrency, http_client, mirror, remote_cache) = {
         let app = cx.global::<AppState>();
         (
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.config.clone(),
+            app.config.max_concurrent_downloads.max(1),
             app.http_client(),
             app.mirror_provider(),
             app.remote_cache(),
@@ -59,6 +59,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
     }
 
     let remote_key = format!("loader:{}:{mc_version}", loader_cache_id(kind));
+    let mut initial_slot = LoaderListSlot::Loading;
     let mut silent_revalidate = false;
 
     if let Some(cache) = &remote_cache
@@ -70,7 +71,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
                 {
                     downloads.update(cx, |s, cx| {
                         s.loader_lists
-                            .insert(slot_key, LoaderListSlot::Loaded(list));
+                            .insert(slot_key, LoaderListSlot::Loaded(list.into()));
                         cx.notify();
                     });
                     return;
@@ -79,11 +80,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
             CacheLookup::Stale(entry) => {
                 if let Ok(list) = serde_json::from_str::<Vec<LoaderVersionSummary>>(&entry.payload)
                 {
-                    downloads.update(cx, |s, cx| {
-                        s.loader_lists
-                            .insert(slot_key.clone(), LoaderListSlot::Loaded(list));
-                        cx.notify();
-                    });
+                    initial_slot = LoaderListSlot::Loaded(list.into());
                     silent_revalidate = true;
                 }
             }
@@ -91,17 +88,14 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
         }
     }
 
-    if !silent_revalidate {
-        downloads.update(cx, |s, cx| {
-            s.loader_lists
-                .insert(slot_key.clone(), LoaderListSlot::Loading);
-            cx.notify();
-        });
-    }
+    downloads.update(cx, |s, cx| {
+        s.loader_lists.insert(slot_key.clone(), initial_slot);
+        cx.notify();
+    });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let dl_cfg = DownloaderConfig {
-            max_concurrency: config.max_concurrent_downloads.max(1),
+            max_concurrency,
             ..DownloaderConfig::default()
         };
         let service = LoaderService::new(http_client, mirror, dl_cfg)?;
@@ -129,7 +123,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
                 match outcome {
                     Ok(Ok(list)) => {
                         s.loader_lists
-                            .insert(slot_key, LoaderListSlot::Loaded(list));
+                            .insert(slot_key, LoaderListSlot::Loaded(list.into()));
                     }
                     Ok(Err(err)) => {
                         if silent_revalidate
@@ -138,7 +132,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
                             tracing::warn!(%err, "silent loader list revalidation failed, keeping cached list");
                         } else {
                             s.loader_lists
-                                .insert(slot_key, LoaderListSlot::Error(err.to_string()));
+                                .insert(slot_key, LoaderListSlot::Error(err.to_string().into()));
                         }
                     }
                     Err(err) => {
@@ -148,7 +142,7 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
                             tracing::warn!(%err, "silent loader list revalidation task failed, keeping cached list");
                         } else {
                             s.loader_lists
-                                .insert(slot_key, LoaderListSlot::Error(err.to_string()));
+                                .insert(slot_key, LoaderListSlot::Error(err.to_string().into()));
                         }
                     }
                 }
@@ -260,7 +254,6 @@ pub(crate) fn start_combined_install(
     let (tx, mut rx) = throttled_channel::<InstallTaskEvent>(512);
     let layout = config.storage_layout();
     let layout_for_refresh = layout.clone();
-    let mc_for_bg = mc_version.clone();
     let name_for_bg = final_name.clone();
     let cancel_for_bg = cancel_token;
 
@@ -270,7 +263,7 @@ pub(crate) fn start_combined_install(
                 config,
                 paths,
                 layout,
-                mc_version: mc_for_bg,
+                mc_version,
                 instance_name: name_for_bg,
                 selection,
             },

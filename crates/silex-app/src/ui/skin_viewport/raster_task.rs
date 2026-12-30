@@ -99,7 +99,10 @@ impl SkinViewport {
 
         self.step_clock();
 
-        let (Some(model), Some(texture)) = (self.model.clone(), self.texture.clone()) else {
+        let (Some(model), Some(texture)) = (
+            self.model.as_ref().map(Arc::clone),
+            self.texture.as_ref().map(Arc::clone),
+        ) else {
             return;
         };
 
@@ -122,7 +125,7 @@ impl SkinViewport {
         cfg.spotlight = None;
 
         let active_cape = if self.cape_enabled {
-            self.cape.clone()
+            self.cape.as_ref().map(Arc::clone)
         } else {
             None
         };

@@ -87,9 +87,6 @@ fn collect_activity_slides(cx: &mut App) -> Vec<ActivitySlide> {
     let logs = logs_entity.read(cx);
 
     let active_inst = versions.active_instance();
-    let active_name = active_inst
-        .map(|i| i.manifest.name.clone())
-        .unwrap_or_default();
     let alloc_mb = u64::from(AppState::resolve_effective_max_memory_mb(
         active_inst.and_then(|i| i.manifest.overrides.max_memory_mb),
         &app.config.launch,
@@ -102,7 +99,9 @@ fn collect_activity_slides(cx: &mut App) -> Vec<ActivitySlide> {
             phase: versions.launch_phase,
             progress: versions.launch_progress,
             pid: logs.running_pid,
-            instance_name: active_name,
+            instance_name: active_inst
+                .map(|i| i.manifest.name.clone())
+                .unwrap_or_default(),
         });
     }
     for task in &downloads.tasks {

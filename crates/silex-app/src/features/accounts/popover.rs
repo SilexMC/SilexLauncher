@@ -39,18 +39,27 @@ pub fn format_short_uuid(uuid: &str) -> String {
 
 /// 渲染顶栏账号浮层小菜单（展开时附带透明点击外部关闭层）。
 pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyElement {
-    let tokens = SilexTheme::tokens(cx);
     let accounts_entity = AccountStoreGlobal::entity(cx);
-    let accounts_state = accounts_entity.read(cx);
-    if !accounts_state.menu_open {
+    if !accounts_entity.read(cx).menu_open {
         return div().into_any_element();
     }
-    let view = accounts_state.menu_view;
-    let active = accounts_state.active_account().cloned();
-    let all_accounts = accounts_state.accounts.clone();
-    let keyring_unavailable = accounts_state.keyring_unavailable;
+    let tokens = SilexTheme::tokens(cx);
     let (pop_opacity, pop_offset_y) =
         mount_entrance("account-popover-enter", -8.0, 200, window, cx);
+    let content = {
+        let accounts_state = accounts_entity.read(cx);
+        match (accounts_state.menu_view, accounts_state.active_account()) {
+            (AccountMenuView::Switch, _) => {
+                render_switch_view(cx, &accounts_state.accounts).into_any_element()
+            }
+            (AccountMenuView::Main, Some(acc)) => {
+                render_main_view(cx, acc, accounts_state.keyring_unavailable).into_any_element()
+            }
+            (AccountMenuView::Main, None) => {
+                render_empty_view(cx, accounts_state.keyring_unavailable).into_any_element()
+            }
+        }
+    };
 
     div()
         .id("account-popover-backdrop")
@@ -86,17 +95,7 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
                 .gap(px(10.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .child(match (view, active) {
-                    (AccountMenuView::Switch, _) => {
-                        render_switch_view(cx, &all_accounts).into_any_element()
-                    }
-                    (AccountMenuView::Main, Some(acc)) => {
-                        render_main_view(cx, &acc, keyring_unavailable).into_any_element()
-                    }
-                    (AccountMenuView::Main, None) => {
-                        render_empty_view(cx, keyring_unavailable).into_any_element()
-                    }
-                }),
+                .child(content),
         )
         .into_any_element()
 }
@@ -146,7 +145,7 @@ fn render_main_view(
         .flex_col()
         .gap(px(10.0))
         .child(render_main_header(cx, active))
-        .child(render_uuid_copy_bar(cx, &active.profile_uuid.to_string()))
+        .child(render_uuid_copy_bar(cx, active.profile_uuid))
         .when(keyring_unavailable, |col| {
             col.child(InlineHint::new(
                 Tone::Warning,
@@ -236,10 +235,9 @@ fn render_main_header(cx: &App, active: &AccountSummary) -> impl IntoElement {
         )
 }
 
-fn render_uuid_copy_bar(cx: &App, uuid_full: &str) -> impl IntoElement {
+fn render_uuid_copy_bar(cx: &App, profile_uuid: uuid::Uuid) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let uuid_short = format_short_uuid(uuid_full);
-    let uuid_copy = uuid_full.to_owned();
+    let uuid_short = format_short_uuid(&profile_uuid.to_string());
 
     div()
         .id("acct-pop-uuid-bar")
@@ -260,7 +258,7 @@ fn render_uuid_copy_bar(cx: &App, uuid_full: &str) -> impl IntoElement {
                 .border_color(tokens.border_strong)
         })
         .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(uuid_copy.clone()));
+            cx.write_to_clipboard(ClipboardItem::new_string(profile_uuid.to_string()));
             AppState::push_toast(
                 cx,
                 ToastKind::Success,

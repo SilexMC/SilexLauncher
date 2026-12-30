@@ -30,7 +30,6 @@ pub(super) fn render_check_card(
             | UpdaterUiState::Downloading { .. }
             | UpdaterUiState::Applying { .. }
     );
-    let page_entity = cx.entity();
 
     section_card_shell(tokens)
         .child(
@@ -105,9 +104,10 @@ pub(super) fn render_check_card(
                                     t!("settings.update_check_now").to_string()
                                 })
                                 .disabled(busy)
-                                .on_click(move |_, _, cx| {
-                                    tasks::trigger_check_update(page_entity.clone(), cx);
-                                }),
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    let page = cx.entity();
+                                    tasks::trigger_check_update(page, cx);
+                                })),
                         ),
                 ),
         )
@@ -272,7 +272,6 @@ fn render_downloading_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let page_entity = cx.entity();
     let ratio = total
         .filter(|t| *t > 0)
         .map_or(0.0, |t| (downloaded as f32 / t as f32).clamp(0.0, 1.0));
@@ -326,9 +325,10 @@ fn render_downloading_card(
                     Button::new("set-update-cancel-download")
                         .icon(IconName::X)
                         .label(t!("settings.update_cancel_download").to_string())
-                        .on_click(move |_, _, cx| {
-                            tasks::cancel_update_download(page_entity.clone(), cx);
-                        }),
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            let page = cx.entity();
+                            tasks::cancel_update_download(page, cx);
+                        })),
                 ),
         )
         .child(

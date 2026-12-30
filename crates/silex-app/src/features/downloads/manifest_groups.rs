@@ -159,18 +159,18 @@ pub(crate) fn classify_version(entry: &VersionEntry) -> ManifestGroup {
     }
 }
 
-/// 将清单列表拆分为正式版、预览版、远古版、愚人节版四组。
+/// 将清单列表拆分为正式版、预览版、远古版、愚人节版四组引用。
 pub(crate) fn partition_versions(
-    versions: Vec<VersionEntry>,
+    versions: &[VersionEntry],
 ) -> (
-    Vec<VersionEntry>,
-    Vec<VersionEntry>,
-    Vec<VersionEntry>,
-    Vec<VersionEntry>,
+    Vec<&VersionEntry>,
+    Vec<&VersionEntry>,
+    Vec<&VersionEntry>,
+    Vec<&VersionEntry>,
 ) {
     let (mut rel, mut snap, mut old, mut april) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for entry in versions {
-        match classify_version(&entry) {
+        match classify_version(entry) {
             ManifestGroup::Release => rel.push(entry),
             ManifestGroup::Snapshot => snap.push(entry),
             ManifestGroup::Old => old.push(entry),

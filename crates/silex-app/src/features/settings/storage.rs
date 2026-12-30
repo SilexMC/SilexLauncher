@@ -34,57 +34,79 @@ pub(in crate::features::settings) fn render_resource_library_card(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let (blobs_dir, stats, loading, gc_running) = {
-        let app = cx.global::<AppState>();
-        let blobs_dir = app.config.storage_layout().resources_blobs_dir();
-        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        (
-            blobs_dir,
-            res.library.stats.clone(),
-            res.library.stats_loading,
-            res.maintenance.gc_running,
-        )
-    };
-    let open_blobs_dir = blobs_dir.clone();
+    let blobs_dir = cx
+        .global::<AppState>()
+        .config
+        .storage_layout()
+        .resources_blobs_dir();
+    let blobs_dir_display = blobs_dir.display().to_string();
 
-    let (total_val, total_sub, ref_val, ref_sub, orphan_val, orphan_sub) = match stats {
-        Some(st) => (
-            format_file_size(st.total_bytes),
-            t!("settings.storage_blobs_count", count = st.total_blobs).to_string(),
-            st.referenced_blobs.to_string(),
-            if st.snapshot_only_blobs > 0 {
+    let (loading, gc_running, total_val, total_sub, ref_val, ref_sub, orphan_val, orphan_sub): (
+        bool,
+        bool,
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+    ) = {
+        let res_entity = crate::features::instances::ResourcesStoreGlobal::entity(cx);
+        let res = res_entity.read(cx);
+        let loading = res.library.stats_loading;
+        let gc_running = res.maintenance.gc_running;
+        let vals = match &res.library.stats {
+            Some(st) => (
+                format_file_size(st.total_bytes).into(),
+                t!("settings.storage_blobs_count", count = st.total_blobs)
+                    .to_string()
+                    .into(),
+                st.referenced_blobs.to_string().into(),
+                if st.snapshot_only_blobs > 0 {
+                    t!(
+                        "settings.storage_referenced_with_snapshots",
+                        count = st.snapshot_only_blobs,
+                        size = format_file_size(st.snapshot_only_bytes)
+                    )
+                    .to_string()
+                    .into()
+                } else {
+                    t!("settings.storage_referenced_hint").to_string().into()
+                },
+                st.orphan_blobs.to_string().into(),
                 t!(
-                    "settings.storage_referenced_with_snapshots",
-                    count = st.snapshot_only_blobs,
-                    size = format_file_size(st.snapshot_only_bytes)
+                    "settings.storage_reclaimable",
+                    size = format_file_size(st.orphan_bytes)
                 )
                 .to_string()
-            } else {
-                t!("settings.storage_referenced_hint").to_string()
-            },
-            st.orphan_blobs.to_string(),
-            t!(
-                "settings.storage_reclaimable",
-                size = format_file_size(st.orphan_bytes)
-            )
-            .to_string(),
-        ),
-        None if loading => (
-            "...".to_owned(),
-            t!("settings.storage_scanning").to_string(),
-            "...".to_owned(),
-            t!("settings.storage_referenced_hint").to_string(),
-            "...".to_owned(),
-            t!("settings.storage_scanning").to_string(),
-        ),
-        None => (
-            "--".to_owned(),
-            t!("settings.storage_not_loaded").to_string(),
-            "--".to_owned(),
-            t!("settings.storage_referenced_hint").to_string(),
-            "--".to_owned(),
-            t!("settings.storage_not_loaded").to_string(),
-        ),
+                .into(),
+            ),
+            None if loading => {
+                let scanning: SharedString = t!("settings.storage_scanning").to_string().into();
+                (
+                    SharedString::new_static("..."),
+                    scanning.clone(),
+                    SharedString::new_static("..."),
+                    t!("settings.storage_referenced_hint").to_string().into(),
+                    SharedString::new_static("..."),
+                    scanning,
+                )
+            }
+            None => {
+                let not_loaded: SharedString = t!("settings.storage_not_loaded").to_string().into();
+                (
+                    SharedString::new_static("--"),
+                    not_loaded.clone(),
+                    SharedString::new_static("--"),
+                    t!("settings.storage_referenced_hint").to_string().into(),
+                    SharedString::new_static("--"),
+                    not_loaded,
+                )
+            }
+        };
+        (
+            loading, gc_running, vals.0, vals.1, vals.2, vals.3, vals.4, vals.5,
+        )
     };
 
     section_card_shell(tokens)
@@ -92,14 +114,10 @@ pub(in crate::features::settings) fn render_resource_library_card(
             t!("settings.storage_title").to_string(),
             t!("settings.storage_desc").to_string(),
             "set-open-blobs-dir",
-            Some(open_blobs_dir),
+            Some(blobs_dir),
             tokens,
         ))
-        .child(readonly_path_box(
-            blobs_dir.display().to_string(),
-            mono.clone(),
-            tokens,
-        ))
+        .child(readonly_path_box(blobs_dir_display, mono.clone(), tokens))
         .child(storage_stats_row(
             [
                 (
@@ -191,7 +209,7 @@ pub(super) fn storage_card_header(
 
 /// 渲染三联统计指标卡行。
 pub(super) fn storage_stats_row(
-    tiles: [(String, String, String); 3],
+    tiles: [(String, SharedString, SharedString); 3],
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -257,8 +275,8 @@ pub(super) fn storage_actions_bar(
 
 fn stat_tile(
     label: String,
-    value: String,
-    sub: String,
+    value: SharedString,
+    sub: SharedString,
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {

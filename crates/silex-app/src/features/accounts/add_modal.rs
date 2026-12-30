@@ -70,12 +70,12 @@ impl AddAccountModal {
         }
     }
 
-    fn build_submit_button(&self, tab: AddAccountTab, busy: bool) -> impl IntoElement {
-        let offline_input = self.offline_name.clone();
-        let ygg_server = self.ygg_server.clone();
-        let ygg_user = self.ygg_user.clone();
-        let ygg_pass = self.ygg_pass.clone();
-
+    fn build_submit_button(
+        &self,
+        tab: AddAccountTab,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         Button::new("acct-modal-submit")
             .primary()
             .label(if busy {
@@ -83,24 +83,24 @@ impl AddAccountModal {
             } else {
                 t!("common.confirm").to_string()
             })
-            .on_click(move |_, _, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
                 if busy {
                     return;
                 }
                 match tab {
                     AddAccountTab::Offline => {
-                        let name = offline_input.read(cx).value().to_string();
+                        let name = this.offline_name.read(cx).value().to_string();
                         account_actions::add_offline_account(cx, name);
                     }
                     AddAccountTab::Yggdrasil => {
-                        let srv = ygg_server.read(cx).value().to_string();
-                        let usr = ygg_user.read(cx).value().to_string();
-                        let pwd = ygg_pass.read(cx).value().to_string();
+                        let srv = this.ygg_server.read(cx).value().to_string();
+                        let usr = this.ygg_user.read(cx).value().to_string();
+                        let pwd = this.ygg_pass.read(cx).value().to_string();
                         login_flows::start_yggdrasil_login(cx, srv, usr, pwd);
                     }
                     AddAccountTab::Microsoft => {}
                 }
-            })
+            }))
     }
 
     fn render_offline_tab(&self, window: &Window, cx: &App) -> impl IntoElement {
@@ -137,17 +137,34 @@ impl Render for AddAccountModal {
             }
         }
         let acct_entity = AccountStoreGlobal::entity(cx);
-        let acct_state = acct_entity.read(cx);
-        if !acct_state.add_modal_open {
-            return div().into_any_element();
-        }
-        let tab = acct_state.add_tab;
-        let busy = acct_state.busy;
-        let last_error = acct_state.last_error.clone();
-        let keyring_unavail = acct_state.keyring_unavailable;
-        let device_code = acct_state.device_code.clone();
-        let pkce_url = acct_state.pkce_authorize_url.clone();
-        let has_pending_ygg = acct_state.pending_yggdrasil.is_some();
+        let (tab, busy, last_error, keyring_unavail, has_pending_ygg) = {
+            let acct_state = acct_entity.read(cx);
+            if !acct_state.add_modal_open {
+                return div().into_any_element();
+            }
+            (
+                acct_state.add_tab,
+                acct_state.busy,
+                acct_state.last_error.clone(),
+                acct_state.keyring_unavailable,
+                acct_state.pending_yggdrasil.is_some(),
+            )
+        };
+
+        let body = match tab {
+            AddAccountTab::Microsoft => {
+                let acct_state = acct_entity.read(cx);
+                self.render_microsoft_tab(
+                    busy,
+                    acct_state.device_code.as_ref(),
+                    acct_state.pkce_authorize_url.as_deref(),
+                    cx,
+                )
+                .into_any_element()
+            }
+            AddAccountTab::Yggdrasil => self.render_yggdrasil_tab(window, cx).into_any_element(),
+            AddAccountTab::Offline => self.render_offline_tab(window, cx).into_any_element(),
+        };
 
         let mut dialog =
             ModalDialog::new("add-account-modal", t!("accounts.add_account").to_string())
@@ -157,17 +174,7 @@ impl Render for AddAccountModal {
                     a.update(cx, |s, cx| s.close_add_modal(cx));
                 })
                 .child(render_account_tabs(tab))
-                .child(match tab {
-                    AddAccountTab::Microsoft => self
-                        .render_microsoft_tab(busy, device_code, pkce_url, cx)
-                        .into_any_element(),
-                    AddAccountTab::Yggdrasil => {
-                        self.render_yggdrasil_tab(window, cx).into_any_element()
-                    }
-                    AddAccountTab::Offline => {
-                        self.render_offline_tab(window, cx).into_any_element()
-                    }
-                });
+                .child(body);
 
         if let Some(err) = last_error {
             dialog = dialog.child(InlineHint::new(Tone::Danger, err));
@@ -181,7 +188,7 @@ impl Render for AddAccountModal {
         }
 
         if tab != AddAccountTab::Microsoft && !has_pending_ygg {
-            dialog = dialog.footer_action(self.build_submit_button(tab, busy));
+            dialog = dialog.footer_action(self.build_submit_button(tab, busy, cx));
         }
 
         dialog.into_any_element()

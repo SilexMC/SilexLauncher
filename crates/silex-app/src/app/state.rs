@@ -83,7 +83,7 @@ impl AppState {
         let account_service = services::build_account_service(paths.as_ref());
         let remote_cache = services::open_remote_cache(paths.as_ref());
         let network = services::build_network_services(&config, remote_cache.as_ref());
-        let remote_cache_for_cleanup = remote_cache.clone();
+        let remote_cache_for_cleanup = remote_cache.as_ref().map(Arc::clone);
 
         cx.set_global(Self {
             route: NavRoute::Home,
@@ -120,12 +120,12 @@ impl AppState {
 
     /// 获取全局远端元数据与图片索引缓存句柄（若打开失败返回 `None`）。
     pub(crate) fn remote_cache(&self) -> Option<Arc<RemoteCache>> {
-        self.remote_cache.clone()
+        self.remote_cache.as_ref().map(Arc::clone)
     }
 
     /// 获取全局远端图标缓存与 128x128 WebP 转码管理器句柄。
     pub(crate) fn image_cache(&self) -> Option<Arc<ImageCache>> {
-        self.image_cache.clone()
+        self.image_cache.as_ref().map(Arc::clone)
     }
 
     /// 获取全局共享镜像源路由器句柄（跨请求共享健康状态、熔断冷却与延迟记忆）。

@@ -33,15 +33,13 @@ pub(crate) fn render_install_confirm(
     let (selection, expanded_loader, slots) = {
         let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
         let dl = dl_entity.read(cx);
+        let mut key = (version_id.to_owned(), "");
         let slots: Vec<(LoaderKind, LoaderListSlot)> = CONFIGURABLE_LOADERS
             .iter()
             .copied()
             .map(|kind| {
-                let slot = dl
-                    .loader_lists
-                    .get(&(version_id.to_owned(), loader_display_name(kind)))
-                    .cloned()
-                    .unwrap_or_default();
+                key.1 = loader_display_name(kind);
+                let slot = dl.loader_lists.get(&key).cloned().unwrap_or_default();
                 (kind, slot)
             })
             .collect();
@@ -84,8 +82,7 @@ pub(crate) fn render_install_confirm(
         .overflow_y_scrollbar()
         .id("dl-install-scrollbar");
 
-    let floating_btn =
-        render_floating_install_button(page, version_id.to_owned(), tokens, window, cx);
+    let floating_btn = render_floating_install_button(tokens, window, cx);
 
     div()
         .relative()
@@ -98,13 +95,10 @@ pub(crate) fn render_install_confirm(
 }
 
 fn render_floating_install_button(
-    page: &DownloadsPage,
-    ver_for_install: String,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
-    let name_input = page.inputs.instance_name.clone();
     let (btn_opacity, btn_offset) = mount_entrance("dl-float-install-btn", 14.0, 300, window, cx);
 
     div()
@@ -133,19 +127,22 @@ fn render_floating_install_button(
                 .text_color(tokens.accent_fg)
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.accent_hover))
-                .on_click(move |_, _, cx| {
-                    let instance_name = name_input.read(cx).value().to_string();
-                    let current_sel = crate::features::downloads::DownloadStoreGlobal::entity(cx)
-                        .read(cx)
-                        .loader_selection
-                        .clone();
-                    loader_actions::start_combined_install(
-                        cx,
-                        ver_for_install.clone(),
-                        instance_name,
-                        current_sel,
-                    );
-                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let instance_name = this.inputs.instance_name.read(cx).value().to_string();
+                    let (ver, current_sel) = {
+                        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+                        let dl = dl_entity.read(cx);
+                        (dl.selected_version_id.clone(), dl.loader_selection.clone())
+                    };
+                    if let Some(ver_for_install) = ver {
+                        loader_actions::start_combined_install(
+                            cx,
+                            ver_for_install,
+                            instance_name,
+                            current_sel,
+                        );
+                    }
+                }))
                 .child(
                     Icon::new(IconName::Download)
                         .size(px(16.0))

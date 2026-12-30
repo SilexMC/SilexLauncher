@@ -69,8 +69,7 @@ impl TokioRuntime {
         F: Future<Output = R> + Send + 'static,
         R: Send + 'static,
     {
-        let handle = Self::handle(cx)?;
-        let join_handle = handle.spawn(future);
+        let join_handle = cx.try_global::<Self>()?.handle.spawn(future);
         Some(
             cx.background_executor()
                 .spawn(AbortOnDrop::new(join_handle)),

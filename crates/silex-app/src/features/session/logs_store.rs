@@ -286,7 +286,7 @@ impl LogStore {
 
         self._pump_task = Some(
             cx.spawn(async move |weak: WeakEntity<Self>, cx: &mut AsyncApp| {
-                pump_log_batches(weak.clone(), rx, cx).await;
+                pump_log_batches(&weak, rx, cx).await;
                 let pending_handle = weak
                     .update(cx, |store, _| store.active_handle.take())
                     .ok()
@@ -313,7 +313,7 @@ impl LogStore {
 }
 
 async fn pump_log_batches(
-    weak: WeakEntity<LogStore>,
+    weak: &WeakEntity<LogStore>,
     mut rx: ThrottledReceiver<GameLogEvent>,
     cx: &mut AsyncApp,
 ) {

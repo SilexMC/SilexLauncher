@@ -88,18 +88,18 @@ pub struct DownloadTaskItem {
 }
 
 impl DownloadTaskItem {
-    /// 构造运行中的新下载任务。
-    pub fn new_running(
-        id: impl Into<String>,
-        version: impl Into<String>,
+    fn new_inner(
+        id: String,
+        version: String,
+        instance_name: String,
+        loader_selection: LoaderInstallSelection,
         cancel_token: CancellationToken,
     ) -> Self {
-        let ver = version.into();
         Self {
-            id: id.into(),
-            instance_name: ver.clone(),
-            version: ver,
-            loader_selection: LoaderInstallSelection::default(),
+            id,
+            version,
+            instance_name,
+            loader_selection,
             stage: DownloadTaskStage::FetchingManifest,
             stage_detail: None,
             is_community: false,
@@ -119,6 +119,23 @@ impl DownloadTaskItem {
         }
     }
 
+    /// 构造运行中的新下载任务。
+    pub fn new_running(
+        id: impl Into<String>,
+        version: impl Into<String>,
+        cancel_token: CancellationToken,
+    ) -> Self {
+        let ver = version.into();
+        let instance_name = ver.clone();
+        Self::new_inner(
+            id.into(),
+            ver,
+            instance_name,
+            LoaderInstallSelection::default(),
+            cancel_token,
+        )
+    }
+
     /// 构造带实例名与 Loader 组合的联合安装任务。
     pub fn new_combined(
         id: impl Into<String>,
@@ -127,10 +144,13 @@ impl DownloadTaskItem {
         loader_selection: LoaderInstallSelection,
         cancel_token: CancellationToken,
     ) -> Self {
-        let mut item = Self::new_running(id, version, cancel_token);
-        item.instance_name = instance_name.into();
-        item.loader_selection = loader_selection;
-        item
+        Self::new_inner(
+            id.into(),
+            version.into(),
+            instance_name.into(),
+            loader_selection,
+            cancel_token,
+        )
     }
 
     /// 当前已接收总字节数（已完成文件 + 当前在途文件）。

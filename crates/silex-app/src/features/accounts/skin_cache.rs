@@ -19,7 +19,7 @@ const AVATAR_SIZE_PX: u32 = 64;
 
 /// 异步拉取尚未缓存皮肤的账号（含已绑定本地皮肤的离线账号，跳过未绑定皮肤的离线账号与本轮已失败账号）。
 pub(crate) fn prefetch_account_skins(cx: &mut App) {
-    let (accounts_entity, paths, pending): (_, _, Vec<AccountSummary>) = {
+    let (accounts_entity, pending): (_, Vec<AccountSummary>) = {
         let accounts = AccountStoreGlobal::entity(cx);
         let state = accounts.read(cx);
         let list = state
@@ -35,8 +35,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
             })
             .cloned()
             .collect();
-        let app = cx.global::<AppState>();
-        (accounts, app.paths.clone(), list)
+        (accounts, list)
     };
 
     if pending.is_empty() {
@@ -52,12 +51,20 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
 
     for acc in pending {
         let record_id = acc.record_id;
-        let opts = http_opts.clone();
-        let paths_clone = paths.clone();
+        let is_offline = matches!(acc.kind, AccountKind::Offline);
+        let offline_store = if is_offline {
+            cx.global::<AppState>()
+                .paths
+                .as_ref()
+                .map(SkinStore::from_paths)
+        } else {
+            None
+        };
+        let opts = (!is_offline).then(|| http_opts.clone());
         let Some(task) = TokioRuntime::spawn(cx, async move {
-            if matches!(acc.kind, AccountKind::Offline) {
+            if is_offline {
                 let skin_id = acc.offline_skin_id?;
-                let store = SkinStore::from_paths(paths_clone.as_ref()?);
+                let store = offline_store?;
                 return tokio::task::spawn_blocking(move || {
                     let skins = store.load_skins().ok()?;
                     let skin = skins.into_iter().find(|s| s.id == skin_id)?;
@@ -70,7 +77,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
                 .flatten();
             }
 
-            let client = build_http_client(&opts).ok()?;
+            let client = build_http_client(&opts?).ok()?;
             let skin_url = match acc.skin_url {
                 Some(url) if !url.trim().is_empty() => url,
                 _ => match &acc.kind {

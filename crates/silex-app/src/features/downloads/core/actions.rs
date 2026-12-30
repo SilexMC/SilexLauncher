@@ -39,12 +39,23 @@ pub(crate) fn refresh_manifest(cx: &mut App) {
 }
 
 fn fetch_manifest_with_options(cx: &mut App, force: bool) {
-    let (downloads, config, paths, http_client, mirror, remote_cache) = {
+    let (
+        downloads,
+        max_concurrency,
+        minecraft_dir,
+        manifest_cache_path,
+        http_client,
+        mirror,
+        remote_cache,
+    ) = {
         let app = cx.global::<AppState>();
         (
             crate::features::downloads::DownloadStoreGlobal::entity(cx),
-            app.config.clone(),
-            app.paths.clone(),
+            app.config.max_concurrent_downloads,
+            app.config.minecraft_dir.clone(),
+            app.paths
+                .as_ref()
+                .map(|p| p.cache_dir.join("version_manifest_v2.json")),
             app.http_client(),
             app.mirror_provider(),
             app.remote_cache(),
@@ -96,13 +107,13 @@ fn fetch_manifest_with_options(cx: &mut App, force: bool) {
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let dl_cfg = DownloaderConfig {
-            max_concurrency: config.max_concurrent_downloads,
+            max_concurrency,
             ..DownloaderConfig::default()
         };
         let installer = VanillaInstaller::new(http_client, mirror, dl_cfg)?;
-        let mut opts = InstallOptions::new(config.minecraft_dir);
-        if let Some(p) = paths {
-            opts = opts.with_manifest_cache_path(p.cache_dir.join("version_manifest_v2.json"));
+        let mut opts = InstallOptions::new(minecraft_dir);
+        if let Some(cache_path) = manifest_cache_path {
+            opts = opts.with_manifest_cache_path(cache_path);
         }
         let manifest = installer.fetch_manifest(&opts).await?;
 

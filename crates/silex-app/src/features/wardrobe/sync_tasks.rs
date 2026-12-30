@@ -70,22 +70,22 @@ pub(super) fn resolve_online_account(
     let app = cx.try_global::<AppState>()?;
     Some(OnlineAccountContext {
         account,
-        http_client: app.http_client.clone(),
-        account_service: app.account_service.clone(),
+        http_client: app.http_client(),
+        account_service: app.account_service.as_ref().map(Arc::clone),
     })
 }
 
 /// 派发拉取正版/外置账号远端皮肤与披风的后台任务。
 pub(super) fn spawn_sync_account_task(
-    account: &AccountSummary,
+    account: AccountSummary,
     store: SkinStore,
     http_client: reqwest::Client,
     account_service: Option<Arc<Mutex<AccountService>>>,
     cx: &mut Context<WardrobePage>,
 ) -> SpawnTask<RemoteSyncOutcome> {
     let record_id = account.record_id;
-    let username = account.username.clone();
-    let kind = account.kind.clone();
+    let username = account.username;
+    let kind = account.kind;
     let profile_uuid = account.profile_uuid;
 
     TokioRuntime::spawn(cx, async move {
@@ -98,10 +98,9 @@ pub(super) fn spawn_sync_account_task(
         if let Some(skin_url) = profile.skin_url.as_deref() {
             let png_bytes = download_texture_bytes(&http_client, skin_url).await?;
             let store_clone = store.clone();
-            let skin_name = username.clone();
             let variant = profile.skin_variant;
             let outcome = tokio::task::spawn_blocking(move || {
-                store_clone.sync_account_skin_bytes(skin_name, &png_bytes, variant)
+                store_clone.sync_account_skin_bytes(username, &png_bytes, variant)
             })
             .await
             .map_err(|err| silex_core::CoreError::InvalidMetadata {
@@ -132,7 +131,7 @@ pub(super) fn spawn_sync_account_task(
 
 /// 派发上传皮肤到正版/外置账号的后台任务。
 pub(super) fn spawn_upload_skin_task(
-    account: &AccountSummary,
+    account: AccountSummary,
     skin: SavedSkin,
     variant: SkinModelVariant,
     store: SkinStore,
@@ -141,7 +140,7 @@ pub(super) fn spawn_upload_skin_task(
     cx: &mut Context<WardrobePage>,
 ) -> SpawnTask<()> {
     let record_id = account.record_id;
-    let kind: AccountKind = account.kind.clone();
+    let kind = account.kind;
     let profile_uuid = account.profile_uuid;
 
     TokioRuntime::spawn(cx, async move {

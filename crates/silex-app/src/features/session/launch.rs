@@ -59,7 +59,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
             AccountStoreGlobal::entity(cx),
             app.config.clone(),
             app.paths.clone(),
-            app.account_service.clone(),
+            app.account_service.as_ref().map(Arc::clone),
         )
     };
 
@@ -166,8 +166,9 @@ async fn run_launch_pipeline(
         cancel,
     } = ctx;
 
+    let config = Arc::new(config);
     let auth_cancel = cancel.clone();
-    let auth_cfg = config.clone();
+    let auth_cfg = Arc::clone(&config);
     let auth_task = cx.update(|cx| {
         TokioRuntime::spawn(cx, async move {
             prepare_auth(&paths, &auth_cfg, account_service, account, auth_cancel).await
@@ -187,9 +188,7 @@ async fn run_launch_pipeline(
 
     let layout = config.storage_layout();
     let layout_for_spawn = layout.clone();
-    let launch_cfg = config.launch.clone();
-    let java_cfg = config.java.clone();
-    let visibility = launch_cfg.launcher_visibility;
+    let visibility = config.launch.launcher_visibility;
     let game_language_sync = match config.game_language_sync {
         GameLanguageSyncMode::Off => None,
         mode => {
@@ -204,8 +203,8 @@ async fn run_launch_pipeline(
                     LaunchSpawnRequest {
                         layout: &layout_for_spawn,
                         record: &instance,
-                        launch_cfg: &launch_cfg,
-                        java_cfg: &java_cfg,
+                        launch_cfg: &config.launch,
+                        java_cfg: &config.java,
                         game_language_sync,
                         auth,
                         quick_play_world,
@@ -247,7 +246,7 @@ async fn run_launch_pipeline(
                 drop(offline_skin_server);
                 let _ = weak_on_exit.update(cx, |state, cx| {
                     state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
-                    state.refresh_instances(layout.clone(), cx);
+                    state.refresh_instances(layout, cx);
                 });
                 cx.update(|cx| {
                     if AppState::is_in_tray(cx) {

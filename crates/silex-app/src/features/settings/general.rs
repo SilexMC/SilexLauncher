@@ -83,12 +83,12 @@ fn render_mc_dir_card(
     mono: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let mc_dir_open = mc_dir.clone();
     let mc_dir_name = mc_dir
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| ".minecraft".to_owned());
+    let mc_dir_display = mc_dir.display().to_string();
 
     section_card_shell(tokens)
         .child(
@@ -106,13 +106,9 @@ fn render_mc_dir_card(
                         .text_color(tokens.text_primary)
                         .child(mc_dir_name),
                 )
-                .child(render_mc_dir_actions(mc_dir_open)),
+                .child(render_mc_dir_actions(mc_dir)),
         )
-        .child(readonly_path_box(
-            mc_dir.display().to_string(),
-            mono.clone(),
-            tokens,
-        ))
+        .child(readonly_path_box(mc_dir_display, mono.clone(), tokens))
         .child(
             div()
                 .w_full()

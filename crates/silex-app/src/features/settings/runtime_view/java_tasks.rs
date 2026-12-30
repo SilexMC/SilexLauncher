@@ -58,7 +58,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
             Arc::new(DefaultMirrorProvider::from_app_config(&app.config));
         let runtimes_dir = app.config.storage_layout().shared_runtimes_dir();
         (
-            app.http_client.clone(),
+            app.http_client(),
             mirror,
             app.config.mirror.clone(),
             runtimes_dir,

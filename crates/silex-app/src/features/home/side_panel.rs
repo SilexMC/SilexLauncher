@@ -15,9 +15,10 @@ use crate::ui::theme::{LayoutTokens, SilexTheme};
 /// 渲染右侧上部最近实例快捷切卡面板。
 pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-    let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
-    let instances: Vec<InstanceRecord> = versions.instances.clone();
+    let versions_entity = crate::features::instances::InstanceStoreGlobal::entity(cx);
+    let versions = versions_entity.read(cx);
+    let active_id = versions.active_instance().map(|i| i.manifest.id.as_str());
+    let list_el = render_instance_list(cx, &versions.instances, active_id);
 
     div()
         .flex_1()
@@ -66,7 +67,7 @@ pub(crate) fn render_side_panel(cx: &App) -> impl IntoElement {
                         .child(t!("home.all_instances").to_string()),
                 ),
         )
-        .child(render_instance_list(cx, &instances, active_id.as_deref()))
+        .child(list_el)
 }
 
 fn render_instance_list(

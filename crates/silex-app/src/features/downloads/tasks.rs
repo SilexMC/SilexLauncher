@@ -21,13 +21,21 @@ use crate::ui::widgets::{EmptyState, InlineHint, ProgressBar, ProgressTone, Stat
 /// 渲染下载任务队列面板。
 pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let tasks = crate::features::downloads::DownloadStoreGlobal::entity(cx)
-        .read(cx)
-        .tasks
-        .clone();
-    let has_finished = tasks
-        .iter()
-        .any(|t| t.status != DownloadTaskStatus::Running);
+    let (has_finished, task_cards): (bool, Vec<gpui_kit::AnyElement>) = {
+        let dl_entity = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+        let dl = dl_entity.read(cx);
+        let has_finished = dl
+            .tasks
+            .iter()
+            .any(|t| t.status != DownloadTaskStatus::Running);
+        let cards = dl
+            .tasks
+            .iter()
+            .enumerate()
+            .map(|(idx, task)| render_task_card(idx, task, tokens).into_any_element())
+            .collect();
+        (has_finished, cards)
+    };
 
     div()
         .id("dl-tasks-scroll")
@@ -83,7 +91,7 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                     )
                 }),
         )
-        .child(if tasks.is_empty() {
+        .child(if task_cards.is_empty() {
             div()
                 .w_full()
                 .py(px(48.0))
@@ -112,12 +120,7 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                 .flex()
                 .flex_col()
                 .gap(px(12.0))
-                .children(
-                    tasks
-                        .into_iter()
-                        .enumerate()
-                        .map(|(idx, task)| render_task_card(idx, task, tokens)),
-                )
+                .children(task_cards)
                 .into_any_element()
         })
 }
@@ -151,30 +154,39 @@ fn task_status_visuals(task: &DownloadTaskItem, pct: u32) -> (String, Tone, Prog
 }
 
 fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement + use<> {
-    let cancel_id = task.id.clone();
-    let retry_ver = task.version.clone();
-    let retry_name = task.instance_name.clone();
-    let retry_sel = task.loader_selection.clone();
     match task.status {
-        DownloadTaskStatus::Running => Button::new(("dl-task-cancel", idx))
-            .icon(IconName::X)
-            .label(t!("downloads.cancel_task").to_string())
-            .on_click(move |_, _, cx| {
-                let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
-                dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
-            })
-            .into_any_element(),
+        DownloadTaskStatus::Running => {
+            let cancel_id = task.id.clone();
+            Button::new(("dl-task-cancel", idx))
+                .icon(IconName::X)
+                .label(t!("downloads.cancel_task").to_string())
+                .on_click(move |_, _, cx| {
+                    let dl = crate::features::downloads::DownloadStoreGlobal::entity(cx);
+                    dl.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
+                })
+                .into_any_element()
+        }
         DownloadTaskStatus::Failed | DownloadTaskStatus::Cancelled if !task.is_community => {
+            let retry_id = task.id.clone();
             Button::new(("dl-task-retry", idx))
                 .primary()
                 .label(t!("common.retry").to_string())
                 .on_click(move |_, _, cx| {
-                    loader_actions::start_combined_install(
-                        cx,
-                        retry_ver.clone(),
-                        retry_name.clone(),
-                        retry_sel.clone(),
-                    );
+                    let retry_spec = crate::features::downloads::DownloadStoreGlobal::entity(cx)
+                        .read(cx)
+                        .tasks
+                        .iter()
+                        .find(|t| t.id == retry_id)
+                        .map(|t| {
+                            (
+                                t.version.clone(),
+                                t.instance_name.clone(),
+                                t.loader_selection.clone(),
+                            )
+                        });
+                    if let Some((ver, name, sel)) = retry_spec {
+                        loader_actions::start_combined_install(cx, ver, name, sel);
+                    }
                 })
                 .into_any_element()
         }
@@ -186,7 +198,7 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
 
 fn render_task_card(
     idx: usize,
-    task: DownloadTaskItem,
+    task: &DownloadTaskItem,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let ratio = task.progress_ratio();
@@ -208,8 +220,8 @@ fn render_task_card(
     };
     let show_mc_sub = !task.is_community && task.instance_name != task.version;
     let loader_summary = task.loader_selection.summary_label();
-    let (status_label, badge_tone, bar_tone) = task_status_visuals(&task, pct);
-    let action_btn = render_task_action(idx, &task);
+    let (status_label, badge_tone, bar_tone) = task_status_visuals(task, pct);
+    let action_btn = render_task_action(idx, task);
 
     div()
         .id(("dl-task-card", idx))
@@ -280,7 +292,7 @@ fn render_task_card(
                     String::new()
                 }),
         )
-        .when_some(task.error, |col, err| {
-            col.child(InlineHint::new(Tone::Danger, err))
+        .when_some(task.error.as_deref(), |col, err| {
+            col.child(InlineHint::new(Tone::Danger, err.to_owned()))
         })
 }

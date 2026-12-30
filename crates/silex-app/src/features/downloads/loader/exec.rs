@@ -56,7 +56,7 @@ struct OptiFineInstallTarget<'a> {
     is_forge_coexist: bool,
     mods_dir: &'a Path,
     instance_id: &'a str,
-    binding: InstanceBinding,
+    binding: Option<InstanceBinding>,
 }
 
 /// 依次执行原版客户端、主加载器与可选 OptiFine 安装，并通过节流通道汇报进度。
@@ -97,11 +97,11 @@ pub(super) async fn execute_combined_install(
     let instance = report.instance.ok_or_else(|| CoreError::InvalidConfig {
         detail: "missing initialized instance record after vanilla install".to_owned(),
     })?;
-    let instance_id = instance.manifest.id.clone();
+    let instance_id = instance.manifest.id;
+    let instance_dir = instance.instance_dir;
 
     if selection.primary.is_some() || selection.optifine.is_some() {
         let service = LoaderService::new(client.clone(), Arc::clone(&mirror), dl_cfg)?;
-        let binding = InstanceBinding::new(layout.clone(), instance_id.clone());
         let exec_ctx = LoaderExecContext {
             service: &service,
             layout: &layout,
@@ -116,15 +116,15 @@ pub(super) async fn execute_combined_install(
                 DownloadTaskStage::InstallingLoader,
                 Some(detail),
             ));
-            install_primary_loader(&exec_ctx, *kind, loader_ver, binding.clone()).await?;
+            let primary_binding = InstanceBinding::new(layout.clone(), instance_id.clone());
+            install_primary_loader(&exec_ctx, *kind, loader_ver, primary_binding).await?;
 
             if *kind == LoaderKind::Fabric {
                 let _ = tx.try_send(InstallTaskEvent::Stage(
                     DownloadTaskStage::InstallingContent,
                     Some("Fabric API".to_owned()),
                 ));
-                let mr_client =
-                    ModrinthClient::new(client.clone()).with_mirror_provider(Arc::clone(&mirror));
+                let mr_client = ModrinthClient::new(client).with_mirror_provider(mirror);
                 install_default_fabric_api(mr_client, &layout, &mc_version, &instance_id, &cancel)
                     .await?;
             }
@@ -136,7 +136,9 @@ pub(super) async fn execute_combined_install(
                 DownloadTaskStage::InstallingLoader,
                 Some(format!("OptiFine {of_ver}")),
             ));
-            let mods_dir = instance.instance_dir.join("mods");
+            let mods_dir = instance_dir.join("mods");
+            let of_binding = (!is_forge_coexist)
+                .then(|| InstanceBinding::new(layout.clone(), instance_id.clone()));
             install_optifine(
                 &exec_ctx,
                 OptiFineInstallTarget {
@@ -144,7 +146,7 @@ pub(super) async fn execute_combined_install(
                     is_forge_coexist,
                     mods_dir: &mods_dir,
                     instance_id: &instance_id,
-                    binding,
+                    binding: of_binding,
                 },
             )
             .await?;
@@ -161,11 +163,12 @@ async fn install_primary_loader(
     loader_ver: &str,
     binding: InstanceBinding,
 ) -> silex_core::Result<()> {
+    let tx_cb = ctx.tx.clone();
+    let cancel = ctx.cancel.clone();
     match kind {
         LoaderKind::Fabric => {
             let opts = FabricInstallOptions::for_storage(ctx.layout, RuleContext::current())
                 .with_instance_binding(binding);
-            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: FabricInstallEvent| match ev {
                 FabricInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -177,13 +180,7 @@ async fn install_primary_loader(
             });
             ctx.service
                 .fabric()
-                .install(
-                    ctx.mc_version,
-                    loader_ver,
-                    &opts,
-                    ctx.cancel.clone(),
-                    Some(cb),
-                )
+                .install(ctx.mc_version, loader_ver, &opts, cancel, Some(cb))
                 .await?;
         }
         LoaderKind::NeoForge => {
@@ -191,7 +188,6 @@ async fn install_primary_loader(
             let opts =
                 NeoForgeInstallOptions::for_storage(ctx.layout, java, RuleContext::current())
                     .with_instance_binding(binding);
-            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: NeoForgeInstallEvent| match ev {
                 NeoForgeInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -209,20 +205,13 @@ async fn install_primary_loader(
             });
             ctx.service
                 .neoforge()
-                .install(
-                    ctx.mc_version,
-                    loader_ver,
-                    &opts,
-                    ctx.cancel.clone(),
-                    Some(cb),
-                )
+                .install(ctx.mc_version, loader_ver, &opts, cancel, Some(cb))
                 .await?;
         }
         LoaderKind::Forge => {
             let java = detect_java_for_version(ctx.layout, ctx.mc_version).await?;
             let opts = ForgeInstallOptions::for_storage(ctx.layout, java, RuleContext::current())
                 .with_instance_binding(binding);
-            let tx_cb = ctx.tx.clone();
             let cb = Arc::new(move |ev: ForgeInstallEvent| match ev {
                 ForgeInstallEvent::DownloadingLibraries { total_libraries } => {
                     let _ = tx_cb.try_send(InstallTaskEvent::FilesTotal(total_libraries));
@@ -240,13 +229,7 @@ async fn install_primary_loader(
             });
             ctx.service
                 .forge()
-                .install(
-                    ctx.mc_version,
-                    loader_ver,
-                    &opts,
-                    ctx.cancel.clone(),
-                    Some(cb),
-                )
+                .install(ctx.mc_version, loader_ver, &opts, cancel, Some(cb))
                 .await?;
         }
         LoaderKind::Vanilla | LoaderKind::OptiFine => {}
@@ -270,8 +253,8 @@ async fn install_optifine(
         }
     };
     let mut opts = OptiFineInstallOptions::for_storage(ctx.layout, mode);
-    if !target.is_forge_coexist {
-        opts = opts.with_instance_binding(target.binding);
+    if let Some(binding) = target.binding {
+        opts = opts.with_instance_binding(binding);
     }
     let tx_cb = ctx.tx.clone();
     let cb = Arc::new(move |ev: OptiFineInstallEvent| match ev {

@@ -191,7 +191,6 @@ fn render_download_row(
         active_task,
         any_downloading,
     } = spec;
-    let page_entity = cx.entity();
     let mut title_row = h_row(8.0).child(text_span(
         format!("Java {major}"),
         13.5,
@@ -220,31 +219,39 @@ fn render_download_row(
         ));
     }
 
-    let action_btn = if let Some(ref task) = active_task {
-        let cancel_id = task.task_id.clone();
-        Button::new(("set-java-dl-cancel", major as usize))
-            .label(t!("settings.java_action_cancel").to_string())
-            .on_click(move |_, _, cx| {
-                let downloads = crate::app::downloads::DownloadStoreGlobal::entity(cx);
-                downloads.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
-            })
-    } else {
-        let entity = page_entity;
-        let label = if is_managed {
-            t!("settings.java_action_redownload").to_string()
-        } else {
-            t!("settings.java_action_download").to_string()
-        };
-        let mut btn = Button::new(("set-java-dl-start", major as usize))
-            .label(label)
-            .disabled(any_downloading)
-            .on_click(move |_, _, cx| {
-                trigger_java_download(entity.clone(), major, cx);
-            });
-        if is_required || !is_installed {
-            btn = btn.primary();
+    let (action_btn, progress_info) = match active_task {
+        Some(ActiveJavaTask {
+            task_id,
+            ratio,
+            detail,
+            speed,
+        }) => {
+            let btn = Button::new(("set-java-dl-cancel", major as usize))
+                .label(t!("settings.java_action_cancel").to_string())
+                .on_click(move |_, _, cx| {
+                    let downloads = crate::app::downloads::DownloadStoreGlobal::entity(cx);
+                    downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
+                });
+            (btn, Some((ratio, detail, speed)))
         }
-        btn
+        None => {
+            let label = if is_managed {
+                t!("settings.java_action_redownload").to_string()
+            } else {
+                t!("settings.java_action_download").to_string()
+            };
+            let mut btn = Button::new(("set-java-dl-start", major as usize))
+                .label(label)
+                .disabled(any_downloading)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let entity = cx.entity();
+                    trigger_java_download(entity, major, cx);
+                }));
+            if is_required || !is_installed {
+                btn = btn.primary();
+            }
+            (btn, None)
+        }
     };
 
     let mut card = v_col(8.0)
@@ -276,13 +283,7 @@ fn render_download_row(
                 .child(action_btn),
         );
 
-    if let Some(ActiveJavaTask {
-        ratio,
-        detail,
-        speed,
-        ..
-    }) = active_task
-    {
+    if let Some((ratio, detail, speed)) = progress_info {
         let pct = (ratio * 100.0).round().clamp(0.0, 100.0) as u32;
         let speed_txt = format_speed(speed);
         let status_line = match (detail, speed_txt.is_empty()) {

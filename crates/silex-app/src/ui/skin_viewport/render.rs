@@ -1,5 +1,6 @@
 //! 3D 皮肤实时预览视口的交互事件处理与 GPUI `Render` 实现。
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -107,39 +108,45 @@ impl Render for SkinViewport {
             .on_mouse_move(cx.listener(Self::handle_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .when_some(self.backdrop_frame.clone(), |container, bg_frame| {
-                container.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            img(bg_frame)
-                                .size_full()
-                                .max_w(px(VIEWPORT_LOGICAL_W as f32))
-                                .max_h(px(VIEWPORT_LOGICAL_H as f32))
-                                .object_fit(ObjectFit::Contain),
-                        ),
-                )
-            })
-            .when_some(self.current_frame.clone(), |container, frame| {
-                container.child(
-                    div()
-                        .relative()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            img(frame)
-                                .size_full()
-                                .max_w(px(VIEWPORT_LOGICAL_W as f32))
-                                .max_h(px(VIEWPORT_LOGICAL_H as f32))
-                                .object_fit(ObjectFit::Contain),
-                        ),
-                )
-            })
+            .when_some(
+                self.backdrop_frame.as_ref().map(Arc::clone),
+                |container, bg_frame| {
+                    container.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                img(bg_frame)
+                                    .size_full()
+                                    .max_w(px(VIEWPORT_LOGICAL_W as f32))
+                                    .max_h(px(VIEWPORT_LOGICAL_H as f32))
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    )
+                },
+            )
+            .when_some(
+                self.current_frame.as_ref().map(Arc::clone),
+                |container, frame| {
+                    container.child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                img(frame)
+                                    .size_full()
+                                    .max_w(px(VIEWPORT_LOGICAL_W as f32))
+                                    .max_h(px(VIEWPORT_LOGICAL_H as f32))
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    )
+                },
+            )
     }
 }

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, IntoElement, ParentElement};
+use gpui_kit::{Context, IntoElement, ParentElement, SharedString};
 use rust_i18n::t;
 use silex_content::cache::DEFAULT_MAX_CACHE_BYTES;
 
@@ -29,8 +29,6 @@ pub(in crate::features::settings) fn render_remote_cache_card(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let page_refresh = cx.entity();
-    let page_clear = cx.entity();
     let (cache_dir, max_bytes, available) = {
         let app = cx.global::<AppState>();
         let remote_cache = app.remote_cache();
@@ -48,15 +46,28 @@ pub(in crate::features::settings) fn render_remote_cache_card(
     let loading = page.general.remote_cache_loading;
     let clearing = page.general.remote_cache_clearing;
 
-    let (total_val, total_sub, meta_val, meta_sub, img_val, img_sub) = if !available {
-        let unavailable = t!("settings.remote_cache_unavailable").to_string();
+    let placeholder_stats = |val: &'static str, sub: SharedString| {
         (
-            "--".to_owned(),
-            unavailable.clone(),
-            "--".to_owned(),
-            unavailable.clone(),
-            "--".to_owned(),
-            unavailable,
+            SharedString::new_static(val),
+            sub.clone(),
+            SharedString::new_static(val),
+            sub.clone(),
+            SharedString::new_static(val),
+            sub,
+        )
+    };
+
+    let (total_val, total_sub, meta_val, meta_sub, img_val, img_sub): (
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+        SharedString,
+    ) = if !available {
+        placeholder_stats(
+            "--",
+            t!("settings.remote_cache_unavailable").to_string().into(),
         )
     } else {
         match &page.general.remote_cache_stats {
@@ -76,40 +87,25 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                     .to_string()
                 };
                 (
-                    format_file_size(st.total_disk_bytes),
+                    format_file_size(st.total_disk_bytes).into(),
                     t!(
                         "settings.remote_cache_budget",
                         limit = format_file_size(max_bytes)
                     )
-                    .to_string(),
-                    format_file_size(st.metadata_bytes),
-                    meta_subtitle,
-                    format_file_size(st.image_bytes),
-                    t!("settings.remote_cache_images_count", count = st.image_count).to_string(),
+                    .to_string()
+                    .into(),
+                    format_file_size(st.metadata_bytes).into(),
+                    meta_subtitle.into(),
+                    format_file_size(st.image_bytes).into(),
+                    t!("settings.remote_cache_images_count", count = st.image_count)
+                        .to_string()
+                        .into(),
                 )
             }
             None if loading => {
-                let scanning = t!("settings.storage_scanning").to_string();
-                (
-                    "...".to_owned(),
-                    scanning.clone(),
-                    "...".to_owned(),
-                    scanning.clone(),
-                    "...".to_owned(),
-                    scanning,
-                )
+                placeholder_stats("...", t!("settings.storage_scanning").to_string().into())
             }
-            None => {
-                let not_loaded = t!("settings.storage_not_loaded").to_string();
-                (
-                    "--".to_owned(),
-                    not_loaded.clone(),
-                    "--".to_owned(),
-                    not_loaded.clone(),
-                    "--".to_owned(),
-                    not_loaded,
-                )
-            }
+            None => placeholder_stats("--", t!("settings.storage_not_loaded").to_string().into()),
         }
     };
 
@@ -156,7 +152,10 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                 } else {
                     t!("settings.storage_refresh").to_string()
                 },
-                move |_, _, cx| refresh_remote_cache_stats(page_refresh.clone(), cx),
+                cx.listener(|_, _, _, cx| {
+                    let page = cx.entity();
+                    refresh_remote_cache_stats(page, cx);
+                }),
             ),
             StorageActionButton::new(
                 "set-remote-cache-clear",
@@ -166,7 +165,10 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                 } else {
                     t!("settings.remote_cache_clear").to_string()
                 },
-                move |_, _, cx| clear_remote_cache(page_clear.clone(), cx),
+                cx.listener(|_, _, _, cx| {
+                    let page = cx.entity();
+                    clear_remote_cache(page, cx);
+                }),
             ),
         ))
 }

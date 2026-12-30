@@ -101,7 +101,7 @@ pub(in crate::features::settings) fn clear_remote_cache(page: Entity<SettingsPag
                         s.clear_memory_caches();
                         cx.notify();
                     });
-                    refresh_remote_cache_stats(page.clone(), cx);
+                    refresh_remote_cache_stats(page, cx);
                     AppState::push_toast(
                         cx,
                         ToastKind::Success,

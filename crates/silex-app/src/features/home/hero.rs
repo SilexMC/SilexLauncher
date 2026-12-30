@@ -22,9 +22,14 @@ use crate::ui::widgets::{StatusBadge, Tone};
 /// 渲染左侧 62% 纯净启动舞台大卡。
 pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-    let active_instance = versions.active_instance().cloned();
-    let launch_phase = versions.launch_phase;
+    let versions_entity = crate::features::instances::InstanceStoreGlobal::entity(cx);
+    let (active_id, launch_phase) = {
+        let versions = versions_entity.read(cx);
+        (
+            versions.active_instance().map(|i| i.manifest.id.clone()),
+            versions.launch_phase,
+        )
+    };
 
     let card = div()
         .flex_basis(relative(0.62))
@@ -43,22 +48,15 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
         .justify_between()
         .gap(px(20.0));
 
-    let Some(inst) = active_instance else {
+    let Some(active_id) = active_id else {
         return card
             .child(div().h(px(32.0)))
             .child(render_empty_hero_center(tokens))
             .child(render_empty_install_dock(tokens));
     };
 
-    let (center_opacity, center_offset_y) = keyed_entrance(
-        "home-hero-instance",
-        inst.manifest.id.clone(),
-        0,
-        8.0,
-        220,
-        window,
-        cx,
-    );
+    let (center_opacity, center_offset_y) =
+        keyed_entrance("home-hero-instance", active_id, 0, 8.0, 220, window, cx);
     let (dock_opacity, dock_offset_y) = keyed_entrance(
         "home-hero-launch-phase",
         launch_phase,
@@ -70,13 +68,26 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
     );
 
     let sys_memory = AppState::cached_system_memory(cx);
-    let mem_mb = AppState::resolve_effective_max_memory_mb(
-        inst.manifest.overrides.max_memory_mb,
-        &cx.global::<AppState>().config.launch,
-        sys_memory,
-    );
+    let (top_bar, center_el) = {
+        let versions = versions_entity.read(cx);
+        let Some(inst) = versions.active_instance() else {
+            return card
+                .child(div().h(px(32.0)))
+                .child(render_empty_hero_center(tokens))
+                .child(render_empty_install_dock(tokens));
+        };
+        let mem_mb = AppState::resolve_effective_max_memory_mb(
+            inst.manifest.overrides.max_memory_mb,
+            &cx.global::<AppState>().config.launch,
+            sys_memory,
+        );
+        (
+            render_hero_top_bar(cx, inst),
+            render_hero_center(cx, inst, mem_mb),
+        )
+    };
 
-    card.child(render_hero_top_bar(cx, &inst))
+    card.child(top_bar)
         .child(
             div()
                 .flex_1()
@@ -84,7 +95,7 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
                 .flex_col()
                 .opacity(center_opacity)
                 .mt(center_offset_y)
-                .child(render_hero_center(cx, &inst, mem_mb)),
+                .child(center_el),
         )
         .child(
             div()
@@ -181,7 +192,6 @@ fn render_empty_install_dock(tokens: ThemeTokens) -> impl IntoElement {
 
 fn render_hero_top_bar(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let inst_id = inst.manifest.id.clone();
     let badge_label = loader_badge_label(&inst.manifest.loader)
         .unwrap_or_else(|| t!("home.isolated_badge").to_string());
 
@@ -208,12 +218,15 @@ fn render_hero_top_bar(cx: &App, inst: &InstanceRecord) -> impl IntoElement {
                     s.bg(tokens.surface_item_hover)
                         .border_color(tokens.border_strong)
                 })
-                .on_click(move |_, _, cx| {
-                    crate::features::instances::core::actions::open_instance_detail(
-                        cx,
-                        inst_id.clone(),
-                    );
-                    AppState::set_route(cx, NavRoute::Instances);
+                .on_click(|_, _, cx| {
+                    let inst_id = crate::features::instances::InstanceStoreGlobal::entity(cx)
+                        .read(cx)
+                        .active_instance()
+                        .map(|i| i.manifest.id.clone());
+                    if let Some(id) = inst_id {
+                        crate::features::instances::core::actions::open_instance_detail(cx, id);
+                        AppState::set_route(cx, NavRoute::Instances);
+                    }
                 })
                 .child(
                     Icon::new(IconName::Settings)

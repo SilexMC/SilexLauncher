@@ -20,17 +20,18 @@ impl AddAccountModal {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
-        let pending = AccountStoreGlobal::entity(cx)
+        if let Some(profiles) = AccountStoreGlobal::entity(cx)
             .read(cx)
             .pending_yggdrasil
-            .clone();
-
-        if let Some(selection) = pending {
-            let profiles: Vec<(uuid::Uuid, String)> = selection
-                .available_profiles()
-                .iter()
-                .map(|p| (p.id, p.name.clone()))
-                .collect();
+            .as_ref()
+            .map(|selection| {
+                selection
+                    .available_profiles()
+                    .iter()
+                    .map(|p| (p.id, p.name.clone()))
+                    .collect::<Vec<_>>()
+            })
+        {
             return render_pending_profile_list(profiles, tokens).into_any_element();
         }
 
@@ -55,7 +56,6 @@ impl AddAccountModal {
         } else {
             IconName::Eye
         };
-        let pass_entity = self.ygg_pass.clone();
         let eye_toggle = div()
             .id("ygg-pass-eye-toggle")
             .size(px(28.0))
@@ -72,7 +72,9 @@ impl AddAccountModal {
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.ygg_pass_masked = !this.ygg_pass_masked;
-                pass_entity.update(cx, |s, cx| s.set_masked(this.ygg_pass_masked, window, cx));
+                let masked = this.ygg_pass_masked;
+                this.ygg_pass
+                    .update(cx, |s, cx| s.set_masked(masked, window, cx));
                 cx.notify();
             }))
             .child(Icon::new(eye_icon).size(px(18.0)));

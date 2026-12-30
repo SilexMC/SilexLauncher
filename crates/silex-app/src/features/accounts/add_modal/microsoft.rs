@@ -10,16 +10,18 @@ use rust_i18n::t;
 
 use super::AddAccountModal;
 use crate::app::{AppState, ToastKind};
-use crate::features::accounts::{DeviceCodeState, actions as account_actions, login_flows};
+use crate::features::accounts::{
+    AccountStoreGlobal, DeviceCodeState, actions as account_actions, login_flows,
+};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 impl AddAccountModal {
     pub(super) fn render_microsoft_tab(
         &self,
         busy: bool,
-        device_code: Option<DeviceCodeState>,
-        pkce_url: Option<String>,
-        cx: &mut Context<Self>,
+        device_code: Option<&DeviceCodeState>,
+        pkce_url: Option<&str>,
+        cx: &Context<Self>,
     ) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
         let mono_font = cx.theme().mono_font_family.clone();
@@ -75,12 +77,10 @@ impl AddAccountModal {
 }
 
 fn render_device_code_card(
-    dc: DeviceCodeState,
+    dc: &DeviceCodeState,
     tokens: ThemeTokens,
     mono_font: SharedString,
 ) -> impl IntoElement {
-    let copy_code = dc.user_code.clone();
-    let open_uri = dc.verification_uri.clone();
     div()
         .p(px(12.0))
         .rounded(LayoutTokens::radius_sm())
@@ -108,27 +108,34 @@ fn render_device_code_card(
                                 .text_size(px(18.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(tokens.text_strong)
-                                .child(dc.user_code),
+                                .child(dc.user_code.clone()),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
                                 .text_color(tokens.text_secondary)
-                                .child(dc.verification_uri),
+                                .child(dc.verification_uri.clone()),
                         ),
                 )
                 .child(
                     Button::new("acct-ms-copy-open")
                         .primary()
                         .label(t!("accounts.ms_copy_open").to_string())
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_code.clone()));
-                            account_actions::open_url(cx, &open_uri);
-                            AppState::push_toast(
-                                cx,
-                                ToastKind::Success,
-                                t!("common.copied").to_string(),
-                            );
+                        .on_click(|_, _, cx| {
+                            let info = AccountStoreGlobal::entity(cx)
+                                .read(cx)
+                                .device_code
+                                .as_ref()
+                                .map(|d| (d.user_code.clone(), d.verification_uri.clone()));
+                            if let Some((code, uri)) = info {
+                                cx.write_to_clipboard(ClipboardItem::new_string(code));
+                                account_actions::open_url(cx, &uri);
+                                AppState::push_toast(
+                                    cx,
+                                    ToastKind::Success,
+                                    t!("common.copied").to_string(),
+                                );
+                            }
                         }),
                 ),
         )
@@ -136,11 +143,11 @@ fn render_device_code_card(
             div()
                 .text_size(px(11.5))
                 .text_color(tokens.accent)
-                .child(dc.step_label),
+                .child(dc.step_label.clone()),
         )
 }
 
-fn render_pkce_waiting_card(url: String, tokens: ThemeTokens) -> impl IntoElement {
+fn render_pkce_waiting_card(_url: &str, tokens: ThemeTokens) -> impl IntoElement {
     div()
         .p(px(12.0))
         .rounded(LayoutTokens::radius_sm())
@@ -161,6 +168,14 @@ fn render_pkce_waiting_card(url: String, tokens: ThemeTokens) -> impl IntoElemen
         .child(
             Button::new("acct-ms-reopen-pkce")
                 .label(t!("accounts.ms_open_browser").to_string())
-                .on_click(move |_, _, cx| account_actions::open_url(cx, &url)),
+                .on_click(|_, _, cx| {
+                    let url = AccountStoreGlobal::entity(cx)
+                        .read(cx)
+                        .pkce_authorize_url
+                        .clone();
+                    if let Some(url) = url {
+                        account_actions::open_url(cx, &url);
+                    }
+                }),
         )
 }

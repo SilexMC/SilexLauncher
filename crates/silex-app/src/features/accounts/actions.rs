@@ -312,7 +312,10 @@ pub(crate) fn account_handles(
     cx: &App,
 ) -> Option<(Entity<AccountStoreState>, Arc<Mutex<AccountService>>)> {
     let app = cx.global::<AppState>();
-    Some((AccountStoreGlobal::entity(cx), app.account_service.clone()?))
+    Some((
+        AccountStoreGlobal::entity(cx),
+        app.account_service.as_ref().map(Arc::clone)?,
+    ))
 }
 
 /// 从持久化索引与凭据库构造账号状态快照。

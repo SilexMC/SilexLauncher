@@ -205,11 +205,12 @@ fn render_java_list(
     v_col(8.0)
         .children(javas.into_iter().enumerate().map(|(idx, java)| {
             let arch_label = format!("{:?}", java.arch).to_lowercase();
-            let exec_path = java.executable.clone();
             let is_managed = is_managed_runtime_path(runtimes_dir, &java.executable);
             let major = java.major_version;
             let selected = !page.java.java_auto
                 && page.java.selected_java_path.as_ref() == Some(&java.executable);
+            let exec_display = java.executable.display().to_string();
+            let exec_path = java.executable;
 
             let mut title_group = div()
                 .flex()
@@ -307,7 +308,7 @@ fn render_java_list(
                         .child(right_group),
                 )
                 .child(mono_span(
-                    java.executable.display().to_string(),
+                    exec_display,
                     mono.clone(),
                     12.0,
                     FontWeight::NORMAL,

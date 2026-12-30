@@ -25,8 +25,6 @@ pub(super) fn render_available_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let page_entity = cx.entity();
-    let release_for_dl = release.clone();
     let html_url = release.html_url.clone();
     let date_label = release
         .published_at
@@ -197,13 +195,10 @@ pub(super) fn render_available_card(
                                     .primary()
                                     .icon(IconName::Download)
                                     .label(t!("settings.update_download_and_install").to_string())
-                                    .on_click(move |_, _, cx| {
-                                        tasks::trigger_download_and_apply(
-                                            page_entity.clone(),
-                                            release_for_dl.clone(),
-                                            cx,
-                                        );
-                                    }),
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        let page = cx.entity();
+                                        tasks::trigger_download_and_apply(page, cx);
+                                    })),
                             )
                         }),
                 ),
@@ -216,7 +211,6 @@ pub(super) fn render_error_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let page_entity = cx.entity();
     let fallback_url = release
         .map(|r| r.html_url.clone())
         .unwrap_or_else(|| RELEASES_PAGE_URL.to_owned());
@@ -278,9 +272,10 @@ pub(super) fn render_error_card(
                         Button::new("set-update-retry-btn")
                             .primary()
                             .label(t!("settings.update_retry").to_string())
-                            .on_click(move |_, _, cx| {
-                                tasks::trigger_check_update(page_entity.clone(), cx);
-                            }),
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                let page = cx.entity();
+                                tasks::trigger_check_update(page, cx);
+                            })),
                     ),
             ),
     )

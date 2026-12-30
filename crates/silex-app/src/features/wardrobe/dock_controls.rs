@@ -39,9 +39,8 @@ pub(super) fn render_cape_popover(
     );
 
     for (idx, cape) in page.account_sync.remote_capes.iter().enumerate() {
-        let cape_id = cape.id.clone();
-        let cape_url = cape.url.clone();
-        let is_active = cape_id.is_some() && cape_id == page.account_sync.active_cape_id;
+        let is_active =
+            cape.id.is_some() && cape.id.as_deref() == page.account_sync.active_cape_id.as_deref();
         let label = if cape.alias.trim().is_empty() {
             t!("wardrobe.cape_label").to_string()
         } else {
@@ -55,7 +54,11 @@ pub(super) fn render_cape_popover(
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.account_sync.cape_popover_open = false;
-                    this.select_microsoft_cape(cape_id.clone(), Some(cape_url.clone()), cx);
+                    if let Some(selected) = this.account_sync.remote_capes.get(idx) {
+                        let cape_id = selected.id.clone();
+                        let cape_url = selected.url.clone();
+                        this.select_microsoft_cape(cape_id, Some(cape_url), cx);
+                    }
                 })),
         );
     }
@@ -94,8 +97,6 @@ pub(super) fn render_left_controls(
     let variant = page.viewport.read(cx).variant();
     let cape_enabled = page.viewport.read(cx).cape_enabled();
     let msaa_enabled = page.viewport.read(cx).msaa_enabled();
-    let viewport_for_cape = page.viewport.clone();
-    let viewport_for_aa = page.viewport.clone();
     let has_skin = page.library.selected_id.is_some();
     let is_classic = variant == SkinVariant::Classic && has_skin;
     let is_slim = variant == SkinVariant::Slim && has_skin;
@@ -157,11 +158,11 @@ pub(super) fn render_left_controls(
                 .when(cape_enabled && has_skin, |b| b.primary())
                 .when(!cape_enabled || !has_skin, |b| b.ghost())
                 .label(t!("wardrobe.cape_label").to_string())
-                .on_click(move |_, _, cx| {
-                    viewport_for_cape.update(cx, |vp, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.viewport.update(cx, |vp, cx| {
                         vp.set_cape_enabled(!cape_enabled, cx);
                     });
-                })
+                }))
         })
         .child(render_divider(tokens.border_subtle))
         .child(
@@ -175,9 +176,9 @@ pub(super) fn render_left_controls(
                 } else {
                     t!("wardrobe.aa_off").to_string()
                 })
-                .on_click(move |_, _, cx| {
-                    viewport_for_aa.update(cx, |vp, cx| vp.toggle_msaa(cx));
-                }),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewport.update(cx, |vp, cx| vp.toggle_msaa(cx));
+                })),
         );
 
     div()
@@ -264,7 +265,6 @@ pub(super) fn render_right_controls(
     let tokens = SilexTheme::tokens(cx);
     let selected_id = page.library.selected_id;
     let has_skin = selected_id.is_some();
-    let viewport_for_reset = page.viewport.clone();
     let can_sync = dock::can_remote_sync(cx);
     let show_apply = page.has_unapplied_account_changes(cx);
     let syncing = page.account_sync.syncing;
@@ -330,9 +330,9 @@ pub(super) fn render_right_controls(
                 .disabled(!has_skin)
                 .icon(IconName::RefreshCw)
                 .label(t!("wardrobe.reset_view").to_string())
-                .on_click(move |_, _, cx| {
-                    viewport_for_reset.update(cx, |vp, cx| vp.reset_view(cx));
-                }),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewport.update(cx, |vp, cx| vp.reset_view(cx));
+                })),
         )
         .child(render_divider(tokens.border_subtle))
         .child(

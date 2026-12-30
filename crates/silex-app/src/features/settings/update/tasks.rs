@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use gpui_kit::{App, AsyncApp, Entity};
 use rust_i18n::t;
 use silex_core::updater::{
-    ReleaseInfo, UpdateCheckOptions, UpdateCheckResult, UpdateDownloadProgress,
-    apply_downloaded_update, check_github_release, download_update_asset,
+    UpdateCheckOptions, UpdateCheckResult, UpdateDownloadProgress, apply_downloaded_update,
+    check_github_release, download_update_asset,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -32,7 +32,7 @@ pub(super) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
         state.updater.include_prerelease
     };
 
-    let client = cx.global::<AppState>().http_client.clone();
+    let client = cx.global::<AppState>().http_client();
     let options =
         UpdateCheckOptions::for_current_version(env!("CARGO_PKG_VERSION"), include_prerelease);
 
@@ -99,27 +99,77 @@ pub(super) fn cancel_update_download(page: Entity<SettingsPage>, cx: &mut App) {
         if let Some(token) = s.updater.cancel_token.take() {
             token.cancel();
         }
-        if let UpdaterUiState::Downloading { release, .. } = &s.updater.state {
-            s.updater.state = UpdaterUiState::Available {
-                release: release.clone(),
-            };
-            cx.notify();
+        if matches!(s.updater.state, UpdaterUiState::Downloading { .. }) {
+            let prev = std::mem::replace(&mut s.updater.state, UpdaterUiState::Idle);
+            if let UpdaterUiState::Downloading { release, .. } = prev {
+                s.updater.state = UpdaterUiState::Available { release };
+                cx.notify();
+            }
         }
     });
 }
 
+/// 将当前状态机中持有的 `ReleaseInfo` 原地移出至 `Error` 状态，避免整块克隆。
+fn transition_to_error(state: &mut UpdaterUiState, message: String) {
+    let prev = std::mem::replace(state, UpdaterUiState::Idle);
+    let release = match prev {
+        UpdaterUiState::Available { release }
+        | UpdaterUiState::Downloading { release, .. }
+        | UpdaterUiState::Applying { release } => Some(release),
+        UpdaterUiState::Error { release, .. } => release,
+        _ => None,
+    };
+    *state = UpdaterUiState::Error { message, release };
+}
+
 /// 由用户确认后触发：下载匹配到的 GitHub Release 资产，校验后原地替换并重启启动器。
-pub(super) fn trigger_download_and_apply(
-    page: Entity<SettingsPage>,
-    release: ReleaseInfo,
-    cx: &mut App,
-) {
-    let Some(asset) = release.asset.clone() else {
-        cx.open_url(&release.html_url);
-        return;
+pub(super) fn trigger_download_and_apply(page: Entity<SettingsPage>, cx: &mut App) {
+    let cancel = CancellationToken::new();
+    let cancel_for_task = cancel.clone();
+
+    enum StartDownload {
+        Ready(silex_core::updater::ReleaseAsset),
+        OpenUrl(String),
+        Skip,
+    }
+
+    let start = page.update(cx, |s, cx| {
+        let prev = std::mem::replace(&mut s.updater.state, UpdaterUiState::Idle);
+        let release = match prev {
+            UpdaterUiState::Available { release } => release,
+            other => {
+                s.updater.state = other;
+                return StartDownload::Skip;
+            }
+        };
+        let Some(asset) = release.asset.clone() else {
+            let url = release.html_url.clone();
+            s.updater.state = UpdaterUiState::Available { release };
+            return StartDownload::OpenUrl(url);
+        };
+        if let Some(old_token) = s.updater.cancel_token.replace(cancel) {
+            old_token.cancel();
+        }
+        let total = (asset.size > 0).then_some(asset.size);
+        s.updater.state = UpdaterUiState::Downloading {
+            release,
+            downloaded: 0,
+            total,
+        };
+        cx.notify();
+        StartDownload::Ready(asset)
+    });
+
+    let asset = match start {
+        StartDownload::Ready(asset) => asset,
+        StartDownload::OpenUrl(url) => {
+            cx.open_url(&url);
+            return;
+        }
+        StartDownload::Skip => return,
     };
 
-    let client = cx.global::<AppState>().http_client.clone();
+    let client = cx.global::<AppState>().http_client();
     let cache_dir = cx
         .global::<AppState>()
         .paths
@@ -127,21 +177,6 @@ pub(super) fn trigger_download_and_apply(
         .map(|p| p.cache_dir.join("updates"))
         .unwrap_or_else(|| std::env::temp_dir().join("SilexLauncher-updates"));
     let dest_path: PathBuf = cache_dir.join(&asset.name);
-
-    let cancel = CancellationToken::new();
-    let cancel_for_task = cancel.clone();
-
-    page.update(cx, |s, cx| {
-        if let Some(prev) = s.updater.cancel_token.replace(cancel) {
-            prev.cancel();
-        }
-        s.updater.state = UpdaterUiState::Downloading {
-            release: Box::new(release.clone()),
-            downloaded: 0,
-            total: (asset.size > 0).then_some(asset.size),
-        };
-        cx.notify();
-    });
 
     let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<UpdateDownloadProgress>();
 
@@ -183,10 +218,10 @@ pub(super) fn trigger_download_and_apply(
     }) else {
         page.update(cx, |s, cx| {
             s.updater.cancel_token = None;
-            s.updater.state = UpdaterUiState::Error {
-                message: t!("settings.update_runtime_unavailable").to_string(),
-                release: Some(Box::new(release)),
-            };
+            transition_to_error(
+                &mut s.updater.state,
+                t!("settings.update_runtime_unavailable").to_string(),
+            );
             cx.notify();
         });
         return;
@@ -200,9 +235,12 @@ pub(super) fn trigger_download_and_apply(
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
                         s.updater.cancel_token = None;
-                        s.updater.state = UpdaterUiState::Available {
-                            release: Box::new(release),
-                        };
+                        let prev = std::mem::replace(&mut s.updater.state, UpdaterUiState::Idle);
+                        if let UpdaterUiState::Downloading { release, .. }
+                        | UpdaterUiState::Available { release } = prev
+                        {
+                            s.updater.state = UpdaterUiState::Available { release };
+                        }
                         cx.notify();
                     });
                     AppState::push_toast(
@@ -218,10 +256,7 @@ pub(super) fn trigger_download_and_apply(
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
                         s.updater.cancel_token = None;
-                        s.updater.state = UpdaterUiState::Error {
-                            message: err.to_string(),
-                            release: Some(Box::new(release)),
-                        };
+                        transition_to_error(&mut s.updater.state, err.to_string());
                         cx.notify();
                     });
                 });
@@ -232,10 +267,7 @@ pub(super) fn trigger_download_and_apply(
                 cx.update(|cx| {
                     page.update(cx, |s, cx| {
                         s.updater.cancel_token = None;
-                        s.updater.state = UpdaterUiState::Error {
-                            message: err.to_string(),
-                            release: Some(Box::new(release)),
-                        };
+                        transition_to_error(&mut s.updater.state, err.to_string());
                         cx.notify();
                     });
                 });
@@ -247,9 +279,10 @@ pub(super) fn trigger_download_and_apply(
         cx.update(|cx| {
             page.update(cx, |s, cx| {
                 s.updater.cancel_token = None;
-                s.updater.state = UpdaterUiState::Applying {
-                    release: Box::new(release.clone()),
-                };
+                let prev = std::mem::replace(&mut s.updater.state, UpdaterUiState::Idle);
+                if let UpdaterUiState::Downloading { release, .. } = prev {
+                    s.updater.state = UpdaterUiState::Applying { release };
+                }
                 cx.notify();
             });
         });
@@ -263,10 +296,10 @@ pub(super) fn trigger_download_and_apply(
         let Some(apply_task) = apply_handle else {
             cx.update(|cx| {
                 page.update(cx, |s, cx| {
-                    s.updater.state = UpdaterUiState::Error {
-                        message: t!("settings.update_runtime_unavailable").to_string(),
-                        release: Some(Box::new(release)),
-                    };
+                    transition_to_error(
+                        &mut s.updater.state,
+                        t!("settings.update_runtime_unavailable").to_string(),
+                    );
                     cx.notify();
                 });
             });
@@ -282,20 +315,14 @@ pub(super) fn trigger_download_and_apply(
             Ok(Ok(Err(err))) => {
                 tracing::error!(%err, "failed to apply downloaded launcher update");
                 page.update(cx, |s, cx| {
-                    s.updater.state = UpdaterUiState::Error {
-                        message: err.to_string(),
-                        release: Some(Box::new(release)),
-                    };
+                    transition_to_error(&mut s.updater.state, err.to_string());
                     cx.notify();
                 });
             }
             Ok(Err(err)) | Err(err) => {
                 tracing::error!(%err, "apply update task join error");
                 page.update(cx, |s, cx| {
-                    s.updater.state = UpdaterUiState::Error {
-                        message: err.to_string(),
-                        release: Some(Box::new(release)),
-                    };
+                    transition_to_error(&mut s.updater.state, err.to_string());
                     cx.notify();
                 });
             }
