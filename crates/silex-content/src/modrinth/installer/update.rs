@@ -1,7 +1,6 @@
 //! Modrinth 实例资源批量更新检查、更新前依赖预检与写时复制（CoW）安全替换。
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use tokio_util::sync::CancellationToken;
 
@@ -12,7 +11,7 @@ use crate::modrinth::installer::types::{
     InstallTarget, InstalledModrinthItem, ModrinthInstallOptions, ResourceUpdateCandidate,
     UpdateDependencyPlan, UpdateDependencyRequirement, UpdatedResourceItem,
 };
-use crate::modrinth::model::{HashAlgorithmKind, LatestVersionsRequest};
+use crate::modrinth::model::HashAlgorithmKind;
 use crate::store::{
     DISABLED_SUFFIX, ResourceKind, is_disabled_path, unlink_resource, validate_file_name,
 };
@@ -28,32 +27,34 @@ impl ModrinthInstaller {
         cancel: CancellationToken,
     ) -> Result<Vec<ResourceUpdateCandidate>> {
         let views = self.resources.list_instance_resources(instance_id, kind)?;
-        let mut hashes = Vec::new();
         let mut candidates_input = Vec::new();
 
         for view in views {
             if let Some(blob) = view.blob
                 && !blob.hashes.sha512.is_empty()
             {
-                hashes.push(blob.hashes.sha512.clone());
                 candidates_input.push((view.reference, blob));
             }
         }
 
-        if hashes.is_empty() {
+        if candidates_input.is_empty() {
             return Ok(Vec::new());
         }
 
+        let hashes: Vec<&str> = candidates_input
+            .iter()
+            .map(|(_, blob)| blob.hashes.sha512.as_str())
+            .collect();
+        let loaders: Vec<&str> = loader.into_iter().collect();
+        let game_versions = [game_version];
         let latest_map = self
             .client
-            .get_latest_versions_by_hashes(
-                &LatestVersionsRequest {
-                    hashes,
-                    algorithm: HashAlgorithmKind::Sha512,
-                    loaders: loader.map(str::to_owned).into_iter().collect(),
-                    game_versions: vec![game_version.to_owned()],
-                },
-                cancel,
+            .get_latest_versions_by_hashes_ref(
+                &hashes,
+                HashAlgorithmKind::Sha512,
+                &loaders,
+                &game_versions,
+                &cancel,
             )
             .await?;
 
@@ -200,7 +201,6 @@ impl ModrinthInstaller {
         };
 
         let mut missing_dependencies: Vec<UpdateDependencyRequirement> = Vec::new();
-        let mut planned_idx: HashMap<String, usize> = HashMap::new();
         let mut skipped_existing_projects: Vec<String> = Vec::new();
 
         for cand in candidates {
@@ -209,7 +209,7 @@ impl ModrinthInstaller {
                 &cand.latest_version,
                 &existing_projects,
                 &options,
-                cancel.clone(),
+                &cancel,
             )
             .await?;
 
@@ -227,14 +227,20 @@ impl ModrinthInstaller {
             };
 
             for dep_ver in plan.dependencies {
-                if let Some(&idx) = planned_idx.get(&dep_ver.project_id) {
-                    let req_by = &mut missing_dependencies[idx].required_by_projects;
-                    if !req_by.iter().any(|p| p == source_project) {
-                        req_by.push(source_project.to_owned());
+                if let Some(existing) = missing_dependencies
+                    .iter_mut()
+                    .find(|req| req.version.project_id == dep_ver.project_id)
+                {
+                    if !existing
+                        .required_by_projects
+                        .iter()
+                        .any(|p| p == source_project)
+                    {
+                        existing
+                            .required_by_projects
+                            .push(source_project.to_owned());
                     }
                 } else {
-                    let idx = missing_dependencies.len();
-                    planned_idx.insert(dep_ver.project_id.clone(), idx);
                     missing_dependencies.push(UpdateDependencyRequirement {
                         version: dep_ver,
                         required_by_projects: vec![source_project.to_owned()],
@@ -270,7 +276,7 @@ impl ModrinthInstaller {
                 kind,
             };
             let item = self
-                .install_single_version(&req.version, &target, None, true, cancel.clone(), &noop)
+                .install_single_version(&req.version, &target, None, true, &cancel, &noop)
                 .await?;
             installed.push(item);
         }

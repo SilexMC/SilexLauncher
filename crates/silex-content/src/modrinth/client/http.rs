@@ -25,11 +25,11 @@ pub(super) struct RetryPolicy {
 
 /// 单次 JSON HTTP 请求调用参数。
 pub(super) struct JsonRequest<'a, B> {
-    pub(super) method: Method,
-    pub(super) url: Url,
+    pub(super) method: &'a Method,
+    pub(super) url: &'a Url,
     pub(super) body: Option<&'a B>,
     pub(super) validators: Option<&'a CacheValidators>,
-    pub(super) cancel: CancellationToken,
+    pub(super) cancel: &'a CancellationToken,
     pub(super) fast_fallback: bool,
 }
 
@@ -104,10 +104,9 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                     let etag = extract_header(response.headers(), header::ETAG);
                     let last_modified = extract_header(response.headers(), header::LAST_MODIFIED);
                     let bytes =
-                        read_bounded_body(response, policy.max_response_bytes, &url, &cancel)
-                            .await?;
+                        read_bounded_body(response, policy.max_response_bytes, url, cancel).await?;
                     let parsed = serde_json::from_slice(&bytes)
-                        .map_err(|err| api_err(Some(status.as_u16()), &url, err))?;
+                        .map_err(|err| api_err(Some(status.as_u16()), url, err))?;
                     return Ok(Some(ConditionalResponse::Modified {
                         value: parsed,
                         etag,
@@ -129,7 +128,7 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                         delay_ms = delay.as_millis() as u64,
                         "Modrinth API 触发限流或瞬态错误，准备重试"
                     );
-                    sleep_cancellable(delay, &cancel).await?;
+                    sleep_cancellable(delay, cancel).await?;
                     continue;
                 }
 
@@ -146,10 +145,10 @@ pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
                 {
                     let delay =
                         exponential_backoff(attempt, policy.initial_backoff, policy.max_backoff);
-                    sleep_cancellable(delay, &cancel).await?;
+                    sleep_cancellable(delay, cancel).await?;
                     continue;
                 }
-                return Err(api_err(err.status().map(|s| s.as_u16()), &url, err));
+                return Err(api_err(err.status().map(|s| s.as_u16()), url, err));
             }
         }
     }
@@ -198,13 +197,13 @@ pub(super) fn validate_hash_token(raw: &str, algorithm: HashAlgorithmKind) -> Re
 }
 
 /// 批量校验并规范化哈希数组（跳过纯空白项）。
-pub(super) fn normalize_hashes(
-    hashes: &[String],
+pub(super) fn normalize_hashes<S: AsRef<str>>(
+    hashes: &[S],
     algorithm: HashAlgorithmKind,
 ) -> Result<Vec<String>> {
     let mut out = Vec::with_capacity(hashes.len());
     for raw in hashes {
-        let trimmed = raw.trim();
+        let trimmed = raw.as_ref().trim();
         if trimmed.is_empty() {
             continue;
         }
@@ -213,13 +212,12 @@ pub(super) fn normalize_hashes(
     Ok(out)
 }
 
-/// 裁剪并过滤空白字符串项。
-pub(super) fn clean_tokens(items: &[String]) -> Vec<String> {
+/// 裁剪并过滤空白字符串项（零分配借用视图）。
+pub(super) fn clean_tokens<S: AsRef<str>>(items: &[S]) -> Vec<&str> {
     items
         .iter()
-        .map(|s| s.trim())
+        .map(|s| s.as_ref().trim())
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
         .collect()
 }
 

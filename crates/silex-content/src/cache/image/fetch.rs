@@ -86,14 +86,16 @@ impl ImageCache {
         }
 
         // Leader 守卫：无论正常返回、错误还是 Future 被外部取消/Drop，都确保移除 in_flight 条目
-        let mut guard = InFlightGuard::new(Arc::clone(&self.in_flight), hash.clone());
+        let mut guard = InFlightGuard::new(Arc::clone(&self.in_flight), hash);
 
         let result = self
-            .fetch_and_cache_leader(source_url, &hash, &cancel)
+            .fetch_and_cache_leader(source_url, guard.key(), &cancel)
             .await;
 
-        // 先从 in_flight 移除再广播，确保后续新请求不会订阅到已完成通道
-        if let Some(tx) = guard.take_sender() {
+        // 先从 in_flight 移除再广播，确保后续新请求不会订阅到已完成通道；无等待订阅者时跳过克隆
+        if let Some(tx) = guard.take_sender()
+            && tx.receiver_count() > 0
+        {
             let payload = match &result {
                 Ok(data) => Ok(data.clone()),
                 Err(err) => Err(err.to_string()),
@@ -158,12 +160,14 @@ impl ImageCache {
         let (raw_bytes, etag) = match outcome {
             CandidateDownloadOutcome::NotModified { etag: new_etag } => {
                 if let Some(local) = local_revalidation {
-                    let path_for_read = local.local_path.clone();
-                    let read_res = tokio::task::spawn_blocking(move || fs::read(&path_for_read))
-                        .await
-                        .map_err(|err| ContentError::Cache {
-                            detail: format!("local cached image read worker failed: {err}"),
-                        })?;
+                    let (local, read_res) = tokio::task::spawn_blocking(move || {
+                        let bytes = fs::read(&local.local_path);
+                        (local, bytes)
+                    })
+                    .await
+                    .map_err(|err| ContentError::Cache {
+                        detail: format!("local cached image read worker failed: {err}"),
+                    })?;
 
                     if let Ok(local_bytes) = read_res
                         && !local_bytes.is_empty()

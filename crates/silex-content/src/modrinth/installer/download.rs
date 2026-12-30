@@ -27,7 +27,7 @@ impl ModrinthInstaller {
         modrinth: Option<(&str, &str)>,
         cancel: CancellationToken,
     ) -> Result<(IndexedBlob, bool)> {
-        self.download_file_to_blob_with_progress(file, hint_kind, modrinth, cancel, None)
+        self.download_file_to_blob_with_progress(file, hint_kind, modrinth, &cancel, None)
             .await
     }
 
@@ -36,7 +36,7 @@ impl ModrinthInstaller {
         file: &VersionFile,
         hint_kind: ResourceKind,
         modrinth: Option<(&str, &str)>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
         on_progress: Option<&(dyn Fn(u64, Option<u64>) + Send + Sync)>,
     ) -> Result<(IndexedBlob, bool)> {
         validate_file_name(&file.filename)?;
@@ -67,15 +67,14 @@ impl ModrinthInstaller {
         }
 
         let temp_dir = self.resources.blobs().blobs_dir().join(TEMP_SUBDIR);
-        let candidates = self
+        let mirror_candidates = self
             .client
             .mirror_provider()
             .and_then(|m| {
                 m.resolve_candidates(silex_core::net::ResourceKind::CommunityCdn, &file.url)
                     .ok()
             })
-            .filter(|list| !list.is_empty())
-            .unwrap_or_else(|| vec![file.url.clone()]);
+            .filter(|list| !list.is_empty());
         let expected = ExpectedDownload {
             sha512: (!expected_sha512.is_empty()).then_some(expected_sha512.as_str()),
             sha1: (!expected_sha1.is_empty()).then_some(expected_sha1.as_str()),
@@ -83,13 +82,22 @@ impl ModrinthInstaller {
         };
         let mut temp_path = None;
         let mut last_err = None;
-        for url in &candidates {
+        let fallback_slice = [file.url.as_str()];
+        let (mirror_slice, fallback): (&[String], &[&str]) = match mirror_candidates.as_deref() {
+            Some(list) => (list, &[]),
+            None => (&[], &fallback_slice),
+        };
+        for url in mirror_slice
+            .iter()
+            .map(String::as_str)
+            .chain(fallback.iter().copied())
+        {
             match download_url_to_temp_verified_with_progress(
                 self.client.http_client(),
                 url,
                 &temp_dir,
                 expected,
-                &cancel,
+                cancel,
                 on_progress,
             )
             .await

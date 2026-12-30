@@ -22,13 +22,22 @@ const TEMP_SUBDIR: &str = ".tmp";
 
 /// 整合包远程文件并发下载上下文。
 pub(super) struct PackDownloadContext<'a> {
-    pub(super) files: &'a [MrpackFile],
+    pub(super) files: Vec<MrpackFile>,
     pub(super) instance_id: &'a str,
     pub(super) instance_dir: &'a Path,
     pub(super) resources: &'a ResourceManager,
     pub(super) http_client: &'a reqwest::Client,
     pub(super) max_concurrency: usize,
     pub(super) cancel: &'a CancellationToken,
+}
+
+/// 并发工作任务共享的只读下载上下文，避免每个文件重复分配实例 ID 与路径。
+struct DownloadShared {
+    resources: ResourceManager,
+    http_client: reqwest::Client,
+    instance_id: String,
+    instance_dir: PathBuf,
+    semaphore: Arc<Semaphore>,
 }
 
 /// 并发处理 `modrinth.index.json` 中的全部远程文件。
@@ -40,7 +49,7 @@ where
     F: Fn(MrpackImportProgress) + Send + Sync,
 {
     let mut skipped_server_only = 0usize;
-    let mut work_items = Vec::new();
+    let mut work_items = Vec::with_capacity(ctx.files.len());
     for file in ctx.files {
         let unsupported_client = file
             .env
@@ -50,7 +59,7 @@ where
             skipped_server_only += 1;
             continue;
         }
-        work_items.push(file.clone());
+        work_items.push(file);
     }
 
     let total_bytes = work_items
@@ -61,31 +70,33 @@ where
         total_bytes,
     });
 
-    let semaphore = Arc::new(Semaphore::new(ctx.max_concurrency));
+    let shared = Arc::new(DownloadShared {
+        resources: ctx.resources.clone(),
+        http_client: ctx.http_client.clone(),
+        instance_id: ctx.instance_id.to_owned(),
+        instance_dir: ctx.instance_dir.to_path_buf(),
+        semaphore: Arc::new(Semaphore::new(ctx.max_concurrency)),
+    });
     let batch_cancel = ctx.cancel.child_token();
     let mut join_set = JoinSet::new();
 
     for item in work_items {
-        let permit_pool = Arc::clone(&semaphore);
+        let shared = Arc::clone(&shared);
         let task_cancel = batch_cancel.clone();
-        let res_mgr = ctx.resources.clone();
-        let client = ctx.http_client.clone();
-        let inst_id = ctx.instance_id.to_owned();
-        let inst_dir = ctx.instance_dir.to_path_buf();
         let file_size = item.file_size;
 
         join_set.spawn(async move {
             let _permit = tokio::select! {
                 biased;
                 () = task_cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
-                acq = permit_pool.acquire_owned() => acq.map_err(|_| ContentError::Core(CoreError::Cancelled))?,
+                acq = Arc::clone(&shared.semaphore).acquire_owned() => acq.map_err(|_| ContentError::Core(CoreError::Cancelled))?,
             };
             let is_dedup = process_single_pack_file(
                 &item,
-                &inst_id,
-                &inst_dir,
-                &res_mgr,
-                &client,
+                &shared.instance_id,
+                &shared.instance_dir,
+                &shared.resources,
+                &shared.http_client,
                 &task_cancel,
             )
             .await?;

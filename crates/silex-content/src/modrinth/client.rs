@@ -156,7 +156,7 @@ impl ModrinthClient {
         cancel: CancellationToken,
     ) -> Result<SearchResult> {
         let url = self.build_search_url(query)?;
-        self.get_json(url, cancel).await
+        self.get_json(&url, &cancel).await
     }
 
     /// 带条件验证器（`ETag` / `Last-Modified`）搜索 Modrinth 社区资源。
@@ -170,7 +170,7 @@ impl ModrinthClient {
         cancel: CancellationToken,
     ) -> Result<ConditionalResponse<SearchResult>> {
         let url = self.build_search_url(query)?;
-        self.get_json_conditional(url, validators, cancel).await
+        self.get_json_conditional(&url, validators, &cancel).await
     }
 
     /// 查询单个项目详情（接受项目 ID 或 URL slug）。
@@ -180,7 +180,7 @@ impl ModrinthClient {
         cancel: CancellationToken,
     ) -> Result<ProjectDetail> {
         let url = self.build_project_url(id_or_slug)?;
-        self.get_json(url, cancel).await
+        self.get_json(&url, &cancel).await
     }
 
     /// 带条件验证器（`ETag` / `Last-Modified`）查询单个项目详情。
@@ -191,7 +191,7 @@ impl ModrinthClient {
         cancel: CancellationToken,
     ) -> Result<ConditionalResponse<ProjectDetail>> {
         let url = self.build_project_url(id_or_slug)?;
-        self.get_json_conditional(url, validators, cancel).await
+        self.get_json_conditional(&url, validators, &cancel).await
     }
 
     /// 列出指定项目的版本列表（支持按加载器、游戏版本与精选标记过滤）。
@@ -201,8 +201,19 @@ impl ModrinthClient {
         filter: &ListVersionsQuery,
         cancel: CancellationToken,
     ) -> Result<Vec<ProjectVersion>> {
+        self.list_project_versions_ref(id_or_slug, filter, &cancel)
+            .await
+    }
+
+    /// 内部借用版：列出指定项目的版本列表。
+    pub(crate) async fn list_project_versions_ref(
+        &self,
+        id_or_slug: &str,
+        filter: &ListVersionsQuery,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<ProjectVersion>> {
         let url = self.build_project_versions_url(id_or_slug, filter)?;
-        self.get_json(url, cancel).await
+        self.get_json(&url, cancel).await
     }
 
     /// 带条件验证器（`ETag` / `Last-Modified`）列出指定项目的版本列表。
@@ -214,18 +225,18 @@ impl ModrinthClient {
         cancel: CancellationToken,
     ) -> Result<ConditionalResponse<Vec<ProjectVersion>>> {
         let url = self.build_project_versions_url(id_or_slug, filter)?;
-        self.get_json_conditional(url, validators, cancel).await
+        self.get_json_conditional(&url, validators, &cancel).await
     }
 
     /// 查询单个版本详情。
     pub(crate) async fn get_version(
         &self,
         version_id: &str,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<ProjectVersion> {
         let safe_id = validate_path_token("version id", version_id)?;
         let url = self.endpoint_url(&["version", safe_id])?;
-        self.get_json(url, cancel).await
+        self.get_json(&url, cancel).await
     }
 
     /// 按单个文件哈希反查 Modrinth 版本；未命中（HTTP 404）返回 `Ok(None)`。
@@ -239,7 +250,7 @@ impl ModrinthClient {
         let mut url = self.endpoint_url(&["version_file", &normalized])?;
         url.query_pairs_mut()
             .append_pair("algorithm", algorithm.as_str());
-        self.request_json_optional(Method::GET, &url, None::<&()>, cancel)
+        self.request_json_optional(&Method::GET, &url, None::<&()>, &cancel)
             .await
     }
 

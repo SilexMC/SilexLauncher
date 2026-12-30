@@ -42,7 +42,7 @@ pub async fn export_mrpack(
     let remote_lookup = if options.resolve_modrinth_online
         && let Some(client) = modrinth_client
     {
-        resolve_remote_versions(client, &selected_views, cancel.clone()).await?
+        resolve_remote_versions(client, &selected_views, &cancel).await?
     } else {
         HashMap::new()
     };
@@ -134,19 +134,19 @@ fn should_include_resource(view: &InstanceResourceView, include: &ExportIncludeO
 async fn resolve_remote_versions(
     client: &ModrinthClient,
     views: &[InstanceResourceView],
-    cancel: CancellationToken,
+    cancel: &CancellationToken,
 ) -> Result<HashMap<String, ProjectVersion>> {
-    let hashes: Vec<String> = views
+    let hashes: Vec<&str> = views
         .iter()
         .filter_map(|v| v.blob.as_ref())
-        .map(|b| b.hashes.sha512.clone())
+        .map(|b| b.hashes.sha512.as_str())
         .filter(|h| !h.is_empty())
         .collect();
     if hashes.is_empty() {
         return Ok(HashMap::new());
     }
     client
-        .get_versions_by_hashes(&hashes, HashAlgorithmKind::Sha512, cancel)
+        .get_versions_by_hashes_ref(&hashes, HashAlgorithmKind::Sha512, cancel)
         .await
 }
 

@@ -14,6 +14,21 @@ use crate::error::{ContentError, Result};
 use crate::modrinth::client::http::{JsonRequest, RetryPolicy, request_json_optional};
 use crate::modrinth::client::{CacheValidators, ConditionalResponse, ModrinthClient};
 
+/// 候选请求地址集合：单源场景零堆分配、零 `Url` 克隆。
+enum CandidateUrls<'a> {
+    Single(&'a Url),
+    Multiple(Vec<Url>),
+}
+
+impl<'a> CandidateUrls<'a> {
+    fn as_slice(&self) -> &[Url] {
+        match self {
+            Self::Single(url) => std::slice::from_ref(*url),
+            Self::Multiple(urls) => urls.as_slice(),
+        }
+    }
+}
+
 impl ModrinthClient {
     /// 安全拼接 API 端点路径（逐段编码，杜绝注入）。
     pub(super) fn endpoint_url(&self, segments: &[&str]) -> Result<Url> {
@@ -41,20 +56,20 @@ impl ModrinthClient {
 
     pub(super) async fn get_json<T: DeserializeOwned>(
         &self,
-        url: Url,
-        cancel: CancellationToken,
+        url: &Url,
+        cancel: &CancellationToken,
     ) -> Result<T> {
-        self.request_json(Method::GET, url, None::<&()>, cancel)
+        self.request_json(&Method::GET, url, None::<&()>, cancel)
             .await
     }
 
     pub(super) async fn get_json_conditional<T: DeserializeOwned>(
         &self,
-        url: Url,
+        url: &Url,
         validators: Option<&CacheValidators>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<ConditionalResponse<T>> {
-        self.request_json_optional_conditional(Method::GET, &url, None::<&()>, validators, cancel)
+        self.request_json_optional_conditional(&Method::GET, url, None::<&()>, validators, cancel)
             .await?
             .ok_or_else(|| ContentError::ModrinthApi {
                 status: Some(StatusCode::NOT_FOUND.as_u16()),
@@ -65,12 +80,12 @@ impl ModrinthClient {
 
     pub(super) async fn request_json<T: DeserializeOwned, B: Serialize>(
         &self,
-        method: Method,
-        url: Url,
+        method: &Method,
+        url: &Url,
         body: Option<&B>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<T> {
-        self.request_json_optional(method, &url, body, cancel)
+        self.request_json_optional(method, url, body, cancel)
             .await?
             .ok_or_else(|| ContentError::ModrinthApi {
                 status: Some(StatusCode::NOT_FOUND.as_u16()),
@@ -82,10 +97,10 @@ impl ModrinthClient {
     /// 发送 JSON 请求（不带条件验证器，404 返回 `Ok(None)`）。
     pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
         &self,
-        method: Method,
+        method: &Method,
         url: &Url,
         body: Option<&B>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Option<T>> {
         match self
             .request_json_optional_conditional(method, url, body, None, cancel)
@@ -106,22 +121,26 @@ impl ModrinthClient {
     /// - 其余场景按候选顺序尝试，并在成功/失败时向 `MirrorProvider` 上报健康状态。
     pub(super) async fn request_json_optional_conditional<T: DeserializeOwned, B: Serialize>(
         &self,
-        method: Method,
+        method: &Method,
         url: &Url,
         body: Option<&B>,
         validators: Option<&CacheValidators>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Option<ConditionalResponse<T>>> {
-        let candidates = self.resolve_candidate_urls(&method, url);
+        let candidates = self.resolve_candidate_urls(method, url);
+        let candidate_slice = candidates.as_slice();
         let policy = self.retry_policy();
 
-        if method == Method::GET && candidates.len() >= 2 && !self.config.hedge_delay.is_zero() {
+        if *method == Method::GET
+            && candidate_slice.len() >= 2
+            && !self.config.hedge_delay.is_zero()
+        {
             return self
-                .dispatch_hedged_get(&policy, &candidates, body, validators, cancel)
+                .dispatch_hedged_get(&policy, candidate_slice, body, validators, cancel)
                 .await;
         }
 
-        self.dispatch_sequential(&policy, method, &candidates, body, validators, cancel)
+        self.dispatch_sequential(&policy, method, candidate_slice, body, validators, cancel)
             .await
     }
 
@@ -129,11 +148,11 @@ impl ModrinthClient {
     pub(super) async fn dispatch_sequential<T: DeserializeOwned, B: Serialize>(
         &self,
         policy: &RetryPolicy,
-        method: Method,
+        method: &Method,
         candidates: &[Url],
         body: Option<&B>,
         validators: Option<&CacheValidators>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Option<ConditionalResponse<T>>> {
         let total = candidates.len();
 
@@ -144,11 +163,11 @@ impl ModrinthClient {
                 &self.client,
                 policy,
                 JsonRequest {
-                    method: method.clone(),
-                    url: candidate.clone(),
+                    method,
+                    url: candidate,
                     body,
                     validators,
-                    cancel: cancel.clone(),
+                    cancel,
                     fast_fallback: has_next,
                 },
             )
@@ -184,27 +203,27 @@ impl ModrinthClient {
         Ok(None)
     }
 
-    /// 为 GET 请求解析镜像候选 URL 列表（未配置镜像或非 GET 请求直接返回原 URL）。
-    fn resolve_candidate_urls(&self, method: &Method, url: &Url) -> Vec<Url> {
+    /// 为 GET 请求解析镜像候选 URL 列表（未配置镜像或非 GET 请求直接借用原 URL，零分配）。
+    fn resolve_candidate_urls<'a>(&self, method: &Method, url: &'a Url) -> CandidateUrls<'a> {
         if *method != Method::GET {
-            return vec![url.clone()];
+            return CandidateUrls::Single(url);
         }
         let Some(mirror) = &self.mirror_provider else {
-            return vec![url.clone()];
+            return CandidateUrls::Single(url);
         };
         let Ok(raw_candidates) =
             mirror.resolve_candidates(ResourceKind::CommunityApi, url.as_str())
         else {
-            return vec![url.clone()];
+            return CandidateUrls::Single(url);
         };
         let parsed: Vec<Url> = raw_candidates
             .into_iter()
             .filter_map(|candidate| Url::parse(&candidate).ok())
             .collect();
         if parsed.is_empty() {
-            vec![url.clone()]
+            CandidateUrls::Single(url)
         } else {
-            parsed
+            CandidateUrls::Multiple(parsed)
         }
     }
 

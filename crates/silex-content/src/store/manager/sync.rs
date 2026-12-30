@@ -52,7 +52,6 @@ impl ResourceManager {
                     continue;
                 };
                 let rel_path = format!("{subdir}/{file_name}");
-                seen_paths.insert(rel_path.clone());
                 report.scanned_files += 1;
 
                 self.ingest_and_relink_instance_file(
@@ -63,6 +62,7 @@ impl ResourceManager {
                     existing_refs.get(&rel_path),
                     &mut report,
                 )?;
+                seen_paths.insert(rel_path);
             }
         }
 
@@ -210,12 +210,10 @@ impl ResourceManager {
         display_source_path: &Path,
         hint_kind: Option<ResourceKind>,
     ) -> Result<IndexedBlob> {
-        let existing = self.index.get_blob_by_sha256(&hashes.sha256)?;
-        if let Some(ref record) = existing
-            && !needs_metadata_reparse(record, hint_kind)
-        {
-            return Ok(record.clone());
-        }
+        let existing = match self.index.get_blob_by_sha256(&hashes.sha256)? {
+            Some(record) if !needs_metadata_reparse(&record, hint_kind) => return Ok(record),
+            other => other,
+        };
 
         let display_file_name = display_source_path
             .file_name()

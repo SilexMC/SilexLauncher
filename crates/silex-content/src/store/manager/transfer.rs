@@ -47,11 +47,10 @@ impl ResourceManager {
         let source = self.instances.get(source_id)?;
         self.sync_instance(source_id)?;
 
-        let mut create_req =
-            CreateInstanceRequest::new(req.new_name, source.manifest.mc_version.clone())
-                .with_loader(source.manifest.loader.clone());
-        create_req.icon_path = source.manifest.icon_path.clone();
-        create_req.overrides = source.manifest.overrides.clone();
+        let mut create_req = CreateInstanceRequest::new(req.new_name, source.manifest.mc_version)
+            .with_loader(source.manifest.loader);
+        create_req.icon_path = source.manifest.icon_path;
+        create_req.overrides = source.manifest.overrides;
         create_req.custom_id = req.custom_id;
 
         let target = self.instances.create(create_req)?;

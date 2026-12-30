@@ -43,6 +43,11 @@ impl InFlightGuard {
         }
     }
 
+    /// 返回当前单飞条目的键值借用。
+    pub(super) fn key(&self) -> &str {
+        &self.key
+    }
+
     /// 从单飞映射表中移除并返回当前发送端，确保后续请求不会订阅已完成通道。
     pub(super) fn take_sender(
         &mut self,

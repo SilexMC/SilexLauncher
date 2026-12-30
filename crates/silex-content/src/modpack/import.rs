@@ -100,7 +100,7 @@ where
 
     let (downloaded_files, deduplicated_files, skipped_server_only_files) = download_pack_files(
         PackDownloadContext {
-            files: &index.files,
+            files: index.files,
             instance_id: &instance.manifest.id,
             instance_dir: &instance.instance_dir,
             resources,

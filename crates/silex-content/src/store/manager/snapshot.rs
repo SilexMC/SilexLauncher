@@ -1,5 +1,6 @@
 //! 实例资源快照创建、查询、删除与基于 CAS 的一键原子对账回滚。
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -7,8 +8,8 @@ use crate::error::{ContentError, Result};
 use crate::store::link::{DISABLED_SUFFIX, is_disabled_path, unlink_resource};
 use crate::store::manager::{ResourceManager, RollbackReport};
 use crate::store::model::{
-    DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE, InstanceResourceRef, InstanceSnapshot,
-    InstanceSnapshotEntry, SnapshotReason,
+    DEFAULT_MAX_SNAPSHOTS_PER_INSTANCE, InstanceSnapshot, InstanceSnapshotEntry, ResourceKind,
+    SnapshotReason,
 };
 
 impl ResourceManager {
@@ -45,7 +46,7 @@ impl ResourceManager {
             })
             .collect();
         self.index
-            .create_instance_snapshot(instance_id, &reason, &entries, max_keep)
+            .create_instance_snapshot(instance_id, reason, &entries, max_keep)
     }
 
     /// 按创建时间倒序（最新在前）列出指定实例的可用快照。
@@ -95,7 +96,7 @@ impl ResourceManager {
         let mut missing_blobs = Vec::new();
         for entry in &entries {
             if self.blobs.get_path(&entry.blob_sha256)?.is_none() {
-                missing_blobs.push(entry.blob_sha256.clone());
+                missing_blobs.push(entry.blob_sha256.as_str());
             }
         }
         if !missing_blobs.is_empty() {
@@ -109,19 +110,32 @@ impl ResourceManager {
         }
 
         // 2. 规范化快照目标清单并读取当前实例索引
-        let mut target_entries: Vec<(String, &InstanceSnapshotEntry)> =
-            Vec::with_capacity(entries.len());
-        let mut target_paths = HashMap::with_capacity(entries.len());
+        let mut target_entries: HashMap<Cow<'_, str>, &InstanceSnapshotEntry> =
+            HashMap::with_capacity(entries.len());
         for entry in &entries {
             let expected_rel = reconcile_disabled_rel_path(&entry.relative_path, entry.enabled);
-            target_paths.insert(expected_rel.clone(), entry);
-            target_entries.push((expected_rel, entry));
+            target_entries.insert(expected_rel, entry);
+        }
+
+        struct CurrentResourceState {
+            blob_sha256: String,
+            enabled: bool,
+            kind: ResourceKind,
         }
 
         let current_refs = self.index.list_instance_resources(instance_id, None)?;
-        let current_map: HashMap<String, InstanceResourceRef> = current_refs
+        let current_map: HashMap<String, CurrentResourceState> = current_refs
             .into_iter()
-            .map(|r| (r.relative_path.clone(), r))
+            .map(|r| {
+                (
+                    r.relative_path,
+                    CurrentResourceState {
+                        blob_sha256: r.blob_sha256,
+                        enabled: r.enabled,
+                        kind: r.kind,
+                    },
+                )
+            })
             .collect();
 
         let mut report = RollbackReport {
@@ -133,7 +147,7 @@ impl ResourceManager {
 
         // 3. 移除快照之外的新增/变更路径文件并清理索引
         for (rel_path, cur_ref) in &current_map {
-            if !target_paths.contains_key(rel_path) {
+            if !target_entries.contains_key(rel_path.as_str()) {
                 let abs_path = record.instance_dir.join(rel_path);
                 let old_blob_path = self.blobs.get_path(&cur_ref.blob_sha256)?;
                 unlink_resource(&abs_path, old_blob_path.as_deref())?;
@@ -144,8 +158,8 @@ impl ResourceManager {
 
         // 4. 恢复快照中的所有条目（保留 .disabled 启停状态与硬链接去重）
         for (expected_rel, entry) in target_entries {
-            let abs_path = record.instance_dir.join(&expected_rel);
-            if let Some(cur_ref) = current_map.get(&expected_rel) {
+            let abs_path = record.instance_dir.join(expected_rel.as_ref());
+            if let Some(cur_ref) = current_map.get(expected_rel.as_ref()) {
                 if cur_ref.blob_sha256.eq_ignore_ascii_case(&entry.blob_sha256)
                     && cur_ref.enabled == entry.enabled
                     && cur_ref.kind == entry.kind
@@ -173,16 +187,13 @@ impl ResourceManager {
 }
 
 /// 确保相对路径的 `.disabled` 后缀与快照记录的 `enabled` 布尔值完全一致。
-fn reconcile_disabled_rel_path(rel_path: &str, enabled: bool) -> String {
+fn reconcile_disabled_rel_path(rel_path: &str, enabled: bool) -> Cow<'_, str> {
     let currently_disabled = is_disabled_path(Path::new(rel_path));
     if enabled && currently_disabled {
-        rel_path
-            .strip_suffix(DISABLED_SUFFIX)
-            .unwrap_or(rel_path)
-            .to_owned()
+        Cow::Borrowed(rel_path.strip_suffix(DISABLED_SUFFIX).unwrap_or(rel_path))
     } else if !enabled && !currently_disabled {
-        format!("{rel_path}{DISABLED_SUFFIX}")
+        Cow::Owned(format!("{rel_path}{DISABLED_SUFFIX}"))
     } else {
-        rel_path.to_owned()
+        Cow::Borrowed(rel_path)
     }
 }

@@ -110,6 +110,15 @@ pub(super) fn evict_oversized_categories(
     Ok(())
 }
 
+/// 元数据层级淘汰规格参数。
+#[derive(Clone, Copy)]
+struct MetadataEvictSpec {
+    tier: MetadataTier,
+    pinned: bool,
+    now: i64,
+    include_images: bool,
+}
+
 /// 阶段二：当元数据总量超过 `max_metadata_bytes` 时，按优先级顺序收口至 `<= 85%`。
 pub(super) fn evict_metadata_to_low_watermark(
     conn: &mut Connection,
@@ -123,9 +132,14 @@ pub(super) fn evict_metadata_to_low_watermark(
         if counters.total_metadata_bytes() <= target_bytes {
             break;
         }
-        evict_metadata_tier_until(conn, counters, tier, pinned, now, report, |c| {
-            let bytes = c.total_metadata_bytes();
-            bytes <= target_bytes || (bytes <= max_metadata_bytes && c.total_metadata_count() <= 1)
+        let spec = MetadataEvictSpec {
+            tier,
+            pinned,
+            now,
+            include_images: false,
+        };
+        evict_metadata_tier_until(conn, counters, spec, report, |bytes, count| {
+            bytes <= target_bytes || (bytes <= max_metadata_bytes && count <= 1)
         })?;
     }
     Ok(())
@@ -140,9 +154,14 @@ pub(super) fn evict_images_to_low_watermark(
     files_to_remove: &mut Vec<String>,
 ) -> Result<()> {
     let target_bytes = low_watermark_bytes(max_image_bytes);
-    evict_images_until(conn, counters, report, files_to_remove, |c| {
-        c.image_bytes <= target_bytes || (c.image_bytes <= max_image_bytes && c.image_count <= 1)
-    })
+    evict_images_until(
+        conn,
+        counters,
+        report,
+        files_to_remove,
+        false,
+        |bytes, count| bytes <= target_bytes || (bytes <= max_image_bytes && count <= 1),
+    )
 }
 
 /// 阶段四：当全局总量超过 `max_bytes` 时，按低保护度元数据 -> 图片 -> 高保护度元数据 -> pinned 收口至 `<= 85%`。
@@ -155,10 +174,11 @@ pub(super) fn evict_combined_to_low_watermark(
     files_to_remove: &mut Vec<String>,
 ) -> Result<()> {
     let target_bytes = low_watermark_bytes(max_bytes);
-    let stop = |c: &UsageCounters| {
+    let stop = |bytes: u64, count: u64| bytes <= target_bytes || (bytes <= max_bytes && count <= 1);
+    let combined_stopped = |c: &UsageCounters| {
         let total = c.total_metadata_bytes().saturating_add(c.image_bytes);
         let count = c.total_metadata_count().saturating_add(c.image_count);
-        total <= target_bytes || (total <= max_bytes && count <= 1)
+        stop(total, count)
     };
 
     for (tier, pinned) in [
@@ -166,14 +186,20 @@ pub(super) fn evict_combined_to_low_watermark(
         (MetadataTier::UnknownFallback, false),
         (MetadataTier::Versions, false),
     ] {
-        if stop(counters) {
+        if combined_stopped(counters) {
             return Ok(());
         }
-        evict_metadata_tier_until(conn, counters, tier, pinned, now, report, stop)?;
+        let spec = MetadataEvictSpec {
+            tier,
+            pinned,
+            now,
+            include_images: true,
+        };
+        evict_metadata_tier_until(conn, counters, spec, report, stop)?;
     }
 
-    if !stop(counters) {
-        evict_images_until(conn, counters, report, files_to_remove, stop)?;
+    if !combined_stopped(counters) {
+        evict_images_until(conn, counters, report, files_to_remove, true, stop)?;
     }
 
     for (tier, pinned) in [
@@ -183,50 +209,64 @@ pub(super) fn evict_combined_to_low_watermark(
         (MetadataTier::Versions, true),
         (MetadataTier::Low, true),
     ] {
-        if stop(counters) {
+        if combined_stopped(counters) {
             return Ok(());
         }
-        evict_metadata_tier_until(conn, counters, tier, pinned, now, report, stop)?;
+        let spec = MetadataEvictSpec {
+            tier,
+            pinned,
+            now,
+            include_images: true,
+        };
+        evict_metadata_tier_until(conn, counters, spec, report, stop)?;
     }
 
     Ok(())
 }
 
-/// 在指定元数据优先级层级内按价值分升序分批淘汰，直至满足 `should_stop`。
+/// 在指定元数据优先级层级内按价值分升序分批淘汰，直至满足 `should_stop(bytes, count)`。
 fn evict_metadata_tier_until<F>(
     conn: &mut Connection,
     counters: &mut UsageCounters,
-    tier: MetadataTier,
-    pinned: bool,
-    now: i64,
+    spec: MetadataEvictSpec,
     report: &mut EvictionReport,
     should_stop: F,
 ) -> Result<()>
 where
-    F: Fn(&UsageCounters) -> bool,
+    F: Fn(u64, u64) -> bool,
 {
-    while !should_stop(counters) {
-        let categories = active_categories_for_tier(counters, tier);
+    loop {
+        let mut sim_bytes = counters.total_metadata_bytes();
+        let mut sim_count = counters.total_metadata_count();
+        if spec.include_images {
+            sim_bytes = sim_bytes.saturating_add(counters.image_bytes);
+            sim_count = sim_count.saturating_add(counters.image_count);
+        }
+        if should_stop(sim_bytes, sim_count) {
+            break;
+        }
+
+        let categories = active_categories_for_tier(counters, spec.tier);
         if categories.is_empty() {
             break;
         }
 
         let mut candidates = Vec::new();
         for cat in &categories {
-            candidates.extend(fetch_category_candidates(conn, cat, pinned)?);
+            candidates.extend(fetch_category_candidates(conn, cat, spec.pinned)?);
         }
         if candidates.is_empty() {
             break;
         }
-        sort_candidates_by_value(&mut candidates, now);
+        sort_candidates_by_value(&mut candidates, spec.now);
 
-        let mut sim_counters = counters.clone();
         let mut to_delete = Vec::new();
         for item in candidates {
-            if should_stop(&sim_counters) {
+            if should_stop(sim_bytes, sim_count) {
                 break;
             }
-            sim_counters.remove_metadata(&item.category, item.size_bytes, item.raw_size_bytes);
+            sim_bytes = sim_bytes.saturating_sub(item.size_bytes);
+            sim_count = sim_count.saturating_sub(1);
             to_delete.push(item);
         }
         if to_delete.is_empty() {
@@ -237,31 +277,42 @@ where
     Ok(())
 }
 
-/// 按 LRU 分批淘汰图片记录直至满足 `should_stop`。
+/// 按 LRU 分批淘汰图片记录直至满足 `should_stop(bytes, count)`。
 fn evict_images_until<F>(
     conn: &mut Connection,
     counters: &mut UsageCounters,
     report: &mut EvictionReport,
     files_to_remove: &mut Vec<String>,
+    include_metadata: bool,
     should_stop: F,
 ) -> Result<()>
 where
-    F: Fn(&UsageCounters) -> bool,
+    F: Fn(u64, u64) -> bool,
 {
-    while !should_stop(counters) {
+    loop {
+        let mut sim_bytes = counters.image_bytes;
+        let mut sim_count = counters.image_count;
+        if include_metadata {
+            sim_bytes = sim_bytes.saturating_add(counters.total_metadata_bytes());
+            sim_count = sim_count.saturating_add(counters.total_metadata_count());
+        }
+        if should_stop(sim_bytes, sim_count) {
+            break;
+        }
+
         let batch = fetch_oldest_image_batch(conn)?;
         if batch.is_empty() {
             break;
         }
 
-        let mut sim_counters = counters.clone();
         let mut hashes = Vec::new();
         let mut sizes = Vec::new();
         for (hash, rel_path, size_bytes) in batch {
-            if should_stop(&sim_counters) {
+            if should_stop(sim_bytes, sim_count) {
                 break;
             }
-            sim_counters.remove_image(size_bytes);
+            sim_bytes = sim_bytes.saturating_sub(size_bytes);
+            sim_count = sim_count.saturating_sub(1);
             hashes.push(hash);
             sizes.push(size_bytes);
             files_to_remove.push(rel_path);

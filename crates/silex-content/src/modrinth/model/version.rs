@@ -171,6 +171,7 @@ impl HashAlgorithmKind {
 }
 
 /// `POST /version_files/update` 批量更新检测请求参数。
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LatestVersionsRequest {
     /// 本地资源文件摘要列表。

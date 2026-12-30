@@ -6,6 +6,7 @@ mod version;
 
 pub use project::{ProjectDetail, ProjectGalleryImage, ProjectType};
 pub use search::{SearchHit, SearchQuery, SearchResult, SearchSort};
+#[cfg(test)]
 pub(crate) use version::LatestVersionsRequest;
 pub use version::{
     DependencyType, FileHashes, HashAlgorithmKind, ListVersionsQuery, ProjectVersion,

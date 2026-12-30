@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
 use crate::modrinth::client::ModrinthClient;
-use crate::modrinth::installer::types::{DependencyPlan, ModrinthInstallOptions};
+use crate::modrinth::installer::types::ModrinthInstallOptions;
 use crate::modrinth::model::{DependencyType, ListVersionsQuery, ProjectVersion, VersionType};
 
 /// 最大递归依赖深度，防止异常深层依赖链耗尽调用栈或触发过多请求。
@@ -14,6 +14,12 @@ const MAX_DEPENDENCY_DEPTH: usize = 16;
 
 /// 单次依赖解析允许的最大节点总数。
 const MAX_DEPENDENCY_NODES: usize = 128;
+
+/// 内部依赖解析结果（不重复克隆根版本对象）。
+pub(super) struct ResolvedDependencies {
+    pub(super) dependencies: Vec<ProjectVersion>,
+    pub(super) skipped_existing_projects: Vec<String>,
+}
 
 /// 递归解析指定版本的 `required` 前置依赖。
 ///
@@ -23,11 +29,10 @@ pub(super) async fn resolve_required_dependencies(
     root: &ProjectVersion,
     existing_projects: &HashSet<String>,
     options: &ModrinthInstallOptions,
-    cancel: CancellationToken,
-) -> Result<DependencyPlan> {
+    cancel: &CancellationToken,
+) -> Result<ResolvedDependencies> {
     if !options.resolve_required_dependencies {
-        return Ok(DependencyPlan {
-            root: root.clone(),
+        return Ok(ResolvedDependencies {
             dependencies: Vec::new(),
             skipped_existing_projects: Vec::new(),
         });
@@ -55,13 +60,12 @@ pub(super) async fn resolve_required_dependencies(
             options,
             1,
             &mut state,
-            &cancel,
+            cancel,
         )
         .await?;
     }
 
-    Ok(DependencyPlan {
-        root: root.clone(),
+    Ok(ResolvedDependencies {
         dependencies: state.ordered_deps,
         skipped_existing_projects: state.skipped_list,
     })
@@ -121,29 +125,29 @@ async fn visit_dependency(
     }
 
     let version = resolve_dependency_version(client, dep, options, cancel).await?;
-    let pid = version.project_id.trim().to_owned();
+    let pid = version.project_id.trim();
     if pid.is_empty() {
         return Err(ContentError::DependencyResolution {
             detail: format!("dependency version '{}' has empty project_id", version.id),
         });
     }
 
-    if state.visiting.contains(&pid) {
+    if state.visiting.contains(pid) {
         return Err(ContentError::DependencyResolution {
             detail: format!("circular dependency detected involving project '{pid}'"),
         });
     }
-    if state.resolved_projects.contains(&pid) {
+    if state.resolved_projects.contains(pid) {
         return Ok(());
     }
-    if existing_projects.contains(&pid) {
-        if !state.skipped_list.contains(&pid) {
-            state.skipped_list.push(pid);
+    if existing_projects.contains(pid) {
+        if !state.skipped_list.iter().any(|s| s == pid) {
+            state.skipped_list.push(pid.to_owned());
         }
         return Ok(());
     }
 
-    state.visiting.insert(pid.clone());
+    state.visiting.insert(pid.to_owned());
     for child in &version.dependencies {
         if child.dependency_type != DependencyType::Required {
             continue;
@@ -159,12 +163,13 @@ async fn visit_dependency(
         ))
         .await;
         if let Err(err) = child_res {
-            state.visiting.remove(&pid);
+            state.visiting.remove(version.project_id.trim());
             return Err(err);
         }
     }
-    state.visiting.remove(&pid);
-    state.resolved_projects.insert(pid);
+    if let Some(owned_pid) = state.visiting.take(version.project_id.trim()) {
+        state.resolved_projects.insert(owned_pid);
+    }
     state.ordered_deps.push(version);
     Ok(())
 }
@@ -182,7 +187,7 @@ async fn resolve_dependency_version(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return client.get_version(vid, cancel.clone()).await;
+        return client.get_version(vid, cancel).await;
     }
 
     let pid = dep
@@ -201,7 +206,7 @@ async fn resolve_dependency_version(
         include_changelog: Some(false),
     };
     let candidates = client
-        .list_project_versions(pid, &filter, cancel.clone())
+        .list_project_versions_ref(pid, &filter, cancel)
         .await?;
 
     select_best_version(candidates).ok_or_else(|| ContentError::DependencyResolution {

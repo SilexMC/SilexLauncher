@@ -15,7 +15,7 @@ impl ResourceIndex {
     pub(crate) fn create_instance_snapshot(
         &self,
         instance_id: &str,
-        reason: &SnapshotReason,
+        reason: SnapshotReason,
         entries: &[InstanceSnapshotEntry],
         max_keep: usize,
     ) -> Result<InstanceSnapshot> {
@@ -73,7 +73,7 @@ impl ResourceIndex {
         Ok(InstanceSnapshot {
             id,
             instance_id: instance_id.to_owned(),
-            reason: reason.clone(),
+            reason,
             created_at,
             resource_count: entries.len(),
         })

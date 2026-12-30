@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
 use crate::modrinth::client::ModrinthClient;
-use crate::modrinth::installer::deps::resolve_required_dependencies;
+use crate::modrinth::installer::deps::{ResolvedDependencies, resolve_required_dependencies};
 pub(crate) use crate::modrinth::installer::download::{
     ExpectedDownload, download_url_to_temp_verified,
 };
@@ -43,10 +43,10 @@ impl ModrinthInstaller {
         version: &ProjectVersion,
         target: &InstallTarget,
         options: &ModrinthInstallOptions,
-        cancel: CancellationToken,
-    ) -> Result<DependencyPlan> {
+        cancel: &CancellationToken,
+    ) -> Result<ResolvedDependencies> {
         let existing = self
-            .collect_existing_project_ids(target, options, &cancel)
+            .collect_existing_project_ids(target, options, cancel)
             .await?;
         resolve_required_dependencies(&self.client, version, &existing, options, cancel).await
     }
@@ -93,7 +93,7 @@ impl ModrinthInstaller {
 
         on_progress(ModrinthInstallProgress::ResolvingDependencies);
         let plan = self
-            .plan_dependencies(version, target, options, cancel.clone())
+            .plan_dependencies(version, target, options, &cancel)
             .await?;
 
         let total_files = plan.dependencies.len().saturating_add(1);
@@ -101,10 +101,7 @@ impl ModrinthInstaller {
             .dependencies
             .iter()
             .filter_map(|v| v.primary_file().map(|f| f.size))
-            .fold(
-                plan.root.primary_file().map_or(0u64, |f| f.size),
-                u64::saturating_add,
-            );
+            .fold(root_file.size, u64::saturating_add);
         on_progress(ModrinthInstallProgress::Planned {
             total_files,
             total_bytes,
@@ -113,18 +110,18 @@ impl ModrinthInstaller {
         let mut installed_deps = Vec::with_capacity(plan.dependencies.len());
         for dep_ver in &plan.dependencies {
             let item = self
-                .install_single_version(dep_ver, target, None, true, cancel.clone(), &on_progress)
+                .install_single_version(dep_ver, target, None, true, &cancel, &on_progress)
                 .await?;
             installed_deps.push(item);
         }
 
         let root_item = self
             .install_single_version(
-                &plan.root,
+                version,
                 target,
                 Some(root_target_name),
                 false,
-                cancel,
+                &cancel,
                 &on_progress,
             )
             .await?;
@@ -142,7 +139,7 @@ impl ModrinthInstaller {
         target: &InstallTarget,
         override_file_name: Option<&str>,
         is_dependency: bool,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
         on_progress: &F,
     ) -> Result<InstalledModrinthItem>
     where
@@ -243,7 +240,6 @@ impl ModrinthInstaller {
             .resources
             .list_instance_resources(instance_id, kind_filter)?;
         let mut projects = HashSet::new();
-        let mut unknown_hashes = Vec::new();
         let mut hash_to_sha256 = HashMap::new();
 
         for view in views {
@@ -255,20 +251,19 @@ impl ModrinthInstaller {
                 {
                     projects.insert(pid.to_owned());
                 } else if lookup_existing_hashes_online && !blob.hashes.sha512.is_empty() {
-                    unknown_hashes.push(blob.hashes.sha512.clone());
                     hash_to_sha256.insert(blob.hashes.sha512, blob.hashes.sha256);
                 }
             }
         }
 
-        if lookup_existing_hashes_online && !unknown_hashes.is_empty() {
+        if lookup_existing_hashes_online && !hash_to_sha256.is_empty() {
+            let unknown_hashes: Vec<&str> = hash_to_sha256.keys().map(String::as_str).collect();
             let found = self
                 .client
-                .get_versions_by_hashes(&unknown_hashes, HashAlgorithmKind::Sha512, cancel.clone())
+                .get_versions_by_hashes_ref(&unknown_hashes, HashAlgorithmKind::Sha512, cancel)
                 .await?;
             for (sha512, ver) in found {
                 if !ver.project_id.is_empty() {
-                    projects.insert(ver.project_id.clone());
                     if let Some(sha256) = hash_to_sha256.get(&sha512) {
                         let _ = self.resources.index().update_modrinth_cache(
                             sha256,
@@ -276,6 +271,7 @@ impl ModrinthInstaller {
                             Some(&ver.id),
                         );
                     }
+                    projects.insert(ver.project_id);
                 }
             }
         }

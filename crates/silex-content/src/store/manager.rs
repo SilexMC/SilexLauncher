@@ -186,11 +186,12 @@ impl ResourceManager {
         let new_rel = relative_path_from_dir(&record.instance_dir, &new_abs)?;
 
         let mut updated = existing;
-        updated.relative_path = new_rel.clone();
+        let path_changed = new_rel != normalized_old;
+        updated.relative_path = new_rel;
         updated.enabled = enabled;
         updated.updated_at = 0;
 
-        if new_rel != normalized_old {
+        if path_changed {
             self.index
                 .remove_instance_resource(instance_id, &normalized_old)?;
         }

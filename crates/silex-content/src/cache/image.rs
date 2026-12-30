@@ -188,7 +188,7 @@ impl ImageCache {
                 Ok((new_bytes, new_w, new_h, new_ext, light)) => {
                     let (new_rel_path, new_final_path) =
                         write_icon_atomically(self.cache.images_dir(), &hash, new_ext, &new_bytes)?;
-                    let old_rel = record.rel_path.clone();
+                    let rel_changed = new_rel_path != record.rel_path;
                     let old_abs = abs_path;
 
                     record.rel_path = new_rel_path;
@@ -199,7 +199,7 @@ impl ImageCache {
                     record.light_backdrop = Some(light);
                     self.cache.upsert_image_record(&record)?;
 
-                    if record.rel_path != old_rel {
+                    if rel_changed {
                         match fs::remove_file(&old_abs) {
                             Ok(()) => {}
                             Err(err) if err.kind() == io::ErrorKind::NotFound => {}

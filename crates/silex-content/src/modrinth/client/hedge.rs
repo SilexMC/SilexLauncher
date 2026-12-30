@@ -39,11 +39,11 @@ impl ModrinthClient {
         candidates: &[Url],
         body: Option<&B>,
         validators: Option<&CacheValidators>,
-        cancel: CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Option<ConditionalResponse<T>>> {
         let [c0, c1, rest @ ..] = candidates else {
             return self
-                .dispatch_sequential(policy, Method::GET, candidates, body, validators, cancel)
+                .dispatch_sequential(policy, &Method::GET, candidates, body, validators, cancel)
                 .await;
         };
 
@@ -55,7 +55,7 @@ impl ModrinthClient {
             policy,
             body,
             validators,
-            cancel: &cancel,
+            cancel,
         };
         let primary = HedgedTarget {
             url: c0,
@@ -66,11 +66,11 @@ impl ModrinthClient {
             &self.client,
             policy,
             JsonRequest {
-                method: Method::GET,
-                url: c0.clone(),
+                method: &Method::GET,
+                url: c0,
                 body,
                 validators,
-                cancel: primary.cancel.clone(),
+                cancel: &primary.cancel,
                 fast_fallback: true,
             },
         );
@@ -99,7 +99,7 @@ impl ModrinthClient {
                     .await
             }
             GraceOutcome::Elapsed => {
-                self.race_primary_and_hedge(fut0, primary, c1, rest, &ctx)
+                self.race_primary_and_hedge(fut0, &primary, c1, rest, &ctx)
                     .await
             }
         }
@@ -125,11 +125,11 @@ impl ModrinthClient {
                 );
                 self.dispatch_sequential(
                     ctx.policy,
-                    Method::GET,
+                    &Method::GET,
                     remaining,
                     ctx.body,
                     ctx.validators,
-                    ctx.cancel.clone(),
+                    ctx.cancel,
                 )
                 .await
             }
@@ -145,11 +145,11 @@ impl ModrinthClient {
                     return self
                         .dispatch_sequential(
                             ctx.policy,
-                            Method::GET,
+                            &Method::GET,
                             remaining,
                             ctx.body,
                             ctx.validators,
-                            ctx.cancel.clone(),
+                            ctx.cancel,
                         )
                         .await;
                 }
@@ -162,7 +162,7 @@ impl ModrinthClient {
     async fn race_primary_and_hedge<T, B, F0>(
         &self,
         mut fut0: Pin<&mut F0>,
-        primary: HedgedTarget<'_>,
+        primary: &HedgedTarget<'_>,
         hedge_url: &Url,
         rest: &[Url],
         ctx: &HedgedContext<'_, B>,
@@ -188,11 +188,11 @@ impl ModrinthClient {
             &self.client,
             ctx.policy,
             JsonRequest {
-                method: Method::GET,
-                url: hedge_url.clone(),
+                method: &Method::GET,
+                url: hedge_url,
                 body: ctx.body,
                 validators: ctx.validators,
-                cancel: hedge.cancel.clone(),
+                cancel: &hedge.cancel,
                 fast_fallback: !rest.is_empty(),
             },
         );
@@ -218,11 +218,11 @@ impl ModrinthClient {
                 Err(ContentError::Core(silex_core::CoreError::Cancelled))
             }
             RaceFirst::Zero(res0) => {
-                self.resolve_after_first_finished(res0, &primary, fut1, &hedge, rest, ctx)
+                self.resolve_after_first_finished(res0, primary, fut1, &hedge, rest, ctx)
                     .await
             }
             RaceFirst::One(res1) => {
-                self.resolve_after_first_finished(res1, &hedge, fut0, &primary, rest, ctx)
+                self.resolve_after_first_finished(res1, &hedge, fut0, primary, rest, ctx)
                     .await
             }
         }
@@ -292,11 +292,11 @@ impl ModrinthClient {
                     return self
                         .dispatch_sequential(
                             ctx.policy,
-                            Method::GET,
+                            &Method::GET,
                             rest,
                             ctx.body,
                             ctx.validators,
-                            ctx.cancel.clone(),
+                            ctx.cancel,
                         )
                         .await;
                 }
@@ -312,11 +312,11 @@ impl ModrinthClient {
                     return self
                         .dispatch_sequential(
                             ctx.policy,
-                            Method::GET,
+                            &Method::GET,
                             rest,
                             ctx.body,
                             ctx.validators,
-                            ctx.cancel.clone(),
+                            ctx.cancel,
                         )
                         .await;
                 }
