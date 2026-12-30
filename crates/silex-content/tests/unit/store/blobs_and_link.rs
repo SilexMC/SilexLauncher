@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 
 use crate::store::{
     BlobStore, DISABLED_SUFFIX, LinkMode, compute_hashes_from_bytes, compute_hashes_from_file,
-    is_disabled_path, link_blob_to_target, set_readonly, toggle_disabled, unlink_resource,
+    is_disabled_path, link_blob_to_target, toggle_disabled, unlink_resource,
 };
 use silex_core::config::StorageLayout;
 
@@ -105,6 +105,7 @@ fn hard_link_shares_file_identity_and_supports_toggle_and_unlink() -> TestResult
     }
     #[cfg(windows)]
     {
+        use crate::store::set_readonly;
         // NTFS 硬链接共享同一 MFT 文件属性：在副本上临时切换只读属性应同步反映到 blob 上
         set_readonly(&mod_target, false)?;
         assert!(
