@@ -5,10 +5,13 @@
 //! 上下文、SwapChain、视图树与大部分缓存，并主动触发 `mimalloc` 空闲页回收；
 //! 用户点击托盘图标或游戏进程退出时，再按需重新打开主窗口。
 
+#[cfg(target_os = "windows")]
+use gpui_kit::Task;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    App, AppContext, BorrowAppContext, Global, Task, TaskExt, WindowBounds, WindowOptions, px, size,
+    App, AppContext, BorrowAppContext, Global, TaskExt, WindowBounds, WindowOptions, px, size,
 };
+#[cfg(target_os = "windows")]
 use rust_i18n::t;
 
 use crate::shell::LauncherShell;
@@ -164,9 +167,6 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
             }
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    let _ = TrayLabels::from_locale;
 
     for window in cx.windows() {
         let _ = window.update(cx, |_, window, _| {
