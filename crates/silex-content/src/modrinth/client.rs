@@ -239,7 +239,7 @@ impl ModrinthClient {
         let mut url = self.endpoint_url(&["version_file", &normalized])?;
         url.query_pairs_mut()
             .append_pair("algorithm", algorithm.as_str());
-        self.request_json_optional(Method::GET, url, None::<&()>, cancel)
+        self.request_json_optional(Method::GET, &url, None::<&()>, cancel)
             .await
     }
 

@@ -137,7 +137,10 @@ async fn microsoft_device_code_flow_stores_index_and_vault_separately() -> Resul
     let guard = TempDirGuard::new("ms-device-flow")?;
     let paths = LauncherPaths::from_root(guard.path());
     let vault = Arc::new(InMemoryVault::new());
-    let mut service = AccountService::with_vault(AccountStore::from_paths(&paths), vault.clone());
+    let mut service = AccountService::with_vault(
+        AccountStore::from_paths(&paths),
+        Arc::<InMemoryVault>::clone(&vault),
+    );
 
     let client = reqwest::Client::new();
     let config =
@@ -397,7 +400,7 @@ fn account_service_crud_and_vault_cleanup() -> Result<()> {
     let paths = LauncherPaths::from_root(guard.path());
     let store = AccountStore::from_paths(&paths);
     let vault = Arc::new(InMemoryVault::new());
-    let mut service = AccountService::with_vault(store, vault.clone());
+    let mut service = AccountService::with_vault(store, Arc::<InMemoryVault>::clone(&vault));
 
     let offline = service.add_offline_account("Steve", true)?;
     let offline_id = offline.record_id;
@@ -585,7 +588,7 @@ fn upsert_account_cleans_up_orphaned_secrets_when_index_save_fails() -> Result<(
 
     let vault = Arc::new(InMemoryVault::new());
     let store = AccountStore::from_paths(&paths);
-    let mut service = AccountService::with_vault(store, vault.clone());
+    let mut service = AccountService::with_vault(store, Arc::<InMemoryVault>::clone(&vault));
 
     let ms_id = Uuid::new_v4();
     let ms = AccountSummary {

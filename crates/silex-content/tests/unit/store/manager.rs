@@ -120,7 +120,7 @@ fn toggle_remove_and_reuse_from_global_store() {
     assert_eq!(enabled.relative_path, "mods/lithium.jar");
     assert!(mod_path.is_file());
 
-    let sha256 = enabled.blob_sha256.clone();
+    let sha256 = enabled.blob_sha256;
 
     // 移除实例引用但保留底层 blob（未执行 GC 前可从全局库复用）
     assert!(

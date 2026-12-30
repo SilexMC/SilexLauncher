@@ -1,6 +1,6 @@
 //! 四大 Mod Loader 安装器共用的异步校验、解包、依赖下载、元数据落盘与实例绑定辅助。
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -97,13 +97,15 @@ pub(super) fn prepare_version_metadata(
     loader_label: &str,
 ) -> Result<String> {
     let version_id = match custom_version_id {
-        Some(custom) => custom.to_owned(),
+        Some(custom) => {
+            metadata.id = custom.to_owned();
+            custom.to_owned()
+        }
         None => {
             validate_safe_id(&format!("{loader_label} version id"), &metadata.id)?;
             metadata.id.clone()
         }
     };
-    metadata.id = version_id.clone();
     if metadata
         .inherits_from
         .as_deref()
@@ -207,10 +209,10 @@ where
     F: FnOnce(usize),
 {
     let resolved_libs = resolve_libraries(req.libraries, req.rule_context, req.libraries_root)?;
-    let extracted_set: BTreeSet<PathBuf> = req.extracted_paths.iter().cloned().collect();
+    let extracted_set: HashSet<&Path> = req.extracted_paths.iter().map(PathBuf::as_path).collect();
     let tasks: Vec<DownloadTask> = extract_library_download_tasks(&resolved_libs)
         .into_iter()
-        .filter(|task| !extracted_set.contains(&task.destination))
+        .filter(|task| !extracted_set.contains(task.destination.as_path()))
         .collect();
     let total = tasks.len();
     on_total(total);

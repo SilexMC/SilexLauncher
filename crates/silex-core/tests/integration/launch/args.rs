@@ -176,11 +176,11 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
 
     let options = LaunchOptions {
         mc_root: PathBuf::from(r"C:\Games\.minecraft"),
-        version: version.clone(),
+        version,
         instance: sample_instance(r"C:\Games\.minecraft\versions\1.8.9"),
         java: sample_java(8, r"C:\Java\jdk8\bin\java.exe"),
         auth: LaunchAuthContext {
-            account: account.clone(),
+            account,
             access_token: None,
             authlib_injector: None,
         },
@@ -664,7 +664,7 @@ fn quick_play_singleplayer_supports_rule_expansion_fallback_and_validation() -> 
         instance: sample_instance("/mc/instances/demo"),
         java: sample_java(21, "/usr/bin/java"),
         auth: LaunchAuthContext {
-            account: offline.clone(),
+            account: offline,
             access_token: None,
             authlib_injector: None,
         },

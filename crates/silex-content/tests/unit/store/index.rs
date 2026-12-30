@@ -142,7 +142,7 @@ fn concurrent_file_based_wal_reads_and_writes_succeed() -> TestResult {
                 idx.upsert_instance_resource(&InstanceResourceRef {
                     instance_id: format!("inst-{worker}"),
                     relative_path: format!("mods/{seed}.jar"),
-                    blob_sha256: blob.hashes.sha256.clone(),
+                    blob_sha256: blob.hashes.sha256,
                     kind: ResourceKind::Mod,
                     enabled: true,
                     link_mode: LinkMode::HardLink,

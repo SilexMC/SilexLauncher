@@ -36,7 +36,6 @@ pub(super) async fn resolve_required_dependencies(
     let mut state = ResolverState {
         visiting: HashSet::new(),
         resolved_projects: HashSet::new(),
-        skipped_projects: HashSet::new(),
         skipped_list: Vec::new(),
         ordered_deps: Vec::new(),
     };
@@ -45,14 +44,13 @@ pub(super) async fn resolve_required_dependencies(
         state.visiting.insert(root.project_id.clone());
     }
 
-    let root_deps = root.dependencies.clone();
-    for dep in root_deps {
+    for dep in &root.dependencies {
         if dep.dependency_type != DependencyType::Required {
             continue;
         }
         visit_dependency(
             client,
-            &dep,
+            dep,
             existing_projects,
             options,
             1,
@@ -72,7 +70,6 @@ pub(super) async fn resolve_required_dependencies(
 struct ResolverState {
     visiting: HashSet<String>,
     resolved_projects: HashSet<String>,
-    skipped_projects: HashSet<String>,
     skipped_list: Vec<String>,
     ordered_deps: Vec<ProjectVersion>,
 }
@@ -116,7 +113,7 @@ async fn visit_dependency(
             return Ok(());
         }
         if existing_projects.contains(pid) {
-            if state.skipped_projects.insert(pid.to_owned()) {
+            if !state.skipped_list.iter().any(|s| s == pid) {
                 state.skipped_list.push(pid.to_owned());
             }
             return Ok(());
@@ -140,21 +137,20 @@ async fn visit_dependency(
         return Ok(());
     }
     if existing_projects.contains(&pid) {
-        if state.skipped_projects.insert(pid.clone()) {
+        if !state.skipped_list.contains(&pid) {
             state.skipped_list.push(pid);
         }
         return Ok(());
     }
 
     state.visiting.insert(pid.clone());
-    let children = version.dependencies.clone();
-    for child in children {
+    for child in &version.dependencies {
         if child.dependency_type != DependencyType::Required {
             continue;
         }
         let child_res = Box::pin(visit_dependency(
             client,
-            &child,
+            child,
             existing_projects,
             options,
             depth + 1,

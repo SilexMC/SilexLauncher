@@ -28,7 +28,7 @@ pub(super) async fn download_with_fallback(
 ) -> Result<DownloadOutcome> {
     let mut attempt_count = 0usize;
     let mut last_error: Option<AttemptError> = None;
-    let mut last_url = task.official_url.clone();
+    let mut last_url: Option<&str> = None;
 
     for round in 0..=config.max_retries {
         let mut any_retryable = false;
@@ -91,7 +91,7 @@ pub(super) async fn download_with_fallback(
                             },
                         );
                     }
-                    last_url = candidate_url.clone();
+                    last_url = Some(candidate_url.as_str());
                     last_error = Some(err);
                 }
             }
@@ -115,10 +115,11 @@ pub(super) async fn download_with_fallback(
         }
     }
 
+    let final_url = last_url.unwrap_or(&task.official_url).to_owned();
     Err(match last_error {
-        Some(err) => err.into_core_error(last_url, task.destination.clone()),
+        Some(err) => err.into_core_error(final_url, task.destination.clone()),
         None => CoreError::DownloadFailed {
-            url: last_url,
+            url: final_url,
             path: task.destination.clone(),
             detail: "download failed without diagnostic error".to_owned(),
         },

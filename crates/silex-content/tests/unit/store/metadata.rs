@@ -361,7 +361,7 @@ fn register_stored_blob_uses_display_hint_instead_of_sha256_and_sync_repairs_sta
         metadata: ResourceMetadata {
             kind: ResourceKind::ResourcePack,
             id: None,
-            name: stored_emf.hashes.sha256.clone(),
+            name: stored_emf.hashes.sha256,
             version: None,
             description: Some("Example Mod".to_owned()),
             authors: Vec::new(),

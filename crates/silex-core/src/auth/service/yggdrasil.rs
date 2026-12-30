@@ -64,7 +64,7 @@ impl AccountService {
         let (yggdrasil, metadata) = YggdrasilClient::discover(client, server_url).await?;
         match yggdrasil.authenticate(username, password, None).await? {
             YggdrasilAuthOutcome::Authenticated(account) => {
-                let summary = self.save_yggdrasil_account(&account, set_active).await?;
+                let summary = self.save_yggdrasil_account(account, set_active).await?;
                 Ok(YggdrasilLoginOutcome::Authenticated(summary))
             }
             YggdrasilAuthOutcome::NeedsProfileSelection(pending) => {
@@ -84,7 +84,7 @@ impl AccountService {
         set_active: bool,
     ) -> Result<AccountSummary> {
         let account = selection.pending.select_profile(client, profile_id).await?;
-        self.save_yggdrasil_account(&account, set_active).await
+        self.save_yggdrasil_account(account, set_active).await
     }
 
     /// 启动前校验指定 Yggdrasil 账号的会话令牌有效性；若已失效则自动调用 `/authserver/refresh` 续期并回写凭据库。
@@ -105,7 +105,7 @@ impl AccountService {
             AccountKind::Yggdrasil {
                 api_root,
                 prefetched_base64,
-            } => (api_root.clone(), prefetched_base64.clone()),
+            } => (api_root.as_str(), prefetched_base64.as_deref()),
             _ => {
                 return Err(CoreError::InvalidConfig {
                     detail: format!("account record '{record_id}' is not a Yggdrasil account"),
@@ -126,9 +126,9 @@ impl AccountService {
             detail: format!("missing client token for Yggdrasil account '{record_id}'"),
         })?;
 
-        let mut yggdrasil = YggdrasilClient::new(client, api_root.clone());
-        if let Some(ref prefetched) = prefetched_base64 {
-            yggdrasil = yggdrasil.with_prefetched_metadata(prefetched.clone());
+        let mut yggdrasil = YggdrasilClient::new(client, api_root.to_owned());
+        if let Some(prefetched) = prefetched_base64 {
+            yggdrasil = yggdrasil.with_prefetched_metadata(prefetched.to_owned());
         }
 
         if yggdrasil
@@ -138,12 +138,24 @@ impl AccountService {
             return Ok(summary);
         }
 
+        let (api_root, prefetched_base64) = match summary.kind {
+            AccountKind::Yggdrasil {
+                api_root,
+                prefetched_base64,
+            } => (api_root, prefetched_base64),
+            _ => {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!("account record '{record_id}' is not a Yggdrasil account"),
+                });
+            }
+        };
+
         let existing = YggdrasilAccount {
             api_url: api_root,
             profile: Profile {
                 id: summary.profile_uuid,
-                name: summary.username.clone(),
-                skin: summary.skin_url.clone().map(|url| Skin {
+                name: summary.username,
+                skin: summary.skin_url.map(|url| Skin {
                     id: None,
                     url,
                     variant: None,
@@ -159,14 +171,14 @@ impl AccountService {
         if refreshed.profile.skin.is_none() {
             refreshed.profile.skin = existing.profile.skin;
         }
-        self.save_yggdrasil_account_with_id(record_id, &refreshed, false)
+        self.save_yggdrasil_account_with_id(record_id, refreshed, false)
             .await
     }
 
     /// 将 `mc-authkit` 返回的 Yggdrasil 账号按 `(api_root, profile_uuid)` 去重写入索引与凭据库。
     async fn save_yggdrasil_account(
         &mut self,
-        account: &YggdrasilAccount,
+        account: YggdrasilAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
         let index = self.load_index_async().await?.index;
@@ -189,26 +201,26 @@ impl AccountService {
     async fn save_yggdrasil_account_with_id(
         &mut self,
         record_id: Uuid,
-        account: &YggdrasilAccount,
+        account: YggdrasilAccount,
         set_active: bool,
     ) -> Result<AccountSummary> {
         let summary = AccountSummary {
             record_id,
-            username: account.profile.name.clone(),
+            username: account.profile.name,
             profile_uuid: account.profile.id,
             kind: AccountKind::Yggdrasil {
-                api_root: account.api_url.clone(),
-                prefetched_base64: account.prefetched_metadata.clone(),
+                api_root: account.api_url,
+                prefetched_base64: account.prefetched_metadata,
             },
-            skin_url: account.profile.skin.as_ref().map(|skin| skin.url.clone()),
+            skin_url: account.profile.skin.map(|skin| skin.url),
             token_expires_at: None,
             offline_skin_id: None,
             offline_skin_variant: None,
         };
         let secrets = StoredSecrets {
-            access_token: Some(account.access_token.clone()),
+            access_token: Some(account.access_token),
             refresh_token: None,
-            client_token: Some(SecretToken::new(account.client_token.clone())),
+            client_token: Some(SecretToken::new(account.client_token)),
         };
         self.upsert_account_async(summary, Some(secrets), set_active)
             .await

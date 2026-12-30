@@ -546,7 +546,7 @@ fn scans_and_removes_managed_runtimes_and_ignores_staging() {
     );
 
     assert_eq!(find_java_executable_in_dir(&j25), Some(j25_exe.clone()));
-    assert_eq!(find_java_executable_in_dir(&j21), Some(j21_exe.clone()));
+    assert_eq!(find_java_executable_in_dir(&j21), Some(j21_exe));
 
     let scanned = scan_managed_runtimes(&root.0);
     assert_eq!(scanned.len(), 2);

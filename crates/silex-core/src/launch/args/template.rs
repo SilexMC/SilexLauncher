@@ -1,6 +1,6 @@
 //! 启动参数模板占位符、Classpath 构建、路径安全校验与命令行转义工具。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path};
 
 use mc_authkit::SecretToken;
@@ -69,11 +69,16 @@ pub(super) fn build_classpath(
     sep: &str,
 ) -> Result<String> {
     let resolved = resolve_libraries(&options.version.libraries, ctx, libraries_dir)?;
-    let (mut seen, mut entries) = (BTreeSet::new(), Vec::new());
+    let mut seen = HashSet::new();
+    let mut out = String::new();
     let mut push_unique = |path: &Path| {
-        let s = path.to_string_lossy().into_owned();
-        if seen.insert(s.clone()) {
-            entries.push(s);
+        let s = path.to_string_lossy();
+        if !seen.contains(s.as_ref()) {
+            if !out.is_empty() {
+                out.push_str(sep);
+            }
+            out.push_str(&s);
+            seen.insert(s.into_owned());
         }
     };
     for lib in resolved.iter().filter(|l| l.on_classpath) {
@@ -82,7 +87,7 @@ pub(super) fn build_classpath(
     let jar_id = options.version.effective_jar_id();
     let client_jar = options.mc_root.join("versions").join(jar_id);
     push_unique(&client_jar.join(format!("{jar_id}.jar")));
-    Ok(entries.join(sep))
+    Ok(out)
 }
 
 /// 构造 `${key}` 模板变量映射表。

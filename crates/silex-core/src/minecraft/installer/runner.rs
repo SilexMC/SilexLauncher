@@ -113,7 +113,7 @@ impl VanillaInstaller {
                 &options.minecraft_dir,
                 cancel.clone(),
                 progress.as_ref(),
-                download_cb.clone(),
+                download_cb.as_ref().map(Arc::clone),
             )
             .await?;
 
@@ -124,7 +124,7 @@ impl VanillaInstaller {
                 options,
                 cancel.clone(),
                 progress.as_ref(),
-                download_cb.clone(),
+                download_cb.as_ref().map(Arc::clone),
             )
             .await?;
 
@@ -220,11 +220,11 @@ impl VanillaInstaller {
             );
             let assets_root = options.minecraft_dir.join("assets");
             let index_task = build_asset_index_download_task(index_info, &assets_root)?;
-            let index_path = index_task.destination.clone();
             self.downloader
                 .download_file(&index_task, cancel, download_cb)
                 .await?;
 
+            let index_path = index_task.destination;
             let load_path = index_path.clone();
             let asset_index =
                 tokio::task::spawn_blocking(move || AssetIndex::load_from_file(&load_path))

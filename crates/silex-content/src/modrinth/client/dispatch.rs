@@ -54,19 +54,13 @@ impl ModrinthClient {
         validators: Option<&CacheValidators>,
         cancel: CancellationToken,
     ) -> Result<ConditionalResponse<T>> {
-        self.request_json_optional_conditional(
-            Method::GET,
-            url.clone(),
-            None::<&()>,
-            validators,
-            cancel,
-        )
-        .await?
-        .ok_or_else(|| ContentError::ModrinthApi {
-            status: Some(StatusCode::NOT_FOUND.as_u16()),
-            url: url.to_string(),
-            detail: "resource not found".to_owned(),
-        })
+        self.request_json_optional_conditional(Method::GET, &url, None::<&()>, validators, cancel)
+            .await?
+            .ok_or_else(|| ContentError::ModrinthApi {
+                status: Some(StatusCode::NOT_FOUND.as_u16()),
+                url: url.to_string(),
+                detail: "resource not found".to_owned(),
+            })
     }
 
     pub(super) async fn request_json<T: DeserializeOwned, B: Serialize>(
@@ -76,7 +70,7 @@ impl ModrinthClient {
         body: Option<&B>,
         cancel: CancellationToken,
     ) -> Result<T> {
-        self.request_json_optional(method, url.clone(), body, cancel)
+        self.request_json_optional(method, &url, body, cancel)
             .await?
             .ok_or_else(|| ContentError::ModrinthApi {
                 status: Some(StatusCode::NOT_FOUND.as_u16()),
@@ -89,12 +83,12 @@ impl ModrinthClient {
     pub(super) async fn request_json_optional<T: DeserializeOwned, B: Serialize>(
         &self,
         method: Method,
-        url: Url,
+        url: &Url,
         body: Option<&B>,
         cancel: CancellationToken,
     ) -> Result<Option<T>> {
         match self
-            .request_json_optional_conditional(method, url.clone(), body, None, cancel)
+            .request_json_optional_conditional(method, url, body, None, cancel)
             .await?
         {
             None => Ok(None),
@@ -113,12 +107,12 @@ impl ModrinthClient {
     pub(super) async fn request_json_optional_conditional<T: DeserializeOwned, B: Serialize>(
         &self,
         method: Method,
-        url: Url,
+        url: &Url,
         body: Option<&B>,
         validators: Option<&CacheValidators>,
         cancel: CancellationToken,
     ) -> Result<Option<ConditionalResponse<T>>> {
-        let candidates = self.resolve_candidate_urls(&method, &url);
+        let candidates = self.resolve_candidate_urls(&method, url);
         let policy = self.retry_policy();
 
         if method == Method::GET && candidates.len() >= 2 && !self.config.hedge_delay.is_zero() {

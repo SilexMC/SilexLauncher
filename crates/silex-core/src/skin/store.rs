@@ -121,7 +121,7 @@ impl SkinStore {
             if existing.variant != variant {
                 existing.variant = variant;
                 let cloned = existing.clone();
-                self.save_index(&index)?;
+                self.save_index(&mut index)?;
                 return Ok(ImportSkinOutcome {
                     skin: cloned,
                     deduplicated: true,
@@ -141,7 +141,7 @@ impl SkinStore {
             created_at_ms: now_unix_ms(),
         };
         index.skins.insert(0, saved.clone());
-        self.save_index(&index)?;
+        self.save_index(&mut index)?;
 
         Ok(ImportSkinOutcome {
             skin: saved,
@@ -191,7 +191,7 @@ impl SkinStore {
         }
 
         if updated.is_some() {
-            self.save_index(&index)?;
+            self.save_index(&mut index)?;
         }
         Ok(updated)
     }
@@ -205,14 +205,14 @@ impl SkinStore {
         let mut updated = None;
         for skin in &mut index.skins {
             if skin.id == id {
-                skin.name = sanitized.clone();
+                skin.name = sanitized;
                 updated = Some(skin.clone());
                 break;
             }
         }
 
         if updated.is_some() {
-            self.save_index(&index)?;
+            self.save_index(&mut index)?;
         }
         Ok(updated)
     }
@@ -227,7 +227,7 @@ impl SkinStore {
         };
 
         let removed = index.skins.remove(pos);
-        self.save_index(&index)?;
+        self.save_index(&mut index)?;
 
         let still_referenced = index.skins.iter().any(|skin| skin.sha256 == removed.sha256);
         if !still_referenced {
@@ -278,14 +278,12 @@ impl SkinStore {
         }
     }
 
-    fn save_index(&self, index: &SkinLibraryIndex) -> Result<()> {
-        let mut normalized = index.clone();
-        normalized.version = SKIN_LIBRARY_SCHEMA_VERSION;
-        let json = serde_json::to_string_pretty(&normalized).map_err(|err| {
-            CoreError::InvalidMetadata {
+    fn save_index(&self, index: &mut SkinLibraryIndex) -> Result<()> {
+        index.version = SKIN_LIBRARY_SCHEMA_VERSION;
+        let json =
+            serde_json::to_string_pretty(index).map_err(|err| CoreError::InvalidMetadata {
                 detail: format!("failed to serialize skin library index: {err}"),
-            }
-        })?;
+            })?;
         write_text_atomic(&self.index_path(), &json)
     }
 }

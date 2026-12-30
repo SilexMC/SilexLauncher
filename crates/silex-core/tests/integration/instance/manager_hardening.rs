@@ -127,7 +127,7 @@ fn concurrent_updates_across_separate_managers_lose_no_writes() -> Result<()> {
     }
 
     {
-        let layout_clone = layout.clone();
+        let layout_clone = layout;
         let id_clone = id.clone();
         let barrier_clone = Arc::clone(&barrier);
         handles.push(thread::spawn(move || -> Result<()> {

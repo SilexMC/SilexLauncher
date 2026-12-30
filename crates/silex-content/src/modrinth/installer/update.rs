@@ -1,6 +1,7 @@
 //! Modrinth 实例资源批量更新检查、更新前依赖预检与写时复制（CoW）安全替换。
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 use tokio_util::sync::CancellationToken;
 
@@ -90,8 +91,8 @@ impl ModrinthInstaller {
     ) -> Result<UpdatedResourceItem> {
         validate_file_name(&candidate.latest_file.filename)?;
 
-        let old_rel = candidate.reference.relative_path.clone();
-        let instance_id = candidate.reference.instance_id.clone();
+        let old_rel = candidate.reference.relative_path.as_str();
+        let instance_id = candidate.reference.instance_id.as_str();
         let kind = candidate.reference.kind;
         let was_disabled = !candidate.reference.enabled || is_disabled_path(old_rel.as_ref());
 
@@ -116,15 +117,18 @@ impl ModrinthInstaller {
                 detail: format!("invalid instance relative path for update: {old_rel}"),
             })?;
         let new_file_name = if was_disabled {
-            format!("{}{DISABLED_SUFFIX}", candidate.latest_file.filename)
+            Cow::Owned(format!(
+                "{}{DISABLED_SUFFIX}",
+                candidate.latest_file.filename
+            ))
         } else {
-            candidate.latest_file.filename.clone()
+            Cow::Borrowed(candidate.latest_file.filename.as_str())
         };
         let new_rel = format!("{parent_dir}/{new_file_name}");
 
         // 3. 安全解除旧硬链接并恢复旧 blob 的只读保护
-        let inst = self.resources.instances().get(&instance_id)?;
-        let old_abs = inst.instance_dir.join(&old_rel);
+        let inst = self.resources.instances().get(instance_id)?;
+        let old_abs = inst.instance_dir.join(old_rel);
         let old_blob_path = self
             .resources
             .blobs()
@@ -133,7 +137,7 @@ impl ModrinthInstaller {
 
         // 4. 硬链接新 blob 至目标路径并同步索引（路径变更时移除旧引用行）
         let new_reference = self.resources.link_blob_to_relative_path(
-            &instance_id,
+            instance_id,
             &new_blob.hashes.sha256,
             &new_rel,
             kind,
@@ -141,11 +145,11 @@ impl ModrinthInstaller {
         if new_rel != old_rel {
             self.resources
                 .index()
-                .remove_instance_resource(&instance_id, &old_rel)?;
+                .remove_instance_resource(instance_id, old_rel)?;
         }
 
         Ok(UpdatedResourceItem {
-            old_relative_path: old_rel,
+            old_relative_path: old_rel.to_owned(),
             new_reference,
             project_id: candidate.latest_version.project_id.clone(),
             new_version_id: candidate.latest_version.id.clone(),
@@ -197,7 +201,6 @@ impl ModrinthInstaller {
 
         let mut missing_dependencies: Vec<UpdateDependencyRequirement> = Vec::new();
         let mut planned_idx: HashMap<String, usize> = HashMap::new();
-        let mut skipped_seen: HashSet<String> = HashSet::new();
         let mut skipped_existing_projects: Vec<String> = Vec::new();
 
         for cand in candidates {
@@ -211,12 +214,12 @@ impl ModrinthInstaller {
             .await?;
 
             for skipped_pid in plan.skipped_existing_projects {
-                if skipped_seen.insert(skipped_pid.clone()) {
+                if !skipped_existing_projects.contains(&skipped_pid) {
                     skipped_existing_projects.push(skipped_pid);
                 }
             }
 
-            let source_project = cand.latest_version.project_id.clone();
+            let source_project = cand.latest_version.project_id.as_str();
             let dep_kind = if cand.reference.kind.instance_subdir().is_some() {
                 cand.reference.kind
             } else {
@@ -224,22 +227,17 @@ impl ModrinthInstaller {
             };
 
             for dep_ver in plan.dependencies {
-                let dep_pid = dep_ver.project_id.clone();
-                if let Some(&idx) = planned_idx.get(&dep_pid) {
-                    if !missing_dependencies[idx]
-                        .required_by_projects
-                        .contains(&source_project)
-                    {
-                        missing_dependencies[idx]
-                            .required_by_projects
-                            .push(source_project.clone());
+                if let Some(&idx) = planned_idx.get(&dep_ver.project_id) {
+                    let req_by = &mut missing_dependencies[idx].required_by_projects;
+                    if !req_by.iter().any(|p| p == source_project) {
+                        req_by.push(source_project.to_owned());
                     }
                 } else {
                     let idx = missing_dependencies.len();
-                    planned_idx.insert(dep_pid, idx);
+                    planned_idx.insert(dep_ver.project_id.clone(), idx);
                     missing_dependencies.push(UpdateDependencyRequirement {
                         version: dep_ver,
-                        required_by_projects: vec![source_project.clone()],
+                        required_by_projects: vec![source_project.to_owned()],
                         kind: dep_kind,
                     });
                 }

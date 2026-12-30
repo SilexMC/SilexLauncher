@@ -54,7 +54,7 @@ fn instance_manager_crud_and_rename_keeps_directory_stable() -> Result<()> {
     assert!(created.manifest_path().is_file());
 
     let original_id = created.manifest.id.clone();
-    let original_dir = created.instance_dir.clone();
+    let original_dir = created.instance_dir;
 
     // 改显示名不动目录与 ID
     let renamed = mgr.rename(&original_id, "生存养老服")?;

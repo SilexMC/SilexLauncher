@@ -1,6 +1,6 @@
 //! `.mrpack` 导入期间的原版游戏与 Mod Loader 自动安装辅助模块。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use silex_core::instance::{LoaderKind, LoaderSpec};
@@ -27,23 +27,26 @@ pub(super) async fn install_game_and_loader(
     options: &MrpackImportOptions,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let layout = resources.layout().clone();
-    let mirror: Arc<dyn MirrorProvider> = options
-        .mirror
-        .clone()
-        .unwrap_or_else(|| Arc::new(DefaultMirrorProvider::new(MirrorPolicy::default())));
+    let layout = resources.layout();
+    let mirror: Arc<dyn MirrorProvider> = options.mirror.as_ref().map_or_else(
+        || Arc::new(DefaultMirrorProvider::new(MirrorPolicy::default())) as Arc<dyn MirrorProvider>,
+        Arc::clone,
+    );
 
     let vanilla_installer = VanillaInstaller::new(
         http_client.clone(),
         Arc::clone(&mirror),
         options.downloader_config.clone(),
     )?;
-    let mut vanilla_opts = options
-        .vanilla_options
-        .clone()
-        .unwrap_or_else(|| InstallOptions::for_storage(layout.clone()));
-    vanilla_opts.minecraft_dir = layout.shared_dir();
-    vanilla_opts.storage_layout = Some(layout.clone());
+    let mut vanilla_opts = match &options.vanilla_options {
+        Some(opts) => {
+            let mut cloned = opts.clone();
+            cloned.minecraft_dir = layout.shared_dir();
+            cloned.storage_layout = Some(layout.clone());
+            cloned
+        }
+        None => InstallOptions::for_storage(layout.clone()),
+    };
     vanilla_opts.auto_init_instance = false;
     vanilla_installer
         .install_version(mc_version, &vanilla_opts, cancel.clone(), None)
@@ -71,26 +74,26 @@ pub(super) async fn install_game_and_loader(
         LoaderKind::Fabric => LoaderInstallRequest::Fabric {
             mc_version: mc_version.to_owned(),
             loader_version: loader_version.to_owned(),
-            options: FabricInstallOptions::for_storage(&layout, rule_ctx)
+            options: FabricInstallOptions::for_storage(layout, rule_ctx)
                 .with_instance_binding(binding),
         },
         LoaderKind::NeoForge => {
             let java_exe =
-                resolve_java_for_loader(options.java_executable.clone(), &layout, mc_version)?;
+                resolve_java_for_loader(options.java_executable.as_deref(), layout, mc_version)?;
             LoaderInstallRequest::NeoForge {
                 mc_version: mc_version.to_owned(),
                 loader_version: loader_version.to_owned(),
-                options: NeoForgeInstallOptions::for_storage(&layout, java_exe, rule_ctx)
+                options: NeoForgeInstallOptions::for_storage(layout, java_exe, rule_ctx)
                     .with_instance_binding(binding),
             }
         }
         LoaderKind::Forge => {
             let java_exe =
-                resolve_java_for_loader(options.java_executable.clone(), &layout, mc_version)?;
+                resolve_java_for_loader(options.java_executable.as_deref(), layout, mc_version)?;
             LoaderInstallRequest::Forge {
                 mc_version: mc_version.to_owned(),
                 loader_version: loader_version.to_owned(),
-                options: ForgeInstallOptions::for_storage(&layout, java_exe, rule_ctx)
+                options: ForgeInstallOptions::for_storage(layout, java_exe, rule_ctx)
                     .with_instance_binding(binding),
             }
         }
@@ -106,12 +109,12 @@ pub(super) async fn install_game_and_loader(
 }
 
 fn resolve_java_for_loader(
-    explicit: Option<PathBuf>,
+    explicit: Option<&Path>,
     layout: &silex_core::config::StorageLayout,
     mc_version: &str,
 ) -> Result<PathBuf> {
     if let Some(path) = explicit {
-        return Ok(path);
+        return Ok(path.to_path_buf());
     }
     let meta_path = layout
         .shared_versions_dir()

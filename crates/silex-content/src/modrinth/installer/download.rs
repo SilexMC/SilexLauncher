@@ -213,7 +213,7 @@ async fn stream_and_verify(
     let mut response = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
-        resp = client.get(url.clone()).send() => resp.map_err(|err| ContentError::ModrinthApi {
+        resp = client.get(url.as_str()).send() => resp.map_err(|err| ContentError::ModrinthApi {
             status: err.status().map(|s| s.as_u16()),
             url: url.to_string(),
             detail: err.to_string(),

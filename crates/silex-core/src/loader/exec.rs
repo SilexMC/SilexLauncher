@@ -199,7 +199,14 @@ async fn drain_task_bounded(mut handle: JoinHandle<()>, timeout: Duration) {
 
 async fn collect_tail(tail_logs: &Arc<Mutex<VecDeque<String>>>) -> String {
     let lines = tail_logs.lock().await;
-    lines.iter().cloned().collect::<Vec<_>>().join(" | ")
+    let mut out = String::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(" | ");
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// 按有界行长读取子进程输出流并经脱敏写入尾部环形队列。

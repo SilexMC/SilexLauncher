@@ -50,12 +50,12 @@ pub async fn export_mrpack(
     let mut remote_files = Vec::new();
     let mut override_entries: Vec<(String, PathBuf)> = Vec::new();
 
-    for view in &selected_views {
+    for view in selected_views {
         let abs_path = inst.instance_dir.join(&view.reference.relative_path);
         if !abs_path.is_file() {
             continue;
         }
-        if let Some(blob) = &view.blob {
+        if let Some(blob) = view.blob {
             let key = blob.hashes.sha512.to_ascii_lowercase();
             if let Some(ver) = remote_lookup.get(&key)
                 && let Some(file) = ver.files.iter().find(|f| {
@@ -69,10 +69,10 @@ pub async fn export_mrpack(
                     Some(&ver.id),
                 );
                 remote_files.push(MrpackFile {
-                    path: view.reference.relative_path.clone(),
+                    path: view.reference.relative_path,
                     hashes: MrpackHashes {
-                        sha1: blob.hashes.sha1.clone(),
-                        sha512: blob.hashes.sha512.clone(),
+                        sha1: blob.hashes.sha1,
+                        sha512: blob.hashes.sha512,
                     },
                     env: Some(MrpackFileEnv::default()),
                     downloads: vec![file.url.clone()],
@@ -85,7 +85,7 @@ pub async fn export_mrpack(
                 continue;
             }
         }
-        override_entries.push((view.reference.relative_path.clone(), abs_path));
+        override_entries.push((view.reference.relative_path, abs_path));
     }
 
     collect_exclusive_overrides(&inst.instance_dir, &options.include, &mut override_entries)?;
@@ -95,7 +95,7 @@ pub async fn export_mrpack(
         .pack_name
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| inst.manifest.name.clone());
+        .unwrap_or(inst.manifest.name);
     let index = MrpackIndex {
         format_version: 1,
         game: "minecraft".to_owned(),

@@ -177,7 +177,7 @@ fn chunked_roundtrip_handles_tokens_above_windows_2560_byte_limit() -> Result<()
     let vault = OsKeyringVault::with_backend(
         KEYRING_SERVICE_NAME,
         DEFAULT_MAX_CHUNK_BYTES,
-        backend.clone(),
+        Arc::<MockKeyringBackend>::clone(&backend),
     );
     let record_id = Uuid::new_v4();
 
@@ -271,7 +271,11 @@ fn load_missing_returns_none_and_unavailable_propagates_error() -> Result<()> {
 #[test]
 fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
     let backend = Arc::new(MockKeyringBackend::new(2560));
-    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        16,
+        Arc::<MockKeyringBackend>::clone(&backend),
+    );
     let record_id = Uuid::new_v4();
     let secret_marker = "TOP_SECRET_TOKEN_VALUE_1234567890_ABCDEF";
 
@@ -318,7 +322,11 @@ fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
 #[test]
 fn v2_chunk_write_failure_rolls_back_new_chunks_and_preserves_old_secrets() -> Result<()> {
     let backend = Arc::new(MockKeyringBackend::new(2560));
-    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        16,
+        Arc::<MockKeyringBackend>::clone(&backend),
+    );
     let record_id = Uuid::new_v4();
 
     let old_secrets = StoredSecrets {
@@ -361,7 +369,11 @@ fn v2_chunk_write_failure_rolls_back_new_chunks_and_preserves_old_secrets() -> R
 #[test]
 fn v2_meta_commit_failure_rolls_back_previous_meta_and_new_chunks() -> Result<()> {
     let backend = Arc::new(MockKeyringBackend::new(2560));
-    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        16,
+        Arc::<MockKeyringBackend>::clone(&backend),
+    );
     let record_id = Uuid::new_v4();
 
     let old_secrets = StoredSecrets {
@@ -413,7 +425,11 @@ fn v2_meta_commit_failure_rolls_back_previous_meta_and_new_chunks() -> Result<()
 #[test]
 fn legacy_v1_metadata_is_readable_and_upgraded_to_v2_on_store() -> Result<()> {
     let backend = Arc::new(MockKeyringBackend::new(2560));
-    let vault = OsKeyringVault::with_backend(KEYRING_SERVICE_NAME, 16, backend.clone());
+    let vault = OsKeyringVault::with_backend(
+        KEYRING_SERVICE_NAME,
+        16,
+        Arc::<MockKeyringBackend>::clone(&backend),
+    );
     let record_id = Uuid::new_v4();
 
     let v1_meta_key = SecretField::Access.meta_key(record_id);
