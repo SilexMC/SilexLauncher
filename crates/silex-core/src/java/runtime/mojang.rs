@@ -10,7 +10,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::java::model::JavaArch;
-use crate::java::runtime::archive::validate_relative_path;
+#[cfg(unix)]
+use crate::java::runtime::archive::create_validated_symlink;
+use crate::java::runtime::archive::{validate_relative_path, validate_symlink_target};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::java::version::parse_java_major_version;
 use crate::net::downloader::{
@@ -202,7 +204,8 @@ pub(super) async fn download_mojang_runtime(
                 tasks.push(task);
             }
             MojangManifestNode::Link { target } => {
-                symlinks.push((dest, target));
+                validate_symlink_target(&rel, &target)?;
+                symlinks.push((rel, target));
             }
         }
     }
@@ -262,12 +265,8 @@ pub(super) async fn download_mojang_runtime(
                 let _ = std::fs::set_permissions(&exec_path, perms);
             }
         }
-        for (link_path, target) in symlinks {
-            if let Some(parent) = link_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::remove_file(&link_path);
-            let _ = std::os::unix::fs::symlink(target, &link_path);
+        for (link_rel, target) in symlinks {
+            create_validated_symlink(staging_dir, &link_rel, &target)?;
         }
     }
     #[cfg(not(unix))]

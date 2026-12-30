@@ -1,5 +1,6 @@
 //! Java 运行时归档（`.zip` / `.tar.gz`）流式下载、安全解压与原子落盘辅助。
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -8,6 +9,7 @@ use flate2::read::GzDecoder;
 use tar::Archive;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
@@ -35,6 +37,106 @@ pub(super) fn validate_relative_path(raw: &str) -> Result<PathBuf> {
         });
     }
     Ok(clean)
+}
+
+/// 校验符号链接目标路径，确保相对 `link_rel` 词法解析后严格落在目标根目录内部。
+///
+/// 禁止绝对路径、驱动器前缀、空目标、指向根目录自身，以及通过 `..` 逃逸出目标根目录。
+pub(super) fn validate_symlink_target(link_rel: &Path, raw_target: &str) -> Result<PathBuf> {
+    if raw_target.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("empty symlink target for '{}'", link_rel.display()),
+        });
+    }
+
+    let normalized = raw_target.replace('\\', "/");
+    let mut stack: Vec<OsString> = Vec::new();
+    if let Some(parent) = link_rel.parent() {
+        for comp in parent.components() {
+            match comp {
+                Component::Normal(part) => stack.push(part.to_os_string()),
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!("unsafe symlink base path: '{}'", link_rel.display()),
+                    });
+                }
+            }
+        }
+    }
+
+    for comp in Path::new(&normalized).components() {
+        match comp {
+            Component::Normal(part) => stack.push(part.to_os_string()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if stack.pop().is_none() {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!(
+                            "symlink target escapes runtime root: '{}' -> '{raw_target}'",
+                            link_rel.display()
+                        ),
+                    });
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!(
+                        "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
+                        link_rel.display()
+                    ),
+                });
+            }
+        }
+    }
+
+    if stack.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "symlink target points to runtime root: '{}' -> '{raw_target}'",
+                link_rel.display()
+            ),
+        });
+    }
+
+    Ok(stack.into_iter().collect())
+}
+
+/// 在 Unix 平台上安全创建经校验的符号链接，并禁止经过已有符号链接祖先目录创建条目。
+#[cfg(unix)]
+pub(super) fn create_validated_symlink(
+    dest_dir: &Path,
+    link_rel: &Path,
+    raw_target: &str,
+) -> Result<()> {
+    validate_symlink_target(link_rel, raw_target)?;
+
+    let mut cur = dest_dir.to_path_buf();
+    if let Some(parent) = link_rel.parent() {
+        for comp in parent.components() {
+            if let Component::Normal(part) = comp {
+                cur.push(part);
+                if let Ok(meta) = std::fs::symlink_metadata(&cur)
+                    && meta.file_type().is_symlink()
+                {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!(
+                            "refusing to create symlink through symlink ancestor: '{}'",
+                            link_rel.display()
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    let out_path = dest_dir.join(link_rel);
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
+    }
+    let _ = std::fs::remove_file(&out_path);
+    std::os::unix::fs::symlink(raw_target, &out_path)
+        .map_err(|source| CoreError::io(&out_path, source))
 }
 
 /// 按候选 URL 顺序流式下载归档文件至 `dest`，支持取消、字节进度回调与可选 SHA-256 校验。
@@ -273,6 +375,10 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
         source,
     })?;
 
+    // 延迟至所有普通文件与目录落盘后再统一创建符号链接，防止后续条目沿已创建的
+    // 目录符号链接绕过 `validate_relative_path` 写入目标根目录外部。
+    let mut pending_symlinks: Vec<(PathBuf, String)> = Vec::new();
+
     for entry_res in entries {
         let mut entry = entry_res.map_err(|source| CoreError::Io {
             path: archive_path.to_path_buf(),
@@ -305,17 +411,18 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
                 source,
             })?;
         } else if entry_type.is_symlink() {
-            #[cfg(unix)]
-            if let Ok(Some(target)) = entry.link_name() {
-                if let Some(parent) = out_path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|source| CoreError::Io {
-                        path: parent.to_path_buf(),
-                        source,
-                    })?;
-                }
-                let _ = std::fs::remove_file(&out_path);
-                let _ = std::os::unix::fs::symlink(target.as_ref(), &out_path);
-            }
+            let Some(target) = entry.link_name().map_err(|source| CoreError::Io {
+                path: archive_path.to_path_buf(),
+                source,
+            })?
+            else {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!("symlink entry missing target: '{}'", stripped.display()),
+                });
+            };
+            let target_str = target.to_string_lossy().into_owned();
+            validate_symlink_target(&stripped, &target_str)?;
+            pending_symlinks.push((stripped, target_str));
         } else if entry_type.is_file() {
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent).map_err(|source| CoreError::Io {
@@ -334,6 +441,14 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             }
         }
     }
+
+    #[cfg(unix)]
+    for (link_rel, target) in pending_symlinks {
+        create_validated_symlink(dest_dir, &link_rel, &target)?;
+    }
+    #[cfg(not(unix))]
+    let _ = pending_symlinks;
+
     Ok(())
 }
 
@@ -356,16 +471,56 @@ fn detect_tar_gz_common_prefix(archive_path: &Path) -> Option<PathBuf> {
     first_top
 }
 
-/// 将已就绪的临时目录原子提升为最终托管目录（若旧目录存在则先清理）。
+/// 将已就绪的临时目录安全提升为最终托管目录，并支持失败回滚。
+///
+/// 若 `final_dir` 已存在，先将其整体重命名为同级 `.old` 备份目录，再将 `staging_dir`
+/// 重命名为 `final_dir`：
+/// - 若旧目录正被进程占用（如 Windows 下运行中的 Java），第一步重命名即整体失败，旧目录不受损；
+/// - 若新目录提升失败，自动将 `.old` 备份回滚为 `final_dir`；
+/// - 新目录就位后再尽力清理 `.old` 备份目录。
 pub(super) fn promote_staging_dir(staging_dir: &Path, final_dir: &Path) -> Result<()> {
-    if final_dir.exists() {
-        std::fs::remove_dir_all(final_dir).map_err(|source| CoreError::Io {
-            path: final_dir.to_path_buf(),
-            source,
-        })?;
+    if std::fs::symlink_metadata(final_dir).is_err() {
+        return std::fs::rename(staging_dir, final_dir)
+            .map_err(|source| CoreError::io(final_dir, source));
     }
-    std::fs::rename(staging_dir, final_dir).map_err(|source| CoreError::Io {
-        path: final_dir.to_path_buf(),
-        source,
-    })
+
+    let backup_dir = backup_dir_path(final_dir);
+    std::fs::rename(final_dir, &backup_dir).map_err(|source| CoreError::io(final_dir, source))?;
+
+    if let Err(source) = std::fs::rename(staging_dir, final_dir) {
+        if let Err(rollback_err) = std::fs::rename(&backup_dir, final_dir) {
+            tracing::warn!(
+                backup = %backup_dir.display(),
+                final_dir = %final_dir.display(),
+                error = %rollback_err,
+                "failed to roll back previous Java runtime backup directory"
+            );
+        }
+        return Err(CoreError::io(final_dir, source));
+    }
+
+    if let Err(err) = std::fs::remove_dir_all(&backup_dir) {
+        tracing::warn!(
+            backup = %backup_dir.display(),
+            error = %err,
+            "failed to remove previous Java runtime backup directory"
+        );
+    }
+    Ok(())
 }
+
+fn backup_dir_path(final_dir: &Path) -> PathBuf {
+    let name = final_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("runtime");
+    let backup_name = format!("{name}-{}.old", Uuid::new_v4());
+    match final_dir.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(backup_name),
+        _ => PathBuf::from(backup_name),
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/java/runtime/archive.rs"]
+mod tests;
