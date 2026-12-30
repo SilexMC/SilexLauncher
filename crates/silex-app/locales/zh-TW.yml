@@ -2,7 +2,6 @@ _version: 1
 
 app:
   brand: "Silex"
-  version_tag: "v0.1"
 
 common:
   cancel: "取消"

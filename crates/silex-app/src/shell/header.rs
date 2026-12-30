@@ -1,7 +1,7 @@
 //! 顶部一体化胶囊标题导航栏（高 `56px`）。
 //!
 //! 1:1 对照冻结原型 `DesignPrototype/src/components/topHeader.ts`：
-//! 左侧几何燧石徽标与版本标识 + 视觉居中 4 项纯净二字导航胶囊 +
+//! 左侧几何燧石徽标与品牌标识 + 视觉居中 4 项纯净二字导航胶囊 +
 //! 右侧独立日志窗快捷钮、当前玩家头像胶囊与极简窗口三键。
 
 use std::sync::Arc;
@@ -120,17 +120,6 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens.text_strong)
                 .child(t!("app.brand").to_string()),
-        )
-        .child(
-            div()
-                .px(px(6.0))
-                .py(px(1.0))
-                .rounded(LayoutTokens::radius_xs())
-                .bg(tokens.accent_soft)
-                .text_size(px(10.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens.accent)
-                .child(t!("app.version_tag").to_string()),
         )
 }
 
