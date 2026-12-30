@@ -97,4 +97,6 @@ release = false
 [[package]]
 name = "xtask"
 changelog_update = false
+# 独立标签前缀，避免 git_only 模式匹配到不含 xtask 的历史应用标签（如 v1.5.0）
+git_tag_name = "xtask-v{{ version }}"
 release = false
