@@ -40,7 +40,7 @@ pub(super) fn spawn_network_icon_batch(
 ) {
     let all_urls: HashSet<String> = queue.iter().map(|(u, _)| u.clone()).collect();
     let (net_tx, mut net_rx) = mpsc::channel::<NetworkBatchItem>(ICON_BATCH_CHANNEL_CAPACITY);
-    let cancel_for_net = cancel.clone();
+    let cancel_for_net = cancel;
 
     let Some(net_task) = TokioRuntime::spawn(cx, async move {
         let mut iter = queue.into_iter();

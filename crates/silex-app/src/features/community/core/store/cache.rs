@@ -111,7 +111,7 @@ pub fn cache_put_json<T: serde::Serialize>(
 }
 
 /// 将可序列化值与 HTTP 条件验证器（`ETag` / `Last-Modified`）一并写入本地元数据缓存。
-pub(crate) fn cache_put_json_with_validators<T: serde::Serialize>(
+pub(crate) fn cache_put_json_with_validators<T: serde::Serialize + ?Sized>(
     cache: &Option<Arc<RemoteCache>>,
     key: &str,
     category: &str,
@@ -221,20 +221,27 @@ pub fn cache_put_project_bundle(
     let Some(cache) = cache else {
         return;
     };
-    let mut stripped_versions = versions.to_vec();
-    strip_versions_changelog(&mut stripped_versions);
+    let Ok(proj_payload) = serde_json::to_string(detail) else {
+        return;
+    };
+    let vers_payload = if versions.iter().any(|v| v.changelog.is_some()) {
+        let mut stripped = versions.to_vec();
+        strip_versions_changelog(&mut stripped);
+        let Ok(payload) = serde_json::to_string(&stripped) else {
+            return;
+        };
+        payload
+    } else {
+        let Ok(payload) = serde_json::to_string(versions) else {
+            return;
+        };
+        payload
+    };
 
     let proj_key = project_cache_key(project_id);
     let vers_key = versions_cache_key(project_id);
     let canonical_proj_key =
         (detail.id != project_id && !detail.id.is_empty()).then(|| project_cache_key(&detail.id));
-
-    let Ok(proj_payload) = serde_json::to_string(detail) else {
-        return;
-    };
-    let Ok(vers_payload) = serde_json::to_string(&stripped_versions) else {
-        return;
-    };
 
     let mut items = Vec::with_capacity(3);
     items.push(MetadataWriteItem {
@@ -266,6 +273,73 @@ pub fn cache_put_project_bundle(
             %err,
             project_id,
             "failed to batch write modrinth project bundle to remote_cache"
+        );
+    }
+}
+
+/// 并发拉取项目详情与版本列表后的按需写盘/304 刷新任务。
+pub(crate) struct BundlePersistTask {
+    pub(crate) cache: Option<Arc<RemoteCache>>,
+    pub(crate) project_id: String,
+    pub(crate) proj_key: String,
+    pub(crate) vers_key: String,
+    pub(crate) detail_for_disk: Option<Arc<ProjectDetail>>,
+    pub(crate) detail_id: String,
+    pub(crate) versions_for_disk: Option<Arc<[ProjectVersion]>>,
+    pub(crate) proj_not_mod: bool,
+    pub(crate) vers_not_mod: bool,
+    pub(crate) proj_validators: CacheValidators,
+    pub(crate) vers_validators: CacheValidators,
+}
+
+/// 在阻塞线程中按变更状态执行单事务落盘、单侧更新或 304 验证器刷新。
+pub(crate) fn persist_bundle_blocking(t: BundlePersistTask) {
+    if let (Some(d), Some(v)) = (&t.detail_for_disk, &t.versions_for_disk) {
+        cache_put_project_bundle(
+            &t.cache,
+            &t.project_id,
+            d,
+            &t.proj_validators,
+            v,
+            &t.vers_validators,
+        );
+        return;
+    }
+    if let Some(d) = &t.detail_for_disk {
+        let pv = &t.proj_validators;
+        cache_put_json_with_validators(
+            &t.cache,
+            &t.proj_key,
+            PROJECT_CACHE_CATEGORY,
+            d.as_ref(),
+            pv,
+        );
+        if d.id != t.project_id && !d.id.is_empty() {
+            let key = project_cache_key(&d.id);
+            cache_put_json_with_validators(&t.cache, &key, PROJECT_CACHE_CATEGORY, d.as_ref(), pv);
+        }
+    } else if t.proj_not_mod {
+        let etag = t.proj_validators.etag.as_deref();
+        let lm = t.proj_validators.last_modified.as_deref();
+        cache_touch_revalidated(&t.cache, &t.proj_key, etag, lm);
+        if t.detail_id != t.project_id && !t.detail_id.is_empty() {
+            cache_touch_revalidated(&t.cache, &project_cache_key(&t.detail_id), etag, lm);
+        }
+    }
+    if let Some(v) = &t.versions_for_disk {
+        cache_put_json_with_validators(
+            &t.cache,
+            &t.vers_key,
+            VERSIONS_CACHE_CATEGORY,
+            v.as_ref(),
+            &t.vers_validators,
+        );
+    } else if t.vers_not_mod {
+        cache_touch_revalidated(
+            &t.cache,
+            &t.vers_key,
+            t.vers_validators.etag.as_deref(),
+            t.vers_validators.last_modified.as_deref(),
         );
     }
 }

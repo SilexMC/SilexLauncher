@@ -259,20 +259,18 @@ pub(crate) fn schedule_hover_prefetch(cx: &mut App, project_id: String) {
 
         match result {
             Ok(bundle) => {
-                let detail = Arc::new(bundle.detail);
-                let versions = Arc::new(bundle.versions);
                 registry.put_hover_hot_slot(
                     &project_id,
                     HoverHotBundle {
-                        detail: Arc::clone(&detail),
-                        versions: Arc::clone(&versions),
+                        detail: Arc::clone(&bundle.detail),
+                        versions: Arc::clone(&bundle.versions),
                         proj_validators: bundle.proj_validators,
                         vers_validators: bundle.vers_validators,
                     },
                 );
                 guard.complete(PrefetchBundleOutcome::Ready {
-                    detail: Box::new((*detail).clone()),
-                    versions: (*versions).clone(),
+                    detail: bundle.detail,
+                    versions: bundle.versions,
                     any_changed: bundle.any_changed,
                 });
             }

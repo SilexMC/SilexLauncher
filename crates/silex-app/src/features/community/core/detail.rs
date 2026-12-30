@@ -18,9 +18,7 @@ use crate::app::AppState;
 use crate::features::community::CommunityStoreState;
 use crate::features::community::core::icons;
 use crate::features::community::core::prefetch::PrefetchRegistry;
-use crate::features::community::core::store::cache::{
-    CachedJson, PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL,
-};
+use crate::features::community::core::store::cache::{PROJECT_SOFT_TTL, VERSIONS_SOFT_TTL};
 use crate::features::community::core::store::l1_cache::{CommunityL1Cache, L1Entry};
 use crate::features::instances::core::InstanceStoreState;
 
@@ -85,26 +83,12 @@ impl DetailOpenServices {
     }
 }
 
-fn l1_lookup_to_slot<T: Clone>(lookup: CacheLookup<L1Entry<T>>) -> CachedSlot<T> {
-    match lookup {
-        CacheLookup::Fresh(e) => CachedSlot::Fresh(CachedJson {
-            value: (*e.value).clone(),
-            validators: e.validators,
-        }),
-        CacheLookup::Stale(e) => CachedSlot::Stale(CachedJson {
-            value: (*e.value).clone(),
-            validators: e.validators,
-        }),
-        CacheLookup::Miss => CachedSlot::Miss,
-    }
-}
-
 /// 将已就绪的项目详情与版本列表立即提交到状态实体，并触发图标预取与依赖补齐。
 fn commit_immediate_detail(
     cx: &mut App,
     services: &DetailOpenServices,
-    detail: ProjectDetail,
-    versions: Vec<ProjectVersion>,
+    detail: Arc<ProjectDetail>,
+    versions: Arc<[ProjectVersion]>,
 ) {
     let icon_urls: Vec<String> = detail.icon_url.clone().into_iter().collect();
     let icon_cancel = services.modrinth.update(cx, |s, cx| {
@@ -158,7 +142,12 @@ fn try_open_from_hover_hot_slot(
         Arc::clone(&hot.versions),
         hot.vers_validators.clone(),
     );
-    commit_immediate_detail(cx, services, (*hot.detail).clone(), (*hot.versions).clone());
+    commit_immediate_detail(
+        cx,
+        services,
+        Arc::clone(&hot.detail),
+        Arc::clone(&hot.versions),
+    );
     spawn_persist_bundle_async(
         cx,
         services.remote_cache.clone(),
@@ -185,18 +174,17 @@ fn try_open_from_l1_cache(
         .get_versions(project_id, VERSIONS_SOFT_TTL);
     if l1_proj.is_fresh() && l1_vers.is_fresh() {
         if let (CacheLookup::Fresh(p), CacheLookup::Fresh(v)) = (l1_proj, l1_vers) {
-            commit_immediate_detail(cx, services, (*p.value).clone(), (*v.value).clone());
+            commit_immediate_detail(cx, services, p.value, v.value);
         }
         return None;
     }
 
-    let l1_proj_val = l1_proj.value().cloned();
-    let l1_vers_val = l1_vers.value().cloned();
-
     // 若 L1 两者皆命中（至少其一已过软 TTL），先立即展示旧数据再后台静默刷新
-    if let (Some(p), Some(v)) = (l1_proj_val.clone(), l1_vers_val) {
+    if let (Some(p), Some(v)) = (l1_proj.value(), l1_vers.value()) {
         let cancel = CancellationToken::new();
         let icon_urls: Vec<String> = p.value.icon_url.clone().into_iter().collect();
+        let detail = Arc::clone(&p.value);
+        let versions = Arc::clone(&v.value);
         let (preferred_mc, preferred_loader, project_type, seq, icon_cancel) =
             services.modrinth.update(cx, |s, cx| {
                 s.cancel_hover_prefetch_debounce();
@@ -215,8 +203,8 @@ fn try_open_from_l1_cache(
                         project_type,
                         preferred_mc: &preferred_mc,
                         preferred_loader: &preferred_loader,
-                        detail: (*p.value).clone(),
-                        versions: (*v.value).clone(),
+                        detail,
+                        versions,
                         preserve_expanded: false,
                     },
                     cx,
@@ -247,14 +235,14 @@ fn try_open_from_l1_cache(
         spawn_network_detail_refresh(
             cx,
             services.clone_services().into_refresh_context(meta),
-            l1_lookup_to_slot(l1_proj),
-            l1_lookup_to_slot(l1_vers),
+            CachedSlot::from(l1_proj),
+            CachedSlot::from(l1_vers),
             true,
         );
         return None;
     }
 
-    Some(l1_proj_val)
+    Some(l1_proj.into_value())
 }
 
 /// 打开指定项目的详情与全量版本列表（悬停热槽消费落盘 + L1 内存热缓存 + 后台 L2 读取 + 单飞去重）。

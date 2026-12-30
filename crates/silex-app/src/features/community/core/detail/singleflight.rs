@@ -54,7 +54,7 @@ struct SingleflightBundleParams {
     registry: Arc<PrefetchRegistry>,
     project_id: String,
     proj_slot: CachedSlot<ProjectDetail>,
-    vers_slot: CachedSlot<Vec<ProjectVersion>>,
+    vers_slot: CachedSlot<[ProjectVersion]>,
     cancel: CancellationToken,
 }
 
@@ -65,7 +65,7 @@ pub(super) fn spawn_persist_bundle_async(
     project_id: String,
     detail: Arc<ProjectDetail>,
     proj_validators: CacheValidators,
-    versions: Arc<Vec<ProjectVersion>>,
+    versions: Arc<[ProjectVersion]>,
     vers_validators: CacheValidators,
 ) {
     if remote_cache.is_none() {
@@ -123,19 +123,19 @@ async fn execute_singleflight_bundle(
                     .unwrap_or_default();
                 l1_cache.put_project(
                     project_id.clone(),
-                    Arc::new((*detail).clone()),
+                    Arc::clone(&detail),
                     proj_validators.clone(),
                 );
                 l1_cache.put_versions(
                     project_id.clone(),
-                    Arc::new(versions.clone()),
+                    Arc::clone(&versions),
                     vers_validators.clone(),
                 );
                 if hot.is_some() && remote_cache.is_some() {
-                    let cache_bg = remote_cache.clone();
-                    let pid_bg = project_id.clone();
-                    let d_bg = (*detail).clone();
-                    let v_bg = versions.clone();
+                    let cache_bg = remote_cache;
+                    let pid_bg = project_id;
+                    let d_bg = Arc::clone(&detail);
+                    let v_bg = Arc::clone(&versions);
                     let pv_bg = proj_validators.clone();
                     let vv_bg = vers_validators.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -144,7 +144,7 @@ async fn execute_singleflight_bundle(
                     .await;
                 }
                 Ok(ProjectBundleResult {
-                    detail: *detail,
+                    detail,
                     versions,
                     proj_validators,
                     vers_validators,
@@ -209,8 +209,8 @@ async fn execute_singleflight_bundle(
                 Ok(bundle) => {
                     store_bundle_in_l1(&l1_cache, &project_id, &bundle);
                     guard.complete(PrefetchBundleOutcome::Ready {
-                        detail: Box::new(bundle.detail.clone()),
-                        versions: bundle.versions.clone(),
+                        detail: Arc::clone(&bundle.detail),
+                        versions: Arc::clone(&bundle.versions),
                         any_changed: bundle.any_changed,
                     });
                     Ok(bundle)
@@ -244,12 +244,12 @@ async fn execute_singleflight_bundle(
 fn store_bundle_in_l1(l1_cache: &CommunityL1Cache, project_id: &str, bundle: &ProjectBundleResult) {
     l1_cache.put_project(
         project_id.to_owned(),
-        Arc::new(bundle.detail.clone()),
+        Arc::clone(&bundle.detail),
         bundle.proj_validators.clone(),
     );
     l1_cache.put_versions(
         project_id.to_owned(),
-        Arc::new(bundle.versions.clone()),
+        Arc::clone(&bundle.versions),
         bundle.vers_validators.clone(),
     );
 }
@@ -259,7 +259,7 @@ pub(super) fn spawn_network_detail_refresh(
     cx: &mut App,
     ctx: DetailRefreshContext,
     proj_slot: CachedSlot<ProjectDetail>,
-    vers_slot: CachedSlot<Vec<ProjectVersion>>,
+    vers_slot: CachedSlot<[ProjectVersion]>,
     silent_revalidate: bool,
 ) {
     let DetailRefreshContext {

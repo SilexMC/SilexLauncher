@@ -15,7 +15,7 @@ pub(crate) const L1_SEARCH_RESULT_CAPACITY: usize = 8;
 
 /// L1 缓存单条记录，附带写入时间与 HTTP 条件验证器以支持软 TTL 与条件刷新。
 #[derive(Debug)]
-pub struct L1Entry<T> {
+pub struct L1Entry<T: ?Sized> {
     /// 共享只读数据快照。
     pub(crate) value: Arc<T>,
     /// 关联的 HTTP `ETag` / `Last-Modified` 验证器。
@@ -24,7 +24,7 @@ pub struct L1Entry<T> {
     stored_at: Instant,
 }
 
-impl<T> Clone for L1Entry<T> {
+impl<T: ?Sized> Clone for L1Entry<T> {
     fn clone(&self) -> Self {
         Self {
             value: Arc::clone(&self.value),
@@ -86,7 +86,7 @@ impl<V> BoundedLru<V> {
 
 struct CommunityL1CacheInner {
     projects: BoundedLru<L1Entry<ProjectDetail>>,
-    versions: BoundedLru<L1Entry<Vec<ProjectVersion>>>,
+    versions: BoundedLru<L1Entry<[ProjectVersion]>>,
     searches: BoundedLru<L1Entry<SearchResult>>,
 }
 
@@ -154,7 +154,7 @@ impl CommunityL1Cache {
         &self,
         project_id: &str,
         soft_ttl: Duration,
-    ) -> CacheLookup<L1Entry<Vec<ProjectVersion>>> {
+    ) -> CacheLookup<L1Entry<[ProjectVersion]>> {
         let Ok(mut inner) = self.inner.lock() else {
             return CacheLookup::Miss;
         };
@@ -165,7 +165,7 @@ impl CommunityL1Cache {
     pub fn put_versions(
         &self,
         project_id: String,
-        value: Arc<Vec<ProjectVersion>>,
+        value: Arc<[ProjectVersion]>,
         validators: CacheValidators,
     ) {
         if let Ok(mut inner) = self.inner.lock() {
@@ -235,7 +235,7 @@ impl CommunityL1Cache {
     }
 }
 
-fn lookup_l1<T>(
+fn lookup_l1<T: ?Sized>(
     lru: &mut BoundedLru<L1Entry<T>>,
     key: &str,
     soft_ttl: Duration,
@@ -251,7 +251,11 @@ fn lookup_l1<T>(
     }
 }
 
-fn refresh_entry<T>(entry: &mut L1Entry<T>, etag: Option<String>, last_modified: Option<String>) {
+fn refresh_entry<T: ?Sized>(
+    entry: &mut L1Entry<T>,
+    etag: Option<String>,
+    last_modified: Option<String>,
+) {
     entry.stored_at = Instant::now();
     if etag.is_some() {
         entry.validators.etag = etag;

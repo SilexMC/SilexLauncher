@@ -15,8 +15,8 @@ pub(in crate::features::community) struct ApplyProjectDetailParams<'a> {
     pub(in crate::features::community) project_type: ProjectType,
     pub(in crate::features::community) preferred_mc: &'a Option<String>,
     pub(in crate::features::community) preferred_loader: &'a Option<String>,
-    pub(in crate::features::community) detail: ProjectDetail,
-    pub(in crate::features::community) versions: Vec<ProjectVersion>,
+    pub(in crate::features::community) detail: Arc<ProjectDetail>,
+    pub(in crate::features::community) versions: Arc<[ProjectVersion]>,
     pub(in crate::features::community) preserve_expanded: bool,
 }
 
@@ -70,8 +70,8 @@ pub(in crate::features::community) fn apply_project_detail_to_store(
         preferred_loader,
         cx,
     );
-    s.detail.selected_project = Some(Arc::new(detail));
-    s.detail.selected_versions = Arc::from(versions);
+    s.detail.selected_project = Some(detail);
+    s.detail.selected_versions = versions;
     let cached = s.rebuild_detail_groups(project_type, target_mc, target_loader);
 
     if !preserve_expanded || s.detail.expanded_version_groups.is_empty() {

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use gpui_kit::{App, AsyncApp};
-use silex_content::cache::CacheLookup;
 use silex_content::modrinth::{ProjectDetail, ProjectVersion};
 use tokio_util::sync::CancellationToken;
 
@@ -26,8 +25,8 @@ fn apply_l2_detail_hit(
     cx: &mut App,
     services: &DetailOpenServices,
     meta: &DetailSessionMeta,
-    detail: ProjectDetail,
-    versions: Vec<ProjectVersion>,
+    detail: Arc<ProjectDetail>,
+    versions: Arc<[ProjectVersion]>,
     clear_cancel: bool,
 ) {
     let urls: Vec<String> = detail.icon_url.clone().into_iter().collect();
@@ -143,36 +142,38 @@ pub(super) fn open_from_l2_and_network(
             if services.modrinth.read(cx).detail.seq != meta.seq {
                 return;
             }
-            if let Some(p) = proj_lookup.value() {
+            let proj_slot = CachedSlot::from(proj_lookup);
+            let vers_slot = CachedSlot::from(vers_lookup);
+            if let Some(p) = proj_slot.cached() {
                 services.l1_cache.put_project(
                     meta.project_id.clone(),
-                    Arc::new(p.value.clone()),
+                    Arc::clone(&p.value),
                     p.validators.clone(),
                 );
             }
-            if let Some(v) = vers_lookup.value() {
+            if let Some(v) = vers_slot.cached() {
                 services.l1_cache.put_versions(
                     meta.project_id.clone(),
-                    Arc::new(v.value.clone()),
+                    Arc::clone(&v.value),
                     v.validators.clone(),
                 );
             }
 
-            if proj_lookup.is_fresh() && vers_lookup.is_fresh() {
-                if let (CacheLookup::Fresh(p), CacheLookup::Fresh(v)) = (proj_lookup, vers_lookup) {
+            if proj_slot.is_fresh() && vers_slot.is_fresh() {
+                if let (CachedSlot::Fresh(p), CachedSlot::Fresh(v)) = (proj_slot, vers_slot) {
                     apply_l2_detail_hit(cx, &services, &meta, p.value, v.value, true);
                 }
                 return;
             }
 
-            let silent_revalidate = match (proj_lookup.value(), vers_lookup.value()) {
+            let silent_revalidate = match (proj_slot.cached(), vers_slot.cached()) {
                 (Some(p), Some(v)) => {
                     apply_l2_detail_hit(
                         cx,
                         &services,
                         &meta,
-                        p.value.clone(),
-                        v.value.clone(),
+                        Arc::clone(&p.value),
+                        Arc::clone(&v.value),
                         false,
                     );
                     true
@@ -183,8 +184,8 @@ pub(super) fn open_from_l2_and_network(
             spawn_network_detail_refresh(
                 cx,
                 services.into_refresh_context(meta),
-                CachedSlot::from(proj_lookup),
-                CachedSlot::from(vers_lookup),
+                proj_slot,
+                vers_slot,
                 silent_revalidate,
             );
         });

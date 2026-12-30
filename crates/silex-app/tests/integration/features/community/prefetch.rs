@@ -180,8 +180,8 @@ async fn in_flight_prefetch_dedup_notifies_subscriber_and_respects_cancellation(
         let waiter = tokio::spawn(async move { wait_for_prefetch(rx, &waiter_cancel).await });
 
         guard.complete(PrefetchBundleOutcome::Ready {
-            detail: Box::new(sample_project("sodium", "Sodium")),
-            versions: Vec::new(),
+            detail: Arc::new(sample_project("sodium", "Sodium")),
+            versions: Arc::from([]),
             any_changed: true,
         });
 
@@ -243,7 +243,7 @@ fn hover_hot_slot_is_bounded_lru_and_clears_on_route_leave() {
             &id,
             HoverHotBundle {
                 detail: Arc::new(sample_project(&id, &id)),
-                versions: Arc::new(Vec::new()),
+                versions: Arc::from([]),
                 proj_validators: CacheValidators::default(),
                 vers_validators: CacheValidators::default(),
             },
@@ -279,8 +279,8 @@ async fn singleflight_acquire_or_subscribe_deduplicates_concurrent_callers() {
         let cancel = CancellationToken::new();
         let waiter = tokio::spawn(async move { wait_for_prefetch(rx, &cancel).await });
         guard.complete(PrefetchBundleOutcome::Ready {
-            detail: Box::new(sample_project("lithium", "Lithium")),
-            versions: Vec::new(),
+            detail: Arc::new(sample_project("lithium", "Lithium")),
+            versions: Arc::from([]),
             any_changed: true,
         });
         let outcome = waiter.await;
@@ -425,8 +425,8 @@ async fn hover_prefetch_stays_in_hot_slot_without_sqlite_write_until_clicked_and
     registry.put_hover_hot_slot(
         "sodium",
         HoverHotBundle {
-            detail: Arc::new(hovered.detail),
-            versions: Arc::new(hovered.versions),
+            detail: hovered.detail,
+            versions: hovered.versions,
             proj_validators: hovered.proj_validators,
             vers_validators: hovered.vers_validators,
         },

@@ -306,14 +306,14 @@ async fn offline_fetch_project_bundle_falls_back_to_stale_cache_without_error()
         proj_key: proj_key.clone(),
         vers_key: vers_key.clone(),
         proj_slot: CachedSlot::Stale(CachedJson {
-            value: cached_detail.clone(),
+            value: Arc::new(cached_detail.clone()),
             validators: CacheValidators {
                 etag: Some("\"etag-stale\"".to_owned()),
                 last_modified: None,
             },
         }),
         vers_slot: CachedSlot::Stale(CachedJson {
-            value: cached_versions.clone(),
+            value: Arc::from(cached_versions.clone()),
             validators: CacheValidators::default(),
         }),
         persist_to_disk: true,

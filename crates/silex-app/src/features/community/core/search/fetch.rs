@@ -101,20 +101,17 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                     etag,
                     last_modified,
                 };
-                l1_cache.put_search(
-                    cache_key.clone(),
-                    Arc::new(value.clone()),
-                    validators.clone(),
-                );
-                let cache_bg = remote_cache.clone();
-                let key_bg = cache_key.clone();
-                let value_bg = value.clone();
+                let value = Arc::new(value);
+                l1_cache.put_search(cache_key.clone(), Arc::clone(&value), validators.clone());
+                let cache_bg = remote_cache;
+                let key_bg = cache_key;
+                let value_bg = Arc::clone(&value);
                 let _ = tokio::task::spawn_blocking(move || {
                     cache_put_json_with_validators(
                         &cache_bg,
                         &key_bg,
                         SEARCH_CACHE_CATEGORY,
-                        &value_bg,
+                        value_bg.as_ref(),
                         &validators,
                     );
                 })
@@ -126,8 +123,8 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                 if silent_revalidate {
                     Err(err)
                 } else {
-                    let cache_bg = remote_cache.clone();
-                    let key_bg = cache_key.clone();
+                    let cache_bg = remote_cache;
+                    let key_bg = cache_key;
                     let fallback = tokio::task::spawn_blocking(move || {
                         cache_get_json_stale_fallback::<SearchResult>(&cache_bg, &key_bg)
                     })
@@ -136,7 +133,7 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                     .flatten();
                     if let Some(res) = fallback {
                         tracing::warn!(%err, "modrinth search failed; falling back to local stale cache");
-                        Ok(Some(res))
+                        Ok(Some(Arc::new(res)))
                     } else {
                         Err(err)
                     }
@@ -167,7 +164,10 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                         project_ids = Some(collect_hit_project_ids(&res.hits));
                         s.search.total_hits = res.total_hits;
                         s.search.offset = res.offset;
-                        s.search.hits = res.hits;
+                        s.search.hits = match Arc::try_unwrap(res) {
+                            Ok(owned) => owned.hits,
+                            Err(shared) => shared.hits.clone(),
+                        };
                         s.last_error = None;
                         should_notify = true;
                     }

@@ -1,5 +1,6 @@
 //! Modrinth 项目详情与版本列表的条件请求、单事务落盘与离线陈旧降级（Stale-If-Error）逻辑。
 
+use std::future::Future;
 use std::sync::Arc;
 
 use silex_content::cache::{CacheLookup, RemoteCache};
@@ -11,28 +12,67 @@ use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
 use crate::features::community::core::store::cache::{
-    CachedJson, PROJECT_CACHE_CATEGORY, VERSIONS_CACHE_CATEGORY, cache_get_json_stale_fallback,
-    cache_put_json_with_validators, cache_put_project_bundle, cache_touch_revalidated,
-    project_cache_key,
+    BundlePersistTask, CachedJson, cache_get_json_stale_fallback, persist_bundle_blocking,
 };
+use crate::features::community::core::store::l1_cache::L1Entry;
 
 /// 本地缓存槽位状态，用于驱动条件校验（ETag / Last-Modified）与短路复用。
-pub enum CachedSlot<T> {
+pub enum CachedSlot<T: ?Sized> {
     /// 缓存命中且仍在软 TTL 内，可直接复用。
-    Fresh(CachedJson<T>),
+    Fresh(CachedJson<Arc<T>>),
     /// 缓存已超过软 TTL，需携带校验头发起条件请求。
-    Stale(CachedJson<T>),
+    Stale(CachedJson<Arc<T>>),
     /// 缓存未命中，需全量拉取。
     Miss,
 }
 
-impl<T> From<CacheLookup<CachedJson<T>>> for CachedSlot<T> {
-    fn from(lookup: CacheLookup<CachedJson<T>>) -> Self {
+impl<T: ?Sized> CachedSlot<T> {
+    /// 判断槽位是否命中且仍处于软 TTL 新鲜期。
+    pub(crate) fn is_fresh(&self) -> bool {
+        matches!(self, Self::Fresh(_))
+    }
+
+    /// 借用槽位中的共享缓存条目（Fresh 或 Stale）。
+    pub(crate) fn cached(&self) -> Option<&CachedJson<Arc<T>>> {
+        match self {
+            Self::Fresh(c) | Self::Stale(c) => Some(c),
+            Self::Miss => None,
+        }
+    }
+
+    fn from_lookup<U>(lookup: CacheLookup<U>, map: impl FnOnce(U) -> CachedJson<Arc<T>>) -> Self {
         match lookup {
-            CacheLookup::Fresh(cached) => Self::Fresh(cached),
-            CacheLookup::Stale(cached) => Self::Stale(cached),
+            CacheLookup::Fresh(u) => Self::Fresh(map(u)),
+            CacheLookup::Stale(u) => Self::Stale(map(u)),
             CacheLookup::Miss => Self::Miss,
         }
+    }
+}
+
+impl<T> From<CacheLookup<CachedJson<T>>> for CachedSlot<T> {
+    fn from(lookup: CacheLookup<CachedJson<T>>) -> Self {
+        Self::from_lookup(lookup, |c| CachedJson {
+            value: Arc::new(c.value),
+            validators: c.validators,
+        })
+    }
+}
+
+impl<T> From<CacheLookup<CachedJson<Vec<T>>>> for CachedSlot<[T]> {
+    fn from(lookup: CacheLookup<CachedJson<Vec<T>>>) -> Self {
+        Self::from_lookup(lookup, |c| CachedJson {
+            value: Arc::from(c.value),
+            validators: c.validators,
+        })
+    }
+}
+
+impl<T: ?Sized> From<CacheLookup<L1Entry<T>>> for CachedSlot<T> {
+    fn from(lookup: CacheLookup<L1Entry<T>>) -> Self {
+        Self::from_lookup(lookup, |e| CachedJson {
+            value: e.value,
+            validators: e.validators,
+        })
     }
 }
 
@@ -53,7 +93,7 @@ pub struct ProjectBundleRequest {
     /// 项目详情缓存槽位。
     pub proj_slot: CachedSlot<ProjectDetail>,
     /// 版本列表缓存槽位。
-    pub vers_slot: CachedSlot<Vec<ProjectVersion>>,
+    pub vers_slot: CachedSlot<[ProjectVersion]>,
     /// 是否允许将拉取结果或 304 校验刷新持久化到 SQLite（悬停预取必须为 `false`）。
     pub persist_to_disk: bool,
     /// 取消令牌。
@@ -62,10 +102,10 @@ pub struct ProjectBundleRequest {
 
 /// 并发拉取项目详情与版本列表后的汇总结果。
 pub struct ProjectBundleResult {
-    /// 拉取到的项目详情。
-    pub detail: ProjectDetail,
-    /// 拉取到的版本列表。
-    pub versions: Vec<ProjectVersion>,
+    /// 拉取到的项目详情（共享引用，供 L1 / L2 / UI 零深拷贝透传）。
+    pub detail: Arc<ProjectDetail>,
+    /// 拉取到的版本列表（共享引用，供 L1 / L2 / UI 零深拷贝透传）。
+    pub versions: Arc<[ProjectVersion]>,
     /// 项目详情验证器。
     pub proj_validators: CacheValidators,
     /// 版本列表验证器。
@@ -74,18 +114,14 @@ pub struct ProjectBundleResult {
     pub any_changed: bool,
 }
 
-enum FetchOutcome<T> {
-    /// 来自 Fresh 缓存，未发起网络请求。
-    FromFresh(CachedJson<T>),
-    /// 远端返回 HTTP 304，内容未变更但验证器可能更新。
-    NotModified(CachedJson<T>),
-    /// 远端返回新内容。
-    Modified(CachedJson<T>),
-    /// 离线或全镜像失败时回退至本地陈旧缓存（Stale-If-Error）。
-    StaleFallback(CachedJson<T>),
+enum FetchOutcome<T: ?Sized> {
+    FromFresh(CachedJson<Arc<T>>),
+    NotModified(CachedJson<Arc<T>>),
+    Modified(CachedJson<Arc<T>>),
+    StaleFallback(CachedJson<Arc<T>>),
 }
 
-impl<T> FetchOutcome<T> {
+impl<T: ?Sized> FetchOutcome<T> {
     fn is_modified(&self) -> bool {
         matches!(self, Self::Modified(_))
     }
@@ -94,7 +130,7 @@ impl<T> FetchOutcome<T> {
         matches!(self, Self::NotModified(_))
     }
 
-    fn into_cached(self) -> CachedJson<T> {
+    fn into_cached(self) -> CachedJson<Arc<T>> {
         match self {
             Self::FromFresh(c)
             | Self::NotModified(c)
@@ -115,166 +151,6 @@ fn merge_validators(
     }
 }
 
-async fn fetch_project_detail(
-    api: &ModrinthClient,
-    remote_cache: &Option<Arc<RemoteCache>>,
-    project_id: &str,
-    proj_key: &str,
-    proj_slot: CachedSlot<ProjectDetail>,
-    cancel: CancellationToken,
-) -> silex_content::Result<FetchOutcome<ProjectDetail>> {
-    match proj_slot {
-        CachedSlot::Fresh(cached) => Ok(FetchOutcome::FromFresh(cached)),
-        CachedSlot::Stale(stale) => match api
-            .get_project_conditional(project_id, Some(&stale.validators), cancel)
-            .await
-        {
-            Ok(ConditionalResponse::NotModified {
-                etag,
-                last_modified,
-            }) => Ok(FetchOutcome::NotModified(CachedJson {
-                value: stale.value,
-                validators: merge_validators(stale.validators, etag, last_modified),
-            })),
-            Ok(ConditionalResponse::Modified {
-                value,
-                etag,
-                last_modified,
-            }) => Ok(FetchOutcome::Modified(CachedJson {
-                value,
-                validators: CacheValidators {
-                    etag,
-                    last_modified,
-                },
-            })),
-            Err(err) if err.is_cancelled() => Err(err),
-            Err(err) => {
-                tracing::warn!(%err, project_id, "project detail fetch failed; falling back to stale cache");
-                Ok(FetchOutcome::StaleFallback(stale))
-            }
-        },
-        CachedSlot::Miss => match api.get_project_conditional(project_id, None, cancel).await {
-            Ok(ConditionalResponse::Modified {
-                value,
-                etag,
-                last_modified,
-            }) => Ok(FetchOutcome::Modified(CachedJson {
-                value,
-                validators: CacheValidators {
-                    etag,
-                    last_modified,
-                },
-            })),
-            Ok(ConditionalResponse::NotModified { .. }) => {
-                Err(silex_content::ContentError::ModrinthApi {
-                    status: Some(304),
-                    url: project_id.to_owned(),
-                    detail: "unexpected 304 Not Modified without cached project".to_owned(),
-                })
-            }
-            Err(err) if err.is_cancelled() => Err(err),
-            Err(err) => {
-                if let Some(fallback) =
-                    stale_fallback_async::<ProjectDetail>(remote_cache, proj_key).await
-                {
-                    tracing::warn!(%err, project_id, "project detail fetch failed; using local stale fallback");
-                    Ok(FetchOutcome::StaleFallback(CachedJson {
-                        value: fallback,
-                        validators: CacheValidators::default(),
-                    }))
-                } else {
-                    Err(err)
-                }
-            }
-        },
-    }
-}
-
-async fn fetch_project_versions(
-    api: &ModrinthClient,
-    remote_cache: &Option<Arc<RemoteCache>>,
-    project_id: &str,
-    vers_key: &str,
-    vers_slot: CachedSlot<Vec<ProjectVersion>>,
-    cancel: CancellationToken,
-) -> silex_content::Result<FetchOutcome<Vec<ProjectVersion>>> {
-    let query = ListVersionsQuery::without_changelog();
-    match vers_slot {
-        CachedSlot::Fresh(cached) => Ok(FetchOutcome::FromFresh(cached)),
-        CachedSlot::Stale(stale) => match api
-            .list_project_versions_conditional(project_id, &query, Some(&stale.validators), cancel)
-            .await
-        {
-            Ok(ConditionalResponse::NotModified {
-                etag,
-                last_modified,
-            }) => Ok(FetchOutcome::NotModified(CachedJson {
-                value: stale.value,
-                validators: merge_validators(stale.validators, etag, last_modified),
-            })),
-            Ok(ConditionalResponse::Modified {
-                mut value,
-                etag,
-                last_modified,
-            }) => {
-                strip_versions_changelog(&mut value);
-                Ok(FetchOutcome::Modified(CachedJson {
-                    value,
-                    validators: CacheValidators {
-                        etag,
-                        last_modified,
-                    },
-                }))
-            }
-            Err(err) if err.is_cancelled() => Err(err),
-            Err(err) => {
-                tracing::warn!(%err, project_id, "project versions fetch failed; falling back to stale cache");
-                Ok(FetchOutcome::StaleFallback(stale))
-            }
-        },
-        CachedSlot::Miss => match api
-            .list_project_versions_conditional(project_id, &query, None, cancel)
-            .await
-        {
-            Ok(ConditionalResponse::Modified {
-                mut value,
-                etag,
-                last_modified,
-            }) => {
-                strip_versions_changelog(&mut value);
-                Ok(FetchOutcome::Modified(CachedJson {
-                    value,
-                    validators: CacheValidators {
-                        etag,
-                        last_modified,
-                    },
-                }))
-            }
-            Ok(ConditionalResponse::NotModified { .. }) => {
-                Err(silex_content::ContentError::ModrinthApi {
-                    status: Some(304),
-                    url: project_id.to_owned(),
-                    detail: "unexpected 304 Not Modified without cached versions".to_owned(),
-                })
-            }
-            Err(err) if err.is_cancelled() => Err(err),
-            Err(err) => {
-                if let Some(fallback) =
-                    stale_fallback_async::<Vec<ProjectVersion>>(remote_cache, vers_key).await
-                {
-                    tracing::warn!(%err, project_id, "project versions fetch failed; using local stale fallback");
-                    Ok(FetchOutcome::StaleFallback(CachedJson {
-                        value: fallback,
-                        validators: CacheValidators::default(),
-                    }))
-                } else {
-                    Err(err)
-                }
-            }
-        },
-    }
-}
-
 async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
     remote_cache: &Option<Arc<RemoteCache>>,
     key: &str,
@@ -285,6 +161,82 @@ async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
         .await
         .ok()
         .flatten()
+}
+
+/// 通用条件请求执行器：覆盖 Fresh 短路、Stale 304 校验、Modified 包装与 Stale-If-Error 降级。
+async fn resolve_slot<Raw, T, F, Fut, W>(
+    remote_cache: &Option<Arc<RemoteCache>>,
+    project_id: &str,
+    cache_key: &str,
+    kind: &str,
+    slot: CachedSlot<T>,
+    fetch: F,
+    wrap: W,
+) -> silex_content::Result<FetchOutcome<T>>
+where
+    Raw: serde::de::DeserializeOwned + Send + 'static,
+    T: ?Sized,
+    F: FnOnce(Option<CacheValidators>) -> Fut,
+    Fut: Future<Output = silex_content::Result<ConditionalResponse<Raw>>>,
+    W: FnOnce(Raw) -> Arc<T>,
+{
+    let make_modified = |value: Raw, etag, last_modified, wrap: W| {
+        FetchOutcome::Modified(CachedJson {
+            value: wrap(value),
+            validators: CacheValidators {
+                etag,
+                last_modified,
+            },
+        })
+    };
+    match slot {
+        CachedSlot::Fresh(cached) => Ok(FetchOutcome::FromFresh(cached)),
+        CachedSlot::Stale(stale) => match fetch(Some(stale.validators.clone())).await {
+            Ok(ConditionalResponse::NotModified {
+                etag,
+                last_modified,
+            }) => Ok(FetchOutcome::NotModified(CachedJson {
+                value: stale.value,
+                validators: merge_validators(stale.validators, etag, last_modified),
+            })),
+            Ok(ConditionalResponse::Modified {
+                value,
+                etag,
+                last_modified,
+            }) => Ok(make_modified(value, etag, last_modified, wrap)),
+            Err(err) if err.is_cancelled() => Err(err),
+            Err(err) => {
+                tracing::warn!(%err, project_id, kind, "modrinth fetch failed; falling back to stale cache");
+                Ok(FetchOutcome::StaleFallback(stale))
+            }
+        },
+        CachedSlot::Miss => match fetch(None).await {
+            Ok(ConditionalResponse::Modified {
+                value,
+                etag,
+                last_modified,
+            }) => Ok(make_modified(value, etag, last_modified, wrap)),
+            Ok(ConditionalResponse::NotModified { .. }) => {
+                Err(silex_content::ContentError::ModrinthApi {
+                    status: Some(304),
+                    url: project_id.to_owned(),
+                    detail: format!("unexpected 304 Not Modified without cached {kind}"),
+                })
+            }
+            Err(err) if err.is_cancelled() => Err(err),
+            Err(err) => {
+                if let Some(fallback) = stale_fallback_async::<Raw>(remote_cache, cache_key).await {
+                    tracing::warn!(%err, project_id, kind, "modrinth fetch failed; using local stale fallback");
+                    Ok(FetchOutcome::StaleFallback(CachedJson {
+                        value: wrap(fallback),
+                        validators: CacheValidators::default(),
+                    }))
+                } else {
+                    Err(err)
+                }
+            }
+        },
+    }
 }
 
 /// 并发拉取项目详情与全量版本列表（按需走条件校验、Stale-If-Error 降级与可选单事务落盘）。
@@ -304,23 +256,45 @@ pub async fn fetch_project_bundle(
         cancel,
     } = req;
     let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
+    let query = ListVersionsQuery::without_changelog();
+    let proj_cancel = cancel.clone();
 
     let (proj_res, vers_res) = tokio::join!(
-        fetch_project_detail(
-            &api,
+        resolve_slot::<ProjectDetail, _, _, _, _>(
             &remote_cache,
             &project_id,
             &proj_key,
+            "project",
             proj_slot,
-            cancel.clone(),
+            |v| {
+                let api = &api;
+                let pid = project_id.as_str();
+                async move {
+                    api.get_project_conditional(pid, v.as_ref(), proj_cancel)
+                        .await
+                }
+            },
+            Arc::new,
         ),
-        fetch_project_versions(
-            &api,
+        resolve_slot::<Vec<ProjectVersion>, _, _, _, _>(
             &remote_cache,
             &project_id,
             &vers_key,
+            "versions",
             vers_slot,
-            cancel,
+            |v| {
+                let api = &api;
+                let pid = project_id.as_str();
+                let q = &query;
+                async move {
+                    api.list_project_versions_conditional(pid, q, v.as_ref(), cancel)
+                        .await
+                }
+            },
+            |mut versions| {
+                strip_versions_changelog(&mut versions);
+                Arc::from(versions)
+            },
         ),
     );
     let proj_outcome = proj_res?;
@@ -335,60 +309,20 @@ pub async fn fetch_project_bundle(
     let vers_cached = vers_outcome.into_cached();
 
     if persist_to_disk && remote_cache.is_some() {
-        let cache = remote_cache.clone();
-        let pid = project_id.clone();
-        let pk = proj_key.clone();
-        let vk = vers_key.clone();
-        let detail_for_disk = proj_changed.then(|| proj_cached.value.clone());
-        let detail_id = proj_cached.value.id.clone();
-        let versions_for_disk = vers_changed.then(|| vers_cached.value.clone());
-        let p_val = proj_cached.validators.clone();
-        let v_val = vers_cached.validators.clone();
-
-        let _ = tokio::task::spawn_blocking(move || {
-            if let (Some(d), Some(v)) = (&detail_for_disk, &versions_for_disk) {
-                cache_put_project_bundle(&cache, &pid, d, &p_val, v, &v_val);
-                return;
-            }
-            if let Some(d) = &detail_for_disk {
-                cache_put_json_with_validators(&cache, &pk, PROJECT_CACHE_CATEGORY, d, &p_val);
-                if d.id != pid && !d.id.is_empty() {
-                    cache_put_json_with_validators(
-                        &cache,
-                        &project_cache_key(&d.id),
-                        PROJECT_CACHE_CATEGORY,
-                        d,
-                        &p_val,
-                    );
-                }
-            } else if proj_not_mod {
-                cache_touch_revalidated(
-                    &cache,
-                    &pk,
-                    p_val.etag.as_deref(),
-                    p_val.last_modified.as_deref(),
-                );
-                if detail_id != pid && !detail_id.is_empty() {
-                    cache_touch_revalidated(
-                        &cache,
-                        &project_cache_key(&detail_id),
-                        p_val.etag.as_deref(),
-                        p_val.last_modified.as_deref(),
-                    );
-                }
-            }
-            if let Some(v) = &versions_for_disk {
-                cache_put_json_with_validators(&cache, &vk, VERSIONS_CACHE_CATEGORY, v, &v_val);
-            } else if vers_not_mod {
-                cache_touch_revalidated(
-                    &cache,
-                    &vk,
-                    v_val.etag.as_deref(),
-                    v_val.last_modified.as_deref(),
-                );
-            }
-        })
-        .await;
+        let task = BundlePersistTask {
+            cache: remote_cache,
+            project_id,
+            proj_key,
+            vers_key,
+            detail_for_disk: proj_changed.then(|| Arc::clone(&proj_cached.value)),
+            detail_id: proj_cached.value.id.clone(),
+            versions_for_disk: vers_changed.then(|| Arc::clone(&vers_cached.value)),
+            proj_not_mod,
+            vers_not_mod,
+            proj_validators: proj_cached.validators.clone(),
+            vers_validators: vers_cached.validators.clone(),
+        };
+        let _ = tokio::task::spawn_blocking(move || persist_bundle_blocking(task)).await;
     }
 
     Ok(ProjectBundleResult {

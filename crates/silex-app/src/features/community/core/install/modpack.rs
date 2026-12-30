@@ -174,7 +174,7 @@ pub(crate) fn install_modpack_version(
     let label = normalized_name.clone().unwrap_or(title);
     let task_id = format!("mrpack-{}", Uuid::new_v4().simple());
     let project_id = (!version.project_id.is_empty()).then(|| version.project_id.clone());
-    let version_id = Some(version.id.clone());
+    let version_id = Some(version.id);
     let cancel = downloads.update(cx, |s, cx| {
         s.register_content_task(
             ContentTaskSpec {

@@ -19,7 +19,7 @@ pub struct HoverHotBundle {
     /// 拉取到的项目详情。
     pub detail: Arc<ProjectDetail>,
     /// 拉取到的项目版本列表（已清空 `changelog`）。
-    pub versions: Arc<Vec<ProjectVersion>>,
+    pub versions: Arc<[ProjectVersion]>,
     /// 项目详情对应的 HTTP 验证器。
     pub proj_validators: CacheValidators,
     /// 版本列表对应的 HTTP 验证器。
@@ -32,9 +32,9 @@ pub enum PrefetchBundleOutcome {
     /// 拉取成功，携带最新项目详情、版本列表与变更标记。
     Ready {
         /// 最新的项目详情。
-        detail: Box<ProjectDetail>,
+        detail: Arc<ProjectDetail>,
         /// 最新的项目版本列表。
-        versions: Vec<ProjectVersion>,
+        versions: Arc<[ProjectVersion]>,
         /// 本次拉取相对旧缓存是否存在实际内容变更。
         any_changed: bool,
     },

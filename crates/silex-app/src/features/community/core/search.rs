@@ -166,24 +166,22 @@ pub(crate) fn search_projects(cx: &mut App, reset_offset: bool) {
             }
             match lookup {
                 CacheLookup::Fresh(cached) => {
-                    l1_cache.put_search(
-                        cache_key,
-                        Arc::new(cached.value.clone()),
-                        cached.validators,
-                    );
-                    apply_search_result_to_ui(cx, &modrinth, seq, &cached.value, None, icon_cancel);
+                    let value = Arc::new(cached.value);
+                    l1_cache.put_search(cache_key, Arc::clone(&value), cached.validators);
+                    apply_search_result_to_ui(cx, &modrinth, seq, &value, None, icon_cancel);
                 }
                 CacheLookup::Stale(cached) => {
+                    let value = Arc::new(cached.value);
                     l1_cache.put_search(
                         cache_key.clone(),
-                        Arc::new(cached.value.clone()),
+                        Arc::clone(&value),
                         cached.validators.clone(),
                     );
                     apply_search_result_to_ui(
                         cx,
                         &modrinth,
                         seq,
-                        &cached.value,
+                        &value,
                         Some(cancel.clone()),
                         icon_cancel.clone(),
                     );
