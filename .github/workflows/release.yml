@@ -52,16 +52,30 @@ jobs:
         run: |
           set -euo pipefail
           crate_ver="$(python3 - <<'PY'
-          import tomllib
-          with open("crates/silex-app/Cargo.toml", "rb") as f:
-              app = tomllib.load(f)
-          ver = app.get("package", {}).get("version")
-          if isinstance(ver, str):
+          import re
+
+          def read_section_version(path: str, section_name: str) -> str | None:
+              in_section = False
+              with open(path, "r", encoding="utf-8") as f:
+                  for raw in f:
+                      line = raw.split("#", 1)[0].strip()
+                      if not line:
+                          continue
+                      if line.startswith("[") and line.endswith("]"):
+                          in_section = line[1:-1].strip() == section_name
+                          continue
+                      if in_section:
+                          m = re.match(r'^version\s*=\s*(?:"([^"]+)"|\'([^\']+)\')$', line)
+                          if m:
+                              return m.group(1) or m.group(2)
+              return None
+
+          # 根 Cargo.toml 含 TOML 1.1 多行内联表，避免 Python 3.12 tomllib（仅 TOML 1.0）解析失败。
+          ver = read_section_version("crates/silex-app/Cargo.toml", "package")
+          if ver is None:
+              ver = read_section_version("Cargo.toml", "workspace.package")
+          if ver:
               print(ver)
-          else:
-              with open("Cargo.toml", "rb") as f:
-                  root = tomllib.load(f)
-              print(root["workspace"]["package"]["version"])
           PY
           )"
           if [ -z "$crate_ver" ]; then
