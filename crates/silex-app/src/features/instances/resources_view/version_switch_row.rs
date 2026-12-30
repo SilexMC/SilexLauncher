@@ -17,7 +17,6 @@ pub(super) fn render_version_option(
     is_selected: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    let ver_id = ver.id.clone();
     let filename = ver
         .files
         .iter()
@@ -69,7 +68,7 @@ pub(super) fn render_version_option(
         })
         .on_click(move |_, _, cx| {
             let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
-            res.update(cx, |s, cx| s.select_switch_version(ver_id.clone(), cx));
+            res.update(cx, |s, cx| s.select_switch_version_by_index(idx, cx));
         })
         .child(
             div()

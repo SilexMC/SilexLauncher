@@ -12,8 +12,9 @@ use rust_i18n::t;
 use silex_content::modpack::{MrpackExportOptions, MrpackExportReport};
 
 use crate::app::AppState;
-use crate::features::instances::InstancesPage;
+use crate::features::instances::core::helpers::build_export_filename;
 use crate::features::instances::core::transfer as version_transfer;
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
 use crate::ui::format::format_file_size;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone};
@@ -52,15 +53,18 @@ pub(super) fn render_last_export_banner(report: &MrpackExportReport) -> impl Int
 }
 
 /// 读取当前导出表单选项、弹出目标目录选择器并派发 `.mrpack` 导出任务。
-fn trigger_mrpack_export(
-    page: &InstancesPage,
-    export_id: String,
-    file_name: String,
-    cx: &mut Context<InstancesPage>,
-) {
-    let pack_name = page.export_panel.name_input.read(cx).value().to_string();
-    let ver_raw = page.export_panel.version_input.read(cx).value().to_string();
-    let summary_raw = page.export_panel.summary_input.read(cx).value().to_string();
+fn trigger_mrpack_export(page: &InstancesPage, cx: &mut Context<InstancesPage>) {
+    let Some(export_id) = InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .editing_instance()
+        .map(|i| i.manifest.id.clone())
+    else {
+        return;
+    };
+    let pack_name = page.export_panel.name_input.read(cx).value();
+    let ver_raw = page.export_panel.version_input.read(cx).value();
+    let summary_raw = page.export_panel.summary_input.read(cx).value();
+    let file_name = build_export_filename(&export_id, &ver_raw);
     let pack_version = if ver_raw.trim().is_empty() {
         "1.0.0".to_owned()
     } else {
@@ -94,8 +98,7 @@ fn trigger_mrpack_export(
 
 /// 渲染导出清单卡片底部输出文件名预览与提交按钮。
 pub(super) fn render_export_footer(
-    export_id: String,
-    file_name_for_save: String,
+    preview_label: String,
     exporting: bool,
     is_standalone_optifine: bool,
     mono: SharedString,
@@ -103,7 +106,6 @@ pub(super) fn render_export_footer(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let disabled = exporting || is_standalone_optifine;
-    let preview_label = file_name_for_save.clone();
 
     div()
         .pt(px(10.0))
@@ -161,13 +163,8 @@ pub(super) fn render_export_footer(
                 .when(!disabled, |el| {
                     el.cursor_pointer()
                         .hover(move |s| s.bg(tokens.accent_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            trigger_mrpack_export(
-                                this,
-                                export_id.clone(),
-                                file_name_for_save.clone(),
-                                cx,
-                            );
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            trigger_mrpack_export(this, cx);
                         }))
                 })
                 .child(

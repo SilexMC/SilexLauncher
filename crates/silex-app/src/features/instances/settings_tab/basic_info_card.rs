@@ -14,13 +14,24 @@ use silex_core::instance::InstanceRecord;
 use crate::features::instances::core::loader_badge_label;
 use crate::features::instances::core::transfer as version_transfer;
 use crate::features::instances::settings_tab::{field_label, settings_card};
-use crate::features::instances::{InstancesPage, render_instance_avatar};
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage, render_instance_avatar};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::recessed_input;
 use crate::ui::widgets::{PixelBlock, PixelBlockKind};
 
-/// 打开系统文件选择器并异步更新指定实例的自定义图标。
-fn open_icon_picker(id: String, cx: &mut App) {
+/// 读取当前正在编辑的实例稳定 ID。
+fn editing_instance_id(cx: &App) -> Option<String> {
+    InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .editing_instance()
+        .map(|i| i.manifest.id.clone())
+}
+
+/// 打开系统文件选择器并异步更新当前编辑实例的自定义图标。
+fn open_icon_picker(cx: &mut App) {
+    let Some(id) = editing_instance_id(cx) else {
+        return;
+    };
     let receiver = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
@@ -64,11 +75,7 @@ pub(crate) fn render_basic_info_card(
     let using_custom_file = inst.manifest.icon_path.as_deref().is_some_and(|p| {
         PixelBlockKind::from_builtin_path(p).is_none() && !p.as_os_str().is_empty()
     });
-    let inst_id: SharedString = inst.manifest.id.clone().into();
-    let pick_id_icon = inst_id.clone();
-    let pick_id_link = inst_id.clone();
-    let reset_id = inst_id.clone();
-    let builtin_inst_id = inst_id.clone();
+    let inst_id = SharedString::new(&inst.manifest.id);
     let loader_text = loader_badge_label(&inst.manifest.loader)
         .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
 
@@ -100,9 +107,7 @@ pub(crate) fn render_basic_info_card(
                                 .justify_center()
                                 .cursor_pointer()
                                 .hover(move |s| s.opacity(0.96))
-                                .on_click(move |_, _, cx| {
-                                    open_icon_picker(pick_id_icon.to_string(), cx)
-                                })
+                                .on_click(|_, _, cx| open_icon_picker(cx))
                                 .child(render_instance_avatar(inst, 68.0, 12.0))
                                 .child(
                                     div()
@@ -150,8 +155,8 @@ pub(crate) fn render_basic_info_card(
                                                 .id("inst-icon-change-link")
                                                 .cursor_pointer()
                                                 .hover(move |s| s.text_color(tokens.accent))
-                                                .on_click(move |_, _, cx| {
-                                                    open_icon_picker(pick_id_link.to_string(), cx);
+                                                .on_click(|_, _, cx| {
+                                                    open_icon_picker(cx);
                                                 })
                                                 .child(t!("versions.icon_change").to_string()),
                                         )
@@ -164,11 +169,14 @@ pub(crate) fn render_basic_info_card(
                                                         .hover(move |s| {
                                                             s.text_color(tokens.text_primary)
                                                         })
-                                                        .on_click(move |_, _, cx| {
-                                                            version_transfer::clear_instance_icon(
-                                                                cx,
-                                                                reset_id.to_string(),
-                                                            );
+                                                        .on_click(|_, _, cx| {
+                                                            if let Some(id) =
+                                                                editing_instance_id(cx)
+                                                            {
+                                                                version_transfer::clear_instance_icon(
+                                                                    cx, id,
+                                                                );
+                                                            }
                                                         })
                                                 })
                                                 .when(!has_custom, |el| el.opacity(0.45))
@@ -194,7 +202,6 @@ pub(crate) fn render_basic_info_card(
                                     .map(|(idx, kind)| {
                                         let selected =
                                             !using_custom_file && current_builtin == kind;
-                                        let target_id = builtin_inst_id.clone();
                                         div()
                                             .id(("inst-builtin-icon", idx))
                                             .p(px(3.0))
@@ -214,11 +221,11 @@ pub(crate) fn render_basic_info_card(
                                                 })
                                             })
                                             .on_click(move |_, _, cx| {
-                                                version_transfer::set_instance_builtin_icon(
-                                                    cx,
-                                                    target_id.to_string(),
-                                                    kind,
-                                                );
+                                                if let Some(id) = editing_instance_id(cx) {
+                                                    version_transfer::set_instance_builtin_icon(
+                                                        cx, id, kind,
+                                                    );
+                                                }
                                             })
                                             .child(PixelBlock::new(kind, 28.0).rounded(px(5.0)))
                                     }),

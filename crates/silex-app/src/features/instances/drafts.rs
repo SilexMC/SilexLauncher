@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{Context, Entity, Window};
+use gpui_kit::{Context, Entity, SharedString, Window};
 use rust_i18n::t;
 use silex_content::modpack::ExportIncludeOptions;
 use silex_core::instance::{InstanceRecord, LoaderKind};
@@ -120,36 +120,40 @@ pub(in crate::features::instances) struct SettingsFormDraft {
 impl InstancesPage {
     /// 当进入新的实例详情页时，将其清单与 `InstanceConfig` 同步至表单草稿与输入框。
     pub(super) fn sync_draft_if_needed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let editing = crate::features::instances::InstanceStoreGlobal::entity(cx)
-            .read(cx)
-            .editing_instance()
-            .cloned();
-
-        let Some(inst) = editing else {
-            self.settings.draft.synced_instance_id = None;
-            return;
+        let prepared = {
+            let store = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+            let Some(inst) = store.editing_instance() else {
+                self.settings.draft.synced_instance_id = None;
+                return;
+            };
+            if self.settings.draft.synced_instance_id.as_deref() == Some(inst.manifest.id.as_str())
+            {
+                return;
+            }
+            let cfg = &inst.manifest.overrides;
+            (
+                inst.manifest.id.clone(),
+                SharedString::new(&inst.manifest.name),
+                cfg.java_path.clone(),
+                cfg.min_memory_mb.map(|v| v.to_string()).unwrap_or_default(),
+                cfg.max_memory_mb.map(|v| v.to_string()).unwrap_or_default(),
+                cfg.window_width.map(|v| v.to_string()).unwrap_or_default(),
+                cfg.window_height.map(|v| v.to_string()).unwrap_or_default(),
+                cfg.custom_jvm_args.join(" "),
+            )
         };
 
-        if self.settings.draft.synced_instance_id.as_deref() == Some(inst.manifest.id.as_str()) {
-            return;
-        }
-
-        let cfg = &inst.manifest.overrides;
+        let (id, inst_name, java_path, min_str, max_str, w_str, h_str, jvm_str) = prepared;
         self.settings.draft = SettingsFormDraft {
-            synced_instance_id: Some(inst.manifest.id.clone()),
-            manual_java: cfg.java_path.is_some(),
-            java_path: cfg.java_path.clone(),
+            synced_instance_id: Some(id),
+            manual_java: java_path.is_some(),
+            java_path,
             duplicate_include_saves: false,
         };
         self.export_panel.draft = ExportFormDraft::default();
 
-        let min_str = cfg.min_memory_mb.map(|v| v.to_string()).unwrap_or_default();
-        let max_str = cfg.max_memory_mb.map(|v| v.to_string()).unwrap_or_default();
-        let w_str = cfg.window_width.map(|v| v.to_string()).unwrap_or_default();
-        let h_str = cfg.window_height.map(|v| v.to_string()).unwrap_or_default();
-        let jvm_str = cfg.custom_jvm_args.join(" ");
-        let inst_name = inst.manifest.name.clone();
-        let dup_default = t!("versions.duplicate_default_name", name = inst_name).to_string();
+        let dup_default =
+            t!("versions.duplicate_default_name", name = inst_name.as_ref()).to_string();
 
         self.search
             .content
@@ -214,7 +218,7 @@ impl InstancesPage {
         let w_str = cfg.window_width.map(|v| v.to_string()).unwrap_or_default();
         let h_str = cfg.window_height.map(|v| v.to_string()).unwrap_or_default();
         let jvm_str = cfg.custom_jvm_args.join(" ");
-        let inst_name = inst.manifest.name.clone();
+        let inst_name = SharedString::new(&inst.manifest.name);
 
         self.settings
             .rename_input

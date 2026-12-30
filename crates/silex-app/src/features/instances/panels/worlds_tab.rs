@@ -13,30 +13,21 @@ use rust_i18n::t;
 use silex_core::instance::{InstanceRecord, WorldSummary};
 
 use crate::app::AppState;
-use crate::features::instances::InstancesPage;
 use crate::features::instances::core::worlds as world_actions;
 use crate::features::instances::core::worlds::{
     current_unix_ms, format_last_played_relative, world_game_mode_i18n_key,
 };
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage, WorldsStoreGlobal};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, PixelBlock, PixelBlockKind, Tone};
 
 /// 渲染「世界」标签（严格对齐原型：单行搜索+刷新，下方圆角卡片列表）。
 pub(crate) fn render_worlds_tab(
     page: &InstancesPage,
-    inst: &InstanceRecord,
+    _inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let (worlds, skipped_count, loading, last_error) = {
-        let ws = crate::features::instances::WorldsStoreGlobal::entity(cx).read(cx);
-        (
-            ws.worlds.clone(),
-            ws.skipped_count,
-            ws.loading,
-            ws.last_error.clone(),
-        )
-    };
     let query = page
         .search
         .worlds
@@ -44,31 +35,31 @@ pub(crate) fn render_worlds_tab(
         .value()
         .trim()
         .to_ascii_lowercase();
-    let total_worlds = worlds.len();
-    let filtered: Vec<WorldSummary> = if query.is_empty() {
-        worlds
-    } else {
-        worlds
-            .into_iter()
-            .filter(|w| {
-                w.level_name.to_ascii_lowercase().contains(&query)
-                    || w.folder_name.to_ascii_lowercase().contains(&query)
-            })
-            .collect()
-    };
-
-    let inst_id = inst.manifest.id.clone();
-    let refresh_id = inst_id.clone();
     let now_ms = current_unix_ms();
+
+    let ws = WorldsStoreGlobal::entity(cx).read(cx);
+    let total_worlds = ws.worlds.len();
+    let loading = ws.loading;
+    let skipped_count = ws.skipped_count;
+    let filtered: Vec<(usize, &WorldSummary)> = ws
+        .worlds
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            query.is_empty()
+                || w.level_name.to_ascii_lowercase().contains(&query)
+                || w.folder_name.to_ascii_lowercase().contains(&query)
+        })
+        .collect();
 
     let mut container = div()
         .flex()
         .flex_col()
         .gap(px(14.0))
-        .child(render_worlds_toolbar(page, refresh_id, loading, tokens));
+        .child(render_worlds_toolbar(page, loading, tokens));
 
-    if let Some(err) = last_error {
-        container = container.child(InlineHint::new(Tone::Danger, err));
+    if let Some(err) = ws.last_error.as_deref() {
+        container = container.child(InlineHint::new(Tone::Danger, err.to_owned()));
     }
     if skipped_count > 0 {
         container = container.child(InlineHint::new(
@@ -77,48 +68,48 @@ pub(crate) fn render_worlds_tab(
         ));
     }
 
-    let body =
-        if filtered.is_empty() {
-            let message = if loading {
-                t!("versions.worlds_scanning").to_string()
-            } else if total_worlds > 0 {
-                t!("versions.content_empty_filtered").to_string()
-            } else {
-                t!("versions.worlds_empty").to_string()
-            };
-            let icon = if loading {
-                IconName::RefreshCw
-            } else if total_worlds > 0 {
-                IconName::Search
-            } else {
-                IconName::Globe
-            };
-            div()
-                .w_full()
-                .py(px(44.0))
-                .rounded(LayoutTokens::radius_card())
-                .bg(tokens.surface_card)
-                .border_1()
-                .border_color(tokens.border_card)
-                .child(EmptyState::new(icon, message))
-                .into_any_element()
+    let body = if filtered.is_empty() {
+        let message = if loading {
+            t!("versions.worlds_scanning").to_string()
+        } else if total_worlds > 0 {
+            t!("versions.content_empty_filtered").to_string()
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .children(filtered.into_iter().enumerate().map(|(idx, world)| {
-                    render_world_card(idx, world, inst_id.clone(), now_ms, tokens)
-                }))
-                .into_any_element()
+            t!("versions.worlds_empty").to_string()
         };
+        let icon = if loading {
+            IconName::RefreshCw
+        } else if total_worlds > 0 {
+            IconName::Search
+        } else {
+            IconName::Globe
+        };
+        div()
+            .w_full()
+            .py(px(44.0))
+            .rounded(LayoutTokens::radius_card())
+            .bg(tokens.surface_card)
+            .border_1()
+            .border_color(tokens.border_card)
+            .child(EmptyState::new(icon, message))
+            .into_any_element()
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .children(
+                filtered
+                    .into_iter()
+                    .map(|(orig_idx, world)| render_world_card(orig_idx, world, now_ms, tokens)),
+            )
+            .into_any_element()
+    };
 
     container.child(body)
 }
 
 fn render_worlds_toolbar(
     page: &InstancesPage,
-    refresh_id: String,
     loading: bool,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -161,16 +152,21 @@ fn render_worlds_toolbar(
                 .icon(IconName::RefreshCw)
                 .label(t!("common.refresh").to_string())
                 .disabled(loading)
-                .on_click(move |_, _, cx| {
-                    world_actions::refresh_instance_worlds(cx, refresh_id.clone());
+                .on_click(|_, _, cx| {
+                    let id = InstanceStoreGlobal::entity(cx)
+                        .read(cx)
+                        .editing_instance()
+                        .map(|i| i.manifest.id.clone());
+                    if let Some(id) = id {
+                        world_actions::refresh_instance_worlds(cx, id);
+                    }
                 }),
         )
 }
 
 fn render_world_card(
-    idx: usize,
-    world: WorldSummary,
-    inst_id: String,
+    orig_idx: usize,
+    world: &WorldSummary,
     now_ms: i64,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
@@ -181,12 +177,10 @@ fn render_world_card(
     } else {
         t!(world_game_mode_i18n_key(world.game_mode)).to_string()
     };
-    let thumbnail = render_world_thumbnail(world.icon_path, &world.folder_name, tokens);
-    let world_path = world.world_dir;
-    let folder = world.folder_name;
+    let thumbnail = render_world_thumbnail(world.icon_path.as_deref(), &world.folder_name, tokens);
 
     div()
-        .id(("inst-world-card", idx))
+        .id(("inst-world-card", orig_idx))
         .w_full()
         .px(px(16.0))
         .py(px(14.0))
@@ -229,7 +223,7 @@ fn render_world_card(
                                         .text_color(tokens.text_strong)
                                         .overflow_hidden()
                                         .whitespace_nowrap()
-                                        .child(world.level_name),
+                                        .child(world.level_name.clone()),
                                 )
                                 .child(
                                     div()
@@ -264,17 +258,27 @@ fn render_world_card(
                 .items_center()
                 .gap(px(8.0))
                 .child(
-                    Button::new(("inst-world-play", idx))
+                    Button::new(("inst-world-play", orig_idx))
                         .primary()
                         .icon(IconName::Play)
                         .label(t!("versions.play_now").to_string())
                         .on_click(move |_, _, cx| {
-                            world_actions::quick_play_world(cx, inst_id.clone(), folder.clone());
+                            let target = {
+                                let ws = WorldsStoreGlobal::entity(cx).read(cx);
+                                ws.active_instance_id.as_ref().and_then(|inst_id| {
+                                    ws.worlds
+                                        .get(orig_idx)
+                                        .map(|w| (inst_id.clone(), w.folder_name.clone()))
+                                })
+                            };
+                            if let Some((inst_id, folder)) = target {
+                                world_actions::quick_play_world(cx, inst_id, folder);
+                            }
                         }),
                 )
                 .child(
                     div()
-                        .id(("inst-world-open", idx))
+                        .id(("inst-world-open", orig_idx))
                         .size(px(32.0))
                         .rounded(LayoutTokens::radius_sm())
                         .bg(tokens.surface_item)
@@ -285,8 +289,11 @@ fn render_world_card(
                         .justify_center()
                         .cursor_pointer()
                         .hover(move |s| s.bg(tokens.surface_item_hover))
-                        .on_click(move |_, _, _| {
-                            AppState::open_folder(&world_path);
+                        .on_click(move |_, _, cx| {
+                            let ws = WorldsStoreGlobal::entity(cx).read(cx);
+                            if let Some(world) = ws.worlds.get(orig_idx) {
+                                AppState::open_folder(&world.world_dir);
+                            }
                         })
                         .child(
                             Icon::new(IconName::FolderOpen)
@@ -298,7 +305,7 @@ fn render_world_card(
 }
 
 fn render_world_thumbnail(
-    icon_path: Option<std::path::PathBuf>,
+    icon_path: Option<&std::path::Path>,
     folder: &str,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
@@ -312,7 +319,7 @@ fn render_world_thumbnail(
             .border_color(tokens.border_subtle)
             .overflow_hidden()
             .child(
-                img(icon_path)
+                img(icon_path.to_path_buf())
                     .size(px(46.0))
                     .rounded(LayoutTokens::radius_sm())
                     .object_fit(ObjectFit::Cover),

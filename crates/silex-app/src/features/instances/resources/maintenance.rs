@@ -12,7 +12,6 @@ use silex_content::modrinth::{
 };
 use silex_content::store::{ResourceManager, SnapshotReason};
 use silex_core::instance::{InstanceManager, LoaderKind};
-use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, ToastKind};
@@ -24,14 +23,14 @@ use crate::infra::runtime::throttle::{
 
 /// 批量检查实例内 Modrinth 资源的可用更新。
 pub(in crate::features::instances) fn check_instance_updates(cx: &mut App, instance_id: String) {
-    let (config, resources) = {
+    let (http_client, layout, resources) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
+            app.http_client(),
+            app.config.storage_layout(),
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
-    let layout = config.storage_layout();
     resources.update(cx, |s, cx| {
         s.updates.checking = true;
         s.maintenance.last_error = None;
@@ -46,9 +45,8 @@ pub(in crate::features::instances) fn check_instance_updates(cx: &mut App, insta
             LoaderKind::Forge => Some("forge"),
             _ => None,
         };
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+        let installer = ModrinthInstaller::new(ModrinthClient::new(http_client), mgr);
         let candidates = installer
             .check_instance_updates(
                 &instance_id,
@@ -122,10 +120,11 @@ pub(in crate::features::instances) fn apply_single_update(
     instance_id: String,
     candidate: ResourceUpdateCandidate,
 ) {
-    let (config, resources) = {
+    let (http_client, layout, resources) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
+            app.http_client(),
+            app.config.storage_layout(),
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
@@ -137,17 +136,15 @@ pub(in crate::features::instances) fn apply_single_update(
     }
 
     let rel_path = candidate.reference.relative_path.clone();
-    let layout = config.storage_layout();
     resources.update(cx, |s, cx| {
-        s.updates.updating_single_path = Some(rel_path.clone());
+        s.updates.updating_single_path = Some(rel_path);
         s.maintenance.last_error = None;
         cx.notify();
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+        let installer = ModrinthInstaller::new(ModrinthClient::new(http_client), mgr);
         installer
             .apply_update(&candidate, CancellationToken::new())
             .await
@@ -159,12 +156,14 @@ pub(in crate::features::instances) fn apply_single_update(
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                s.updates.updating_single_path = None;
+                let finished_path = s.updates.updating_single_path.take();
                 match &outcome {
                     Ok(Ok(_)) => {
-                        s.updates
-                            .candidates
-                            .retain(|cand| cand.reference.relative_path != rel_path);
+                        if let Some(rel_path) = finished_path {
+                            s.updates
+                                .candidates
+                                .retain(|cand| cand.reference.relative_path != rel_path);
+                        }
                     }
                     Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
                     Err(err) => s.maintenance.last_error = Some(err.to_string()),
@@ -192,10 +191,11 @@ pub(in crate::features::instances) fn apply_single_update(
 
 /// 批量应用已检测到的 Modrinth 更新（写时复制替换，不污染其他实例）。
 pub(in crate::features::instances) fn apply_instance_updates(cx: &mut App, instance_id: String) {
-    let (config, resources) = {
+    let (http_client, layout, resources) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
+            app.http_client(),
+            app.config.storage_layout(),
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
@@ -211,32 +211,29 @@ pub(in crate::features::instances) fn apply_instance_updates(cx: &mut App, insta
         (st.updates.candidates.clone(), st.updates.dep_plan.clone())
     };
 
-    let layout = config.storage_layout();
-    let inst_id_for_task = instance_id.clone();
     resources.update(cx, |s, cx| {
         s.updates.updating = true;
         s.maintenance.last_error = None;
         cx.notify();
     });
 
-    let (tx, mut rx) = throttled_channel::<String>(128);
+    let (tx, mut rx) = throttled_channel::<()>(128);
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
         // 批量更新前自动创建实例快照，保障可一键无损回滚
-        mgr.create_instance_snapshot(&inst_id_for_task, SnapshotReason::BatchUpdate)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+        mgr.create_instance_snapshot(&instance_id, SnapshotReason::BatchUpdate)?;
+        let installer = ModrinthInstaller::new(ModrinthClient::new(http_client), mgr);
 
         let mut installed_deps = 0usize;
         if let Some(plan) = dep_plan.as_ref()
             && !plan.missing_dependencies.is_empty()
         {
             let deps = installer
-                .install_update_dependencies(&inst_id_for_task, plan, CancellationToken::new())
+                .install_update_dependencies(&instance_id, plan, CancellationToken::new())
                 .await?;
             installed_deps = deps.len();
-            for item in &deps {
-                let _ = tx.try_send(item.file_name.clone());
+            for _ in &deps {
+                let _ = tx.try_send(());
             }
         }
 
@@ -246,9 +243,13 @@ pub(in crate::features::instances) fn apply_instance_updates(cx: &mut App, insta
                 .apply_update(cand, CancellationToken::new())
                 .await?;
             updated += 1;
-            let _ = tx.try_send(cand.latest_file.filename.clone());
+            let _ = tx.try_send(());
         }
-        Ok::<(usize, usize), silex_content::ContentError>((updated, installed_deps))
+        Ok::<(usize, usize, String), silex_content::ContentError>((
+            updated,
+            installed_deps,
+            instance_id,
+        ))
     }) else {
         return;
     };
@@ -281,7 +282,7 @@ pub(in crate::features::instances) fn apply_instance_updates(cx: &mut App, insta
                 cx.notify();
             });
             match outcome {
-                Ok(Ok((count, deps_count))) => {
+                Ok(Ok((count, deps_count, instance_id))) => {
                     sync_and_load_instance(cx, instance_id);
                     let msg = if deps_count > 0 {
                         t!(

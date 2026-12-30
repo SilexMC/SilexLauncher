@@ -7,15 +7,14 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
-use silex_content::modpack::MrpackExportReport;
 use silex_core::instance::{InstanceRecord, LoaderKind};
 
-use crate::features::instances::InstancesPage;
 use crate::features::instances::core::helpers::build_export_filename;
 use crate::features::instances::resources::ResourceFilterKind;
 use crate::features::instances::resources::helpers::count_by_filter;
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone, recessed_input};
 
@@ -27,7 +26,7 @@ pub(crate) fn render_export_tab(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let counts = {
-        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
+        let res = ResourcesStoreGlobal::entity(cx).read(cx);
         let items = &res.active.items;
         include_card::ExportContentCounts {
             mods: count_by_filter(items, ResourceFilterKind::Mod),
@@ -42,11 +41,16 @@ pub(crate) fn render_export_tab(
             shaderpacks: count_by_filter(items, ResourceFilterKind::ShaderPack),
         }
     };
-    let (exporting, last_report) = {
-        let v = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-        (v.exporting, v.last_export_report.clone())
+    let (exporting, last_report_banner) = {
+        let v = InstanceStoreGlobal::entity(cx).read(cx);
+        (
+            v.exporting,
+            v.last_export_report
+                .as_ref()
+                .map(|r| footer::render_last_export_banner(r).into_any_element()),
+        )
     };
-    let version_raw = page.export_panel.version_input.read(cx).value().to_string();
+    let version_raw = page.export_panel.version_input.read(cx).value();
     let preview_name = build_export_filename(&inst.manifest.id, &version_raw);
     let is_standalone_optifine = inst.manifest.loader.kind == LoaderKind::OptiFine;
 
@@ -59,13 +63,12 @@ pub(crate) fn render_export_tab(
         .child(render_left_config_card(
             page,
             is_standalone_optifine,
-            last_report.as_ref(),
+            last_report_banner,
             cx,
         ))
         .child(include_card::render_include_card(
             page,
             include_card::ExportIncludeCardCtx {
-                instance_id: inst.manifest.id.clone(),
                 preview_name,
                 exporting,
                 is_standalone_optifine,
@@ -79,7 +82,7 @@ pub(crate) fn render_export_tab(
 fn render_left_config_card(
     page: &InstancesPage,
     is_standalone_optifine: bool,
-    last_report: Option<&MrpackExportReport>,
+    last_report_banner: Option<AnyElement>,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -235,9 +238,7 @@ fn render_left_config_card(
                         t!("versions.export_optifine_unsupported").to_string(),
                     ))
                 })
-                .when_some(last_report, |col, report| {
-                    col.child(footer::render_last_export_banner(report))
-                }),
+                .when_some(last_report_banner, |col, banner| col.child(banner)),
         )
 }
 

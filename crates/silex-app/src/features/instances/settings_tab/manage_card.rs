@@ -12,13 +12,12 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::InstanceRecord;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::instances::InstancesPage;
 use crate::features::instances::core::actions as version_actions;
 use crate::features::instances::core::helpers::validate_duplicate_name;
 use crate::features::instances::settings_tab::{field_label, settings_card};
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「实例管理」左文右钮行容器（可选底部分隔线）。
@@ -67,8 +66,6 @@ fn manage_action_row(
 
 /// 渲染复制实例弹出确认表单。
 fn render_duplicate_popover(
-    dup_input: Entity<gpui_kit::component::input::InputState>,
-    dup_id: String,
     include_saves: bool,
     entity: Entity<InstancesPage>,
     tokens: ThemeTokens,
@@ -82,9 +79,8 @@ fn render_duplicate_popover(
                 .icon(IconName::Copy)
                 .label(t!("versions.duplicate").to_string()),
         )
-        .content(move |_, _, _| {
-            let dup_input = dup_input.clone();
-            let dup_id = dup_id.clone();
+        .content(move |_, _, cx| {
+            let dup_input = entity.read(cx).settings.duplicate_name_input.clone();
             let entity_toggle = entity.clone();
             let entity_run = entity.clone();
             div()
@@ -130,6 +126,13 @@ fn render_duplicate_popover(
                         .icon(IconName::Copy)
                         .label(t!("versions.duplicate").to_string())
                         .on_click(move |_, _, cx| {
+                            let Some(dup_id) = InstanceStoreGlobal::entity(cx)
+                                .read(cx)
+                                .editing_instance()
+                                .map(|i| i.manifest.id.clone())
+                            else {
+                                return;
+                            };
                             let (raw, copy_saves) = entity_run.read_with(cx, |this, cx| {
                                 (
                                     this.settings
@@ -142,10 +145,7 @@ fn render_duplicate_popover(
                             });
                             match validate_duplicate_name(&raw) {
                                 Ok(name) => version_actions::duplicate_instance(
-                                    cx,
-                                    dup_id.clone(),
-                                    name,
-                                    copy_saves,
+                                    cx, dup_id, name, copy_saves,
                                 ),
                                 Err(key) => {
                                     AppState::push_toast(
@@ -161,11 +161,7 @@ fn render_duplicate_popover(
 }
 
 /// 渲染二段确认删除实例按钮。
-fn render_delete_button(
-    delete_id: String,
-    confirm_delete: bool,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
+fn render_delete_button(confirm_delete: bool, tokens: ThemeTokens) -> impl IntoElement {
     div()
         .id("inst-settings-delete")
         .flex_shrink_0()
@@ -185,12 +181,19 @@ fn render_delete_button(
         .cursor_pointer()
         .hover(|s| s.opacity(0.88))
         .on_click(move |_, _, cx| {
+            let store = InstanceStoreGlobal::entity(cx);
+            let Some(delete_id) = store
+                .read(cx)
+                .editing_instance()
+                .map(|i| i.manifest.id.clone())
+            else {
+                return;
+            };
             if confirm_delete {
-                version_actions::delete_instance(cx, delete_id.clone());
+                version_actions::delete_instance(cx, delete_id);
             } else {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                v.update(cx, |s, cx| {
-                    s.confirm_delete_id = Some(delete_id.clone());
+                store.update(cx, |s, cx| {
+                    s.confirm_delete_id = Some(delete_id);
                     cx.notify();
                 });
             }
@@ -206,14 +209,10 @@ fn render_delete_button(
 /// 左下卡片：「实例管理」（左文右钮列表项：复制实例 + 描边幽灵红删除实例）。
 pub(crate) fn render_manage_card(
     page: &InstancesPage,
-    inst: &InstanceRecord,
     confirm_delete: bool,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let dup_id = inst.manifest.id.clone();
-    let delete_id = inst.manifest.id.clone();
-    let dup_input = page.settings.duplicate_name_input.clone();
     let include_saves = page.settings.draft.duplicate_include_saves;
     let entity = cx.entity();
 
@@ -224,13 +223,13 @@ pub(crate) fn render_manage_card(
             t!("versions.settings_duplicate_desc").to_string(),
             true,
             tokens,
-            render_duplicate_popover(dup_input, dup_id, include_saves, entity, tokens),
+            render_duplicate_popover(include_saves, entity, tokens),
         ))
         .child(manage_action_row(
             t!("versions.delete").to_string(),
             t!("versions.settings_delete_desc").to_string(),
             false,
             tokens,
-            render_delete_button(delete_id, confirm_delete, tokens),
+            render_delete_button(confirm_delete, tokens),
         ))
 }

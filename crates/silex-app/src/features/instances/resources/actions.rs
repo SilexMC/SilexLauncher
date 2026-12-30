@@ -43,7 +43,6 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             app.image_cache(),
         )
     };
-    let expected_instance_id = instance_id.clone();
     resources.update(cx, |s, cx| {
         if s.active.active_instance_id.as_deref() != Some(instance_id.as_str()) {
             s.updates.candidates.clear();
@@ -82,7 +81,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                     );
                 }
             }
-            Ok((report, items, icons, snapshots))
+            Ok((instance_id, report, items, icons, snapshots))
         })
         .await
     }) else {
@@ -93,12 +92,14 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
-                if s.active.active_instance_id.as_deref() != Some(expected_instance_id.as_str()) {
-                    return;
-                }
-                s.active.syncing = false;
                 match outcome {
-                    Ok(Ok(Ok((report, items, icons, snapshots)))) => {
+                    Ok(Ok(Ok((expected_instance_id, report, items, icons, snapshots)))) => {
+                        if s.active.active_instance_id.as_deref()
+                            != Some(expected_instance_id.as_str())
+                        {
+                            return;
+                        }
+                        s.active.syncing = false;
                         s.active.last_sync_report = Some(report);
                         s.active.items = items;
                         s.maintenance.snapshots = snapshots;
@@ -106,9 +107,18 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                             s.library.icon_cache.insert_with_cx(sha, icon, cx);
                         }
                     }
-                    Ok(Ok(Err(err))) => s.maintenance.last_error = Some(err.to_string()),
-                    Ok(Err(err)) => s.maintenance.last_error = Some(err.to_string()),
-                    Err(err) => s.maintenance.last_error = Some(err.to_string()),
+                    Ok(Ok(Err(err))) => {
+                        s.active.syncing = false;
+                        s.maintenance.last_error = Some(err.to_string());
+                    }
+                    Ok(Err(err)) => {
+                        s.active.syncing = false;
+                        s.maintenance.last_error = Some(err.to_string());
+                    }
+                    Err(err) => {
+                        s.active.syncing = false;
+                        s.maintenance.last_error = Some(err.to_string());
+                    }
                 }
                 cx.notify();
             });

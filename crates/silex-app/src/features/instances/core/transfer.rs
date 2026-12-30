@@ -9,7 +9,6 @@ use silex_content::modpack::{MrpackExportOptions, export_mrpack};
 use silex_content::modrinth::ModrinthClient;
 use silex_content::store::{ImportExternalRequest, ResourceManager};
 use silex_core::instance::InstanceManager;
-use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, ToastKind};
@@ -40,7 +39,6 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -48,7 +46,7 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
             if meta.len() > MAX_CUSTOM_ICON_BYTES {
                 return Err(t!("versions.icon_too_large").to_string());
             }
-            let mgr = InstanceManager::new(layout_for_bg);
+            let mgr = InstanceManager::new(layout);
             let record = mgr.get(&instance_id).map_err(|err| err.to_string())?;
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
@@ -72,6 +70,7 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(()))) => {
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
@@ -101,12 +100,11 @@ pub(crate) fn set_instance_builtin_icon(
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
     let builtin_path = PathBuf::from(format!("builtin:{}", kind.id()));
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_core::Result<()> {
-            let mgr = InstanceManager::new(layout_for_bg);
+            let mgr = InstanceManager::new(layout);
             let record = mgr.update_icon(&instance_id, Some(builtin_path))?;
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
@@ -125,6 +123,7 @@ pub(crate) fn set_instance_builtin_icon(
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(()))) => {
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
             }
             Ok(Ok(Err(err))) => {
@@ -145,11 +144,10 @@ pub(crate) fn clear_instance_icon(cx: &mut App, instance_id: String) {
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_core::Result<()> {
-            let mgr = InstanceManager::new(layout_for_bg);
+            let mgr = InstanceManager::new(layout);
             let record = mgr.update_icon(&instance_id, None)?;
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
@@ -168,6 +166,7 @@ pub(crate) fn clear_instance_icon(cx: &mut App, instance_id: String) {
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(()))) => {
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
@@ -200,11 +199,10 @@ pub(crate) fn import_external_instance(cx: &mut App, req: ImportExternalRequest)
         s.importing_external = true;
         cx.notify();
     });
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
-            let mgr = ResourceManager::open(layout_for_bg)?;
+            let mgr = ResourceManager::open(layout)?;
             mgr.import_external_instance(req)
         })
         .await
@@ -225,6 +223,7 @@ pub(crate) fn import_external_instance(cx: &mut App, req: ImportExternalRequest)
             });
             match outcome {
                 Ok(Ok(Ok(report))) => {
+                    let layout = cx.global::<AppState>().config.storage_layout();
                     versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                     res_maintenance::refresh_library_stats(cx);
                     AppState::push_toast(
@@ -259,10 +258,11 @@ pub(crate) fn export_instance_mrpack(
     output_path: PathBuf,
     options: MrpackExportOptions,
 ) {
-    let (config, versions) = {
+    let (http_client, layout, versions) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
+            app.http_client(),
+            app.config.storage_layout(),
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
@@ -274,11 +274,9 @@ pub(crate) fn export_instance_mrpack(
         s.last_export_report = None;
         cx.notify();
     });
-    let layout = config.storage_layout();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
-        let modrinth_client = ModrinthClient::new(client);
+        let modrinth_client = ModrinthClient::new(http_client);
         let mgr = ResourceManager::open(layout)?;
         export_mrpack(
             &instance_id,
@@ -300,40 +298,39 @@ pub(crate) fn export_instance_mrpack(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| {
+            let mut toast = None;
             versions.update(cx, |s, cx| {
                 s.exporting = false;
-                if let Ok(Ok(ref report)) = outcome {
-                    s.last_export_report = Some(report.clone());
-                }
-                cx.notify();
-            });
-            match outcome {
-                Ok(Ok(report)) => {
-                    let file_name = report
-                        .output_path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| report.output_path.display().to_string());
-                    let size = format_file_size(report.archive_size_bytes);
-                    AppState::push_toast(
-                        cx,
-                        ToastKind::Success,
-                        t!(
+                match outcome {
+                    Ok(Ok(report)) => {
+                        let file_name = report
+                            .output_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| report.output_path.display().to_string());
+                        let size = format_file_size(report.archive_size_bytes);
+                        let msg = t!(
                             "versions.export_done_toast",
                             file = file_name,
                             remote = report.remote_file_count,
                             overrides = report.override_file_count,
                             size = size
                         )
-                        .to_string(),
-                    );
+                        .to_string();
+                        s.last_export_report = Some(report);
+                        toast = Some((ToastKind::Success, msg));
+                    }
+                    Ok(Err(err)) => {
+                        toast = Some((ToastKind::Error, err.to_string()));
+                    }
+                    Err(err) => {
+                        toast = Some((ToastKind::Error, err.to_string()));
+                    }
                 }
-                Ok(Err(err)) => {
-                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
-                }
-                Err(err) => {
-                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
-                }
+                cx.notify();
+            });
+            if let Some((kind, msg)) = toast {
+                AppState::push_toast(cx, kind, msg);
             }
         });
     })

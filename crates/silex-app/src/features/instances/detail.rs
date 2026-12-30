@@ -18,7 +18,8 @@ use crate::features::instances::core::{
 use crate::features::instances::panels::{export_tab, worlds_tab};
 use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::{
-    InstancesPage, render_instance_avatar, resources_view as content, settings_tab as settings,
+    InstanceStoreGlobal, InstancesPage, render_instance_avatar, resources_view as content,
+    settings_tab as settings,
 };
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::top_nav::{SubTabBar, SubTabItem};
@@ -29,34 +30,40 @@ pub(crate) fn render_instance_detail(
     inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let tab = crate::features::instances::InstanceStoreGlobal::entity(cx)
-        .read(cx)
-        .detail_tab;
-    let content_inst_id = inst.manifest.id.clone();
-    let worlds_inst_id = inst.manifest.id.clone();
+    let tab = InstanceStoreGlobal::entity(cx).read(cx).detail_tab;
 
     let tabs = SubTabBar::new(vec![
         SubTabItem::new("inst-tab-content", t!("versions.tab_content").to_string())
             .icon(IconName::Boxes)
             .active(tab == InstanceDetailTab::Content)
-            .on_click(move |_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Content, cx));
-                res_actions::sync_and_load_instance(cx, content_inst_id.clone());
+            .on_click(|_, _, cx| {
+                let v = InstanceStoreGlobal::entity(cx);
+                let inst_id = v.update(cx, |s, cx| {
+                    s.set_detail_tab(InstanceDetailTab::Content, cx);
+                    s.editing_instance().map(|i| i.manifest.id.clone())
+                });
+                if let Some(inst_id) = inst_id {
+                    res_actions::sync_and_load_instance(cx, inst_id);
+                }
             }),
         SubTabItem::new("inst-tab-worlds", t!("versions.tab_worlds").to_string())
             .icon(IconName::Globe)
             .active(tab == InstanceDetailTab::Worlds)
-            .on_click(move |_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Worlds, cx));
-                world_actions::refresh_instance_worlds(cx, worlds_inst_id.clone());
+            .on_click(|_, _, cx| {
+                let v = InstanceStoreGlobal::entity(cx);
+                let inst_id = v.update(cx, |s, cx| {
+                    s.set_detail_tab(InstanceDetailTab::Worlds, cx);
+                    s.editing_instance().map(|i| i.manifest.id.clone())
+                });
+                if let Some(inst_id) = inst_id {
+                    world_actions::refresh_instance_worlds(cx, inst_id);
+                }
             }),
         SubTabItem::new("inst-tab-settings", t!("versions.tab_settings").to_string())
             .icon(IconName::Settings)
             .active(tab == InstanceDetailTab::Settings)
             .on_click(|_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
+                let v = InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| {
                     s.set_detail_tab(InstanceDetailTab::Settings, cx);
                 });
@@ -65,7 +72,7 @@ pub(crate) fn render_instance_detail(
             .icon(IconName::Upload)
             .active(tab == InstanceDetailTab::Export)
             .on_click(|_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
+                let v = InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Export, cx));
             }),
     ])
@@ -118,7 +125,6 @@ pub(crate) fn render_instance_detail(
 
 fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let game_dir = inst.instance_dir.clone();
 
     div()
         .w_full()
@@ -144,7 +150,12 @@ fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) ->
                 .justify_center()
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
-                .on_click(move |_, _, _| AppState::open_folder(&game_dir))
+                .on_click(|_, _, cx| {
+                    let store = InstanceStoreGlobal::entity(cx).read(cx);
+                    if let Some(inst) = store.editing_instance() {
+                        AppState::open_folder(&inst.instance_dir);
+                    }
+                })
                 .child(
                     Icon::new(IconName::FolderOpen)
                         .size(px(15.0))

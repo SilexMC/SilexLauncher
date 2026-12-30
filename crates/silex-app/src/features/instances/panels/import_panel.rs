@@ -168,7 +168,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                     .icon(IconName::Upload)
                     .label(t!("versions.import_mrpack_action").to_string())
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let Some(path) = this.import_panel.draft.source_path.clone() else {
+                        let Some(path_ref) = this.import_panel.draft.source_path.as_deref() else {
                             AppState::push_toast(
                                 cx,
                                 ToastKind::Warning,
@@ -176,7 +176,7 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                             );
                             return;
                         };
-                        let is_mrpack = path
+                        let is_mrpack = path_ref
                             .extension()
                             .and_then(|e| e.to_str())
                             .is_some_and(|e| e.eq_ignore_ascii_case("mrpack"));
@@ -188,11 +188,12 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                             );
                             return;
                         }
-                        let raw_name = this.import_panel.name_input.read(cx).value().to_string();
+                        let raw_name = this.import_panel.name_input.read(cx).value();
                         let opt_name = Some(raw_name.trim().to_owned()).filter(|s| !s.is_empty());
-                        AppState::import_mrpack(cx, path, opt_name);
+                        if let Some(path) = this.import_panel.draft.source_path.take() {
+                            AppState::import_mrpack(cx, path, opt_name);
+                        }
                         this.import_panel.draft.open = false;
-                        this.import_panel.draft.source_path = None;
                         cx.notify();
                     })),
             ),

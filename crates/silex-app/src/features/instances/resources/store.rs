@@ -24,8 +24,8 @@ pub(in crate::features::instances) struct VersionSwitchModalState {
     pub(in crate::features::instances) current_version_id: Option<String>,
     /// 该项目在当前 MC 版本与加载器下的可选版本列表。
     pub(in crate::features::instances) versions: Vec<ProjectVersion>,
-    /// 用户当前在弹窗中选中的版本 ID。
-    pub(in crate::features::instances) selected_version_id: Option<String>,
+    /// 用户当前在弹窗中选中的版本在 `versions` 中的下标。
+    pub(in crate::features::instances) selected_index: Option<usize>,
     /// 是否正在拉取版本列表。
     pub(in crate::features::instances) loading: bool,
     /// 是否正在执行写时复制版本切换。
@@ -179,14 +179,16 @@ impl ResourcesStoreState {
         }
     }
 
-    /// 在「切换版本」弹窗中选择目标版本 ID。
-    pub(in crate::features::instances) fn select_switch_version(
+    /// 在「切换版本」弹窗中按列表下标选择目标版本。
+    pub(in crate::features::instances) fn select_switch_version_by_index(
         &mut self,
-        version_id: String,
+        idx: usize,
         cx: &mut Context<Self>,
     ) {
-        if let Some(modal) = &mut self.updates.version_switch {
-            modal.selected_version_id = Some(version_id);
+        if let Some(modal) = &mut self.updates.version_switch
+            && idx < modal.versions.len()
+        {
+            modal.selected_index = Some(idx);
             cx.notify();
         }
     }

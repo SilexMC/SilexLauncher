@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::{IntoElement, ParentElement, PathPromptOptions, SharedString, Styled, div, px};
+use gpui_kit::{App, IntoElement, ParentElement, PathPromptOptions, Styled, div, px};
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 use silex_content::store::BlobSearchQuery;
@@ -15,11 +15,18 @@ use super::toolbar_filters::{render_filter_pills, render_menu_item, render_searc
 use crate::app::AppState;
 use crate::app::downloads::DownloadCategory;
 use crate::app::navigation::InstanceBrowsePreset;
-use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::{
     ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
 };
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::ThemeTokens;
+
+fn editing_instance_id(cx: &App) -> Option<String> {
+    InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .editing_instance()
+        .map(|i| i.manifest.id.clone())
+}
 
 /// 工具栏渲染快照。
 pub(super) struct ToolbarSnapshot {
@@ -32,7 +39,6 @@ pub(super) struct ToolbarSnapshot {
     pub(super) library_drawer_open: bool,
     pub(super) snapshots_drawer_open: bool,
     pub(super) snapshots_count: usize,
-    pub(super) instance_id: SharedString,
 }
 
 /// 渲染单行紧凑工具栏（左侧搜索 + 分类胶囊，右侧更多操作 + 刷新 + 浏览内容）。
@@ -63,8 +69,6 @@ pub(super) fn render_content_toolbar(
 }
 
 fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl IntoElement {
-    let refresh_id = snap.instance_id.clone();
-    let browse_id = snap.instance_id.clone();
     let browse_filter = snap.filter;
 
     let mut row = div()
@@ -81,7 +85,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                 .label(t!("versions.content_rollback_btn").to_string())
                 .disabled(snap.rolling_back)
                 .on_click(|_, _, cx| {
-                    let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
+                    let resources = ResourcesStoreGlobal::entity(cx);
                     resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                 }),
         );
@@ -92,8 +96,10 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
             .icon(IconName::RefreshCw)
             .label(t!("common.refresh").to_string())
             .disabled(snap.syncing)
-            .on_click(move |_, _, cx| {
-                res_actions::sync_and_load_instance(cx, refresh_id.to_string());
+            .on_click(|_, _, cx| {
+                if let Some(instance_id) = editing_instance_id(cx) {
+                    res_actions::sync_and_load_instance(cx, instance_id);
+                }
             }),
     )
     .child(
@@ -113,31 +119,26 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                         (DownloadCategory::Mods, ProjectType::Mod)
                     }
                 };
-                let preset = {
-                    let ver = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-                    ver.instances
-                        .iter()
-                        .find(|i| i.manifest.id == browse_id.as_ref())
-                        .map(|i| InstanceBrowsePreset {
-                            instance_id: browse_id.to_string(),
-                            mc_version: i.manifest.mc_version.clone(),
-                            loader_slug: match i.manifest.loader.kind {
-                                LoaderKind::Fabric => Some("fabric".to_owned()),
-                                LoaderKind::NeoForge => Some("neoforge".to_owned()),
-                                LoaderKind::Forge => Some("forge".to_owned()),
-                                LoaderKind::Vanilla | LoaderKind::OptiFine => None,
-                            },
-                        })
-                };
+                let preset = InstanceStoreGlobal::entity(cx)
+                    .read(cx)
+                    .editing_instance()
+                    .map(|i| InstanceBrowsePreset {
+                        instance_id: i.manifest.id.clone(),
+                        mc_version: i.manifest.mc_version.clone(),
+                        loader_slug: match i.manifest.loader.kind {
+                            LoaderKind::Fabric => Some("fabric".to_owned()),
+                            LoaderKind::NeoForge => Some("neoforge".to_owned()),
+                            LoaderKind::Forge => Some("forge".to_owned()),
+                            LoaderKind::Vanilla | LoaderKind::OptiFine => None,
+                        },
+                    });
                 AppState::browse_instance_community(cx, target_cat, project_type, preset);
             }),
     )
 }
 
 fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl IntoElement {
-    let import_id = snap.instance_id.clone();
     let import_filter = snap.filter;
-    let check_id = snap.instance_id.clone();
     let checking_updates = snap.checking_updates;
     let updating = snap.updating;
     let rolling_back = snap.rolling_back;
@@ -149,8 +150,6 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
         .anchor(Anchor::TopRight)
         .trigger(Button::new("inst-content-more-trigger").icon(IconName::SlidersHorizontal))
         .content(move |_, _, _| {
-            let import_id = import_id.clone();
-            let check_id = check_id.clone();
             div()
                 .w(px(176.0))
                 .p(px(4.0))
@@ -165,13 +164,15 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     false,
                     tokens,
                     move |cx| {
+                        let Some(inst_id) = editing_instance_id(cx) else {
+                            return;
+                        };
                         let receiver = cx.prompt_for_paths(PathPromptOptions {
                             files: true,
                             directories: false,
                             multiple: true,
                             prompt: None,
                         });
-                        let inst_id = import_id.to_string();
                         cx.spawn(async move |cx| {
                             if let Ok(Ok(Some(paths))) = receiver.await
                                 && !paths.is_empty()
@@ -197,8 +198,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     false,
                     tokens,
                     |cx| {
-                        let resources =
-                            crate::features::instances::ResourcesStoreGlobal::entity(cx);
+                        let resources = ResourcesStoreGlobal::entity(cx);
                         let mut opened = false;
                         resources.update(cx, |s, cx| {
                             s.toggle_library_drawer(cx);
@@ -220,8 +220,10 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     false,
                     checking_updates || updating || rolling_back,
                     tokens,
-                    move |cx| {
-                        res_maintenance::check_instance_updates(cx, check_id.to_string());
+                    |cx| {
+                        if let Some(inst_id) = editing_instance_id(cx) {
+                            res_maintenance::check_instance_updates(cx, inst_id);
+                        }
                     },
                 ))
                 .child(render_menu_item(
@@ -240,8 +242,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     rolling_back,
                     tokens,
                     |cx| {
-                        let resources =
-                            crate::features::instances::ResourcesStoreGlobal::entity(cx);
+                        let resources = ResourcesStoreGlobal::entity(cx);
                         resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
                     },
                 ))

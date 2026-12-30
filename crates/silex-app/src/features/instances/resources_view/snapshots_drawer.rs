@@ -6,22 +6,57 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
+use gpui_kit::{App, Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 use silex_content::store::{InstanceSnapshot, SnapshotReason};
 
 use crate::features::instances::resources::maintenance as res_maintenance;
+use crate::features::instances::{InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, StatusBadge, Tone};
 
+fn resolve_snapshot_target(cx: &App, idx: usize) -> Option<(String, String)> {
+    let res = ResourcesStoreGlobal::entity(cx).read(cx);
+    res.active.active_instance_id.as_ref().and_then(|inst_id| {
+        res.maintenance
+            .snapshots
+            .get(idx)
+            .map(|s| (inst_id.clone(), s.id.clone()))
+    })
+}
+
 /// 渲染可展开/收起的实例快照回滚面板。
 pub(super) fn render_snapshots_drawer(
-    instance_id: SharedString,
-    snapshots: &[InstanceSnapshot],
     busy: bool,
     rolling_back: bool,
     tokens: ThemeTokens,
+    cx: &Context<InstancesPage>,
 ) -> impl IntoElement {
+    let res = ResourcesStoreGlobal::entity(cx).read(cx);
+    let snapshots = &res.maintenance.snapshots;
+
+    let body = if snapshots.is_empty() {
+        div()
+            .py(px(16.0))
+            .child(EmptyState::new(
+                IconName::WindowRestore,
+                t!("versions.snapshots_empty").to_string(),
+            ))
+            .into_any_element()
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .children(
+                snapshots
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, snap)| render_snapshot_row(idx, snap, busy, rolling_back, tokens)),
+            )
+            .into_any_element()
+    };
+
     div()
         .w_full()
         .p(px(14.0))
@@ -37,24 +72,7 @@ pub(super) fn render_snapshots_drawer(
             Tone::Info,
             t!("versions.snapshots_scope_hint").to_string(),
         ))
-        .child(if snapshots.is_empty() {
-            div()
-                .py(px(16.0))
-                .child(EmptyState::new(
-                    IconName::WindowRestore,
-                    t!("versions.snapshots_empty").to_string(),
-                ))
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .children(snapshots.iter().enumerate().map(|(idx, snap)| {
-                    render_snapshot_row(idx, snap, instance_id.clone(), busy, rolling_back, tokens)
-                }))
-                .into_any_element()
-        })
+        .child(body)
 }
 
 fn render_drawer_header(tokens: ThemeTokens) -> impl IntoElement {
@@ -97,7 +115,6 @@ fn render_drawer_header(tokens: ThemeTokens) -> impl IntoElement {
 fn render_snapshot_row(
     idx: usize,
     snap: &InstanceSnapshot,
-    instance_id: SharedString,
     busy: bool,
     rolling_back: bool,
     tokens: ThemeTokens,
@@ -109,11 +126,6 @@ fn render_snapshot_row(
         count = snap.resource_count
     )
     .to_string();
-    let snap_id: SharedString = snap.id.clone().into();
-    let rollback_inst_id = instance_id.clone();
-    let rollback_snap_id = snap_id.clone();
-    let delete_inst_id = instance_id;
-    let delete_snap_id = snap_id;
 
     div()
         .w_full()
@@ -168,11 +180,9 @@ fn render_snapshot_row(
                         })
                         .disabled(busy)
                         .on_click(move |_, _, cx| {
-                            res_maintenance::rollback_instance_snapshot(
-                                cx,
-                                rollback_inst_id.to_string(),
-                                rollback_snap_id.to_string(),
-                            );
+                            if let Some((inst_id, snap_id)) = resolve_snapshot_target(cx, idx) {
+                                res_maintenance::rollback_instance_snapshot(cx, inst_id, snap_id);
+                            }
                         }),
                 )
                 .child(
@@ -180,11 +190,9 @@ fn render_snapshot_row(
                         .icon(IconName::Trash)
                         .disabled(busy)
                         .on_click(move |_, _, cx| {
-                            res_maintenance::delete_instance_snapshot(
-                                cx,
-                                delete_inst_id.to_string(),
-                                delete_snap_id.to_string(),
-                            );
+                            if let Some((inst_id, snap_id)) = resolve_snapshot_target(cx, idx) {
+                                res_maintenance::delete_instance_snapshot(cx, inst_id, snap_id);
+                            }
                         }),
                 ),
         )

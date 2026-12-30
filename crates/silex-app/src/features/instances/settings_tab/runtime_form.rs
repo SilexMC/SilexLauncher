@@ -7,34 +7,53 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_core::java::JavaInstallation;
 
-use crate::features::instances::InstancesPage;
 use crate::features::instances::settings_tab::{preset_chip, settings_card};
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 左上卡片：「运行环境（Java）」（标准分段控制器 + 继承信息只读框 / 自定义路径展开区）。
 pub(crate) fn render_java_card(
     page: &InstancesPage,
-    javas: &[JavaInstallation],
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
     let manual = page.settings.draft.manual_java;
 
-    let inherited_text = javas
-        .iter()
-        .max_by_key(|j| j.major_version)
-        .map(|j| {
-            t!(
-                "versions.java_inherited_detected",
-                major = j.major_version,
-                version = j.raw_version.as_str()
-            )
-            .to_string()
-        })
-        .unwrap_or_else(|| t!("versions.java_inherited_auto").to_string());
+    let body = if !manual {
+        let inherited_text = InstanceStoreGlobal::entity(cx)
+            .read(cx)
+            .javas
+            .iter()
+            .max_by_key(|j| j.major_version)
+            .map(|j| {
+                t!(
+                    "versions.java_inherited_detected",
+                    major = j.major_version,
+                    version = j.raw_version.as_str()
+                )
+                .to_string()
+            })
+            .unwrap_or_else(|| t!("versions.java_inherited_auto").to_string());
+        div()
+            .w_full()
+            .px(px(12.0))
+            .py(px(8.0))
+            .rounded(LayoutTokens::radius_sm())
+            .bg(tokens.surface_input)
+            .border_1()
+            .border_color(tokens.border_subtle)
+            .font_family(mono)
+            .text_size(px(11.5))
+            .text_color(tokens.text_secondary)
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(inherited_text)
+            .into_any_element()
+    } else {
+        render_custom_java_picker(page, mono, tokens, cx).into_any_element()
+    };
 
     settings_card(t!("versions.java_section_title").to_string(), tokens)
         .min_h(px(232.0))
@@ -45,27 +64,7 @@ pub(crate) fn render_java_card(
                 .flex_col()
                 .gap(px(10.0))
                 .child(render_java_segmented_control(manual, tokens, cx))
-                .when(!manual, |col| {
-                    col.child(
-                        div()
-                            .w_full()
-                            .px(px(12.0))
-                            .py(px(8.0))
-                            .rounded(LayoutTokens::radius_sm())
-                            .bg(tokens.surface_input)
-                            .border_1()
-                            .border_color(tokens.border_subtle)
-                            .font_family(mono.clone())
-                            .text_size(px(11.5))
-                            .text_color(tokens.text_secondary)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .child(inherited_text),
-                    )
-                })
-                .when(manual, |col| {
-                    col.child(render_custom_java_picker(page, javas, mono, tokens, cx))
-                }),
+                .child(body),
         )
 }
 
@@ -137,16 +136,25 @@ fn render_java_segmented_control(
 
 fn render_custom_java_picker(
     page: &InstancesPage,
-    javas: &[JavaInstallation],
     mono: gpui_kit::SharedString,
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let selected_path = page.settings.draft.java_path.clone();
+    let selected_path = page.settings.draft.java_path.as_deref();
     let path_text = selected_path
-        .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| t!("versions.java_not_selected").to_string());
+    let java_chips: Vec<(usize, String, bool)> = InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .javas
+        .iter()
+        .enumerate()
+        .map(|(idx, java)| {
+            let active = selected_path == Some(java.executable.as_path());
+            let text = format!("Java {} ({})", java.major_version, java.raw_version);
+            (idx, text, active)
+        })
+        .collect();
 
     div()
         .flex()
@@ -222,16 +230,20 @@ fn render_custom_java_picker(
                         .child(t!("versions.browse_java").to_string()),
                 ),
         )
-        .when(!javas.is_empty(), |col| {
+        .when(!java_chips.is_empty(), |col| {
             col.child(div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
-                javas.iter().enumerate().map(|(idx, java)| {
-                    let path = java.executable.clone();
-                    let active = selected_path.as_ref() == Some(&path);
-                    let text = format!("Java {} ({})", java.major_version, java.raw_version);
+                java_chips.into_iter().map(|(idx, text, active)| {
                     preset_chip(("inst-java-pick", idx), text, active, tokens).on_click(
                         cx.listener(move |this, _, _, cx| {
-                            this.settings.draft.java_path = Some(path.clone());
-                            cx.notify();
+                            let path = InstanceStoreGlobal::entity(cx)
+                                .read(cx)
+                                .javas
+                                .get(idx)
+                                .map(|j| j.executable.clone());
+                            if let Some(path) = path {
+                                this.settings.draft.java_path = Some(path);
+                                cx.notify();
+                            }
                         }),
                     )
                 }),

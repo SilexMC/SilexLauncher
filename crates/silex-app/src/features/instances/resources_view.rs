@@ -15,15 +15,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
+use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
-use silex_content::store::InstanceSnapshot;
 use silex_core::config::ModListStyle;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::AppState;
-use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::maintenance as res_maintenance;
+use crate::features::instances::{InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
@@ -33,26 +32,22 @@ struct ContentTabSnapshot {
     filtered_items: Vec<row::ResourceRowSnapshot>,
     updates_count: usize,
     missing_deps_summary: Option<String>,
-    snapshots: Vec<InstanceSnapshot>,
     snapshots_drawer_open: bool,
     rolling_back: bool,
     updating_single_path: Option<String>,
     last_error: Option<String>,
-    installed_hashes: HashSet<String>,
     has_search: bool,
 }
 
 /// 渲染实例详情页「内容」标签。
 pub(crate) fn render_content_tab(
     page: &InstancesPage,
-    inst: &InstanceRecord,
+    _inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let inst_id: SharedString = inst.manifest.id.clone().into();
-    let mc_version: SharedString = inst.manifest.mc_version.clone().into();
     let mod_list_style = cx.global::<AppState>().config.mod_list_style;
-    let snap = read_content_snapshot(inst_id.clone(), mod_list_style, cx);
+    let snap = read_content_snapshot(mod_list_style, cx);
 
     let any_updating =
         snap.toolbar.updating || snap.updating_single_path.is_some() || snap.rolling_back;
@@ -74,33 +69,22 @@ pub(crate) fn render_content_tab(
             snap.updates_count,
             snap.missing_deps_summary,
             any_updating,
-            inst_id.clone(),
             tokens,
         ));
     }
     if snap.snapshots_drawer_open {
         container = container.child(snapshots_drawer::render_snapshots_drawer(
-            inst_id.clone(),
-            &snap.snapshots,
             any_updating,
             snap.rolling_back,
-            tokens,
-        ));
-    }
-    if library_drawer_open {
-        container = container.child(library_drawer::render_library_drawer(
-            page,
-            inst_id.clone(),
-            snap.installed_hashes,
             tokens,
             cx,
         ));
     }
+    if library_drawer_open {
+        container = container.child(library_drawer::render_library_drawer(page, tokens, cx));
+    }
 
     let list_ctx = row::ResourceRowListCtx {
-        instance_id: inst_id,
-        mc_version,
-        loader_kind: inst.manifest.loader.kind,
         any_updating,
         tokens,
     };
@@ -114,27 +98,12 @@ pub(crate) fn render_content_tab(
 
 /// 从资源状态实体读取本帧渲染所需的轻量快照（抽屉闭合时惰性跳过其数据构造）。
 fn read_content_snapshot(
-    instance_id: SharedString,
     mod_list_style: ModListStyle,
     cx: &Context<InstancesPage>,
 ) -> ContentTabSnapshot {
-    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
+    let res = ResourcesStoreGlobal::entity(cx).read(cx);
     let library_drawer_open = res.library.drawer_open;
     let snapshots_drawer_open = res.maintenance.snapshots_drawer_open;
-    let installed_hashes = if library_drawer_open {
-        res.active
-            .items
-            .iter()
-            .map(|v| v.reference.blob_sha256.clone())
-            .collect()
-    } else {
-        HashSet::new()
-    };
-    let snapshots = if snapshots_drawer_open {
-        res.maintenance.snapshots.clone()
-    } else {
-        Vec::new()
-    };
     let updates_count = res.updates.candidates.len();
     let update_paths: HashSet<&str> = if updates_count > 0 {
         res.updates
@@ -176,17 +145,14 @@ fn read_content_snapshot(
             library_drawer_open,
             snapshots_drawer_open,
             snapshots_count: res.maintenance.snapshots.len(),
-            instance_id,
         },
         filtered_items,
         updates_count,
         missing_deps_summary,
-        snapshots,
         snapshots_drawer_open,
         rolling_back: res.maintenance.rolling_back,
         updating_single_path: res.updates.updating_single_path.clone(),
         last_error: res.maintenance.last_error.clone(),
-        installed_hashes,
         has_search: !res.active.search_query.trim().is_empty(),
     }
 }
@@ -293,7 +259,6 @@ fn render_updates_banner(
     count: usize,
     missing_deps_summary: Option<String>,
     busy: bool,
-    instance_id: SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let mut left = div()
@@ -368,8 +333,15 @@ fn render_updates_banner(
                     t!("versions.content_update_all").to_string()
                 })
                 .disabled(busy)
-                .on_click(move |_, _, cx| {
-                    res_maintenance::apply_instance_updates(cx, instance_id.to_string());
+                .on_click(|_, _, cx| {
+                    let instance_id = ResourcesStoreGlobal::entity(cx)
+                        .read(cx)
+                        .active
+                        .active_instance_id
+                        .clone();
+                    if let Some(instance_id) = instance_id {
+                        res_maintenance::apply_instance_updates(cx, instance_id);
+                    }
                 }),
         )
 }

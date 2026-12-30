@@ -16,12 +16,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::store::{BlobSearchQuery, IndexedBlob};
 
-use crate::features::instances::InstancesPage;
 use crate::features::instances::resources::actions as res_actions;
 use crate::features::instances::resources::helpers::{
     format_authors_summary, reusable_global_blobs, suggest_blob_filename,
 };
 use crate::features::instances::resources_view::icon::{kind_label, render_resource_icon};
+use crate::features::instances::{InstancesPage, ResourcesStoreGlobal};
 use crate::ui::format::format_file_size;
 use crate::ui::icon_cache::CachedIcon;
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
@@ -30,25 +30,47 @@ use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 /// 渲染可展开/收起的全局资源库复用抽屉。
 pub(super) fn render_library_drawer(
     page: &InstancesPage,
-    instance_id: SharedString,
-    installed_hashes: HashSet<String>,
     tokens: ThemeTokens,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let (loading, filtered) = {
-        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        let items: Vec<(IndexedBlob, Option<CachedIcon>)> = reusable_global_blobs(
-            &res.library.global_blobs,
-            res.active.filter,
-            &res.library.search_query,
-        )
-        .into_iter()
-        .map(|blob| {
-            let icon = res.library.icon_cache.get(&blob.hashes.sha256);
-            (blob.clone(), icon)
-        })
+    let res = ResourcesStoreGlobal::entity(cx).read(cx);
+    let loading = res.library.loading;
+    let installed_hashes: HashSet<&str> = res
+        .active
+        .items
+        .iter()
+        .map(|v| v.reference.blob_sha256.as_str())
         .collect();
-        (res.library.loading, items)
+    let filtered = reusable_global_blobs(
+        &res.library.global_blobs,
+        res.active.filter,
+        &res.library.search_query,
+    );
+
+    let body = if filtered.is_empty() {
+        div()
+            .py(px(18.0))
+            .child(EmptyState::new(
+                IconName::Database,
+                t!("versions.library_empty").to_string(),
+            ))
+            .into_any_element()
+    } else {
+        div()
+            .id("inst-library-list")
+            .w_full()
+            .max_h(px(260.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .children(filtered.into_iter().enumerate().map(|(idx, blob)| {
+                let icon = res.library.icon_cache.get(&blob.hashes.sha256);
+                let already = installed_hashes.contains(blob.hashes.sha256.as_str());
+                render_library_row(idx, blob, icon, already, tokens)
+            }))
+            .overflow_y_scrollbar()
+            .id("inst-library-scroll")
+            .into_any_element()
     };
 
     div()
@@ -62,30 +84,7 @@ pub(super) fn render_library_drawer(
         .flex_col()
         .gap(px(10.0))
         .child(render_drawer_header(page, loading, tokens))
-        .child(if filtered.is_empty() {
-            div()
-                .py(px(18.0))
-                .child(EmptyState::new(
-                    IconName::Database,
-                    t!("versions.library_empty").to_string(),
-                ))
-                .into_any_element()
-        } else {
-            div()
-                .id("inst-library-list")
-                .w_full()
-                .max_h(px(260.0))
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .children(filtered.into_iter().enumerate().map(|(idx, (blob, icon))| {
-                    let already = installed_hashes.contains(&blob.hashes.sha256);
-                    render_library_row(idx, blob, icon, already, instance_id.clone(), tokens)
-                }))
-                .overflow_y_scrollbar()
-                .id("inst-library-scroll")
-                .into_any_element()
-        })
+        .child(body)
 }
 
 fn render_drawer_header(
@@ -197,24 +196,28 @@ fn render_drawer_header(
         )
 }
 
-fn render_library_row(
-    idx: usize,
-    blob: IndexedBlob,
-    icon: Option<CachedIcon>,
-    installed: bool,
-    instance_id: SharedString,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    let display_name = if blob.metadata.name.trim().is_empty() {
+fn blob_display_name(blob: &IndexedBlob) -> String {
+    if blob.metadata.name.trim().is_empty() {
         blob.hashes.sha256.chars().take(12).collect()
     } else {
         blob.metadata.name.clone()
-    };
+    }
+}
+
+fn render_library_row(
+    idx: usize,
+    blob: &IndexedBlob,
+    icon: Option<CachedIcon>,
+    installed: bool,
+    tokens: ThemeTokens,
+) -> impl IntoElement {
+    let display_name = blob_display_name(blob);
     let version = blob
         .metadata
         .version
-        .clone()
-        .filter(|v| !v.trim().is_empty());
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .map(SharedString::new);
     let authors = format_authors_summary(&blob.metadata.authors);
     let size_text = format_file_size(blob.hashes.size);
     let subtitle = match authors {
@@ -224,10 +227,8 @@ fn render_library_row(
         ),
         None => size_text,
     };
-    let suggested = suggest_blob_filename(&blob);
-    let sha = blob.hashes.sha256;
+    let sha = SharedString::new(&blob.hashes.sha256);
     let kind = blob.metadata.kind;
-    let toast_name = display_name.clone();
 
     let mut title_row = div()
         .flex()
@@ -301,14 +302,34 @@ fn render_library_row(
                 })
                 .disabled(installed)
                 .on_click(move |_, _, cx| {
-                    res_actions::install_from_global_blob(
-                        cx,
-                        instance_id.to_string(),
-                        sha.clone(),
-                        suggested.clone(),
-                        toast_name.clone(),
-                        kind,
-                    );
+                    let target = {
+                        let res = ResourcesStoreGlobal::entity(cx).read(cx);
+                        res.active.active_instance_id.as_ref().and_then(|inst_id| {
+                            res.library
+                                .global_blobs
+                                .iter()
+                                .find(|b| b.hashes.sha256 == sha.as_ref())
+                                .map(|b| {
+                                    (
+                                        inst_id.clone(),
+                                        sha.to_string(),
+                                        suggest_blob_filename(b),
+                                        blob_display_name(b),
+                                        b.metadata.kind,
+                                    )
+                                })
+                        })
+                    };
+                    if let Some((instance_id, sha256, file_name, toast_name, kind)) = target {
+                        res_actions::install_from_global_blob(
+                            cx,
+                            instance_id,
+                            sha256,
+                            file_name,
+                            toast_name,
+                            kind,
+                        );
+                    }
                 }),
         )
 }

@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
@@ -29,12 +29,22 @@ pub(crate) fn render_instance_grid(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-    let sort = versions.sort;
-    let active_id = versions.active_instance().map(|i| i.manifest.id.clone());
-    let list: Vec<InstanceRecord> = versions.filtered_instances().into_iter().cloned().collect();
+    let (sort, tiles): (InstanceSort, Vec<AnyElement>) = {
+        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
+        let active_id = versions.active_instance().map(|i| i.manifest.id.as_str());
+        let tiles = versions
+            .filtered_instances()
+            .into_iter()
+            .enumerate()
+            .map(|(idx, inst)| {
+                let is_active = active_id == Some(inst.manifest.id.as_str());
+                render_instance_tile(idx, inst, is_active, tokens).into_any_element()
+            })
+            .collect();
+        (versions.sort, tiles)
+    };
     let import_open = page.import_panel.draft.open;
-    let is_empty = list.is_empty();
+    let is_empty = tiles.is_empty();
 
     div()
         .id("versions-grid-page")
@@ -56,14 +66,10 @@ pub(crate) fn render_instance_grid(
         })
         .when(!is_empty, |col| {
             col.child(div().flex().flex_row().flex_wrap().gap(px(16.0)).children(
-                list.into_iter().enumerate().map(|(idx, inst)| {
-                    let is_active = active_id.as_deref() == Some(inst.manifest.id.as_str());
+                tiles.into_iter().enumerate().map(|(idx, tile)| {
                     let (opacity, offset_y) =
                         stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
-                    div()
-                        .opacity(opacity)
-                        .mt(offset_y)
-                        .child(render_instance_tile(idx, &inst, is_active, tokens))
+                    div().opacity(opacity).mt(offset_y).child(tile)
                 }),
             ))
         })
@@ -233,16 +239,16 @@ fn render_instance_tile(
     is_active: bool,
     tokens: crate::ui::theme::ThemeTokens,
 ) -> impl IntoElement + use<> {
-    let inst_id = inst.manifest.id.clone();
+    let inst_id = SharedString::new(&inst.manifest.id);
     let loader_badge = loader_kind_label(inst.manifest.loader.kind);
     let badge_text = loader_badge
         .map(str::to_owned)
         .unwrap_or_else(|| t!("versions.loader_vanilla").to_string());
     let play_time = format_play_time_minutes(inst.manifest.play_time_secs);
     let meta_text = if play_time.is_empty() {
-        inst.manifest.mc_version.clone()
+        SharedString::new(&inst.manifest.mc_version)
     } else {
-        format!("{} · {play_time}", inst.manifest.mc_version)
+        format!("{} · {play_time}", inst.manifest.mc_version).into()
     };
 
     div()
@@ -274,7 +280,7 @@ fn render_instance_tile(
             })
         })
         .on_click(move |_, _, cx| {
-            version_actions::open_instance_detail(cx, inst_id.clone());
+            version_actions::open_instance_detail(cx, inst_id.to_string());
         })
         .child(
             div()

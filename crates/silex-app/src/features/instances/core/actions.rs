@@ -75,11 +75,10 @@ pub(crate) fn save_instance_config(cx: &mut App, instance_id: String, config: In
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
-            InstanceManager::new(layout_for_bg).update_overrides(&instance_id, config)
+            InstanceManager::new(layout).update_overrides(&instance_id, config)
         })
         .await
     }) else {
@@ -90,6 +89,7 @@ pub(crate) fn save_instance_config(cx: &mut App, instance_id: String, config: In
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(_))) => {
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
@@ -115,11 +115,10 @@ pub(crate) fn rename_instance(cx: &mut App, instance_id: String, new_name: Strin
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
-            InstanceManager::new(layout_for_bg).rename(&instance_id, &new_name)
+            InstanceManager::new(layout).rename(&instance_id, &new_name)
         })
         .await
     }) else {
@@ -131,6 +130,7 @@ pub(crate) fn rename_instance(cx: &mut App, instance_id: String, new_name: Strin
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(record))) => {
                 let name = record.manifest.name;
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
@@ -161,11 +161,10 @@ pub(crate) fn duplicate_instance(
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
-            let mgr = ResourceManager::open(layout_for_bg)?;
+            let mgr = ResourceManager::open(layout)?;
             mgr.duplicate_instance(
                 &source_id,
                 DuplicateInstanceRequest::new(new_name).with_saves(include_saves),
@@ -182,6 +181,7 @@ pub(crate) fn duplicate_instance(
             Ok(Ok(Ok(report))) => {
                 let new_name = report.instance.manifest.name;
                 let linked = report.linked_resources;
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
                 AppState::push_toast(
                     cx,
@@ -212,13 +212,12 @@ pub(crate) fn delete_instance(cx: &mut App, instance_id: String) {
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    let layout_for_bg = layout.clone();
-    let id_for_bg = instance_id.clone();
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
-            let mgr = ResourceManager::open(layout_for_bg)?;
-            mgr.remove_instance(&id_for_bg)
+            let mgr = ResourceManager::open(layout)?;
+            mgr.remove_instance(&instance_id)?;
+            Ok::<String, silex_content::ContentError>(instance_id)
         })
         .await
     }) else {
@@ -228,7 +227,8 @@ pub(crate) fn delete_instance(cx: &mut App, instance_id: String) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(()))) => {
+            Ok(Ok(Ok(instance_id))) => {
+                let layout = cx.global::<AppState>().config.storage_layout();
                 versions.update(cx, |s, cx| {
                     s.close_detail(cx);
                     s.refresh_instances(layout, cx);

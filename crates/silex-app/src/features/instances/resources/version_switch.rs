@@ -1,14 +1,16 @@
 //! 实例资源「切换小版本」与「点击名称跳转下载详情」异步动作。
 
+use std::sync::Arc;
+
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
+use silex_content::cache::RemoteCache;
 use silex_content::modrinth::{
     HashAlgorithmKind, ListVersionsQuery, ModrinthClient, ModrinthInstaller, ProjectType,
     ProjectVersion, ResourceUpdateCandidate, strip_versions_changelog,
 };
-use silex_content::store::{InstanceResourceView, ResourceKind, ResourceManager, SnapshotReason};
+use silex_content::store::{ResourceKind, ResourceManager, SnapshotReason};
 use silex_core::instance::LoaderKind;
-use silex_core::net::{HttpClientOptions, build_http_client};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::downloads::DownloadCategory;
@@ -16,24 +18,68 @@ use crate::app::{AppState, ToastKind};
 use crate::features::instances::resources::VersionSwitchModalState;
 use crate::features::instances::resources::actions::sync_and_load_instance;
 use crate::features::instances::resources::helpers::resource_display_name;
+use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal};
 use crate::infra::runtime::TokioRuntime;
 
+/// 结合本地负缓存按 SHA-512 反查 Modrinth 版本元数据，未命中时写入负缓存避免重复请求。
+async fn lookup_version_by_hash_cached(
+    api: &ModrinthClient,
+    remote_cache: Option<Arc<RemoteCache>>,
+    hash: String,
+) -> silex_content::Result<Option<ProjectVersion>> {
+    if let Some(cache) = remote_cache.as_ref().map(Arc::clone) {
+        let h = hash.clone();
+        let known_miss =
+            tokio::task::spawn_blocking(move || cache.is_hash_miss("sha512", &h).unwrap_or(false))
+                .await
+                .unwrap_or(false);
+        if known_miss {
+            return Ok(None);
+        }
+    }
+    let res = api
+        .get_version_by_hash(&hash, HashAlgorithmKind::Sha512, CancellationToken::new())
+        .await?;
+    if res.is_none()
+        && let Some(cache) = remote_cache
+    {
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = cache.put_hash_misses_batch("sha512", &[hash]);
+        })
+        .await;
+    }
+    Ok(res)
+}
+
 /// 点击实例内容行中的「切换版本」图标，弹出模态窗并拉取同 MC 版本/加载器的所有可用版本。
-pub(in crate::features::instances) fn open_version_switch_modal(
-    cx: &mut App,
-    instance_id: String,
-    mc_version: String,
-    loader_kind: LoaderKind,
-    view: InstanceResourceView,
-) {
-    let (http_client, mirror, remote_cache, resources) = {
+pub(in crate::features::instances) fn open_version_switch_modal(cx: &mut App, relative_path: &str) {
+    let Some((instance_id, mc_version, loader_kind)) = InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .editing_instance()
+        .map(|i| {
+            (
+                i.manifest.id.clone(),
+                i.manifest.mc_version.clone(),
+                i.manifest.loader.kind,
+            )
+        })
+    else {
+        return;
+    };
+    let resources = ResourcesStoreGlobal::entity(cx);
+    let Some(view) = resources
+        .read(cx)
+        .active
+        .items
+        .iter()
+        .find(|v| v.reference.relative_path == relative_path)
+        .cloned()
+    else {
+        return;
+    };
+    let (http_client, mirror, remote_cache) = {
         let app = cx.global::<AppState>();
-        (
-            app.http_client(),
-            app.mirror_provider(),
-            app.remote_cache(),
-            crate::features::instances::ResourcesStoreGlobal::entity(cx),
-        )
+        (app.http_client(), app.mirror_provider(), app.remote_cache())
     };
     let display_name = resource_display_name(&view);
     let initial_version_id = view
@@ -44,18 +90,24 @@ pub(in crate::features::instances) fn open_version_switch_modal(
         .blob
         .as_ref()
         .and_then(|b| b.modrinth_project_id.clone());
-    let sha512 = view.blob.as_ref().map(|b| b.hashes.sha512.clone());
+    let need_version_id = initial_version_id.is_none();
+    let sha512 = if initial_project_id.is_none() || need_version_id {
+        view.blob.as_ref().map(|b| b.hashes.sha512.clone())
+    } else {
+        None
+    };
     let kind = view.reference.kind;
+    let mc_version_for_query = mc_version.clone();
 
     resources.update(cx, |s, cx| {
         s.updates.version_switch = Some(VersionSwitchModalState {
-            instance_id: instance_id.clone(),
-            mc_version: mc_version.clone(),
+            instance_id,
+            mc_version,
             display_name,
             view,
-            current_version_id: initial_version_id.clone(),
+            current_version_id: initial_version_id,
             versions: Vec::new(),
-            selected_version_id: initial_version_id.clone(),
+            selected_index: None,
             loading: true,
             switching: false,
             error: None,
@@ -65,46 +117,17 @@ pub(in crate::features::instances) fn open_version_switch_modal(
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
-        let cancel = CancellationToken::new();
 
         let mut project_id = initial_project_id;
-        let mut current_ver_id = initial_version_id;
-        if (project_id.is_none() || current_ver_id.is_none())
-            && let Some(hash) = sha512.as_deref()
+        let mut resolved_ver_id = None;
+        if let Some(hash) = sha512
+            && let Some(matched) = lookup_version_by_hash_cached(&api, remote_cache, hash).await?
         {
-            let known_miss = if let Some(cache) = remote_cache.clone() {
-                let h = hash.to_owned();
-                tokio::task::spawn_blocking(move || {
-                    cache.is_hash_miss("sha512", &h).unwrap_or(false)
-                })
-                .await
-                .unwrap_or(false)
-            } else {
-                false
-            };
-            if !known_miss {
-                match api
-                    .get_version_by_hash(hash, HashAlgorithmKind::Sha512, cancel.clone())
-                    .await?
-                {
-                    Some(matched) => {
-                        if project_id.is_none() {
-                            project_id = Some(matched.project_id);
-                        }
-                        if current_ver_id.is_none() {
-                            current_ver_id = Some(matched.id);
-                        }
-                    }
-                    None => {
-                        if let Some(cache) = remote_cache.clone() {
-                            let h = hash.to_owned();
-                            let _ = tokio::task::spawn_blocking(move || {
-                                let _ = cache.put_hash_misses_batch("sha512", &[h]);
-                            })
-                            .await;
-                        }
-                    }
-                }
+            if project_id.is_none() {
+                project_id = Some(matched.project_id);
+            }
+            if need_version_id {
+                resolved_ver_id = Some(matched.id);
             }
         }
 
@@ -126,13 +149,15 @@ pub(in crate::features::instances) fn open_version_switch_modal(
         }
         let query = ListVersionsQuery {
             loaders,
-            game_versions: vec![mc_version],
+            game_versions: vec![mc_version_for_query],
             featured: None,
             include_changelog: Some(false),
         };
-        let mut versions = api.list_project_versions(&pid, &query, cancel).await?;
+        let mut versions = api
+            .list_project_versions(&pid, &query, CancellationToken::new())
+            .await?;
         strip_versions_changelog(&mut versions);
-        Ok((current_ver_id, versions))
+        Ok((resolved_ver_id, versions))
     }) else {
         return;
     };
@@ -153,12 +178,12 @@ pub(in crate::features::instances) fn open_version_switch_modal(
                         if versions.is_empty() {
                             modal.error = Some(t!("versions.switch_ver_none_found").to_string());
                         } else {
-                            let default_sel = modal
+                            let default_idx = modal
                                 .current_version_id
-                                .clone()
-                                .filter(|id| versions.iter().any(|v| &v.id == id))
-                                .or_else(|| versions.first().map(|v| v.id.clone()));
-                            modal.selected_version_id = default_sel;
+                                .as_deref()
+                                .and_then(|id| versions.iter().position(|v| v.id == id))
+                                .or(Some(0));
+                            modal.selected_index = default_idx;
                             modal.versions = versions;
                         }
                     }
@@ -174,11 +199,12 @@ pub(in crate::features::instances) fn open_version_switch_modal(
 
 /// 确认切换至弹窗中选中的目标版本（复用写时复制替换逻辑，不污染其他实例）。
 pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
-    let (config, resources) = {
+    let (http_client, layout, resources) = {
         let app = cx.global::<AppState>();
         (
-            app.config.clone(),
-            crate::features::instances::ResourcesStoreGlobal::entity(cx),
+            app.http_client(),
+            app.config.storage_layout(),
+            ResourcesStoreGlobal::entity(cx),
         )
     };
 
@@ -190,15 +216,15 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
         if modal.switching || modal.loading {
             return;
         }
-        let Some(selected_id) = modal.selected_version_id.as_deref() else {
+        let Some(selected_idx) = modal.selected_index else {
             return;
         };
-        if modal.current_version_id.as_deref() == Some(selected_id) {
+        let Some(target_ver) = modal.versions.get(selected_idx).cloned() else {
+            return;
+        };
+        if modal.current_version_id.as_deref() == Some(target_ver.id.as_str()) {
             return;
         }
-        let Some(target_ver) = modal.versions.iter().find(|v| v.id == selected_id).cloned() else {
-            return;
-        };
         let Some(target_file) = target_ver
             .files
             .iter()
@@ -214,7 +240,6 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
         (
             modal.instance_id.clone(),
             modal.display_name.clone(),
-            target_ver.version_number.clone(),
             ResourceUpdateCandidate {
                 reference: modal.view.reference.clone(),
                 current_blob,
@@ -224,9 +249,7 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
         )
     };
 
-    let (instance_id, display_name, target_ver_num, candidate) = prepared;
-    let rel_path = candidate.reference.relative_path.clone();
-    let layout = config.storage_layout();
+    let (instance_id, display_name, candidate) = prepared;
 
     resources.update(cx, |s, cx| {
         if let Some(modal) = &mut s.updates.version_switch {
@@ -236,16 +259,20 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
         cx.notify();
     });
 
-    let inst_id_for_task = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
         let mgr = ResourceManager::open(layout)?;
         // 切换版本前自动创建实例快照，保障可一键无损回滚
-        mgr.create_instance_snapshot(&inst_id_for_task, SnapshotReason::VersionSwitch)?;
-        let installer = ModrinthInstaller::new(ModrinthClient::new(client), mgr);
+        mgr.create_instance_snapshot(&instance_id, SnapshotReason::VersionSwitch)?;
+        let installer = ModrinthInstaller::new(ModrinthClient::new(http_client), mgr);
         installer
             .apply_update(&candidate, CancellationToken::new())
-            .await
+            .await?;
+        Ok::<(String, String, String, String), silex_content::ContentError>((
+            instance_id,
+            display_name,
+            candidate.reference.relative_path,
+            candidate.latest_version.version_number,
+        ))
     }) else {
         return;
     };
@@ -253,7 +280,7 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(_)) => {
+            Ok(Ok((instance_id, display_name, rel_path, target_ver_num))) => {
                 resources.update(cx, |s, cx| {
                     s.updates.version_switch = None;
                     s.updates
@@ -273,20 +300,16 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
                     .to_string(),
                 );
             }
-            Ok(Err(err)) => {
+            other => {
+                let err_msg = match other {
+                    Ok(Err(err)) => err.to_string(),
+                    Err(err) => err.to_string(),
+                    Ok(Ok(_)) => return,
+                };
                 resources.update(cx, |s, cx| {
                     if let Some(modal) = &mut s.updates.version_switch {
                         modal.switching = false;
-                        modal.error = Some(err.to_string());
-                    }
-                    cx.notify();
-                });
-            }
-            Err(err) => {
-                resources.update(cx, |s, cx| {
-                    if let Some(modal) = &mut s.updates.version_switch {
-                        modal.switching = false;
-                        modal.error = Some(err.to_string());
+                        modal.error = Some(err_msg);
                     }
                     cx.notify();
                 });
@@ -299,25 +322,45 @@ pub(in crate::features::instances) fn apply_version_switch(cx: &mut App) {
 /// 点击实例内容行中的项目名称，直接跳转到下载页该项目的详情页。
 pub(in crate::features::instances) fn open_resource_in_downloads(
     cx: &mut App,
-    view: InstanceResourceView,
+    relative_path: &str,
 ) {
-    let (category, project_type) = match view.reference.kind {
-        ResourceKind::Mod => (DownloadCategory::Mods, ProjectType::Mod),
-        ResourceKind::ResourcePack => (DownloadCategory::Resourcepacks, ProjectType::ResourcePack),
-        ResourceKind::ShaderPack => (DownloadCategory::Shaders, ProjectType::Shader),
-        _ => (DownloadCategory::Mods, ProjectType::Mod),
+    let lookup = {
+        let res = ResourcesStoreGlobal::entity(cx).read(cx);
+        let Some(view) = res
+            .active
+            .items
+            .iter()
+            .find(|v| v.reference.relative_path == relative_path)
+        else {
+            return;
+        };
+        let (category, project_type) = match view.reference.kind {
+            ResourceKind::Mod => (DownloadCategory::Mods, ProjectType::Mod),
+            ResourceKind::ResourcePack => {
+                (DownloadCategory::Resourcepacks, ProjectType::ResourcePack)
+            }
+            ResourceKind::ShaderPack => (DownloadCategory::Shaders, ProjectType::Shader),
+            _ => (DownloadCategory::Mods, ProjectType::Mod),
+        };
+        let project_id = view
+            .blob
+            .as_ref()
+            .and_then(|b| b.modrinth_project_id.clone());
+        let sha512 = if project_id.is_none() {
+            view.blob.as_ref().map(|b| b.hashes.sha512.clone())
+        } else {
+            None
+        };
+        (category, project_type, project_id, sha512)
     };
 
-    if let Some(project_id) = view
-        .blob
-        .as_ref()
-        .and_then(|b| b.modrinth_project_id.clone())
-    {
-        jump_to_community_project(cx, category, project_type, project_id);
+    let (category, project_type, project_id, sha512) = lookup;
+    if let Some(project_id) = project_id {
+        AppState::open_community_project(cx, category, project_type, project_id);
         return;
     }
 
-    let Some(sha512) = view.blob.as_ref().map(|b| b.hashes.sha512.clone()) else {
+    let Some(sha512) = sha512 else {
         AppState::push_toast(
             cx,
             ToastKind::Info,
@@ -331,31 +374,8 @@ pub(in crate::features::instances) fn open_resource_in_downloads(
         (app.http_client(), app.mirror_provider(), app.remote_cache())
     };
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        if let Some(cache) = remote_cache.clone() {
-            let h = sha512.clone();
-            let known_miss = tokio::task::spawn_blocking(move || {
-                cache.is_hash_miss("sha512", &h).unwrap_or(false)
-            })
-            .await
-            .unwrap_or(false);
-            if known_miss {
-                return Ok::<Option<ProjectVersion>, silex_content::ContentError>(None);
-            }
-        }
-
-        let res = ModrinthClient::new(http_client)
-            .with_mirror_provider(mirror)
-            .get_version_by_hash(&sha512, HashAlgorithmKind::Sha512, CancellationToken::new())
-            .await?;
-        if res.is_none()
-            && let Some(cache) = remote_cache
-        {
-            let _ = tokio::task::spawn_blocking(move || {
-                let _ = cache.put_hash_misses_batch("sha512", &[sha512]);
-            })
-            .await;
-        }
-        Ok(res)
+        let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
+        lookup_version_by_hash_cached(&api, remote_cache, sha512).await
     }) else {
         return;
     };
@@ -364,7 +384,7 @@ pub(in crate::features::instances) fn open_resource_in_downloads(
         let outcome = task.await;
         cx.update(|cx| match outcome {
             Ok(Ok(Some(ver))) => {
-                jump_to_community_project(cx, category, project_type, ver.project_id);
+                AppState::open_community_project(cx, category, project_type, ver.project_id);
             }
             Ok(Ok(None)) => {
                 AppState::push_toast(
@@ -382,13 +402,4 @@ pub(in crate::features::instances) fn open_resource_in_downloads(
         });
     })
     .detach();
-}
-
-fn jump_to_community_project(
-    cx: &mut App,
-    category: DownloadCategory,
-    project_type: ProjectType,
-    project_id: String,
-) {
-    AppState::open_community_project(cx, category, project_type, project_id);
 }

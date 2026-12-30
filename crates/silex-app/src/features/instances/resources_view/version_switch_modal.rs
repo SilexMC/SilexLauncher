@@ -19,25 +19,20 @@ use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 /// 若「切换版本」弹窗处于打开状态，则在实例详情页顶层渲染全屏遮罩与居中模态窗。
 pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let (modal_opt, icon) = {
-        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
-        let modal = res.updates.version_switch.clone();
-        let icon = modal
-            .as_ref()
-            .and_then(|m| res.library.icon_cache.get(&m.view.reference.blob_sha256));
-        (modal, icon)
-    };
-
-    let Some(modal) = modal_opt else {
+    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
+    let Some(modal) = res.updates.version_switch.as_ref() else {
         return div().into_any_element();
     };
+    let icon = res
+        .library
+        .icon_cache
+        .get(&modal.view.reference.blob_sha256);
 
-    let is_same_as_current = modal.selected_version_id.is_some()
-        && modal.selected_version_id == modal.current_version_id;
-    let can_confirm = !modal.loading
-        && !modal.switching
-        && modal.selected_version_id.is_some()
-        && !is_same_as_current;
+    let selected_ver = modal.selected_index.and_then(|idx| modal.versions.get(idx));
+    let is_same_as_current =
+        selected_ver.is_some_and(|v| modal.current_version_id.as_deref() == Some(v.id.as_str()));
+    let can_confirm =
+        !modal.loading && !modal.switching && selected_ver.is_some() && !is_same_as_current;
 
     let confirm_label = if modal.switching {
         t!("versions.switch_ver_switching").to_string()
@@ -80,7 +75,7 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
                     cx.stop_propagation();
                 })
                 .child(render_modal_header(icon, kind, enabled, subtitle, tokens))
-                .child(render_modal_body(&modal, tokens))
+                .child(render_modal_body(modal, tokens))
                 .child(render_modal_footer(
                     modal.switching,
                     can_confirm,
@@ -204,7 +199,7 @@ fn render_modal_body(
     } else {
         body = body.children(modal.versions.iter().enumerate().map(|(idx, ver)| {
             let is_current = modal.current_version_id.as_deref() == Some(ver.id.as_str());
-            let is_selected = modal.selected_version_id.as_deref() == Some(ver.id.as_str());
+            let is_selected = modal.selected_index == Some(idx);
             render_version_option(idx, ver, is_current, is_selected, tokens)
         }));
     }

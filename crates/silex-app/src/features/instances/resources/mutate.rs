@@ -20,11 +20,11 @@ pub(in crate::features::instances) fn toggle_resource_enabled(
     enabled: bool,
 ) {
     let layout = cx.global::<AppState>().config.storage_layout();
-    let id_for_refresh = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<String> {
             let mgr = ResourceManager::open(layout)?;
-            mgr.set_resource_enabled(&instance_id, &relative_path, enabled)
+            mgr.set_resource_enabled(&instance_id, &relative_path, enabled)?;
+            Ok(instance_id)
         })
         .await
     }) else {
@@ -34,7 +34,7 @@ pub(in crate::features::instances) fn toggle_resource_enabled(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => sync_and_load_instance(cx, id_for_refresh),
+            Ok(Ok(Ok(id_for_refresh))) => sync_and_load_instance(cx, id_for_refresh),
             Ok(Ok(Err(err))) => {
                 AppState::push_toast(cx, ToastKind::Error, err.to_string());
             }
@@ -57,12 +57,11 @@ pub(in crate::features::instances) fn remove_resource(
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
-    let id_for_refresh = instance_id.clone();
-    let rel_for_updates = relative_path.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<(String, String)> {
             let mgr = ResourceManager::open(layout)?;
-            mgr.remove_resource(&instance_id, &relative_path)
+            mgr.remove_resource(&instance_id, &relative_path)?;
+            Ok((instance_id, relative_path))
         })
         .await
     }) else {
@@ -72,7 +71,7 @@ pub(in crate::features::instances) fn remove_resource(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => {
+            Ok(Ok(Ok((id_for_refresh, rel_for_updates)))) => {
                 resources.update(cx, |s, cx| {
                     s.updates
                         .candidates
@@ -112,32 +111,33 @@ pub(in crate::features::instances) fn import_local_files(
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
-    let id_for_refresh = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<(usize, Option<String>)> {
-            let mgr = ResourceManager::open(layout)?;
-            let mut imported = 0usize;
-            let mut first_err = None;
-            for path in paths {
-                let file_name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "resource.jar".to_owned());
-                let res = mgr.ingest_file(&path, None).and_then(|(blob, _)| {
-                    let kind = infer_import_kind(blob.metadata.kind, &file_name, active_filter);
-                    mgr.install_from_blob(&instance_id, &blob.hashes.sha256, &file_name, kind)
-                });
-                match res {
-                    Ok(_) => imported += 1,
-                    Err(err) => {
-                        if first_err.is_none() {
-                            first_err = Some(err.to_string());
+        tokio::task::spawn_blocking(
+            move || -> silex_content::Result<(usize, Option<String>, String)> {
+                let mgr = ResourceManager::open(layout)?;
+                let mut imported = 0usize;
+                let mut first_err = None;
+                for path in paths {
+                    let file_name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "resource.jar".to_owned());
+                    let res = mgr.ingest_file(&path, None).and_then(|(blob, _)| {
+                        let kind = infer_import_kind(blob.metadata.kind, &file_name, active_filter);
+                        mgr.install_from_blob(&instance_id, &blob.hashes.sha256, &file_name, kind)
+                    });
+                    match res {
+                        Ok(_) => imported += 1,
+                        Err(err) => {
+                            if first_err.is_none() {
+                                first_err = Some(err.to_string());
+                            }
                         }
                     }
                 }
-            }
-            Ok((imported, first_err))
-        })
+                Ok((imported, first_err, instance_id))
+            },
+        )
         .await
     }) else {
         return;
@@ -146,7 +146,7 @@ pub(in crate::features::instances) fn import_local_files(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok((count, err)))) => {
+            Ok(Ok(Ok((count, err, id_for_refresh)))) => {
                 if count > 0 {
                     sync_and_load_instance(cx, id_for_refresh);
                     if resources.read(cx).library.drawer_open {
@@ -181,11 +181,11 @@ pub(in crate::features::instances) fn install_from_global_blob(
     kind: ResourceKind,
 ) {
     let layout = cx.global::<AppState>().config.storage_layout();
-    let id_for_refresh = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+        tokio::task::spawn_blocking(move || -> silex_content::Result<String> {
             let mgr = ResourceManager::open(layout)?;
-            mgr.install_from_blob(&instance_id, &sha256, &file_name, kind)
+            mgr.install_from_blob(&instance_id, &sha256, &file_name, kind)?;
+            Ok(instance_id)
         })
         .await
     }) else {
@@ -195,7 +195,7 @@ pub(in crate::features::instances) fn install_from_global_blob(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok(_))) => {
+            Ok(Ok(Ok(id_for_refresh))) => {
                 sync_and_load_instance(cx, id_for_refresh);
                 AppState::push_toast(
                     cx,

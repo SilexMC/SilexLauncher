@@ -31,12 +31,22 @@ enum CheckboxRowMeta {
 
 /// 导出页右侧打包清单卡片渲染上下文。
 pub(super) struct ExportIncludeCardCtx {
-    pub(super) instance_id: String,
     pub(super) preview_name: String,
     pub(super) exporting: bool,
     pub(super) is_standalone_optifine: bool,
     pub(super) counts: ExportContentCounts,
     pub(super) tokens: ThemeTokens,
+}
+
+#[derive(Clone, Copy)]
+enum IncludeField {
+    Mods,
+    DisabledMods,
+    ResourcePacks,
+    ShaderPacks,
+    Config,
+    OptionsTxt,
+    Saves,
 }
 
 /// 单条导出包含项复选框行属性。
@@ -45,6 +55,7 @@ struct ExportIncludeRowProps {
     label: String,
     meta: CheckboxRowMeta,
     checked: bool,
+    field: IncludeField,
 }
 
 /// 渲染导出页右侧闭环卡片（包含内容复选清单 + 输出文件预览 + 导出按钮）。
@@ -54,7 +65,6 @@ pub(super) fn render_include_card(
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let ExportIncludeCardCtx {
-        instance_id,
         preview_name,
         exporting,
         is_standalone_optifine,
@@ -63,18 +73,58 @@ pub(super) fn render_include_card(
     } = ctx;
     let mono = cx.theme().mono_font_family.clone();
     let inc = &page.export_panel.draft.include;
-    let enabled_total = [
-        inc.mods,
-        inc.include_disabled,
-        inc.resourcepacks,
-        inc.shaderpacks,
-        inc.config,
-        inc.options_txt,
-        inc.saves,
-    ]
-    .into_iter()
-    .filter(|&v| v)
-    .count();
+    let rows = [
+        ExportIncludeRowProps {
+            id: "exp-inc-mods",
+            label: t!("versions.filter_mods").to_string(),
+            meta: CheckboxRowMeta::Count(counts.mods),
+            checked: inc.mods,
+            field: IncludeField::Mods,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-disabled",
+            label: t!("versions.export_inc_disabled_mods").to_string(),
+            meta: CheckboxRowMeta::Count(counts.disabled_mods),
+            checked: inc.include_disabled,
+            field: IncludeField::DisabledMods,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-res",
+            label: t!("versions.filter_resourcepacks").to_string(),
+            meta: CheckboxRowMeta::Count(counts.resourcepacks),
+            checked: inc.resourcepacks,
+            field: IncludeField::ResourcePacks,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-shd",
+            label: t!("versions.filter_shaders").to_string(),
+            meta: CheckboxRowMeta::Count(counts.shaderpacks),
+            checked: inc.shaderpacks,
+            field: IncludeField::ShaderPacks,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-cfg",
+            label: t!("versions.export_inc_config").to_string(),
+            meta: CheckboxRowMeta::Path("config"),
+            checked: inc.config,
+            field: IncludeField::Config,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-opt",
+            label: t!("versions.export_inc_options").to_string(),
+            meta: CheckboxRowMeta::Path("options.txt"),
+            checked: inc.options_txt,
+            field: IncludeField::OptionsTxt,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-saves",
+            label: t!("versions.export_inc_saves").to_string(),
+            meta: CheckboxRowMeta::Path("saves"),
+            checked: inc.saves,
+            field: IncludeField::Saves,
+        },
+    ];
+    let enabled_total = rows.iter().filter(|r| r.checked).count();
 
     div()
         .w(px(316.0))
@@ -122,121 +172,35 @@ pub(super) fn render_include_card(
                                 .child(format!("{enabled_total} / 7")),
                         ),
                 )
-                .child(
-                    div()
-                        .py(px(6.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.0))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-mods",
-                                label: t!("versions.filter_mods").to_string(),
-                                meta: CheckboxRowMeta::Count(counts.mods),
-                                checked: inc.mods,
-                            },
+                .child(div().py(px(6.0)).flex().flex_col().gap(px(1.0)).children(
+                    rows.into_iter().map(|row| {
+                        let field = row.field;
+                        checkbox_row(
+                            row,
                             mono.clone(),
                             tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.mods =
-                                    !this.export_panel.draft.include.mods;
+                            cx.listener(move |this, _, _, cx| {
+                                let inc = &mut this.export_panel.draft.include;
+                                match field {
+                                    IncludeField::Mods => inc.mods = !inc.mods,
+                                    IncludeField::DisabledMods => {
+                                        inc.include_disabled = !inc.include_disabled
+                                    }
+                                    IncludeField::ResourcePacks => {
+                                        inc.resourcepacks = !inc.resourcepacks
+                                    }
+                                    IncludeField::ShaderPacks => inc.shaderpacks = !inc.shaderpacks,
+                                    IncludeField::Config => inc.config = !inc.config,
+                                    IncludeField::OptionsTxt => inc.options_txt = !inc.options_txt,
+                                    IncludeField::Saves => inc.saves = !inc.saves,
+                                }
                                 cx.notify();
                             }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-disabled",
-                                label: t!("versions.export_inc_disabled_mods").to_string(),
-                                meta: CheckboxRowMeta::Count(counts.disabled_mods),
-                                checked: inc.include_disabled,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.include_disabled =
-                                    !this.export_panel.draft.include.include_disabled;
-                                cx.notify();
-                            }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-res",
-                                label: t!("versions.filter_resourcepacks").to_string(),
-                                meta: CheckboxRowMeta::Count(counts.resourcepacks),
-                                checked: inc.resourcepacks,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.resourcepacks =
-                                    !this.export_panel.draft.include.resourcepacks;
-                                cx.notify();
-                            }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-shd",
-                                label: t!("versions.filter_shaders").to_string(),
-                                meta: CheckboxRowMeta::Count(counts.shaderpacks),
-                                checked: inc.shaderpacks,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.shaderpacks =
-                                    !this.export_panel.draft.include.shaderpacks;
-                                cx.notify();
-                            }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-cfg",
-                                label: t!("versions.export_inc_config").to_string(),
-                                meta: CheckboxRowMeta::Path("config"),
-                                checked: inc.config,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.config =
-                                    !this.export_panel.draft.include.config;
-                                cx.notify();
-                            }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-opt",
-                                label: t!("versions.export_inc_options").to_string(),
-                                meta: CheckboxRowMeta::Path("options.txt"),
-                                checked: inc.options_txt,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.options_txt =
-                                    !this.export_panel.draft.include.options_txt;
-                                cx.notify();
-                            }),
-                        ))
-                        .child(checkbox_row(
-                            ExportIncludeRowProps {
-                                id: "exp-inc-saves",
-                                label: t!("versions.export_inc_saves").to_string(),
-                                meta: CheckboxRowMeta::Path("saves"),
-                                checked: inc.saves,
-                            },
-                            mono.clone(),
-                            tokens,
-                            cx.listener(|this, _, _, cx| {
-                                this.export_panel.draft.include.saves =
-                                    !this.export_panel.draft.include.saves;
-                                cx.notify();
-                            }),
-                        )),
-                ),
+                        )
+                    }),
+                )),
         )
         .child(render_export_footer(
-            instance_id,
             preview_name,
             exporting,
             is_standalone_optifine,
@@ -288,6 +252,7 @@ fn checkbox_row(
         label,
         meta,
         checked,
+        field: _,
     } = props;
     let is_empty_unchecked = matches!(meta, CheckboxRowMeta::Count(0)) && !checked;
     let badge = match meta {

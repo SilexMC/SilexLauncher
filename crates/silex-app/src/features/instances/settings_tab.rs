@@ -14,9 +14,9 @@ use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::instances::InstancesPage;
 use crate::features::instances::core::actions as version_actions;
 use crate::features::instances::core::helpers::validate_rename_name;
+use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染紧凑双栏零滚动实例设置页（左：运行环境 + 实例管理；右：基本信息）。
@@ -25,9 +25,11 @@ pub(crate) fn render_settings_tab(
     inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).read(cx);
-    let javas = versions.javas.clone();
-    let confirm_delete = versions.confirm_delete_id.as_deref() == Some(inst.manifest.id.as_str());
+    let confirm_delete = InstanceStoreGlobal::entity(cx)
+        .read(cx)
+        .confirm_delete_id
+        .as_deref()
+        == Some(inst.manifest.id.as_str());
 
     div()
         .w_full()
@@ -42,13 +44,8 @@ pub(crate) fn render_settings_tab(
                 .flex()
                 .flex_col()
                 .gap(px(14.0))
-                .child(runtime_form::render_java_card(page, &javas, cx))
-                .child(manage_card::render_manage_card(
-                    page,
-                    inst,
-                    confirm_delete,
-                    cx,
-                )),
+                .child(runtime_form::render_java_card(page, cx))
+                .child(manage_card::render_manage_card(page, confirm_delete, cx)),
         )
         .child(
             div()
@@ -66,7 +63,7 @@ pub(in crate::features::instances) fn is_settings_dirty(
     inst: &InstanceRecord,
     cx: &Context<InstancesPage>,
 ) -> bool {
-    let name_val = page.settings.rename_input.read(cx).value().to_string();
+    let name_val = page.settings.rename_input.read(cx).value();
     if name_val.trim() != inst.manifest.name.trim() {
         return true;
     }
@@ -75,9 +72,9 @@ pub(in crate::features::instances) fn is_settings_dirty(
         .settings
         .draft
         .manual_java
-        .then(|| page.settings.draft.java_path.clone())
+        .then_some(page.settings.draft.java_path.as_deref())
         .flatten();
-    draft_java != inst.manifest.overrides.java_path
+    draft_java != inst.manifest.overrides.java_path.as_deref()
 }
 
 /// 渲染设置页统一的脏状态悬浮底栏（仅在有未保存改动时出现，一键保存名称与运行环境）。
@@ -91,8 +88,6 @@ pub(crate) fn render_settings_dirty_bar(
     }
 
     let tokens = SilexTheme::tokens(cx);
-    let inst_for_reset = inst.clone();
-    let inst_for_save = inst.clone();
 
     div()
         .absolute()
@@ -158,8 +153,14 @@ pub(crate) fn render_settings_dirty_bar(
                                     s.bg(tokens.surface_item_hover)
                                         .text_color(tokens.text_primary)
                                 })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.reset_settings_form(&inst_for_reset, window, cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    let inst = InstanceStoreGlobal::entity(cx)
+                                        .read(cx)
+                                        .editing_instance()
+                                        .cloned();
+                                    if let Some(inst) = inst {
+                                        this.reset_settings_form(&inst, window, cx);
+                                    }
                                 }))
                                 .child(t!("versions.settings_reset").to_string()),
                         )
@@ -179,8 +180,8 @@ pub(crate) fn render_settings_dirty_bar(
                                 .text_color(tokens.accent_fg)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(tokens.accent_hover))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    save_all_settings(this, &inst_for_save, cx);
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    save_all_settings(this, cx);
                                 }))
                                 .child(
                                     Icon::new(IconName::Check)
@@ -194,37 +195,53 @@ pub(crate) fn render_settings_dirty_bar(
         .into_any_element()
 }
 
-fn save_all_settings(page: &InstancesPage, inst: &InstanceRecord, cx: &mut Context<InstancesPage>) {
-    let raw_name = page.settings.rename_input.read(cx).value().to_string();
-    let name_changed = raw_name.trim() != inst.manifest.name.trim();
-    let next_name = if name_changed {
-        match validate_rename_name(&inst.manifest.name, &raw_name) {
-            Ok(valid) => Some(valid),
-            Err(key) => {
-                AppState::push_toast(cx, ToastKind::Warning, t!(key).to_string());
-                return;
-            }
-        }
-    } else {
-        None
-    };
-
-    let java_path = page
+fn save_all_settings(page: &InstancesPage, cx: &mut Context<InstancesPage>) {
+    let raw_name = page.settings.rename_input.read(cx).value();
+    let draft_java = page
         .settings
         .draft
         .manual_java
-        .then(|| page.settings.draft.java_path.clone())
+        .then_some(page.settings.draft.java_path.as_deref())
         .flatten();
-    let mut cfg = inst.manifest.overrides.clone();
-    let java_changed = cfg.java_path != java_path;
-    cfg.java_path = java_path;
 
-    let id = inst.manifest.id.clone();
-    if let Some(next) = next_name {
-        version_actions::rename_instance(cx, id.clone(), next);
-    }
-    if java_changed {
-        version_actions::save_instance_config(cx, id, cfg);
+    let prepared = {
+        let store = InstanceStoreGlobal::entity(cx).read(cx);
+        let Some(inst) = store.editing_instance() else {
+            return;
+        };
+        let next_name = if raw_name.trim() != inst.manifest.name.trim() {
+            match validate_rename_name(&inst.manifest.name, &raw_name) {
+                Ok(valid) => Some(valid),
+                Err(key) => {
+                    AppState::push_toast(cx, ToastKind::Warning, t!(key).to_string());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let next_cfg = if inst.manifest.overrides.java_path.as_deref() != draft_java {
+            let mut cfg = inst.manifest.overrides.clone();
+            cfg.java_path = draft_java.map(std::path::Path::to_path_buf);
+            Some(cfg)
+        } else {
+            None
+        };
+        if next_name.is_none() && next_cfg.is_none() {
+            return;
+        }
+        (inst.manifest.id.clone(), next_name, next_cfg)
+    };
+
+    let (id, next_name, next_cfg) = prepared;
+    match (next_name, next_cfg) {
+        (Some(next), Some(cfg)) => {
+            version_actions::rename_instance(cx, id.clone(), next);
+            version_actions::save_instance_config(cx, id, cfg);
+        }
+        (Some(next), None) => version_actions::rename_instance(cx, id, next),
+        (None, Some(cfg)) => version_actions::save_instance_config(cx, id, cfg),
+        (None, None) => {}
     }
 }
 

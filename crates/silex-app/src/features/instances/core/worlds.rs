@@ -47,7 +47,7 @@ pub(crate) fn refresh_instance_worlds(cx: &mut App, instance_id: String) {
     };
     let saves_dir = layout.instance_dir(&instance_id).join("saves");
     worlds.update(cx, |s, cx| {
-        s.active_instance_id = Some(instance_id.clone());
+        s.active_instance_id = Some(instance_id);
         s.loading = true;
         s.last_error = None;
         cx.notify();

@@ -76,44 +76,45 @@ pub(crate) fn run_garbage_collection(cx: &mut App) {
         let outcome = task.await;
         cx.update(|cx| {
             let mut refresh_library = false;
+            let mut summary = None;
+            let mut err_msg = None;
             resources.update(cx, |s, cx| {
                 s.maintenance.gc_running = false;
-                if let Ok(Ok(Ok(report))) = &outcome {
-                    s.maintenance.last_gc_report = Some(report.clone());
-                    refresh_library = s.library.drawer_open;
+                match outcome {
+                    Ok(Ok(Ok(report))) => {
+                        summary = Some((report.removed_blobs, report.freed_bytes));
+                        s.maintenance.last_gc_report = Some(report);
+                        refresh_library = s.library.drawer_open;
+                    }
+                    Ok(Ok(Err(err))) => {
+                        err_msg = Some(err.to_string());
+                    }
+                    _ => {}
                 }
                 cx.notify();
             });
-            match outcome {
-                Ok(Ok(Ok(report))) => {
-                    if refresh_library {
-                        search_global_blobs(cx, BlobSearchQuery::default());
-                    }
-                    refresh_library_stats(cx);
-                    if report.removed_blobs == 0 {
-                        AppState::push_toast(
-                            cx,
-                            ToastKind::Info,
-                            t!("versions.gc_none_toast").to_string(),
-                        );
-                    } else {
-                        let size = format_file_size(report.freed_bytes);
-                        AppState::push_toast(
-                            cx,
-                            ToastKind::Success,
-                            t!(
-                                "versions.gc_done_toast",
-                                count = report.removed_blobs,
-                                size = size
-                            )
+            if let Some((removed_blobs, freed_bytes)) = summary {
+                if refresh_library {
+                    search_global_blobs(cx, BlobSearchQuery::default());
+                }
+                refresh_library_stats(cx);
+                if removed_blobs == 0 {
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Info,
+                        t!("versions.gc_none_toast").to_string(),
+                    );
+                } else {
+                    let size = format_file_size(freed_bytes);
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Success,
+                        t!("versions.gc_done_toast", count = removed_blobs, size = size)
                             .to_string(),
-                        );
-                    }
+                    );
                 }
-                Ok(Ok(Err(err))) => {
-                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
-                }
-                _ => {}
+            } else if let Some(msg) = err_msg {
+                AppState::push_toast(cx, ToastKind::Error, msg);
             }
         });
     })
@@ -149,11 +150,11 @@ pub(in crate::features::instances) fn rollback_instance_snapshot(
         cx.notify();
     });
 
-    let inst_id_for_task = instance_id.clone();
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
             let mgr = ResourceManager::open(layout)?;
-            mgr.rollback_instance_snapshot(&inst_id_for_task, &snapshot_id)
+            let report = mgr.rollback_instance_snapshot(&instance_id, &snapshot_id)?;
+            Ok((report, instance_id))
         })
         .await
     }) else {
@@ -177,7 +178,7 @@ pub(in crate::features::instances) fn rollback_instance_snapshot(
                 cx.notify();
             });
             match outcome {
-                Ok(Ok(Ok(report))) => {
+                Ok(Ok(Ok((report, instance_id)))) => {
                     sync_and_load_instance(cx, instance_id);
                     AppState::push_toast(
                         cx,
@@ -218,14 +219,12 @@ pub(in crate::features::instances) fn delete_instance_snapshot(
             crate::features::instances::ResourcesStoreGlobal::entity(cx),
         )
     };
-    let expected_instance_id = instance_id.clone();
-
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
             let mgr = ResourceManager::open(layout)?;
             let deleted = mgr.delete_instance_snapshot(&snapshot_id)?;
             let snapshots = mgr.list_instance_snapshots(&instance_id)?;
-            Ok((deleted, snapshots))
+            Ok((deleted, snapshots, instance_id))
         })
         .await
     }) else {
@@ -235,7 +234,7 @@ pub(in crate::features::instances) fn delete_instance_snapshot(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| match outcome {
-            Ok(Ok(Ok((deleted, snapshots)))) => {
+            Ok(Ok(Ok((deleted, snapshots, expected_instance_id)))) => {
                 resources.update(cx, |s, cx| {
                     if s.active.active_instance_id.as_deref() == Some(expected_instance_id.as_str())
                     {
