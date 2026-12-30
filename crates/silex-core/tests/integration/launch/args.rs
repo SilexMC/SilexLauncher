@@ -14,7 +14,7 @@ use silex_core::instance::{
 };
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{
-    AuthlibInjectorSpec, DEFAULT_LAUNCHER_NAME, LaunchAuthContext, LaunchOptions,
+    AuthlibInjectorSpec, DEFAULT_LAUNCHER_NAME, LaunchAuthContext, LaunchCommand, LaunchOptions,
     build_launch_command,
 };
 use silex_core::minecraft::{
@@ -263,6 +263,45 @@ fn legacy_1_8_9_offline_builds_default_jvm_args_and_rejects_java_21() -> Result<
     Ok(())
 }
 
+fn assert_modern_linux_classpath(raw: &[String]) {
+    let cp = arg_value(raw, "-cp");
+    assert!(cp.is_some());
+    if let Some(cp) = cp {
+        let entries: Vec<&str> = cp.split(':').collect();
+        assert_eq!(
+            entries.len(),
+            4,
+            "Linux 1.19+ classpath 应包含 natives-*.jar 并使用 ':' 连接: {cp}"
+        );
+        assert!(entries[0].contains("brigadier-1.3.10.jar"));
+        assert!(entries[1].contains("lwjgl-3.3.3-natives-linux.jar"));
+        assert!(entries[2].contains("guava-33.3.1-jre.jar"));
+        assert!(entries[3].ends_with("1.21.4.jar"));
+    }
+}
+
+fn assert_command_redacts_secret(cmd: &LaunchCommand, secret_str: &str) {
+    let sanitized = cmd.sanitized_args();
+    assert_eq!(
+        arg_value(&sanitized, "--accessToken"),
+        Some(REDACTED_PLACEHOLDER)
+    );
+    assert!(!sanitized.iter().any(|a| a.contains(secret_str)));
+
+    let preview = cmd.redacted_command_line();
+    assert!(!preview.contains(secret_str));
+    assert!(preview.contains(REDACTED_PLACEHOLDER));
+    assert!(preview.contains("\"/usr/lib/jvm/jdk 21/bin/java\""));
+
+    let debug_output = format!("{cmd:?}");
+    assert!(!debug_output.contains(secret_str));
+    assert!(debug_output.contains(REDACTED_PLACEHOLDER));
+
+    let log_cleaned = cmd.sanitizer().sanitize(&format!("token={secret_str}"));
+    assert!(!log_cleaned.contains(secret_str));
+    assert!(log_cleaned.contains(REDACTED_PLACEHOLDER));
+}
+
 #[test]
 fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Result<()> {
     let version = VersionMetadata::from_json_str(FIXTURE_1_21_4)?;
@@ -315,20 +354,7 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
             .any(|a| a == "-Dminecraft.launcher.version=0.1.0-alpha.0")
     );
 
-    let cp = arg_value(raw, "-cp");
-    assert!(cp.is_some());
-    if let Some(cp) = cp {
-        let entries: Vec<&str> = cp.split(':').collect();
-        assert_eq!(
-            entries.len(),
-            4,
-            "Linux 1.19+ classpath 应包含 natives-*.jar 并使用 ':' 连接: {cp}"
-        );
-        assert!(entries[0].contains("brigadier-1.3.10.jar"));
-        assert!(entries[1].contains("lwjgl-3.3.3-natives-linux.jar"));
-        assert!(entries[2].contains("guava-33.3.1-jre.jar"));
-        assert!(entries[3].ends_with("1.21.4.jar"));
-    }
+    assert_modern_linux_classpath(raw);
 
     assert_eq!(arg_value(raw, "--userType"), Some("msa"));
     assert_eq!(arg_value(raw, "--accessToken"), Some(secret_str));
@@ -339,25 +365,7 @@ fn modern_1_21_4_microsoft_expands_rules_and_redacts_token_everywhere() -> Resul
     assert_eq!(arg_value(raw, "--height"), Some("720"));
 
     // 全链路脱敏防泄露校验
-    let sanitized = cmd.sanitized_args();
-    assert_eq!(
-        arg_value(&sanitized, "--accessToken"),
-        Some(REDACTED_PLACEHOLDER)
-    );
-    assert!(!sanitized.iter().any(|a| a.contains(secret_str)));
-
-    let preview = cmd.redacted_command_line();
-    assert!(!preview.contains(secret_str));
-    assert!(preview.contains(REDACTED_PLACEHOLDER));
-    assert!(preview.contains("\"/usr/lib/jvm/jdk 21/bin/java\""));
-
-    let debug_output = format!("{cmd:?}");
-    assert!(!debug_output.contains(secret_str));
-    assert!(debug_output.contains(REDACTED_PLACEHOLDER));
-
-    let log_cleaned = cmd.sanitizer().sanitize(&format!("token={secret_str}"));
-    assert!(!log_cleaned.contains(secret_str));
-    assert!(log_cleaned.contains(REDACTED_PLACEHOLDER));
+    assert_command_redacts_secret(&cmd, secret_str);
 
     Ok(())
 }

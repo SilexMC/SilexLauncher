@@ -99,7 +99,7 @@ pub(super) async fn prepare_launchwrapper(
         extract_embedded_launchwrapper(&jar_owned, &libs_owned)
     })
     .await
-    .map_err(|err| CoreError::join_io(installer_jar, err))??;
+    .map_err(|err| CoreError::join_io(installer_jar, &err))??;
     if let Some(coord) = embedded {
         emit_event(
             progress,

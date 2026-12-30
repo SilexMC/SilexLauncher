@@ -50,7 +50,7 @@ impl TrayHandle {
 
         let thread = thread::Builder::new()
             .name("silex-tray".to_owned())
-            .spawn(move || run_tray_thread(labels, cmd_tx, ready_tx))
+            .spawn(move || run_tray_thread(labels, cmd_tx, &ready_tx))
             .map_err(|err| err.to_string())?;
 
         match ready_rx.recv() {
@@ -133,7 +133,7 @@ fn load_tray_icon(hinstance: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
 fn run_tray_thread(
     labels: TrayLabels,
     cmd_tx: mpsc::UnboundedSender<TrayCommand>,
-    ready_tx: std_mpsc::SyncSender<Result<isize, String>>,
+    ready_tx: &std_mpsc::SyncSender<Result<isize, String>>,
 ) {
     // SAFETY: 所有 Win32 窗口创建、托盘挂载与消息循环均在本专用线程内完成。
     unsafe {

@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
+use crate::app::downloads::DownloadStoreState;
 use crate::features::downloads::DownloadsPage;
 use crate::features::downloads::loader::actions as loader_actions;
 use crate::features::downloads::{
@@ -86,7 +87,7 @@ pub(crate) fn render_tasks_view(cx: &mut Context<DownloadsPage>) -> impl IntoEle
                             .on_click(|_, _, cx| {
                                 let dl =
                                     crate::features::downloads::DownloadStoreGlobal::entity(cx);
-                                dl.update(cx, |s, cx| s.clear_finished_tasks(cx));
+                                dl.update(cx, DownloadStoreState::clear_finished_tasks);
                             }),
                     )
                 }),
@@ -185,7 +186,7 @@ fn render_task_action(idx: usize, task: &DownloadTaskItem) -> impl IntoElement +
                             )
                         });
                     if let Some((ver, name, sel)) = retry_spec {
-                        loader_actions::start_combined_install(cx, ver, name, sel);
+                        loader_actions::start_combined_install(cx, ver, &name, sel);
                     }
                 })
                 .into_any_element()

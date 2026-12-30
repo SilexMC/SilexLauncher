@@ -59,7 +59,7 @@ pub(crate) fn render_content_tab(
         .flex()
         .flex_col()
         .gap(px(14.0))
-        .child(toolbar::render_content_toolbar(page, snap.toolbar, tokens));
+        .child(toolbar::render_content_toolbar(page, &snap.toolbar, tokens));
 
     if let Some(err) = snap.last_error {
         container = container.child(InlineHint::new(Tone::Danger, err));

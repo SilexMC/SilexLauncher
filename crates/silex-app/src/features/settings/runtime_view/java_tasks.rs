@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::app::downloads::{DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus};
 use crate::app::{AppState, ToastKind};
+use crate::features::instances::core::InstanceStoreState;
 use crate::features::settings::SettingsPage;
 use crate::infra::runtime::TokioRuntime;
 
@@ -153,7 +154,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
                     }
                 });
                 let instances = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                instances.update(cx, |s, cx| s.refresh_javas(cx));
+                instances.update(cx, InstanceStoreState::refresh_javas);
                 AppState::push_toast(
                     cx,
                     ToastKind::Success,
@@ -216,7 +217,7 @@ pub(super) fn trigger_remove_managed_java(executable: PathBuf, major_version: u3
         cx.update(|cx| match outcome {
             Ok(Ok(Ok(true))) => {
                 let instances = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                instances.update(cx, |s, cx| s.refresh_javas(cx));
+                instances.update(cx, InstanceStoreState::refresh_javas);
                 AppState::push_toast(
                     cx,
                     ToastKind::Info,

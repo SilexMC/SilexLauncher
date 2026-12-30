@@ -120,7 +120,7 @@ impl RemoteCache {
     ) -> Result<usize> {
         let unique_keys: HashSet<&str> = keys
             .iter()
-            .map(|k| k.as_str())
+            .map(String::as_str)
             .filter(|k| !k.is_empty())
             .collect();
 

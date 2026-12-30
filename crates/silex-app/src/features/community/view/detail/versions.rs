@@ -14,6 +14,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{ProjectDetail, ProjectType, ProjectVersion};
 
+use crate::app::downloads::DownloadTaskItem;
 use crate::features::community::core::actions as modrinth_actions;
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::view::CommunityView;
@@ -215,7 +216,7 @@ pub(super) fn render_version_groups(
                 let install_ratio = download_store
                     .read(cx)
                     .running_task_for_version(&ver.id)
-                    .map(|task| task.progress_ratio());
+                    .map(DownloadTaskItem::progress_ratio);
                 body = body.child(div().opacity(opacity).mt(offset).child(render_version_row(
                     VersionRowProps {
                         key: (g_idx, v_idx),

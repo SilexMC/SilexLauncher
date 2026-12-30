@@ -176,11 +176,12 @@ impl ResourceManager {
     ) -> Result<InstanceResourceRef> {
         let record = self.instances.get(instance_id)?;
         let normalized_rel = normalize_rel_path(relative_path)?;
-        let blob_path = self.blobs.get_path(sha256)?.ok_or_else(|| {
-            crate::error::ContentError::InvalidMetadata {
-                detail: format!("blob not found in store: {sha256}"),
-            }
-        })?;
+        let blob_path =
+            self.blobs
+                .get_path(sha256)?
+                .ok_or_else(|| ContentError::InvalidMetadata {
+                    detail: format!("blob not found in store: {sha256}"),
+                })?;
 
         if self.index.get_blob_by_sha256(sha256)?.is_none() {
             let hashes = compute_hashes_from_file(&blob_path)?;

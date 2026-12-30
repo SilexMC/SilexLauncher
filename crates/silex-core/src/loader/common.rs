@@ -136,7 +136,7 @@ pub(super) async fn write_version_metadata_atomic(
         Ok(version_json_path)
     })
     .await
-    .map_err(|err| CoreError::join_io(shared_dir, err))?
+    .map_err(|err| CoreError::join_io(shared_dir, &err))?
 }
 
 /// 在阻塞线程池中将已安装 Loader 绑定到目标方案 A 独立实例。
@@ -161,7 +161,7 @@ pub(super) async fn bind_instance_loader(
         manager.update_loader(&instance_id, spec)
     })
     .await
-    .map_err(|err| CoreError::join_io(&err_path, err))??;
+    .map_err(|err| CoreError::join_io(&err_path, &err))??;
     Ok(Some(record))
 }
 

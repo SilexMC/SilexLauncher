@@ -16,7 +16,7 @@ use crate::app::AppState;
 use crate::app::downloads::DownloadCategory;
 use crate::app::navigation::InstanceBrowsePreset;
 use crate::features::instances::resources::{
-    ResourceFilterKind, actions as res_actions, maintenance as res_maintenance,
+    ResourceFilterKind, ResourcesStoreState, actions as res_actions, maintenance as res_maintenance,
 };
 use crate::features::instances::{InstanceStoreGlobal, InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::ThemeTokens;
@@ -44,7 +44,7 @@ pub(super) struct ToolbarSnapshot {
 /// 渲染单行紧凑工具栏（左侧搜索 + 分类胶囊，右侧更多操作 + 刷新 + 浏览内容）。
 pub(super) fn render_content_toolbar(
     page: &InstancesPage,
-    snap: ToolbarSnapshot,
+    snap: &ToolbarSnapshot,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     div()
@@ -63,9 +63,9 @@ pub(super) fn render_content_toolbar(
                 .items_center()
                 .gap(px(8.0))
                 .child(render_search_box(page, tokens))
-                .child(render_filter_pills(&snap, tokens)),
+                .child(render_filter_pills(snap, tokens)),
         )
-        .child(render_action_buttons(&snap, tokens))
+        .child(render_action_buttons(snap, tokens))
 }
 
 fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl IntoElement {
@@ -86,7 +86,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
                 .disabled(snap.rolling_back)
                 .on_click(|_, _, cx| {
                     let resources = ResourcesStoreGlobal::entity(cx);
-                    resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
+                    resources.update(cx, ResourcesStoreState::toggle_snapshots_drawer);
                 }),
         );
     }
@@ -243,7 +243,7 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     tokens,
                     |cx| {
                         let resources = ResourcesStoreGlobal::entity(cx);
-                        resources.update(cx, |s, cx| s.toggle_snapshots_drawer(cx));
+                        resources.update(cx, ResourcesStoreState::toggle_snapshots_drawer);
                     },
                 ))
         })

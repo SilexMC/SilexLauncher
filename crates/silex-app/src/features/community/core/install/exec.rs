@@ -17,6 +17,7 @@ use crate::app::downloads::{
 };
 use crate::app::{AppState, ToastKind};
 use crate::features::community::CommunityStoreGlobal;
+use crate::features::community::core::CommunityStoreState;
 use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::infra::runtime::TokioRuntime;
 use crate::infra::runtime::throttle::{
@@ -225,7 +226,7 @@ pub(super) fn run_install_project_version_with_task(
             });
             match outcome {
                 Ok(Ok(report)) => {
-                    modrinth.update(cx, |s, cx| s.clear_dependency_plan(cx));
+                    modrinth.update(cx, CommunityStoreState::clear_dependency_plan);
                     downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
                     crate::features::instances::resources::actions::sync_and_load_instance(
                         cx,

@@ -79,10 +79,7 @@ pub(crate) fn encode_payload(payload: &str) -> EncodedPayload<'_> {
 ///
 /// 严禁对压缩 `BLOB` 直接调用 `row.get::<_, String>`；任何类型不匹配、解压失败或 UTF-8 校验失败
 /// 均返回 `Err`，供读路径触发损坏行自愈删除。
-pub(crate) fn decode_payload(
-    value: ValueRef<'_>,
-    encoding: i64,
-) -> std::result::Result<String, &'static str> {
+pub(crate) fn decode_payload(value: ValueRef<'_>, encoding: i64) -> Result<String, &'static str> {
     match encoding {
         ENCODING_PLAIN_UTF8 => match value {
             ValueRef::Text(bytes) | ValueRef::Blob(bytes) => std::str::from_utf8(bytes)

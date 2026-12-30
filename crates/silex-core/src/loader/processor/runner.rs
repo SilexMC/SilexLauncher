@@ -223,7 +223,7 @@ impl ProcessorRunner {
                 )
             })
             .await
-            .map_err(|err| CoreError::join_io(ctx.shared_dir, err))??;
+            .map_err(|err| CoreError::join_io(ctx.shared_dir, &err))??;
 
             if !expected_outputs.is_empty() && all_outputs_valid(&expected_outputs).await? {
                 skipped_steps += 1;
@@ -296,7 +296,7 @@ async fn resolve_data_map_blocking(
         resolve_data_map(&profile_arc, &mut archive, &dirs_arc.work_dir, &builtins)
     })
     .await
-    .map_err(|err| CoreError::join_io(&dirs.installer_jar_path, err))?
+    .map_err(|err| CoreError::join_io(&dirs.installer_jar_path, &err))?
 }
 
 async fn run_single_processor(
@@ -319,7 +319,7 @@ async fn run_single_processor(
         )
     })
     .await
-    .map_err(|err| CoreError::join_io(&dirs.libraries_dir, err))??;
+    .map_err(|err| CoreError::join_io(&dirs.libraries_dir, &err))??;
 
     run_monitored_java_with_timeout(
         ctx.java_executable,

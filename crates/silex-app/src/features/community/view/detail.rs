@@ -18,6 +18,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType, ProjectVersion};
 
+use crate::features::community::core::CommunityStoreState;
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::core::model::version_grouping::{
     CachedDetailGroups, VersionMcGroup, build_cached_detail_groups,
@@ -215,7 +216,7 @@ fn render_detail_top_bar() -> impl IntoElement {
             .label(t!("downloads.community_back_to_list").to_string())
             .on_click(|_, _, cx| {
                 let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                mr.update(cx, |s, cx| s.close_detail(cx));
+                mr.update(cx, CommunityStoreState::close_detail);
             }),
     )
 }

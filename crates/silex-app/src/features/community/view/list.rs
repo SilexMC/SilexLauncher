@@ -17,6 +17,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::ProjectType;
 
+use crate::app::downloads::DownloadTaskItem;
 use crate::features::community::view::CommunityView;
 use crate::features::community::view::list::hover::{
     HitListLayout, compute_hover_spring, compute_visible_range, render_hover_backdrop,
@@ -222,7 +223,7 @@ fn render_virtualized_hit_card(
             let is_installed = show_quick_install && installed_ids.contains(&hit.project_id);
             let install_ratio = if show_quick_install {
                 dl.running_task_for_project(&hit.project_id)
-                    .map(|task| task.progress_ratio())
+                    .map(DownloadTaskItem::progress_ratio)
             } else {
                 None
             };

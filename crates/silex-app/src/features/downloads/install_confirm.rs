@@ -61,7 +61,7 @@ pub(crate) fn render_install_confirm(
         .child(render_top_name_card(page, summary_label, tokens))
         .children(slots.into_iter().map(|(kind, slot)| {
             render_loader_card(
-                LoaderCardProps {
+                &LoaderCardProps {
                     version_id,
                     kind,
                     slot: &slot,
@@ -138,7 +138,7 @@ fn render_floating_install_button(
                         loader_actions::start_combined_install(
                             cx,
                             ver_for_install,
-                            instance_name,
+                            &instance_name,
                             current_sel,
                         );
                     }

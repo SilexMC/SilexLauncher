@@ -145,7 +145,7 @@ impl CoreError {
     }
 
     /// 将异步阻塞任务 Join 失败包装为路径关联的 I/O 错误。
-    pub fn join_io(path: impl Into<PathBuf>, err: tokio::task::JoinError) -> Self {
+    pub fn join_io(path: impl Into<PathBuf>, err: &tokio::task::JoinError) -> Self {
         Self::io(
             path,
             std::io::Error::other(format!("blocking task failed: {err}")),

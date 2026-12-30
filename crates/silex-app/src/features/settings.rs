@@ -200,7 +200,7 @@ impl SettingsPage {
                         });
                         if changed && sec == SettingsSection::General {
                             res_maintenance::refresh_library_stats(cx);
-                            storage::refresh_remote_cache_stats(entity.clone(), cx);
+                            storage::refresh_remote_cache_stats(&entity, cx);
                         }
                     })
             })

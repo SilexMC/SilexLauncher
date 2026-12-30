@@ -14,6 +14,7 @@ use crate::app::downloads::{DownloadCategory, DownloadStoreGlobal};
 use crate::app::navigation::{FeatureHooks, InstanceBrowsePreset, RouteTransitionHooks, TrayHooks};
 use crate::app::{AppState, NavRoute, maintenance, services};
 use crate::features::accounts::{AccountStoreGlobal, actions as account_actions};
+use crate::features::community::core::CommunityStoreState;
 use crate::features::community::{
     CommunityStoreGlobal, actions as community_actions, install as community_install,
 };
@@ -141,7 +142,7 @@ fn on_route_leave(cx: &mut App, prev_route: NavRoute) {
         NavRoute::Downloads => {
             let community = CommunityStoreGlobal::entity(cx);
             let downloads = DownloadStoreGlobal::entity(cx);
-            community.update(cx, |s, cx| s.trim_on_route_leave(cx));
+            community.update(cx, CommunityStoreState::trim_on_route_leave);
             downloads.update(cx, |s, _| s.trim_on_route_leave());
             AppState::schedule_deferred_memory_collect(cx);
         }

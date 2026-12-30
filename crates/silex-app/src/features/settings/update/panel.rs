@@ -327,7 +327,7 @@ fn render_downloading_card(
                         .label(t!("settings.update_cancel_download").to_string())
                         .on_click(cx.listener(|_, _, _, cx| {
                             let page = cx.entity();
-                            tasks::cancel_update_download(page, cx);
+                            tasks::cancel_update_download(&page, cx);
                         })),
                 ),
         )

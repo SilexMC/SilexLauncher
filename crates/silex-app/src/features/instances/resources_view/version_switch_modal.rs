@@ -12,7 +12,9 @@ use rust_i18n::t;
 
 use super::version_switch_row::render_version_option;
 use crate::features::instances::InstancesPage;
-use crate::features::instances::resources::version_switch as switch_actions;
+use crate::features::instances::resources::{
+    ResourcesStoreState, version_switch as switch_actions,
+};
 use crate::features::instances::resources_view::icon::render_resource_icon;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -56,7 +58,7 @@ pub(crate) fn render_version_switch_modal(cx: &mut Context<InstancesPage>) -> im
         .justify_center()
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
-            res.update(cx, |s, cx| s.close_version_switch(cx));
+            res.update(cx, ResourcesStoreState::close_version_switch);
         })
         .child(
             div()
@@ -153,7 +155,7 @@ fn render_modal_header(
                 })
                 .on_click(|_, _, cx| {
                     let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
-                    res.update(cx, |s, cx| s.close_version_switch(cx));
+                    res.update(cx, ResourcesStoreState::close_version_switch);
                 })
                 .child(Icon::new(IconName::Close).size(px(14.0))),
         )
@@ -230,7 +232,7 @@ fn render_modal_footer(
                 .label(t!("common.cancel").to_string())
                 .on_click(|_, _, cx| {
                     let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
-                    res.update(cx, |s, cx| s.close_version_switch(cx));
+                    res.update(cx, ResourcesStoreState::close_version_switch);
                 }),
         )
         .child(

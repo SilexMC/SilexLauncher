@@ -179,6 +179,14 @@ impl SettingsPage {
         }
         self.last_locale = locale;
 
+        self.sync_locale_placeholders(window, cx);
+        self.sync_download_locale_selects(window, cx);
+        self.sync_runtime_locale_selects(window, cx);
+        self.sync_theme_locale_selects(window, cx);
+    }
+
+    /// 刷新设置页输入框的本地化占位提示。
+    fn sync_locale_placeholders(&self, window: &mut Window, cx: &mut Context<Self>) {
         for (input, text) in [
             (
                 &self.download.mirror_url_input,
@@ -195,7 +203,10 @@ impl SettingsPage {
         ] {
             input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
         }
+    }
 
+    /// 刷新下载源与社区展示相关下拉框的本地化选项文案。
+    fn sync_download_locale_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
         refresh_select(
             &self.download.file_source_select,
             &[
@@ -247,6 +258,10 @@ impl SettingsPage {
             window,
             cx,
         );
+    }
+
+    /// 刷新语言同步、Java 与启动参数相关下拉框的本地化选项文案。
+    fn sync_runtime_locale_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
         refresh_select(
             &self.language.game_language_sync_select,
             &[
@@ -299,6 +314,10 @@ impl SettingsPage {
             window,
             cx,
         );
+    }
+
+    /// 刷新主题强调色与窗口材质下拉框的本地化选项文案。
+    fn sync_theme_locale_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
         let accent_items: Vec<_> = AccentId::all().iter().map(|a| t!(a.i18n_key())).collect();
         refresh_select(&self.theme.accent_select, &accent_items, window, cx);
         let backdrop_items: Vec<_> = WindowBackdropMode::all()

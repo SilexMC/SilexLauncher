@@ -136,7 +136,7 @@ pub(in crate::features::settings) fn render_resource_library_card(
                     orphan_sub,
                 ),
             ],
-            mono,
+            &mono,
             tokens,
         ))
         .child(storage_actions_bar(
@@ -210,7 +210,7 @@ pub(super) fn storage_card_header(
 /// 渲染三联统计指标卡行。
 pub(super) fn storage_stats_row(
     tiles: [(String, SharedString, SharedString); 3],
-    mono: SharedString,
+    mono: &SharedString,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     div().w_full().flex().flex_row().gap(px(10.0)).children(

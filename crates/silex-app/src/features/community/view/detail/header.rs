@@ -169,7 +169,7 @@ pub(super) fn render_project_header(
 
     let header_icon = render_project_icon(
         ProjectIconProps {
-            img_id: gpui_kit::SharedString::from(format!("mr-detail-icon-{}", project.id)),
+            img_id: SharedString::from(format!("mr-detail-icon-{}", project.id)),
             icon: project_icon,
             fallback_icon: project_type_icon(project_type),
             size: px(116.0),

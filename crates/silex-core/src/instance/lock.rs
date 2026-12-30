@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// 全局实例目录锁表。
 static INSTANCE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
@@ -14,7 +14,7 @@ pub(super) fn with_instance_lock<T>(instance_dir: &Path, f: impl FnOnce() -> T) 
     let key = normalize_lock_key(instance_dir);
     let registry = INSTANCE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
     let entry_lock = {
-        let mut map = registry.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = registry.lock().unwrap_or_else(PoisonError::into_inner);
         Arc::clone(
             map.entry(key.clone())
                 .or_insert_with(|| Arc::new(Mutex::new(()))),
@@ -22,11 +22,11 @@ pub(super) fn with_instance_lock<T>(instance_dir: &Path, f: impl FnOnce() -> T) 
     };
 
     let result = {
-        let _guard = entry_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = entry_lock.lock().unwrap_or_else(PoisonError::into_inner);
         f()
     };
 
-    let mut map = registry.lock().unwrap_or_else(|e| e.into_inner());
+    let mut map = registry.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(existing) = map.get(&key)
         && Arc::ptr_eq(existing, &entry_lock)
         && Arc::strong_count(existing) == 2

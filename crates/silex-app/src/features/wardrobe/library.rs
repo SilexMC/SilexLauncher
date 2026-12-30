@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::WardrobePage;
 use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
+use crate::ui::skin_viewport::SkinViewport;
 
 impl WardrobePage {
     /// 删除指定自定义皮肤并就近定位到相邻皮肤。
@@ -35,7 +36,7 @@ impl WardrobePage {
                 if self.library.selected_id == Some(skin_id) {
                     if self.library.skins.is_empty() {
                         self.library.selected_id = None;
-                        self.viewport.update(cx, |vp, cx| vp.clear_skin(cx));
+                        self.viewport.update(cx, SkinViewport::clear_skin);
                     } else {
                         let next_idx = old_idx.min(self.library.skins.len() - 1);
                         let next_id = self.library.skins[next_idx].id;
@@ -216,7 +217,7 @@ impl WardrobePage {
             }
             Err(err) => {
                 tracing::warn!(%err, skin_id = %skin.id, "failed to load skin texture");
-                self.viewport.update(cx, |vp, cx| vp.clear_skin(cx));
+                self.viewport.update(cx, SkinViewport::clear_skin);
             }
         }
     }

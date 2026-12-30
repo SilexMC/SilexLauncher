@@ -27,7 +27,6 @@ pub(super) struct MetadataCandidate {
 }
 
 /// 计算近似 GDSF（频次 * 时间衰减 / 体积）价值分；分值越低越优先被淘汰。
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn value_score(hit_count: u64, last_accessed_at: i64, size_bytes: u64, now: i64) -> f64 {
     let freq = hit_count.max(1) as f64;
     let age_secs = now.saturating_sub(last_accessed_at).max(0) as f64;

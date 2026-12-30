@@ -46,7 +46,7 @@ pub(super) fn render_underline_tabs(
 
     div()
         .relative()
-        .when(equal_width, |el| el.w_full())
+        .when(equal_width, Styled::w_full)
         .flex()
         .flex_row()
         .items_center()
@@ -150,8 +150,8 @@ pub(super) fn render_pill_track_tabs(
     let has_indicator = indicator_bounds.is_some();
 
     div()
-        .when(equal_width, |el| el.w_full())
-        .when(!equal_width, |el| el.self_start())
+        .when(equal_width, Styled::w_full)
+        .when(!equal_width, Styled::self_start)
         .p(px(4.0))
         .rounded_full()
         .bg(tokens.surface_pill_track)
@@ -160,7 +160,7 @@ pub(super) fn render_pill_track_tabs(
         .child(
             div()
                 .relative()
-                .when(equal_width, |el| el.w_full())
+                .when(equal_width, Styled::w_full)
                 .flex()
                 .flex_row()
                 .items_center()

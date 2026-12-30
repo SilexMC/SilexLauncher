@@ -14,7 +14,7 @@ pub fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'static s
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .ok_or("versions.icon_invalid_format")?;
     SUPPORTED_ICON_EXTENSIONS
         .iter()

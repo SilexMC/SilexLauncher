@@ -225,7 +225,7 @@ pub(super) fn render_sort_popover_column(
             render_sort_popover_list(
                 active_sort,
                 sort_epoch,
-                page_entity_pick.clone(),
+                &page_entity_pick,
                 tokens,
                 window,
                 cx,

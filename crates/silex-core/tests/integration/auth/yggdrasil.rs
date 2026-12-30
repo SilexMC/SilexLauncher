@@ -132,11 +132,17 @@ async fn yggdrasil_single_profile_ali_discovery_validate_and_refresh() -> Result
             detail: "expected stored yggdrasil secrets".to_owned(),
         })?;
     assert_eq!(
-        secrets.access_token.as_ref().map(|t| t.expose_secret()),
+        secrets
+            .access_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
         Some("ygg-access-v1")
     );
     assert_eq!(
-        secrets.client_token.as_ref().map(|t| t.expose_secret()),
+        secrets
+            .client_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
         Some("ygg-client-1")
     );
 
@@ -189,7 +195,7 @@ async fn yggdrasil_single_profile_ali_discovery_validate_and_refresh() -> Result
         refreshed_secrets
             .access_token
             .as_ref()
-            .map(|t| t.expose_secret()),
+            .map(SecretToken::expose_secret),
         Some("ygg-access-v2")
     );
     Ok(())

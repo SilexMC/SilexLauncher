@@ -238,7 +238,7 @@ fn render_left_config_card(
                         t!("versions.export_optifine_unsupported").to_string(),
                     ))
                 })
-                .when_some(last_report_banner, |col, banner| col.child(banner)),
+                .when_some(last_report_banner, ParentElement::child),
         )
 }
 

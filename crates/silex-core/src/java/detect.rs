@@ -301,7 +301,7 @@ fn parse_structured_version(raw: &str) -> Option<ParsedJavaVersion> {
 
 /// 提取字符串开头的连续 ASCII 数字并解析为 `u64`。
 fn parse_leading_digits(text: &str) -> Option<u64> {
-    let digits_len = text.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let digits_len = text.bytes().take_while(u8::is_ascii_digit).count();
     if digits_len == 0 {
         return None;
     }

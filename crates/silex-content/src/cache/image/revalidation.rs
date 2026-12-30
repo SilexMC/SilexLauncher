@@ -51,7 +51,7 @@ impl InFlightGuard {
     /// 从单飞映射表中移除并返回当前发送端，确保后续请求不会订阅已完成通道。
     pub(super) fn take_sender(
         &mut self,
-    ) -> Option<broadcast::Sender<std::result::Result<InFlightPayload, String>>> {
+    ) -> Option<broadcast::Sender<Result<InFlightPayload, String>>> {
         if !self.active {
             return None;
         }

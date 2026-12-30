@@ -36,7 +36,7 @@ pub(crate) fn start_launch(cx: &mut App) {
 }
 
 /// 通过 1.20+ QuickPlay 参数快捷启动指定实例的单人世界存档。
-pub(crate) fn start_launch_world(cx: &mut App, instance_id: String, world_folder: String) {
+pub(crate) fn start_launch_world(cx: &mut App, instance_id: &str, world_folder: String) {
     let found = crate::features::instances::InstanceStoreGlobal::entity(cx)
         .read(cx)
         .instances
@@ -121,14 +121,14 @@ pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
     match versions.read(cx).launch_phase {
         LaunchPhase::Idle => {}
         LaunchPhase::Running => {
-            logs.update(cx, |store, cx| store.kill_running_process(cx));
+            logs.update(cx, LogStore::kill_running_process);
             versions.update(cx, |state, cx| {
                 state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
             });
             AppState::push_toast(cx, ToastKind::Info, t!("home.kill").to_string());
         }
         LaunchPhase::Auth | LaunchPhase::Java | LaunchPhase::Natives => {
-            versions.update(cx, |state, cx| state.cancel_launch_preparation(cx));
+            versions.update(cx, InstanceStoreState::cancel_launch_preparation);
             AppState::push_toast(cx, ToastKind::Info, t!("common.cancel").to_string());
         }
     }
@@ -280,9 +280,7 @@ async fn run_launch_pipeline(
 }
 
 async fn await_core_task<T: 'static>(
-    task: Option<
-        gpui_kit::Task<std::result::Result<silex_core::Result<T>, tokio::task::JoinError>>,
-    >,
+    task: Option<gpui_kit::Task<Result<silex_core::Result<T>, tokio::task::JoinError>>>,
     weak_versions: &WeakEntity<InstanceStoreState>,
     cx: &mut AsyncApp,
 ) -> Option<T> {

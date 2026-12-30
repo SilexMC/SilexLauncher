@@ -103,7 +103,7 @@ pub(super) fn render_hit_row(props: HitRowProps<'_>) -> impl IntoElement + use<>
             tokens,
         ))
         .child(render_hit_body(hit, row_group.clone(), tokens))
-        .child(render_hit_stats(downloads_label, follows_label, tokens))
+        .child(render_hit_stats(&downloads_label, &follows_label, tokens))
         .when(show_quick_install, |row| {
             row.child(render_hit_install_action(
                 HitInstallActionProps {
@@ -314,8 +314,8 @@ fn render_hit_body(
 }
 
 fn render_hit_stats(
-    downloads_label: String,
-    follows_label: String,
+    downloads_label: &str,
+    follows_label: &str,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     div()

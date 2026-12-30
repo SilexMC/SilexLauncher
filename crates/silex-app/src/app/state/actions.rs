@@ -51,7 +51,7 @@ impl AppState {
     }
 
     /// 调用已注册的跨切片钩子，以 QuickPlay 方式启动指定实例的单人世界存档。
-    pub(crate) fn launch_world(cx: &mut App, instance_id: String, world_folder: String) {
+    pub(crate) fn launch_world(cx: &mut App, instance_id: &str, world_folder: String) {
         if let Some(hooks) = cx.global::<Self>().feature_hooks {
             (hooks.launch_world)(cx, instance_id, world_folder);
         }

@@ -78,7 +78,7 @@ pub(crate) struct InstanceBrowsePreset {
 #[derive(Clone, Copy)]
 pub(crate) struct FeatureHooks {
     /// 启动指定实例并直达单人世界存档（QuickPlay）。
-    pub(crate) launch_world: fn(&mut App, String, String),
+    pub(crate) launch_world: fn(&mut App, &str, String),
     /// 导入本地 `.mrpack` 整合包文件为独立实例。
     pub(crate) import_mrpack: fn(&mut App, PathBuf, Option<String>),
     /// 跳转至下载中心并打开指定 Modrinth 社区项目详情页。

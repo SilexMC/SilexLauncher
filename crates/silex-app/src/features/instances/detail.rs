@@ -13,7 +13,7 @@ use silex_core::instance::InstanceRecord;
 use crate::app::AppState;
 use crate::features::instances::core::worlds as world_actions;
 use crate::features::instances::core::{
-    InstanceDetailTab, format_play_time_localized, loader_badge_label,
+    InstanceDetailTab, InstanceStoreState, format_play_time_localized, loader_badge_label,
 };
 use crate::features::instances::panels::{export_tab, worlds_tab};
 use crate::features::instances::resources::actions as res_actions;
@@ -196,8 +196,8 @@ fn render_detail_hero_identity(
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
                 .on_click(|_, _, cx| {
-                    let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                    v.update(cx, |s, cx| s.close_detail(cx));
+                    let v = InstanceStoreGlobal::entity(cx);
+                    v.update(cx, InstanceStoreState::close_detail);
                 })
                 .child(
                     Icon::new(IconName::ArrowLeft)

@@ -194,7 +194,7 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
 }
 
 /// 添加离线账号（UUIDv3）。
-pub(crate) fn add_offline_account(cx: &mut App, username: String) {
+pub(crate) fn add_offline_account(cx: &mut App, username: &str) {
     let trimmed = username.trim().to_owned();
     if trimmed.is_empty() {
         let accounts = AccountStoreGlobal::entity(cx);
@@ -326,10 +326,7 @@ pub(crate) fn snapshot_from_service(svc: &AccountService) -> silex_core::Result<
 
 /// 统一处理异步登录任务终态并刷新账号列表与提示。
 pub(crate) fn finish_login_result(
-    result: std::result::Result<
-        silex_core::Result<(String, AccountSnapshot)>,
-        tokio::task::JoinError,
-    >,
+    result: Result<silex_core::Result<(String, AccountSnapshot)>, tokio::task::JoinError>,
     weak: &WeakEntity<AccountStoreState>,
     cx: &mut AsyncApp,
 ) {

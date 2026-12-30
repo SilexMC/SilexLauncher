@@ -188,17 +188,14 @@ async fn microsoft_device_code_flow_stores_index_and_vault_separately() -> Resul
             detail: "expected stored secrets".to_owned(),
         })?;
     assert_eq!(
-        stored
-            .access_token
-            .as_ref()
-            .map(|token| token.expose_secret()),
+        stored.access_token.as_ref().map(SecretToken::expose_secret),
         Some("mc-jwt-access-1")
     );
     assert_eq!(
         stored
             .refresh_token
             .as_ref()
-            .map(|token| token.expose_secret()),
+            .map(SecretToken::expose_secret),
         Some("ms-oauth-refresh-1")
     );
     Ok(())
@@ -336,14 +333,14 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
         updated_secrets
             .access_token
             .as_ref()
-            .map(|token| token.expose_secret()),
+            .map(SecretToken::expose_secret),
         Some("mc-jwt-refreshed")
     );
     assert_eq!(
         updated_secrets
             .refresh_token
             .as_ref()
-            .map(|token| token.expose_secret()),
+            .map(SecretToken::expose_secret),
         Some("ms-oauth-pkce-refresh-v2")
     );
     Ok(())

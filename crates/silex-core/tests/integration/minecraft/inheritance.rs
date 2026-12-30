@@ -185,6 +185,35 @@ fn dummy_launch_options(version: VersionMetadata) -> LaunchOptions {
     }
 }
 
+fn assert_fabric_launch_command(merged: VersionMetadata) -> Result<()> {
+    let cmd = build_launch_command(&dummy_launch_options(merged))?;
+    let raw = cmd.raw_args();
+    assert!(raw.iter().any(|a| a == "--fabric-extra"));
+    assert!(
+        raw.iter()
+            .any(|a| a == "-DFabricMcEmu=net.minecraft.client.main.Main")
+    );
+    assert!(
+        raw.iter()
+            .any(|a| a == "net.fabricmc.loader.impl.launch.knot.KnotClient")
+    );
+
+    let cp_idx = raw.iter().position(|a| a == "-cp");
+    assert!(cp_idx.is_some());
+    if let Some(idx) = cp_idx {
+        let cp = &raw[idx + 1];
+        assert!(cp.contains("asm-9.7.1.jar"));
+        assert!(!cp.contains("asm-9.6.jar"));
+        assert!(cp.contains("1.21.4.jar"));
+    }
+    let ver_idx = raw.iter().position(|a| a == "--version");
+    assert!(ver_idx.is_some());
+    if let Some(idx) = ver_idx {
+        assert_eq!(raw[idx + 1], "fabric-loader-0.16.10-1.21.4");
+    }
+    Ok(())
+}
+
 #[test]
 fn merges_fabric_inheritance_and_builds_launch_command() -> Result<()> {
     let parent = VersionMetadata::from_json_str(PARENT_1_21_4)?;
@@ -216,32 +245,7 @@ fn merges_fabric_inheritance_and_builds_launch_command() -> Result<()> {
     assert!(lib_names.contains(&"com.mojang:brigadier:1.3.10"));
 
     // 校验启动参数：主类与子版本 ID 正确，Classpath 含新版 asm、不含旧版 asm，且引用父版本 1.21.4.jar。
-    let cmd = build_launch_command(&dummy_launch_options(merged))?;
-    let raw = cmd.raw_args();
-    assert!(raw.iter().any(|a| a == "--fabric-extra"));
-    assert!(
-        raw.iter()
-            .any(|a| a == "-DFabricMcEmu=net.minecraft.client.main.Main")
-    );
-    assert!(
-        raw.iter()
-            .any(|a| a == "net.fabricmc.loader.impl.launch.knot.KnotClient")
-    );
-
-    let cp_idx = raw.iter().position(|a| a == "-cp");
-    assert!(cp_idx.is_some());
-    if let Some(idx) = cp_idx {
-        let cp = &raw[idx + 1];
-        assert!(cp.contains("asm-9.7.1.jar"));
-        assert!(!cp.contains("asm-9.6.jar"));
-        assert!(cp.contains("1.21.4.jar"));
-    }
-    let ver_idx = raw.iter().position(|a| a == "--version");
-    assert!(ver_idx.is_some());
-    if let Some(idx) = ver_idx {
-        assert_eq!(raw[idx + 1], "fabric-loader-0.16.10-1.21.4");
-    }
-    Ok(())
+    assert_fabric_launch_command(merged)
 }
 
 #[test]

@@ -271,7 +271,7 @@ pub async fn fetch_version_manifest_with_cache_and_cancel(
             let target = cache_path.to_path_buf();
             tokio::task::spawn_blocking(move || write_text_atomic(&target, &content))
                 .await
-                .map_err(|err| CoreError::join_io(cache_path, err))??;
+                .map_err(|err| CoreError::join_io(cache_path, &err))??;
             Ok(manifest)
         }
         Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
@@ -285,7 +285,7 @@ pub async fn fetch_version_manifest_with_cache_and_cancel(
                 }
             })
             .await
-            .map_err(|err| CoreError::join_io(cache_path, err))?;
+            .map_err(|err| CoreError::join_io(cache_path, &err))?;
             match cached {
                 Some(result) => result,
                 None => Err(remote_err),

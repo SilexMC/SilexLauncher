@@ -51,7 +51,7 @@ pub(crate) fn bootstrap_paths_and_config(initial_locale: AppLocale) -> Bootstrap
         .unwrap_or_else(|| {
             let fallback_mc = paths
                 .as_ref()
-                .map(|p| p.default_minecraft_dir())
+                .map(LauncherPaths::default_minecraft_dir)
                 .unwrap_or_else(|| PathBuf::from(".minecraft"));
             AppConfig::with_default_minecraft_dir(fallback_mc)
         });

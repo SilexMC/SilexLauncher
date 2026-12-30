@@ -136,7 +136,7 @@ impl ForgeInstaller {
                 Ok::<_, CoreError>((unpacked, installer_jar_path, libraries_root))
             })
             .await
-            .map_err(|err| CoreError::join_io(&options.shared_dir, err))??;
+            .map_err(|err| CoreError::join_io(&options.shared_dir, &err))??;
         let extracted_files = unpacked.extracted_paths.len();
         emit_event(
             progress.as_ref(),

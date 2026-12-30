@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use silex_content::cache::{CacheLookup, MetadataMeta, MetadataWriteItem, RemoteCache, url_hash};
 use silex_content::modrinth::{
-    CacheValidators, ProjectDetail, ProjectVersion, SearchQuery, strip_versions_changelog,
+    CacheValidators, ProjectDetail, ProjectType, ProjectVersion, SearchQuery,
+    strip_versions_changelog,
 };
 
 /// 携带 HTTP 验证器元信息的反序列化缓存条目。
@@ -34,7 +35,7 @@ pub(in crate::features::community::core) fn canonical_search_cache_key(
     query: &SearchQuery,
 ) -> String {
     let q = query.query.as_deref().map(str::trim).unwrap_or("");
-    let project_type = query.project_type.map(|t| t.as_str()).unwrap_or("");
+    let project_type = query.project_type.map(ProjectType::as_str).unwrap_or("");
 
     let mut game_versions: Vec<&str> = query
         .game_versions

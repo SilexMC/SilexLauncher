@@ -17,7 +17,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::app::{AppState, NavRoute};
-use crate::features::instances::core::LaunchPhase;
+use crate::features::accounts::AccountStoreState;
+use crate::features::instances::core::{InstanceStoreState, LaunchPhase};
 use crate::shell::window_controls::render_window_controls;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::top_nav::{PillNavItem, TopNavTrack};
@@ -105,11 +106,11 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         .cursor_pointer()
         .on_click(|_, _, cx| {
             let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
-            versions.update(cx, |state, cx| state.close_detail(cx));
+            versions.update(cx, InstanceStoreState::close_detail);
             AppState::set_route(cx, NavRoute::Home);
         })
         .child(
-            gpui_kit::img(crate::infra::assets::SILEX_LOGO_PATH)
+            img(crate::infra::assets::SILEX_LOGO_PATH)
                 .size(px(32.0))
                 .flex_shrink_0(),
         )
@@ -161,7 +162,7 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
                 .on_click(move |_, _, cx| {
                     if route != NavRoute::Instances {
                         let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                        versions.update(cx, |state, cx| state.close_detail(cx));
+                        versions.update(cx, InstanceStoreState::close_detail);
                     }
                     AppState::set_route(cx, route);
                 })
@@ -314,7 +315,7 @@ fn render_account_pill(cx: &App, props: AccountPillProps) -> impl IntoElement {
         .hover(move |s| s.bg(hover_bg).border_color(hover_border))
         .on_click(|_, _, cx| {
             let accounts = crate::features::accounts::AccountStoreGlobal::entity(cx);
-            accounts.update(cx, |state, cx| state.toggle_menu(cx));
+            accounts.update(cx, AccountStoreState::toggle_menu);
         })
         .child(avatar)
         .child(

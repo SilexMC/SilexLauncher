@@ -43,12 +43,12 @@ pub(crate) struct LoaderCardProps<'a> {
 
 /// 渲染单个可折叠 Mod Loader 选择卡片（头部状态栏 + 弹性开合无缝版本抽屉）。
 pub(crate) fn render_loader_card(
-    props: LoaderCardProps<'_>,
+    props: &LoaderCardProps<'_>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
-    let LoaderCardProps {
+    let &LoaderCardProps {
         version_id,
         kind,
         slot,
@@ -68,7 +68,7 @@ pub(crate) fn render_loader_card(
     let header = render_loader_card_header(
         version_id,
         kind,
-        CardHeaderState {
+        &CardHeaderState {
             selected,
             compat_note,
             effective_expanded,
@@ -110,7 +110,7 @@ pub(crate) fn render_loader_card(
                     .pb(px(12.0 * expand_progress))
                     .mt(px(-6.0 * (1.0 - expand_progress)))
                     .child(render_drawer_body(
-                        DrawerBodyProps {
+                        &DrawerBodyProps {
                             version_id,
                             kind,
                             slot,
@@ -128,7 +128,7 @@ pub(crate) fn render_loader_card(
 fn render_loader_card_header(
     version_id: &str,
     kind: LoaderKind,
-    state: CardHeaderState<'_>,
+    state: &CardHeaderState<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
     let mc_for_header = version_id.to_owned();

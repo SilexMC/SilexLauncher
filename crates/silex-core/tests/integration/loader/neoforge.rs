@@ -22,8 +22,7 @@ use super::common::{
     seed_parent_version,
 };
 
-#[test]
-fn filters_modern_and_legacy_neoforge_versions() {
+fn assert_neoforge_version_prefixes() {
     assert_eq!(neoforge_version_prefix("1.21").as_deref(), Some("21.0."));
     assert_eq!(neoforge_version_prefix("1.21.4").as_deref(), Some("21.4."));
     assert_eq!(neoforge_version_prefix("26.4").as_deref(), Some("26.4.0."));
@@ -40,6 +39,11 @@ fn filters_modern_and_legacy_neoforge_versions() {
     assert_eq!(neoforge_version_prefix("26.4-snapshot-1"), None);
     assert_eq!(neoforge_version_prefix("26.4.1.2"), None);
     assert_eq!(neoforge_version_prefix("2.0"), None);
+}
+
+#[test]
+fn filters_modern_and_legacy_neoforge_versions() {
+    assert_neoforge_version_prefixes();
 
     let year_raw = vec![
         "26.3.0.12-beta".to_owned(),

@@ -43,12 +43,12 @@ struct VersionGroupRenderCtx<'a> {
 
 /// 渲染展开后的 Loader 版本选择抽屉主体（含右侧可视化滚动条）。
 pub(super) fn render_drawer_body(
-    props: DrawerBodyProps<'_>,
+    props: &DrawerBodyProps<'_>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement + use<> {
-    let DrawerBodyProps {
+    let &DrawerBodyProps {
         version_id,
         kind,
         slot,

@@ -106,7 +106,7 @@ fn render_drawer_header(tokens: ThemeTokens) -> impl IntoElement {
             Button::new("inst-snapshots-close")
                 .icon(IconName::X)
                 .on_click(|_, _, cx| {
-                    let res = crate::features::instances::ResourcesStoreGlobal::entity(cx);
+                    let res = ResourcesStoreGlobal::entity(cx);
                     res.update(cx, |s, cx| s.set_snapshots_drawer(false, cx));
                 }),
         )

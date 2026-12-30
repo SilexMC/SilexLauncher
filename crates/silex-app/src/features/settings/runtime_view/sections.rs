@@ -12,6 +12,7 @@ use rust_i18n::t;
 use silex_core::java::{JavaInstallation, is_managed_runtime_path};
 
 use crate::app::{AppState, ToastKind};
+use crate::features::instances::core::InstanceStoreState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::{group_title, section_card_shell, section_heading};
 use crate::features::settings::performance::{h_row, mono_span, text_span, v_col};
@@ -144,7 +145,7 @@ pub(in crate::features::settings) fn render_java_section(
                     javas,
                     &runtimes_dir,
                     tokens,
-                    mono,
+                    &mono,
                     cx,
                 )),
         )
@@ -157,7 +158,7 @@ fn render_java_header_actions() -> impl IntoElement {
                 .label(t!("settings.java_rescan").to_string())
                 .on_click(|_, _, cx| {
                     let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                    versions.update(cx, |s, cx| s.refresh_javas(cx));
+                    versions.update(cx, InstanceStoreState::refresh_javas);
                     AppState::push_toast(
                         cx,
                         ToastKind::Info,
@@ -193,7 +194,7 @@ fn render_java_list(
     javas: Vec<JavaInstallation>,
     runtimes_dir: &std::path::Path,
     tokens: ThemeTokens,
-    mono: SharedString,
+    mono: &SharedString,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     if javas.is_empty() {

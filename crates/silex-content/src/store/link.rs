@@ -159,7 +159,7 @@ fn copy_atomically(source_path: &Path, target_path: &Path) -> Result<()> {
 }
 
 /// 判断硬链接错误是否源于跨设备/跨卷或底层文件系统不支持硬链接。
-fn is_cross_device_or_unsupported(err: &std::io::Error) -> bool {
+fn is_cross_device_or_unsupported(err: &io::Error) -> bool {
     if matches!(
         err.kind(),
         ErrorKind::CrossesDevices | ErrorKind::Unsupported

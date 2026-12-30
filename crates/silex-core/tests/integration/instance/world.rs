@@ -106,7 +106,7 @@ struct LevelDatFixture<'a> {
     version: Option<(&'a str, i32, bool)>,
 }
 
-fn build_level_dat(f: LevelDatFixture<'_>) -> Vec<u8> {
+fn build_level_dat(f: &LevelDatFixture<'_>) -> Vec<u8> {
     let mut w = NbtWriter::new();
     w.tag_header(10, "");
     w.tag_header(10, "Data");
@@ -169,7 +169,7 @@ fn build_level_dat(f: LevelDatFixture<'_>) -> Vec<u8> {
 fn parses_modern_gzip_level_dat_with_unicode_and_icon() -> Result<()> {
     let guard = TempDirGuard::new("world-modern")?;
     let world_dir = guard.path().join("my-survival");
-    let raw = build_level_dat(LevelDatFixture {
+    let raw = build_level_dat(&LevelDatFixture {
         level_name: Some("燧石生存世界"),
         game_type: 0,
         hardcore: true,
@@ -206,7 +206,7 @@ fn parses_modern_gzip_level_dat_with_unicode_and_icon() -> Result<()> {
 fn parses_legacy_uncompressed_nbt_and_falls_back_level_name() -> Result<()> {
     let guard = TempDirGuard::new("world-legacy")?;
     let world_dir = guard.path().join("OldWorld");
-    let raw = build_level_dat(LevelDatFixture {
+    let raw = build_level_dat(&LevelDatFixture {
         level_name: None,
         game_type: 1,
         hardcore: false,
@@ -244,7 +244,7 @@ fn scans_sorts_and_skips_corrupted_worlds_without_failing() -> Result<()> {
     assert!(missing_report.skipped.is_empty());
 
     let saves = record.saves_dir();
-    let older = build_level_dat(LevelDatFixture {
+    let older = build_level_dat(&LevelDatFixture {
         level_name: Some("Older"),
         game_type: 2,
         hardcore: false,
@@ -254,7 +254,7 @@ fn scans_sorts_and_skips_corrupted_worlds_without_failing() -> Result<()> {
         last_played: 1_000,
         version: Some(("1.20.4", 3700, false)),
     });
-    let newer = build_level_dat(LevelDatFixture {
+    let newer = build_level_dat(&LevelDatFixture {
         level_name: Some("Newer"),
         game_type: 3,
         hardcore: false,
@@ -264,7 +264,7 @@ fn scans_sorts_and_skips_corrupted_worlds_without_failing() -> Result<()> {
         last_played: 9_000,
         version: Some(("24w14a", 3800, true)),
     });
-    let unplayed = build_level_dat(LevelDatFixture {
+    let unplayed = build_level_dat(&LevelDatFixture {
         level_name: Some("Unplayed"),
         game_type: 0,
         hardcore: false,

@@ -20,8 +20,8 @@ fn single_string_nbt(key: &str, raw_value: &[u8]) -> Vec<u8> {
 #[test]
 fn decodes_mixed_four_byte_utf8_and_modified_utf8_without_loss() -> Result<()> {
     let mut raw = Vec::new();
-    // 4-byte UTF-8 Emoji "🚀" (U+1F680)
-    raw.extend_from_slice("🚀".as_bytes());
+    // 4-byte UTF-8 character U+1F680
+    raw.extend_from_slice("\u{1F680}".as_bytes());
     // Modified UTF-8 NUL
     raw.extend_from_slice(&[0xC0, 0x80]);
     // 4-byte UTF-8 CJK Extension B "𠮷" (U+20BB7)
@@ -32,7 +32,7 @@ fn decodes_mixed_four_byte_utf8_and_modified_utf8_without_loss() -> Result<()> {
     let root = parse_nbt_bytes(&single_string_nbt("Mixed", &raw))?;
     assert_eq!(
         root.get("Mixed").and_then(NbtTag::as_str),
-        Some("🚀\0𠮷\u{10400}")
+        Some("\u{1F680}\0𠮷\u{10400}")
     );
     Ok(())
 }

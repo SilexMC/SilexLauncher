@@ -14,7 +14,10 @@ use silex_core::auth::AccountSummary;
 use super::switch_view::{
     render_account_avatar, render_kind_badge, render_menu_item, render_switch_view,
 };
-use super::{AccountMenuView, AccountStoreGlobal, AddAccountTab, actions as account_actions};
+use super::{
+    AccountMenuView, AccountStoreGlobal, AccountStoreState, AddAccountTab,
+    actions as account_actions,
+};
 use crate::app::{AppState, NavRoute, ToastKind};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::mount_entrance;
@@ -69,12 +72,12 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
             let accounts = AccountStoreGlobal::entity(cx);
-            accounts.update(cx, |s, cx| s.close_menu(cx));
+            accounts.update(cx, AccountStoreState::close_menu);
         })
         .on_click(|_, _, cx| {
             cx.stop_propagation();
             let accounts = AccountStoreGlobal::entity(cx);
-            accounts.update(cx, |s, cx| s.close_menu(cx));
+            accounts.update(cx, AccountStoreState::close_menu);
         })
         .child(
             div()
@@ -161,7 +164,7 @@ fn render_main_view(
             false,
             |cx| {
                 let accounts = AccountStoreGlobal::entity(cx);
-                accounts.update(cx, |s, cx| s.close_menu(cx));
+                accounts.update(cx, AccountStoreState::close_menu);
                 AppState::set_route(cx, NavRoute::Wardrobe);
             },
         ))

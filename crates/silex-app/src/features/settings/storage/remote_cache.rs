@@ -140,7 +140,7 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                     img_sub,
                 ),
             ],
-            mono,
+            &mono,
             tokens,
         ))
         .child(storage_actions_bar(
@@ -154,7 +154,7 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                 },
                 cx.listener(|_, _, _, cx| {
                     let page = cx.entity();
-                    refresh_remote_cache_stats(page, cx);
+                    refresh_remote_cache_stats(&page, cx);
                 }),
             ),
             StorageActionButton::new(

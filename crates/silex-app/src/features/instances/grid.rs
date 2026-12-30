@@ -14,7 +14,8 @@ use silex_core::instance::InstanceRecord;
 
 use crate::app::{AppState, NavRoute};
 use crate::features::instances::core::{
-    InstanceSort, actions as version_actions, format_play_time_minutes, loader_kind_label,
+    InstanceSort, InstanceStoreState, actions as version_actions, format_play_time_minutes,
+    loader_kind_label,
 };
 use crate::features::instances::panels::import_panel;
 use crate::features::instances::{InstancesPage, render_instance_avatar};
@@ -199,7 +200,7 @@ fn render_grid_header(
                                 .on_click(|_, _, cx| {
                                     let versions =
                                         crate::features::instances::InstanceStoreGlobal::entity(cx);
-                                    versions.update(cx, |s, cx| s.toggle_sort(cx));
+                                    versions.update(cx, InstanceStoreState::toggle_sort);
                                 })
                                 .child(Icon::new(IconName::ArrowUpDown).size(px(14.0)))
                                 .child(sort_label),

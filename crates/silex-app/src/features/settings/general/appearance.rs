@@ -123,7 +123,7 @@ fn render_appearance_card(
                             .gap(px(10.0))
                             .child(
                                 Button::new("set-theme-dark")
-                                    .when(cur_mode == SilexThemeMode::Dark, |b| b.primary())
+                                    .when(cur_mode == SilexThemeMode::Dark, ButtonVariants::primary)
                                     .label(t!("theme.dark").to_string())
                                     .on_click(move |_, _, cx| {
                                         AppState::set_theme(cx, SilexThemeMode::Dark, cur_accent);
@@ -131,7 +131,10 @@ fn render_appearance_card(
                             )
                             .child(
                                 Button::new("set-theme-light")
-                                    .when(cur_mode == SilexThemeMode::Light, |b| b.primary())
+                                    .when(
+                                        cur_mode == SilexThemeMode::Light,
+                                        ButtonVariants::primary,
+                                    )
                                     .label(t!("theme.light").to_string())
                                     .on_click(move |_, _, cx| {
                                         AppState::set_theme(cx, SilexThemeMode::Light, cur_accent);

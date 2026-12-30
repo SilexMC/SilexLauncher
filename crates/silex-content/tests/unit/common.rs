@@ -1,6 +1,6 @@
 //! `silex-content` 集成测试共享夹具与工具函数。
 
-#![allow(dead_code)]
+#![expect(dead_code, reason = "单元测试共享夹具按需被各域白盒测试复用")]
 
 use std::fs::{self, File};
 use std::io::{Cursor, Write as _};

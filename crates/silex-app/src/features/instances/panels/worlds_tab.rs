@@ -272,7 +272,7 @@ fn render_world_card(
                                 })
                             };
                             if let Some((inst_id, folder)) = target {
-                                world_actions::quick_play_world(cx, inst_id, folder);
+                                world_actions::quick_play_world(cx, &inst_id, folder);
                             }
                         }),
                 )

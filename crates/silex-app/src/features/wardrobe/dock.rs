@@ -97,7 +97,7 @@ impl WardrobePage {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .when_some(cape_popover, |col, popover| col.child(popover))
+            .when_some(cape_popover, ParentElement::child)
             .child(
                 div()
                     .w_full()

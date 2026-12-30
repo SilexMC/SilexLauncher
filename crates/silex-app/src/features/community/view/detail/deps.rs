@@ -15,6 +15,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_content::modrinth::{DependencyPlan, ProjectDetail, ProjectType};
 
+use crate::features::community::core::CommunityStoreState;
 use crate::features::community::core::icons::CachedIcon;
 use crate::features::community::view::widgets::{ProjectIconProps, render_project_icon};
 use crate::features::community::{
@@ -99,7 +100,7 @@ pub(super) fn render_dependency_banner(
                         .icon(IconName::X)
                         .on_click(|_, _, cx| {
                             let mr = crate::features::community::CommunityStoreGlobal::entity(cx);
-                            mr.update(cx, |s, cx| s.clear_dependency_plan(cx));
+                            mr.update(cx, CommunityStoreState::clear_dependency_plan);
                         }),
                 ),
         )
@@ -227,7 +228,7 @@ pub(super) fn render_dependency_section(
     if is_open {
         let mut list = div().w_full().flex().flex_col().gap(px(4.0));
         for (idx, dep_id) in dep_ids.iter().enumerate() {
-            let detail = dep_projects.get(dep_id).map(|p| p.as_ref());
+            let detail = dep_projects.get(dep_id).map(AsRef::as_ref);
             let icon = dep_icons.get(dep_id).cloned();
             let card_id = header_id.1 * 100 + idx;
             list = list.child(render_dependency_card(
@@ -262,7 +263,7 @@ fn render_dependency_card(
 
     let icon_el = render_project_icon(
         ProjectIconProps {
-            img_id: gpui_kit::SharedString::from(format!("mr-dep-icon-{card_id}-{dep_id}")),
+            img_id: SharedString::from(format!("mr-dep-icon-{card_id}-{dep_id}")),
             icon,
             fallback_icon: IconName::Puzzle,
             size: px(40.0),

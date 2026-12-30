@@ -49,7 +49,7 @@ pub(in crate::features::settings) fn spawn_remote_cache_stats_task(
 
 /// 异步刷新远程资源缓存占用统计。
 pub(in crate::features::settings) fn refresh_remote_cache_stats(
-    page: Entity<SettingsPage>,
+    page: &Entity<SettingsPage>,
     cx: &mut App,
 ) {
     let spawned = spawn_remote_cache_stats_task(page.clone(), cx);
@@ -101,7 +101,7 @@ pub(in crate::features::settings) fn clear_remote_cache(page: Entity<SettingsPag
                         s.clear_memory_caches();
                         cx.notify();
                     });
-                    refresh_remote_cache_stats(page, cx);
+                    refresh_remote_cache_stats(&page, cx);
                     AppState::push_toast(
                         cx,
                         ToastKind::Success,

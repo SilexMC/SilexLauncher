@@ -452,7 +452,7 @@ async fn tampered_download_returns_hash_mismatch_and_cleans_part() {
     ));
 
     let tmp_dir = mgr.blobs().blobs_dir().join(".tmp");
-    let leftover = fs::read_dir(&tmp_dir).map(|it| it.count()).unwrap_or(0);
+    let leftover = fs::read_dir(&tmp_dir).map(Iterator::count).unwrap_or(0);
     assert_eq!(leftover, 0);
 }
 

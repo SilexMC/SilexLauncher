@@ -94,7 +94,7 @@ pub(super) fn trigger_check_update(page: Entity<SettingsPage>, cx: &mut App) {
 }
 
 /// 取消正在进行的更新包下载。
-pub(super) fn cancel_update_download(page: Entity<SettingsPage>, cx: &mut App) {
+pub(super) fn cancel_update_download(page: &Entity<SettingsPage>, cx: &mut App) {
     page.update(cx, |s, cx| {
         if let Some(token) = s.updater.cancel_token.take() {
             token.cancel();

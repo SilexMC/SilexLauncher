@@ -80,9 +80,9 @@ impl McModDatabase {
     #[cfg(test)]
     pub(super) fn footprint_bytes(&self) -> usize {
         self.arena.len()
-            + std::mem::size_of_val(self.entries.as_ref())
-            + std::mem::size_of_val(self.by_modrinth_slug.as_ref())
-            + std::mem::size_of_val(self.by_curseforge_slug.as_ref())
+            + size_of_val(self.entries.as_ref())
+            + size_of_val(self.by_modrinth_slug.as_ref())
+            + size_of_val(self.by_curseforge_slug.as_ref())
     }
 }
 

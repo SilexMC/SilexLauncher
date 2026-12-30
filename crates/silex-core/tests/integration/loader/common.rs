@@ -1,7 +1,5 @@
 //! Mod Loader 集成测试公共脚手架（临时目录、直连镜像、ZIP 构造、假 Java 桩与启动参数构造）。
 
-#![allow(dead_code)]
-
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};

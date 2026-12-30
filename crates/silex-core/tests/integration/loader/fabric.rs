@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use silex_core::auth::{AccountKind, AccountSummary};
@@ -279,7 +279,7 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
         };
         events_cb
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .push(label);
     });
 
@@ -293,7 +293,10 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
         )
         .await?;
 
-    let recorded = events.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let recorded = events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     assert_eq!(
         recorded,
         vec![

@@ -148,7 +148,7 @@ impl WardrobePage {
         if let Some(account) = active_account_summary(cx)
             && matches!(account.kind, AccountKind::Offline)
         {
-            self.apply_selected_skin_to_offline_account(account, selected_id, variant, cx);
+            self.apply_selected_skin_to_offline_account(&account, selected_id, variant, cx);
             return;
         }
 
@@ -228,7 +228,7 @@ impl WardrobePage {
     /// 将当前选中的本地皮肤绑定到离线账号，并持久化至账号索引与刷新头像缓存。
     fn apply_selected_skin_to_offline_account(
         &mut self,
-        account: AccountSummary,
+        account: &AccountSummary,
         skin_id: Uuid,
         variant: SkinModelVariant,
         cx: &mut Context<Self>,

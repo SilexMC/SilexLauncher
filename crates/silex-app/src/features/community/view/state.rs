@@ -8,6 +8,7 @@ use silex_content::modrinth::{ProjectType, SearchSort};
 use crate::app::AppState;
 use crate::app::downloads::DownloadStoreGlobal;
 use crate::features::community::CommunityStoreGlobal;
+use crate::features::community::core::CommunityStoreState;
 use crate::features::community::core::actions as modrinth_actions;
 use crate::features::community::core::installed::refresh_installed_snapshot;
 use crate::features::instances::core::worlds as worlds_actions;
@@ -170,7 +171,7 @@ impl CommunityView {
     pub(crate) fn clear_community_categories(&mut self, cx: &mut Context<Self>) {
         self.category_popover_open = false;
         let mr = CommunityStoreGlobal::entity(cx);
-        mr.update(cx, |s, cx| s.clear_categories(cx));
+        mr.update(cx, CommunityStoreState::clear_categories);
         modrinth_actions::search_projects(cx, true);
         cx.notify();
     }
@@ -219,7 +220,7 @@ impl CommunityView {
         self.category_popover_open = false;
         self.sort_popover_open = false;
         let mr = CommunityStoreGlobal::entity(cx);
-        mr.update(cx, |s, cx| s.clear_filters(cx));
+        mr.update(cx, CommunityStoreState::clear_filters);
         modrinth_actions::search_projects(cx, true);
         cx.notify();
     }

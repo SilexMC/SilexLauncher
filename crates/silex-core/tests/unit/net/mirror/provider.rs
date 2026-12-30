@@ -115,8 +115,8 @@ fn from_app_config_routes_file_version_list_and_community_independently() -> Res
     let mut cfg =
         crate::config::AppConfig::with_default_minecraft_dir(std::path::PathBuf::from("mc"));
     cfg.mirror = MirrorPolicy::BmclapiOnly;
-    cfg.version_list_mirror = crate::config::SourceMirrorMode::OfficialOnly;
-    cfg.community_mirror = crate::config::SourceMirrorMode::Auto;
+    cfg.version_list_mirror = SourceMirrorMode::OfficialOnly;
+    cfg.community_mirror = SourceMirrorMode::Auto;
 
     let provider = DefaultMirrorProvider::from_app_config(&cfg);
     let version_url = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";

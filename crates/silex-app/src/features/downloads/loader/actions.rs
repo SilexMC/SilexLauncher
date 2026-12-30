@@ -206,7 +206,7 @@ fn settle_combined_install(
 pub(crate) fn start_combined_install(
     cx: &mut App,
     mc_version: String,
-    instance_name: String,
+    instance_name: &str,
     selection: LoaderInstallSelection,
 ) {
     let (downloads, versions, config, paths) = {

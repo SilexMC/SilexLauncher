@@ -153,10 +153,7 @@ fn render_drawer_header(
                                 .justify_center()
                                 .cursor_pointer()
                                 .on_click(|_, _, cx| {
-                                    let r =
-                                        crate::features::instances::ResourcesStoreGlobal::entity(
-                                            cx,
-                                        );
+                                    let r = ResourcesStoreGlobal::entity(cx);
                                     r.update(cx, |s, cx| s.set_library_drawer(false, cx));
                                 })
                                 .child(
@@ -289,7 +286,7 @@ fn render_library_row(
         )
         .child(
             Button::new(("inst-lib-add", idx))
-                .when(!installed, |b| b.primary())
+                .when(!installed, ButtonVariants::primary)
                 .icon(if installed {
                     IconName::Check
                 } else {

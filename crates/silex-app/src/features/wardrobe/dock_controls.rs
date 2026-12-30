@@ -15,6 +15,7 @@ use silex_skin::SkinVariant;
 
 use super::WardrobePage;
 use super::dock;
+use crate::ui::skin_viewport::SkinViewport;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
 /// 渲染正版多披风选择浮层。
@@ -29,8 +30,8 @@ pub(super) fn render_cape_popover(
     buttons.push(
         Button::new("wardrobe-cape-none")
             .xsmall()
-            .when(none_selected, |b| b.primary())
-            .when(!none_selected, |b| b.ghost())
+            .when(none_selected, ButtonVariants::primary)
+            .when(!none_selected, ButtonVariants::ghost)
             .label(t!("wardrobe.cape_none").to_string())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.account_sync.cape_popover_open = false;
@@ -49,8 +50,8 @@ pub(super) fn render_cape_popover(
         buttons.push(
             Button::new(("wardrobe-remote-cape", idx))
                 .xsmall()
-                .when(is_active, |b| b.primary())
-                .when(!is_active, |b| b.ghost())
+                .when(is_active, ButtonVariants::primary)
+                .when(!is_active, ButtonVariants::ghost)
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.account_sync.cape_popover_open = false;
@@ -116,8 +117,8 @@ pub(super) fn render_left_controls(
             Button::new("wardrobe-variant-classic")
                 .xsmall()
                 .disabled(!has_skin)
-                .when(is_classic, |b| b.primary())
-                .when(!is_classic, |b| b.ghost())
+                .when(is_classic, ButtonVariants::primary)
+                .when(!is_classic, ButtonVariants::ghost)
                 .label(t!("wardrobe.variant_classic_short").to_string())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.set_active_variant(SkinVariant::Classic, cx);
@@ -127,8 +128,8 @@ pub(super) fn render_left_controls(
             Button::new("wardrobe-variant-slim")
                 .xsmall()
                 .disabled(!has_skin)
-                .when(is_slim, |b| b.primary())
-                .when(!is_slim, |b| b.ghost())
+                .when(is_slim, ButtonVariants::primary)
+                .when(!is_slim, ButtonVariants::ghost)
                 .label(t!("wardrobe.variant_slim_short").to_string())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.set_active_variant(SkinVariant::Slim, cx);
@@ -139,8 +140,8 @@ pub(super) fn render_left_controls(
             let popover_open = page.account_sync.cape_popover_open;
             Button::new("wardrobe-toggle-cape")
                 .xsmall()
-                .when(cape_enabled || popover_open, |b| b.primary())
-                .when(!cape_enabled && !popover_open, |b| b.ghost())
+                .when(cape_enabled || popover_open, ButtonVariants::primary)
+                .when(!cape_enabled && !popover_open, ButtonVariants::ghost)
                 .icon(if popover_open {
                     IconName::ChevronUp
                 } else {
@@ -155,8 +156,8 @@ pub(super) fn render_left_controls(
             Button::new("wardrobe-toggle-cape")
                 .xsmall()
                 .disabled(!has_skin)
-                .when(cape_enabled && has_skin, |b| b.primary())
-                .when(!cape_enabled || !has_skin, |b| b.ghost())
+                .when(cape_enabled && has_skin, ButtonVariants::primary)
+                .when(!cape_enabled || !has_skin, ButtonVariants::ghost)
                 .label(t!("wardrobe.cape_label").to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewport.update(cx, |vp, cx| {
@@ -169,15 +170,15 @@ pub(super) fn render_left_controls(
             Button::new("wardrobe-toggle-aa")
                 .xsmall()
                 .disabled(!has_skin)
-                .when(msaa_enabled && has_skin, |b| b.primary())
-                .when(!msaa_enabled || !has_skin, |b| b.ghost())
+                .when(msaa_enabled && has_skin, ButtonVariants::primary)
+                .when(!msaa_enabled || !has_skin, ButtonVariants::ghost)
                 .label(if msaa_enabled {
                     t!("wardrobe.aa_on").to_string()
                 } else {
                     t!("wardrobe.aa_off").to_string()
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.viewport.update(cx, |vp, cx| vp.toggle_msaa(cx));
+                    this.viewport.update(cx, SkinViewport::toggle_msaa);
                 })),
         );
 
@@ -331,7 +332,7 @@ pub(super) fn render_right_controls(
                 .icon(IconName::RefreshCw)
                 .label(t!("wardrobe.reset_view").to_string())
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.viewport.update(cx, |vp, cx| vp.reset_view(cx));
+                    this.viewport.update(cx, SkinViewport::reset_view);
                 })),
         )
         .child(render_divider(tokens.border_subtle))

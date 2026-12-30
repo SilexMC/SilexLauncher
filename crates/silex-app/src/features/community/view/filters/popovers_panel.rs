@@ -117,7 +117,7 @@ pub(super) fn render_loader_popover_list(
 pub(super) fn render_sort_popover_list(
     active: SearchSort,
     open_epoch: u64,
-    page_entity: Entity<CommunityView>,
+    page_entity: &Entity<CommunityView>,
     tokens: ThemeTokens,
     window: &mut Window,
     cx: &mut App,

@@ -14,7 +14,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 
-use super::{AccountStoreGlobal, AddAccountTab, actions as account_actions, login_flows};
+use super::{
+    AccountStoreGlobal, AccountStoreState, AddAccountTab, actions as account_actions, login_flows,
+};
 use crate::app::AppState;
 use crate::infra::i18n::AppLocale;
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -90,7 +92,7 @@ impl AddAccountModal {
                 match tab {
                     AddAccountTab::Offline => {
                         let name = this.offline_name.read(cx).value().to_string();
-                        account_actions::add_offline_account(cx, name);
+                        account_actions::add_offline_account(cx, &name);
                     }
                     AddAccountTab::Yggdrasil => {
                         let srv = this.ygg_server.read(cx).value().to_string();
@@ -171,7 +173,7 @@ impl Render for AddAccountModal {
                 .width(452.0)
                 .on_close(|_, _, cx| {
                     let a = AccountStoreGlobal::entity(cx);
-                    a.update(cx, |s, cx| s.close_add_modal(cx));
+                    a.update(cx, AccountStoreState::close_add_modal);
                 })
                 .child(render_account_tabs(tab))
                 .child(body);
@@ -252,5 +254,5 @@ pub(super) fn recessed_input(
             tokens.border_subtle
         })
         .child(div().flex_1().min_w_0().child(input.w_full()))
-        .when_some(trailing, |row, el| row.child(el))
+        .when_some(trailing, ParentElement::child)
 }

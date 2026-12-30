@@ -1,6 +1,9 @@
 //! `minecraft/natives` 原生动态库安全解压单元测试（与生产代码物理分离）。
 
-#![allow(clippy::expect_used)]
+#![expect(
+    clippy::expect_used,
+    reason = "集成测试夹具辅助函数构造临时 ZIP 时允许直接 expect"
+)]
 
 use std::fs;
 use std::io::{Cursor, Write};
