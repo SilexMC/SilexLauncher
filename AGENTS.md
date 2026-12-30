@@ -52,7 +52,7 @@
 | GPUI 视觉、布局壳层或多窗口 | [docs/reference/specs/ui-design.md](docs/reference/specs/ui-design.md) |
 | 排查平台、GPUI 或协议疑难坑点 | [docs/guides/pitfalls.md](docs/guides/pitfalls.md) |
 
-**同提交文档同步**：任何结构、能力或约束变更，必须在同一提交中对照 [docs/README.md](docs/README.md) 的触发器同步更新对应文档；若变更门禁命令、语言策略或红线，同步更新本文件；若变更依赖或 `deny.toml`，确认 `cargo deny check` 通过。
+**同提交文档同步**：任何结构、能力或约束变更，必须在同一提交中对照 [docs/README.md](docs/README.md) 的触发器同步更新对应文档（可运行 `just doc-sync` 快速自查）；若变更门禁命令、语言策略或红线，同步更新本文件；若变更依赖或 `deny.toml`，确认 `cargo deny check` 通过。
 
 ## 验证分流与提交契约
 

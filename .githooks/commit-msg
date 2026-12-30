@@ -5,6 +5,19 @@
 set -eu
 
 msg_file="$1"
+
+# 优先复用已编译的 xtask 二进制（与 arch-check 共享同一套 Conventional Commits + 零 Emoji 规则）
+xtask_bin=""
+if [ -x "target/debug/xtask.exe" ]; then
+    xtask_bin="target/debug/xtask.exe"
+elif [ -x "target/debug/xtask" ]; then
+    xtask_bin="target/debug/xtask"
+fi
+
+if [ -n "$xtask_bin" ]; then
+    exec "$xtask_bin" check-commit-msg "$msg_file"
+fi
+
 first_line="$(head -n 1 "$msg_file" | tr -d '\r')"
 
 # 放行 Git 自动生成的合并、回退与交互式变基提交
@@ -13,6 +26,30 @@ case "$first_line" in
         exit 0
         ;;
 esac
+
+# 零 Emoji 校验（与 xtask/src/layout.rs Unicode 区间保持一致）
+if command -v python3 >/dev/null 2>&1; then
+    python3 - "$msg_file" <<'PY'
+import sys
+with open(sys.argv[1], encoding="utf-8", errors="ignore") as f:
+    for lineno, line in enumerate(f, 1):
+        for ch in line:
+            code = ord(ch)
+            if (
+                0x1F300 <= code <= 0x1F77F
+                or 0x1F900 <= code <= 0x1FAFF
+                or 0x2600 <= code <= 0x27BF
+            ):
+                sys.stderr.write(
+                    f"[commit-msg] 提交信息禁止包含 Emoji（U+{code:04X}，位于第 {lineno} 行）\n"
+                )
+                sys.exit(1)
+PY
+elif command -v perl >/dev/null 2>&1; then
+    if ! perl -CS -ne 'if (/([\x{1F300}-\x{1F77F}\x{1F900}-\x{1FAFF}\x{2600}-\x{27BF}])/) { printf STDERR "[commit-msg] 提交信息禁止包含 Emoji（U+%04X，位于第 %d 行）\n", ord($1), $.; exit 1; }' "$msg_file"; then
+        exit 1
+    fi
+fi
 
 # 与 cliff.toml 一致的 Conventional Commits 格式：
 # <type>[optional (<scope>)][optional !]: <description>

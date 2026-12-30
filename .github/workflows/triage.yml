@@ -26,9 +26,11 @@ jobs:
           labels="needs triage"
           if printf '%s' "$ISSUE_BODY" | grep -qE 'Windows 1[01]'; then
             labels="$labels,os: windows"
-          elif printf '%s' "$ISSUE_BODY" | grep -q 'macOS'; then
+          fi
+          if printf '%s' "$ISSUE_BODY" | grep -q 'macOS'; then
             labels="$labels,os: macos"
-          elif printf '%s' "$ISSUE_BODY" | grep -q 'Linux'; then
+          fi
+          if printf '%s' "$ISSUE_BODY" | grep -q 'Linux'; then
             labels="$labels,os: linux"
           fi
 

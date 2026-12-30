@@ -33,6 +33,7 @@ jobs:
     outputs:
       code: ${{ steps.resolve.outputs.code }}
       toml: ${{ steps.resolve.outputs.toml }}
+      docs: ${{ steps.resolve.outputs.docs }}
       app: ${{ steps.resolve.outputs.app }}
     steps:
       - name: Filter changed paths on PR
@@ -54,8 +55,13 @@ jobs:
               - '.github/workflows/ci.yml'
             toml:
               - '**/*.toml'
+            docs:
+              - 'docs/**'
+              - 'AGENTS.md'
+              - 'README.md'
+              - 'crates/silex-app/locales/**'
             app:
-              - 'crates/silex-app/**'
+              - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
@@ -67,10 +73,12 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "code=${{ steps.filter.outputs.code }}" >> "$GITHUB_OUTPUT"
             echo "toml=${{ steps.filter.outputs.toml }}" >> "$GITHUB_OUTPUT"
+            echo "docs=${{ steps.filter.outputs.docs }}" >> "$GITHUB_OUTPUT"
             echo "app=${{ steps.filter.outputs.app }}" >> "$GITHUB_OUTPUT"
           else
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "toml=true" >> "$GITHUB_OUTPUT"
+            echo "docs=true" >> "$GITHUB_OUTPUT"
             echo "app=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -110,11 +118,11 @@ jobs:
       - name: Run cargo-deny policy check
         run: cargo deny check licenses bans sources
 
-  # 第 2 层：无 GPUI 核心引擎跨平台门禁（Ubuntu，快速验证核心引擎 + Linux 兼容性）
+  # 第 2 层：架构卫生门禁 + 无 GPUI 核心引擎跨平台门禁（纯文档 PR 仅跑秒级 arch-check）
   core-gate:
-    name: Core Engine (Linux)
+    name: Core Engine & Arch (Linux)
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -126,7 +134,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: clippy
+          components: ${{ needs.changes.outputs.code == 'true' && 'clippy' || '' }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -137,12 +145,14 @@ jobs:
         run: cargo xtask arch-check
 
       - name: Run Clippy (core crates)
+        if: needs.changes.outputs.code == 'true'
         run: cargo clippy -q -p silex-core -p silex-content -p silex-skin -p xtask --all-targets -- -D warnings
 
       - name: Run tests (core crates)
+        if: needs.changes.outputs.code == 'true'
         run: cargo test -q -p silex-core -p silex-content -p silex-skin -p xtask
 
-  # 第 3 层：完整桌面端门禁（Windows，仅在涉及 silex-app / 依赖或 push main 时触发）
+  # 第 3 层：完整桌面端门禁（Windows，任意 crates/** 或工程配置改动均触发，防止上游 API 改动漏测 silex-app）
   app-windows:
     name: Full Workspace (Windows)
     needs: [changes]
@@ -171,17 +181,73 @@ jobs:
       - name: Run tests (full workspace)
         run: cargo test -q --workspace
 
-  # 统一汇总门禁（供 main 分支 Ruleset 绑定为单一必填检查，纯文档 PR 也会秒过）
+  # 第 4 层：Linux / macOS 桌面端编译早探针（仅在合入 main、手动触发或 PR 标记 cross-platform 时执行，不拖慢日常 PR）
+  app-cross-check:
+    name: Desktop Check (${{ matrix.label }})
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.app == 'true' && (
+        github.event_name == 'push' ||
+        github.event_name == 'workflow_dispatch' ||
+        contains(github.event.pull_request.labels.*.name, 'cross-platform')
+      )
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x64
+            label: Linux x64
+            os: ubuntu-24.04
+          - id: macos-arm64
+            label: macOS arm64
+            os: macos-latest
+    steps:
+      - name: Checkout SilexLauncher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Linux desktop & GPUI build dependencies
+        if: matrix.id == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libssl-dev \
+            libvulkan-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libzstd-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: check-app-${{ matrix.id }}
+
+      - name: Check silex-app compilation
+        run: cargo check -q -p silex-app --all-targets
+
+  # 统一汇总门禁（供 main 分支 Ruleset 绑定为单一必填检查）
   ci-gate:
     name: CI Gate
-    needs: [lint-fast, core-gate, app-windows]
+    needs: [lint-fast, core-gate, app-windows, app-cross-check]
     if: always()
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Verify all required tiers passed or skipped
         run: |
-          for res in "${{ needs.lint-fast.result }}" "${{ needs.core-gate.result }}" "${{ needs.app-windows.result }}"; do
+          for res in "${{ needs.lint-fast.result }}" "${{ needs.core-gate.result }}" "${{ needs.app-windows.result }}" "${{ needs.app-cross-check.result }}"; do
             if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
               echo "CI Gate failed: one or more jobs did not succeed (result=$res)" >&2
               exit 1

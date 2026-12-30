@@ -9,6 +9,7 @@
 
 mod ast_check;
 mod dag;
+mod doc_sync;
 mod fs_walk;
 mod i18n;
 mod layout;
@@ -17,6 +18,8 @@ mod rules;
 use std::path::Path;
 
 pub use ast_check::{AstFileReport, inspect_rust_source};
+pub use doc_sync::{DocSyncHint, run_doc_sync, suggest_doc_updates};
+pub use layout::check_commit_message;
 
 /// 单条静态门禁检查报告。
 #[derive(Debug, Default)]

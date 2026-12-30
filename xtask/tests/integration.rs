@@ -87,3 +87,44 @@ fn detects_unsafe_and_allow_only_in_ast_not_comments() {
     assert!(bad_report.has_unsafe);
     assert_eq!(bad_report.allow_attrs, vec!["dead_code".to_owned()]);
 }
+
+#[test]
+fn suggests_doc_updates_only_for_unsynced_domains() {
+    let hints = xtask::suggest_doc_updates(&[
+        "crates/silex-core/src/auth/microsoft.rs",
+        "crates/silex-app/src/shell/tray_windows.rs",
+        "docs/reference/specs/ui-design.md",
+    ]);
+
+    assert_eq!(hints.len(), 1);
+    assert_eq!(
+        hints[0].doc_path,
+        "docs/reference/specs/auth-and-keyring.md"
+    );
+    assert_eq!(
+        hints[0].matched_files,
+        vec!["crates/silex-core/src/auth/microsoft.rs".to_owned()]
+    );
+}
+
+#[test]
+fn validates_commit_message_format_and_rejects_emoji() {
+    let ok = xtask::check_commit_message("feat(ci): 新增跨平台编译早探针\n\n详细说明");
+    assert!(ok.is_ok(), "unexpected violations: {:?}", ok.violations);
+
+    let merge = xtask::check_commit_message("Merge pull request #42 from SilexMC/feat");
+    assert!(merge.is_ok());
+
+    let bad_fmt = xtask::check_commit_message("update workflow");
+    assert!(!bad_fmt.is_ok());
+
+    let with_emoji = format!("feat(ci): 加速流水线 {}", '\u{1F680}');
+    let bad_emoji = xtask::check_commit_message(&with_emoji);
+    assert!(!bad_emoji.is_ok());
+    assert!(
+        bad_emoji
+            .violations
+            .iter()
+            .any(|v| v.contains("Emoji") && v.contains("U+1F680"))
+    );
+}

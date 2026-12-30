@@ -32,6 +32,9 @@ pub(crate) fn check_layout_and_hygiene(repo_root: &Path) -> CheckReport {
         }
     }
 
+    // 校验 cliff.toml 与 release-plz.toml 的变更日志核心规则一致，防止双配置漂移
+    check_changelog_config_sync(repo_root, &mut report);
+
     report
 }
 
@@ -144,15 +147,176 @@ fn check_file_no_emoji(repo_root: &Path, path: &Path, report: &mut CheckReport) 
 }
 
 fn check_text_no_emoji(rel: &str, content: &str, report: &mut CheckReport) {
+    if let Some((line_no, ch)) = find_first_emoji(content) {
+        report.push(format!(
+            "检测到禁用 Emoji（U+{:04X}）：{rel}:{line_no}",
+            ch as u32
+        ));
+    }
+}
+
+/// 在文本中查找首个禁用 Emoji，返回 `(1-based 行号, 字符)`。
+pub(crate) fn find_first_emoji(content: &str) -> Option<(usize, char)> {
     for (idx, line) in content.lines().enumerate() {
         if let Some(ch) = line.chars().find(|&c| is_emoji(c)) {
-            report.push(format!(
-                "检测到禁用 Emoji（U+{:04X}）：{rel}:{}",
-                ch as u32,
-                idx + 1
-            ));
-            break;
+            return Some((idx + 1, ch));
         }
+    }
+    None
+}
+
+/// 校验 `cliff.toml` 与 `release-plz.toml` 的变更日志解析核心字段一致，避免双份配置漂移。
+fn check_changelog_config_sync(repo_root: &Path, report: &mut CheckReport) {
+    let cliff_path = repo_root.join("cliff.toml");
+    let release_plz_path = repo_root.join("release-plz.toml");
+    if !cliff_path.exists() || !release_plz_path.exists() {
+        return;
+    }
+
+    let cliff_raw = match fs::read_to_string(&cliff_path) {
+        Ok(s) => s,
+        Err(err) => {
+            report.push(format!("读取 cliff.toml 失败：{err}"));
+            return;
+        }
+    };
+    let rp_raw = match fs::read_to_string(&release_plz_path) {
+        Ok(s) => s,
+        Err(err) => {
+            report.push(format!("读取 release-plz.toml 失败：{err}"));
+            return;
+        }
+    };
+
+    let cliff: toml::Value = match toml::from_str(&cliff_raw) {
+        Ok(v) => v,
+        Err(err) => {
+            report.push(format!("解析 cliff.toml 失败：{err}"));
+            return;
+        }
+    };
+    let rp: toml::Value = match toml::from_str(&rp_raw) {
+        Ok(v) => v,
+        Err(err) => {
+            report.push(format!("解析 release-plz.toml 失败：{err}"));
+            return;
+        }
+    };
+
+    // 若 release-plz.toml 使用 changelog_config 指向外部文件则跳过字段比对
+    if rp
+        .get("workspace")
+        .and_then(|w| w.get("changelog_config"))
+        .is_some()
+    {
+        return;
+    }
+
+    let Some(rp_changelog) = rp.get("changelog") else {
+        report.push("release-plz.toml 缺少 [changelog] 配置节".to_owned());
+        return;
+    };
+
+    let pairs: &[(&str, Option<&toml::Value>, Option<&toml::Value>)] = &[
+        (
+            "commit_parsers",
+            cliff.get("git").and_then(|g| g.get("commit_parsers")),
+            rp_changelog.get("commit_parsers"),
+        ),
+        (
+            "commit_preprocessors",
+            cliff.get("git").and_then(|g| g.get("commit_preprocessors")),
+            rp_changelog.get("commit_preprocessors"),
+        ),
+        (
+            "postprocessors",
+            cliff.get("changelog").and_then(|c| c.get("postprocessors")),
+            rp_changelog.get("postprocessors"),
+        ),
+        (
+            "tag_pattern",
+            cliff.get("git").and_then(|g| g.get("tag_pattern")),
+            rp_changelog.get("tag_pattern"),
+        ),
+        (
+            "protect_breaking_commits",
+            cliff
+                .get("git")
+                .and_then(|g| g.get("protect_breaking_commits")),
+            rp_changelog.get("protect_breaking_commits"),
+        ),
+        (
+            "sort_commits",
+            cliff.get("git").and_then(|g| g.get("sort_commits")),
+            rp_changelog.get("sort_commits"),
+        ),
+    ];
+
+    for (field, cliff_val, rp_val) in pairs {
+        if cliff_val != rp_val {
+            report.push(format!(
+                "cliff.toml 与 release-plz.toml 的变更日志字段 `{field}` 不一致，请同步更新以维持单一事实源"
+            ));
+        }
+    }
+}
+
+/// 校验提交信息是否满足 Conventional Commits 规范且不含禁用 Emoji。
+#[must_use]
+pub fn check_commit_message(message: &str) -> CheckReport {
+    let mut report = CheckReport::default();
+
+    if let Some((line_no, ch)) = find_first_emoji(message) {
+        report.push(format!(
+            "提交信息禁止包含 Emoji（U+{:04X}，位于第 {line_no} 行）",
+            ch as u32
+        ));
+    }
+
+    let first_line = message.lines().next().unwrap_or("").trim_end_matches('\r');
+    if is_auto_git_subject(first_line) {
+        return report;
+    }
+
+    if !is_conventional_subject(first_line) {
+        report.push(format!(
+            "提交标题不符合 Conventional Commits 规范（<type>(<scope>): <description>）：{first_line}"
+        ));
+    }
+
+    report
+}
+
+fn is_auto_git_subject(line: &str) -> bool {
+    const AUTO_PREFIXES: &[&str] = &["Merge ", "Revert \"", "fixup! ", "squash! ", "amend! "];
+    AUTO_PREFIXES.iter().any(|p| line.starts_with(p))
+}
+
+fn is_conventional_subject(line: &str) -> bool {
+    const ALLOWED_TYPES: &[&str] = &[
+        "feat", "fix", "perf", "refactor", "style", "docs", "test", "build", "ci", "chore",
+        "revert",
+    ];
+    let Some((prefix, desc)) = line.split_once(": ") else {
+        return false;
+    };
+    if desc.trim().is_empty() {
+        return false;
+    }
+    let prefix = prefix.strip_suffix('!').unwrap_or(prefix);
+    if let Some((commit_type, rest)) = prefix.split_once('(') {
+        let Some(scope) = rest.strip_suffix(')') else {
+            return false;
+        };
+        let scope_ok = !scope.is_empty()
+            && scope.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || matches!(b, b'.' | b'_' | b'/' | b'-')
+            });
+        ALLOWED_TYPES.contains(&commit_type) && scope_ok
+    } else {
+        ALLOWED_TYPES.contains(&prefix)
     }
 }
 

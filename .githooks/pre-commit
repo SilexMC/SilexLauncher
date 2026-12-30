@@ -43,3 +43,22 @@ else
     echo "[pre-commit] 检测到空白字符或冲突标记问题，请检查 'git diff --cached --check'。" >&2
     exit 1
 fi
+
+# 4. 零编译成本左移门禁：若已存在编译好的 xtask 二进制，毫秒级执行架构卫生检查与文档同步提醒
+xtask_bin=""
+if [ -x "target/debug/xtask.exe" ]; then
+    xtask_bin="target/debug/xtask.exe"
+elif [ -x "target/debug/xtask" ]; then
+    xtask_bin="target/debug/xtask"
+fi
+
+if [ -n "$xtask_bin" ]; then
+    echo "[pre-commit] 运行静态架构门禁（xtask arch-check）..."
+    if ! "$xtask_bin" arch-check; then
+        echo "[pre-commit] 静态架构门禁未通过，请按提示修复后重新暂存。" >&2
+        exit 1
+    fi
+    "$xtask_bin" doc-sync || true
+else
+    echo "[pre-commit] 提示：尚未编译 xtask 二进制，跳过本地 arch-check（首次运行 'just arch-check' 后将自动启用）。" >&2
+fi

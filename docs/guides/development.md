@@ -6,7 +6,7 @@
 
 - **Rust 工具链**：`rust-toolchain.toml` 跟踪浮动 `channel = "stable"`，`edition = "2024"`，因 `gpui-kit 1.0` 使用 `str::trim_prefix`，需保持 `rustc >= 1.100`（`rustup update stable`）。
 - **推荐工具**：`just`（统一任务入口，见根目录 `justfile`）、`tombi`（TOML 格式化/校验）、`cargo-deny`（依赖合规审计）、`git-cliff`（变更日志生成）。
-- **首次克隆启用 Git Hooks**：`just setup-hooks`（配置 `core.hooksPath .githooks`）。
+- **首次克隆启用 Git Hooks**：`just setup-hooks`（配置 `core.hooksPath .githooks`；`pre-commit` 除格式检查外，若已存在 `target/debug/xtask` 会自动毫秒级运行 `arch-check` 与 `doc-sync` 提醒，`commit-msg` 同时校验 Conventional Commits 与零 Emoji）。
 
 ### 平台构建依赖
 
@@ -26,12 +26,13 @@
 | 命令 | 作用 |
 | --- | --- |
 | `just run-app` | Debug 模式启动桌面端（`silex-app`） |
-| `just check-core` / `just clippy-core` / `just test-core` | 快速校验 `silex-core`、`silex-content`（CI `core-gate` 另含 `-p silex-skin`） |
-| `just gate` | 提交前全量串行门禁：`fmt-check` + `lint-toml` + `clippy` + `test` + `deny` |
+| `just check-core` / `just clippy-core` / `just test-core` | 快速校验 `silex-core`、`silex-content`、`silex-skin`（跳过 GPUI 编译） |
+| `just arch-check` / `just doc-sync` | 运行全量静态架构卫生门禁（含 `cliff.toml` 与 `release-plz.toml` 同步校验）/ 按 `docs/README.md` 触发器提示待同步文档 |
+| `just gate` | 提交前全量串行门禁：`fmt-check` + `lint-toml` + `arch-check` + `clippy` + `test` + `deny` |
 | `just build-release` | 构建 `silex-app` Release 二进制（启用 fat LTO、`opt-level = "s"`、`panic = "abort"`） |
 | `just changelog-unreleased` | 预览未发布的 `git-cliff` 变更日志 |
 
-> CI 安全审计拆分：`.github/workflows/ci.yml` 的 `lint-fast` 仅执行 `cargo deny check licenses bans sources`；漏洞公告审计位于 `.github/workflows/audit.yml`（定时/手动），静态扫描位于 `.github/workflows/codeql.yml`。
+> CI 分层与安全审计：`.github/workflows/ci.yml` 按路径分层执行 `lint-fast`、`core-gate`（纯文档 PR 亦跑 `xtask arch-check`）、`app-windows`（任意 `crates/**` 改动均触发，防止上游 API 改动漏测 `silex-app`）与 `app-cross-check`（合入 `main`、手动触发或 PR 标记 `cross-platform` 时执行 Linux / macOS `cargo check -p silex-app`）；漏洞公告审计位于 `.github/workflows/audit.yml`（定时/手动），静态扫描位于 `.github/workflows/codeql.yml`。
 
 ## 3. 本地调试与环境变量
 
@@ -51,13 +52,14 @@
 
 ## 5. 发布与三平台打包
 
-- 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`，自动发版 PR 配置位于 `release-plz.toml`（复用 `cliff.toml`）。
-- **自动化 Release PR（`.github/workflows/release-pr.yml`）**：每次合并到 `main` 时通过 `release-plz` 自动维护唯一的 Release PR（按 Conventional Commits 计算 SemVer，并同步更新 `Cargo.toml`、`Cargo.lock` 与 `CHANGELOG.md`）。
+- 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`，自动发版 PR 配置位于 `release-plz.toml`（与 `cliff.toml` 的变更日志解析规则由 `xtask arch-check` 强制校验一致）。
+- **自动化 Release PR（`.github/workflows/release-pr.yml`）**：合并业务代码到 `main` 时通过 `release-plz` 自动维护唯一的 Release PR（纯文档与模板改动通过 `paths-ignore` 降噪跳过；按 Conventional Commits 计算 SemVer，并同步更新 `Cargo.toml`、`Cargo.lock` 与 `CHANGELOG.md`）。
 - **三平台构建与审批发布（`.github/workflows/release.yml`）**：合并 Release PR（或手动推送位于 `main` 历史上的 `v*` 标签）后自动触发：
-  1. **门禁校验（`verify`）**：通过 `cargo metadata` 解析版本、校验分支归属，并执行 `fmt`、`tombi`、`cargo-deny` 与核心引擎 `clippy` / 单测；日常非发版提交在数秒内自动跳过。
-  2. **三平台构建（`build` matrix）**：
+  1. **秒级意图探测（`detect`）**：浅克隆并直接以 Python `tomllib` + `git ls-remote` 校验版本与远端标签；日常非发版合并到 `main` 时不安装 Rust 工具链，数秒跳过后续阶段。
+  2. **门禁校验（`verify`）**：校验标签位于 `main` 历史中，并执行 `fmt`、`tombi`、`cargo-deny`、`cargo xtask arch-check` 与核心引擎 `clippy` / 单测。
+  3. **三平台构建（`build` matrix）**：
      - **Windows**：`windows-latest` 构建 x64 Release 二进制（SignPath 签名步骤以注释预留）。
-     - **macOS**：`macos-15` 构建 arm64 `.app` 与压缩 `.dmg`（执行临时自签名 `codesign --sign -`）。
+     - **macOS**：`macos-latest` 构建 arm64 `.app` 与压缩 `.dmg`（执行临时自签名 `codesign --sign -`）。
      - **Linux**：`ubuntu-22.04` 构建 x64 `.AppImage`（使用钉死版本与 SHA-256 校验的 `appimagetool 1.9.1`）。
-  3. **产物组装（`package`）**：汇总三端产物、生成 `SHA256SUMS.txt` 与 `git-cliff` 发布说明并上传归档。
-  4. **审批发布（`publish`）**：经 `release` 环境人工审批后按需打标、附加 GitHub SLSA Build Provenance 出处证明，并以幂等 `Draft -> Upload -> Publish` 流程对外发布。
+  4. **产物组装（`package`）**：汇总三端产物、生成 `SHA256SUMS.txt` 与 `git-cliff` 发布说明并上传归档。
+  5. **审批发布（`publish`）**：经 `release` 环境人工审批后按需打标、附加 GitHub SLSA Build Provenance 出处证明，并以幂等 `Draft -> Upload -> Publish` 流程对外发布。

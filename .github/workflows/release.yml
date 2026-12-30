@@ -25,11 +25,11 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # 阶段 1：发版意图探测、版本与分支一致性校验、核心质量门禁
-  verify:
-    name: Verify Release & Gate
+  # 阶段 0：零工具链秒级发版探测（日常非发版合并到 main 时不安装 Rust、不拉取全量历史，数秒退出）
+  detect:
+    name: Detect Release Intent
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -39,28 +39,33 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
-      - name: Checkout SilexLauncher (with tags & history)
+      - name: Checkout SilexLauncher (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
+          fetch-depth: 1
 
-      - name: Install Rust toolchain (for cargo metadata & quality gate)
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt,clippy
-
-      - name: Resolve release intent & validate version
+      - name: Resolve release intent without Rust toolchain
         id: meta
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          crate_ver="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "silex-app") | .version')"
-          if [ -z "$crate_ver" ] || [ "$crate_ver" = "null" ]; then
-            echo "无法通过 cargo metadata 解析 silex-app 版本号" >&2
+          crate_ver="$(python3 - <<'PY'
+          import tomllib
+          with open("crates/silex-app/Cargo.toml", "rb") as f:
+              app = tomllib.load(f)
+          ver = app.get("package", {}).get("version")
+          if isinstance(ver, str):
+              print(ver)
+          else:
+              with open("Cargo.toml", "rb") as f:
+                  root = tomllib.load(f)
+              print(root["workspace"]["package"]["version"])
+          PY
+          )"
+          if [ -z "$crate_ver" ]; then
+            echo "无法从 Cargo.toml 解析 silex-app 版本号" >&2
             exit 1
           fi
 
@@ -69,9 +74,9 @@ jobs:
           release_tag="v${crate_ver}"
 
           if [ "$REF_TYPE" = "branch" ]; then
-            # 合并到 main：仅当 Cargo.toml 对应版本尚无 Git 标签时才进入发版流程
-            if git rev-parse -q --verify "refs/tags/${release_tag}" >/dev/null; then
-              echo "标签 ${release_tag} 已存在，本次 main 推送非发版提交，跳过构建与发布。"
+            # 合并到 main：通过远端标签探测判断是否已有该版本标签，零历史克隆秒级分流
+            if git ls-remote --exit-code --tags origin "refs/tags/${release_tag}" >/dev/null 2>&1; then
+              echo "标签 ${release_tag} 已存在，本次 main 推送非发版提交，跳过后续阶段。"
               should_release="false"
             else
               needs_tag="true"
@@ -81,11 +86,6 @@ jobs:
             tag_ver="${release_tag#v}"
             if [ "$tag_ver" != "$crate_ver" ]; then
               echo "标签版本 (${tag_ver}) 与 Cargo.toml 版本 (${crate_ver}) 不一致，终止发布" >&2
-              exit 1
-            fi
-            # 强制要求发布标签必须位于 main 分支历史中，防止误在特性分支发版
-            if ! git merge-base --is-ancestor HEAD origin/main; then
-              echo "标签 ${release_tag} 不在 origin/main 分支历史中，禁止发布" >&2
               exit 1
             fi
           else
@@ -109,37 +109,67 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Resolved: should_release=${should_release}, needs_tag=${needs_tag}, tag=${release_tag}, prerelease=${is_prerelease}"
 
+  # 阶段 1：分支归属校验与完整核心质量门禁（仅确认发版时执行）
+  verify:
+    name: Verify Release & Gate
+    needs: [detect]
+    if: needs.detect.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout SilexLauncher (with tags & history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Validate tag ancestry on main
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "标签 ${RELEASE_TAG} 不在 origin/main 分支历史中，禁止发布" >&2
+            exit 1
+          fi
+
+      - name: Install Rust toolchain (for quality gate)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt,clippy
+
       - name: Install tombi & cargo-deny
-        if: steps.meta.outputs.should_release == 'true'
         uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: tombi,cargo-deny
 
       - name: Cache Cargo dependencies (verify)
-        if: steps.meta.outputs.should_release == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-verify-linux
 
       - name: Check formatting, TOML & dependency policies
-        if: steps.meta.outputs.should_release == 'true'
         run: |
           cargo fmt --all -- --check
           tombi format --check
           tombi lint
           cargo deny check licenses bans sources
 
-      - name: Run core Clippy & unit tests
-        if: steps.meta.outputs.should_release == 'true'
+      - name: Run xtask arch-check, core Clippy & unit tests
         run: |
-          cargo clippy -q --locked -p silex-core -p silex-content -p silex-skin --all-targets -- -D warnings
-          cargo test -q --locked -p silex-core -p silex-content -p silex-skin
+          cargo xtask arch-check
+          cargo clippy -q --locked -p silex-core -p silex-content -p silex-skin -p xtask --all-targets -- -D warnings
+          cargo test -q --locked -p silex-core -p silex-content -p silex-skin -p xtask
 
   # 阶段 2：三平台并行 Release 构建（matrix 统一维护公共步骤）
   build:
     name: Build (${{ matrix.label }})
-    needs: [verify]
-    if: needs.verify.outputs.should_release == 'true'
+    needs: [detect, verify]
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -207,7 +237,7 @@ jobs:
         if: matrix.id == 'windows-x64'
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $outName = "SilexLauncher-$env:RELEASE_TAG-windows-x64.exe"
@@ -217,8 +247,8 @@ jobs:
       - name: Assemble macOS .app bundle & package .dmg
         if: matrix.id == 'macos-arm64'
         env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.detect.outputs.version }}
         run: |
           set -euo pipefail
           APP_DIR="dist/SilexLauncher.app"
@@ -261,7 +291,7 @@ jobs:
       - name: Package Linux AppImage (pinned appimagetool 1.9.1)
         if: matrix.id == 'linux-x64'
         env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
           APPIMAGETOOL_VERSION: "1.9.1"
           APPIMAGETOOL_SHA256: "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
         run: |
@@ -327,8 +357,8 @@ jobs:
   # 阶段 3：汇总产物、生成 SHA256SUMS.txt 与发布说明
   package:
     name: Assemble Release Bundle
-    needs: [verify, build]
-    if: needs.verify.outputs.should_release == 'true'
+    needs: [detect, verify, build]
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -362,7 +392,7 @@ jobs:
 
       - name: Generate release notes with git-cliff
         env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
         run: |
           set -euo pipefail
           if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
@@ -404,29 +434,29 @@ jobs:
   # 阶段 4：人工审批、按需打标、SLSA 出处证明与幂等发布（Draft -> Upload -> Publish）
   publish:
     name: Publish GitHub Release
-    needs: [verify, package]
-    if: needs.verify.outputs.should_release == 'true'
+    needs: [detect, verify, package]
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: release
-      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.verify.outputs.tag }}
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.detect.outputs.tag }}
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
       - name: Checkout SilexLauncher (for tag creation when triggered by Release PR merge)
-        if: needs.verify.outputs.needs_tag == 'true'
+        if: needs.detect.outputs.needs_tag == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
 
       - name: Create and push release tag after approval
-        if: needs.verify.outputs.needs_tag == 'true'
+        if: needs.detect.outputs.needs_tag == 'true'
         env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
         run: |
           set -euo pipefail
           if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
@@ -452,8 +482,8 @@ jobs:
       - name: Create or update Draft Release, upload assets & publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-          IS_PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
         run: |
           set -euo pipefail
           prerelease_flag=()

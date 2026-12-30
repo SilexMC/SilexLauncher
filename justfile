@@ -64,6 +64,10 @@ check-dag:
 check-i18n:
     cargo xtask check-i18n
 
+# 按 docs/README.md 触发器提示当前改动可能需要同步的工程文档（非阻断）
+doc-sync:
+    cargo xtask doc-sync
+
 # 启动桌面应用（Debug 模式）
 run-app:
     cargo run-app
