@@ -10,7 +10,11 @@
 # 提升 Rust 代码在 git diff 中的函数上下文识别精度
 *.rs diff=rust
 
-# 在 GitHub PR 中默认折叠锁文件，且不计入仓库语言统计
+# GitHub Linguist 白名单：屏蔽所有非 Rust 文件的语言统计
+* linguist-detectable=false
+*.rs linguist-detectable=true
+
+# 在 GitHub PR 中默认折叠锁文件
 Cargo.lock linguist-generated=true
 
 # 显式标记二进制资源
