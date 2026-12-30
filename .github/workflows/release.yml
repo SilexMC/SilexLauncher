@@ -179,7 +179,7 @@ jobs:
           cargo clippy -q --locked -p silex-core -p silex-content -p silex-skin -p xtask --all-targets -- -D warnings
           cargo test -q --locked -p silex-core -p silex-content -p silex-skin -p xtask
 
-  # 阶段 2：三平台并行 Release 构建（matrix 统一维护公共步骤）
+  # 阶段 2：双平台并行 Release 构建（Windows / Linux，暂缓 macOS runner）
   build:
     name: Build (${{ matrix.label }})
     needs: [detect, verify]
@@ -196,10 +196,6 @@ jobs:
             label: Windows x64
             os: windows-latest
             artifact_pattern: dist/SilexLauncher-*-windows-x64.exe
-          - id: macos-arm64
-            label: macOS Apple Silicon
-            os: macos-latest
-            artifact_pattern: dist/SilexLauncher-*-macos-arm64.dmg
           - id: linux-x64
             label: Linux x64 AppImage
             os: ubuntu-22.04
@@ -230,10 +226,6 @@ jobs:
             desktop-file-utils \
             file
 
-      - name: Install librsvg for macOS AppIcon generation
-        if: matrix.id == 'macos-arm64'
-        run: brew install librsvg
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -243,8 +235,6 @@ jobs:
           key: release-${{ matrix.id }}
 
       - name: Build release binary
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: cargo build --release --locked -p silex-app
 
       - name: Stage Windows release binary
@@ -257,50 +247,6 @@ jobs:
           $outName = "SilexLauncher-$env:RELEASE_TAG-windows-x64.exe"
           Copy-Item -Path "target/release/silex-app.exe" -Destination "dist/$outName" -Force
           Get-Item "dist/$outName" | Select-Object Name, Length
-
-      - name: Assemble macOS .app bundle & package .dmg
-        if: matrix.id == 'macos-arm64'
-        env:
-          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.detect.outputs.version }}
-        run: |
-          set -euo pipefail
-          APP_DIR="dist/SilexLauncher.app"
-          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
-
-          cp "target/release/silex-app" "${APP_DIR}/Contents/MacOS/SilexLauncher"
-          chmod +x "${APP_DIR}/Contents/MacOS/SilexLauncher"
-
-          sed "s|@VERSION@|${RELEASE_VERSION}|g" packaging/macos/Info.plist.in > "${APP_DIR}/Contents/Info.plist"
-
-          # 从矢量 Logo 生成标准多分辨率 AppIcon.icns
-          ICONSET_DIR="dist/AppIcon.iconset"
-          mkdir -p "${ICONSET_DIR}"
-          rsvg-convert -w 1024 -h 1024 crates/silex-app/assets/icons/silex-logo.svg -o dist/icon-1024.png
-          for size in 16 32 128 256 512; do
-            sips -z "${size}" "${size}" dist/icon-1024.png --out "${ICONSET_DIR}/icon_${size}x${size}.png" >/dev/null
-            double=$((size * 2))
-            sips -z "${double}" "${double}" dist/icon-1024.png --out "${ICONSET_DIR}/icon_${size}x${size}@2x.png" >/dev/null
-          done
-          iconutil -c icns "${ICONSET_DIR}" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
-
-          # 临时自签名（Apple Silicon 要求二进制具备有效签名）
-          codesign --force --deep --sign - "${APP_DIR}"
-
-          # 封装带 Applications 快捷方式的只读压缩 DMG
-          DMG_STAGE="dist/dmg-stage"
-          mkdir -p "${DMG_STAGE}"
-          cp -R "${APP_DIR}" "${DMG_STAGE}/"
-          ln -s /Applications "${DMG_STAGE}/Applications"
-
-          DMG_OUT="dist/SilexLauncher-${RELEASE_TAG}-macos-arm64.dmg"
-          hdiutil create \
-            -volname "SilexLauncher" \
-            -srcfolder "${DMG_STAGE}" \
-            -ov \
-            -format UDZO \
-            "${DMG_OUT}"
-          ls -lh "${DMG_OUT}"
 
       - name: Package Linux AppImage (pinned appimagetool 1.9.1)
         if: matrix.id == 'linux-x64'
@@ -421,8 +367,8 @@ jobs:
           ### 平台说明与校验
 
           - **Windows (x64)**：下载 `.exe` 直接双击运行，数据默认存放在同级 `Silex/` 目录。
-          - **macOS (Apple Silicon)**：打开 `.dmg` 将 `SilexLauncher.app` 拖入「应用程序」；当前为开源自签名版本，如系统拦截请右键选择「打开」或在终端执行 `xattr -cr /Applications/SilexLauncher.app`。
           - **Linux (x64)**：下载 `.AppImage`，执行 `chmod +x SilexLauncher-*.AppImage` 后直接运行，数据默认存放在 `.AppImage` 同级 `Silex/` 目录。
+          - **macOS**：当前暂缓提供 CI 自动构建产物。
           - **完整性校验**：全部产物均提供 `SHA256SUMS.txt` 与 GitHub SLSA Build Provenance 构建出处证明，内置自更新器亦会自动校验 SHA-256 摘要。
 
           ### 代码签名 / Code Signing

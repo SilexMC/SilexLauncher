@@ -181,7 +181,7 @@ jobs:
       - name: Run tests (full workspace)
         run: cargo test -q --workspace
 
-  # 第 4 层：Linux / macOS 桌面端编译早探针（仅在合入 main、手动触发或 PR 标记 cross-platform 时执行，不拖慢日常 PR）
+  # 第 4 层：Linux 桌面端编译早探针（仅在合入 main、手动触发或 PR 标记 cross-platform 时执行；暂缓 macOS runner 检查）
   app-cross-check:
     name: Desktop Check (${{ matrix.label }})
     needs: [changes]
@@ -202,9 +202,6 @@ jobs:
           - id: linux-x64
             label: Linux x64
             os: ubuntu-24.04
-          - id: macos-arm64
-            label: macOS arm64
-            os: macos-latest
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
