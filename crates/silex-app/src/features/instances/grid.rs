@@ -192,8 +192,7 @@ fn render_grid_header(
                                 })
                                 .on_click(|_, _, cx| {
                                     let versions =
-                                        crate::features::instances::InstanceStoreGlobal::entity(cx)
-                                            .clone();
+                                        crate::features::instances::InstanceStoreGlobal::entity(cx);
                                     versions.update(cx, |s, cx| s.toggle_sort(cx));
                                 })
                                 .child(Icon::new(IconName::ArrowUpDown).size(px(14.0)))

@@ -43,7 +43,7 @@ pub(super) fn compute_horizontal_spring(
     let layout_state = window.use_keyed_state(config.layout_key, cx, |_, _| {
         Rc::new(RefCell::new(HorizontalNavLayout::default()))
     });
-    let layout_rc = layout_state.read(cx).clone();
+    let layout_rc = Rc::clone(layout_state.read(cx));
 
     let (target_rect, moving_right, needs_snap) = {
         let mut layout = layout_rc.borrow_mut();

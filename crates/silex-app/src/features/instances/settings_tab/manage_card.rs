@@ -188,7 +188,7 @@ fn render_delete_button(
             if confirm_delete {
                 version_actions::delete_instance(cx, delete_id.clone());
             } else {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| {
                     s.confirm_delete_id = Some(delete_id.clone());
                     cx.notify();
@@ -215,7 +215,7 @@ pub(crate) fn render_manage_card(
     let delete_id = inst.manifest.id.clone();
     let dup_input = page.settings.duplicate_name_input.clone();
     let include_saves = page.settings.draft.duplicate_include_saves;
-    let entity = cx.entity().clone();
+    let entity = cx.entity();
 
     settings_card(t!("versions.settings_manage_title").to_string(), tokens)
         .flex_1()

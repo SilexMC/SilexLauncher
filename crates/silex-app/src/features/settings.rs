@@ -184,7 +184,7 @@ impl SettingsPage {
         let nav_items = items
             .into_iter()
             .map(|(id, label, icon, sec)| {
-                let entity = cx.entity().clone();
+                let entity = cx.entity();
                 SidebarNavItem::new(id, label)
                     .icon(icon)
                     .active(active == sec)

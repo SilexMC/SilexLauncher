@@ -72,16 +72,16 @@ impl InstancesPage {
                 .placeholder(t!("versions.export_summary_placeholder").to_string())
         });
 
-        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
-        let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
-        let worlds = crate::features::instances::WorldsStoreGlobal::entity(cx).clone();
+        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
+        let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
+        let worlds = crate::features::instances::WorldsStoreGlobal::entity(cx);
         let versions_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let resources_sub = cx.observe(&resources, |_, _, cx| cx.notify());
         let worlds_sub = cx.observe(&worlds, |_, _, cx| cx.notify());
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value().to_string();
-                let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 versions.update(cx, |s, cx| s.set_search(query, cx));
             }
         });
@@ -89,8 +89,7 @@ impl InstancesPage {
             cx.subscribe(&content_search_input, |_, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let query = input.read(cx).value().to_string();
-                    let resources =
-                        crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     resources.update(cx, |s, cx| s.set_search(query, cx));
                 }
             });
@@ -98,8 +97,7 @@ impl InstancesPage {
             cx.subscribe(&library_search_input, |_, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let query = input.read(cx).value().to_string();
-                    let resources =
-                        crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+                    let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
                     resources.update(cx, |s, cx| s.set_library_search(query, cx));
                 }
             });

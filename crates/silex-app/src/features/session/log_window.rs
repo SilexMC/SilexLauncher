@@ -81,7 +81,7 @@ impl LogWindow {
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("logs.search").to_string()));
 
         let logs = LogStoreGlobal::entity(cx);
-        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
         let log_sub = cx.observe(&logs, |_, _, cx| cx.notify());
         let ver_sub = cx.observe(&versions, |_, _, cx| cx.notify());
         let search_sub = cx.subscribe(&search_input, |_, input, event: &InputEvent, cx| {

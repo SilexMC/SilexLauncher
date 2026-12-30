@@ -102,11 +102,15 @@ zeroize = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.clippy]
+clone_on_ref_ptr = "warn"
 dbg_macro = "deny"
 expect_used = "deny"
+implicit_clone = "warn"
 panic = "deny"
+redundant_clone = "warn"
 todo = "warn"
 unimplemented = "deny"
+unnecessary_to_owned = "warn"
 unwrap_used = "deny"
 
 [workspace.lints.rust]

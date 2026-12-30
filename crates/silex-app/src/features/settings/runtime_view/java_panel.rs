@@ -130,7 +130,7 @@ pub(super) fn render_java_download_card(
         })
         .collect();
 
-    let entity = cx.entity().clone();
+    let entity = cx.entity();
 
     collapsible_card(
         CollapsibleCardSpec {
@@ -191,7 +191,7 @@ fn render_download_row(
         active_task,
         any_downloading,
     } = spec;
-    let page_entity = cx.entity().clone();
+    let page_entity = cx.entity();
     let mut title_row = h_row(8.0).child(text_span(
         format!("Java {major}"),
         13.5,
@@ -229,7 +229,7 @@ fn render_download_row(
                 downloads.update(cx, |s, cx| s.cancel_task(&cancel_id, cx));
             })
     } else {
-        let entity = page_entity.clone();
+        let entity = page_entity;
         let label = if is_managed {
             t!("settings.java_action_redownload").to_string()
         } else {

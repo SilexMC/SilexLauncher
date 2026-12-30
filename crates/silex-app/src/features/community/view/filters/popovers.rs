@@ -33,8 +33,8 @@ pub(super) fn render_mc_combobox_column(
 ) -> impl IntoElement {
     let is_active = active_mc.is_some();
     let active_owned = active_mc.map(str::to_owned);
-    let page_entity_toggle = cx.entity().clone();
-    let page_entity_pick = cx.entity().clone();
+    let page_entity_toggle = cx.entity();
+    let page_entity_pick = cx.entity();
 
     let mc_open = page.mc_version_popover_open;
     let mc_epoch = page.mc_version_popover_epoch;
@@ -138,8 +138,8 @@ pub(super) fn render_loader_popover_column(
         .map(|opt| t!(opt.i18n_key).to_string())
         .unwrap_or_else(|| t!("downloads.community_all").to_string());
     let active_owned = active_loader.map(str::to_owned);
-    let page_entity_toggle = cx.entity().clone();
-    let page_entity_pick = cx.entity().clone();
+    let page_entity_toggle = cx.entity();
+    let page_entity_pick = cx.entity();
     let loader_open = page.loader_popover_open;
     let loader_epoch = page.loader_popover_epoch;
 
@@ -195,8 +195,8 @@ pub(super) fn render_sort_popover_column(
         .find(|(sort, _)| *sort == active_sort)
         .map(|(_, key)| t!(*key).to_string())
         .unwrap_or_else(|| t!("downloads.sort_relevance").to_string());
-    let page_entity_toggle = cx.entity().clone();
-    let page_entity_pick = cx.entity().clone();
+    let page_entity_toggle = cx.entity();
+    let page_entity_pick = cx.entity();
     let sort_open = page.sort_popover_open;
     let sort_epoch = page.sort_popover_epoch;
 
@@ -248,8 +248,8 @@ pub(super) fn render_category_multiselect_column(
 ) -> impl IntoElement {
     let is_active = !active_categories.is_empty();
     let summary = format_category_summary(options, &active_categories);
-    let page_entity_toggle = cx.entity().clone();
-    let page_entity_pick = cx.entity().clone();
+    let page_entity_toggle = cx.entity();
+    let page_entity_pick = cx.entity();
     let cat_open = page.category_popover_open;
     let cat_epoch = page.category_popover_epoch;
 

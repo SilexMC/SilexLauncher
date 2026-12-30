@@ -160,7 +160,7 @@ impl InstancesPage {
         self.search
             .library
             .update(cx, |s, cx| s.set_value("", window, cx));
-        let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx).clone();
+        let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
         resources.update(cx, |s, cx| {
             s.set_search("", cx);
             s.set_library_search("", cx);

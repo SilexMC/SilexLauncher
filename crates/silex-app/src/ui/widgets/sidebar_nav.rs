@@ -179,7 +179,7 @@ fn compute_sidebar_spring(
     let layout_state = window.use_keyed_state(layout_key, cx, |_, _| {
         Rc::new(RefCell::new(SidebarLayout::default()))
     });
-    let layout_rc = layout_state.read(cx).clone();
+    let layout_rc = Rc::clone(layout_state.read(cx));
 
     let target_rect = {
         let mut layout = layout_rc.borrow_mut();
@@ -249,7 +249,7 @@ fn render_nav_group(
         .map(|item| {
             let idx = *item_cursor;
             *item_cursor += 1;
-            render_nav_item(item, idx, has_indicator, layout_rc.clone(), tokens)
+            render_nav_item(item, idx, has_indicator, Rc::clone(layout_rc), tokens)
         })
         .collect();
 

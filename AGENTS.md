@@ -21,7 +21,7 @@
 | `crates/silex-skin` | 纯 Rust 3D 皮肤软光栅渲染引擎（6 域，严格单向 DAG：`error` / `texture` / `model` / `anim` / `raster` / `snapshot`）：Classic/Slim 骨骼模型、外层体素化、披风渲染、抗锯齿与离屏快照 | **零 GPUI 依赖、零异步依赖**；`#![forbid(unsafe_code)]`；dev/release 单独配置 `opt-level = 3`；`src/` 与 `tests/` 零 `mod.rs`、零内联测试、单向无环 |
 | `crates/silex-app` | GPUI + `gpui-kit 1.0` 桌面宿主与 UI 层：窗口路由、衣柜/3D 视口、状态视图、主题、7 语言 i18n、`mimalloc` 全局分配器、`TokioRuntime` 桥接（方案 2A） | 仅通过 `gpui-kit` 消费 GPUI，不引入不兼容的第三方桥接 crate |
 
-### 范围边界（当前版本 `1.2.0`）
+### 范围边界（当前版本 `1.5.0`）
 
 - **已落地核心能力**：微软正版 / Yggdrasil（ALI） / 离线账号接入、OS Keyring v2 分代分片凭据存储、原版清单解析与多源 SHA1 并发下载（BMCLAPI + MCIM + 官方回退）、Java 自动探测与运行时自动下载（Adoptium / Zulu / Mojang）、方案 A 独立实例仓 + XMCL 式全局资源硬链接库（自动纳管、秒复制、外部 `.minecraft` 导入）、版本 `inheritsFrom` 继承链与四大 Mod Loader（Fabric / NeoForge / Forge / OptiFine）、Modrinth 5 类社区资源生态、`.mrpack` 导入导出、世界存档 NBT 解析与 QuickPlay、3D 皮肤渲染（`silex-skin` + 衣柜页 + 离线本地皮肤服务）、启动器手动检查与 GitHub Release 自更新、7 语言国际化、三平台发布打包配置。
 - **后续演进（暂缓实现）**：CurseForge 在线 API、崩溃诊断分析器、便携模式加密保险库、联机模块。

@@ -25,7 +25,7 @@ pub(super) fn render_available_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let page_entity = cx.entity().clone();
+    let page_entity = cx.entity();
     let release_for_dl = release.clone();
     let html_url = release.html_url.clone();
     let date_label = release
@@ -216,7 +216,7 @@ pub(super) fn render_error_card(
     tokens: ThemeTokens,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let page_entity = cx.entity().clone();
+    let page_entity = cx.entity();
     let fallback_url = release
         .map(|r| r.html_url.clone())
         .unwrap_or_else(|| RELEASES_PAGE_URL.to_owned());

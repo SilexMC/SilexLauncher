@@ -54,7 +54,7 @@ pub(super) fn render_underline_tabs(
         .border_b_1()
         .border_color(tokens.border_subtle)
         .pb(px(8.0))
-        .child(render_track_origin_probe(layout_rc.clone()))
+        .child(render_track_origin_probe(Rc::clone(&layout_rc)))
         .when_some(indicator_bounds, |el, (left, width)| {
             el.child(
                 div()
@@ -73,7 +73,7 @@ pub(super) fn render_underline_tabs(
                 idx,
                 equal_width,
                 has_indicator,
-                layout_rc.clone(),
+                Rc::clone(&layout_rc),
                 tokens,
             )
         }))
@@ -165,7 +165,7 @@ pub(super) fn render_pill_track_tabs(
                 .flex_row()
                 .items_center()
                 .gap(px(4.0))
-                .child(render_track_origin_probe(layout_rc.clone()))
+                .child(render_track_origin_probe(Rc::clone(&layout_rc)))
                 .when_some(indicator_bounds, |el, (left, width)| {
                     el.child(
                         div()
@@ -184,7 +184,7 @@ pub(super) fn render_pill_track_tabs(
                         idx,
                         equal_width,
                         has_indicator,
-                        layout_rc.clone(),
+                        Rc::clone(&layout_rc),
                         tokens,
                     )
                 })),

@@ -40,7 +40,7 @@ pub(crate) fn render_instance_detail(
             .icon(IconName::Boxes)
             .active(tab == InstanceDetailTab::Content)
             .on_click(move |_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Content, cx));
                 res_actions::sync_and_load_instance(cx, content_inst_id.clone());
             }),
@@ -48,7 +48,7 @@ pub(crate) fn render_instance_detail(
             .icon(IconName::Globe)
             .active(tab == InstanceDetailTab::Worlds)
             .on_click(move |_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Worlds, cx));
                 world_actions::refresh_instance_worlds(cx, worlds_inst_id.clone());
             }),
@@ -56,7 +56,7 @@ pub(crate) fn render_instance_detail(
             .icon(IconName::Settings)
             .active(tab == InstanceDetailTab::Settings)
             .on_click(|_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| {
                     s.set_detail_tab(InstanceDetailTab::Settings, cx);
                 });
@@ -65,7 +65,7 @@ pub(crate) fn render_instance_detail(
             .icon(IconName::Upload)
             .active(tab == InstanceDetailTab::Export)
             .on_click(|_, _, cx| {
-                let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                 v.update(cx, |s, cx| s.set_detail_tab(InstanceDetailTab::Export, cx));
             }),
     ])
@@ -185,7 +185,7 @@ fn render_detail_hero_identity(
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.surface_item_hover))
                 .on_click(|_, _, cx| {
-                    let v = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                    let v = crate::features::instances::InstanceStoreGlobal::entity(cx);
                     v.update(cx, |s, cx| s.close_detail(cx));
                 })
                 .child(

@@ -114,7 +114,7 @@ fn start_launch_inner(cx: &mut App, instance: InstanceRecord, quick_play_world: 
 /// 取消正在准备中的启动流程，或强杀正在运行的游戏进程。
 pub(crate) fn cancel_or_kill_launch(cx: &mut App) {
     let (versions, logs) = (
-        crate::features::instances::InstanceStoreGlobal::entity(cx).clone(),
+        crate::features::instances::InstanceStoreGlobal::entity(cx),
         LogStoreGlobal::entity(cx),
     );
 

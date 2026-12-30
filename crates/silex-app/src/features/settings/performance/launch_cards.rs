@@ -28,7 +28,7 @@ pub(super) fn render_launch_options_card(
     window: &mut Window,
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
-    let entity = cx.entity().clone();
+    let entity = cx.entity();
     collapsible_card(
         CollapsibleCardSpec {
             toggle_id: "set-launch-options-toggle",
@@ -106,7 +106,7 @@ pub(super) fn render_advanced_launch_card(
             launch.lock_memory,
         )
     };
-    let entity = cx.entity().clone();
+    let entity = cx.entity();
 
     collapsible_card(
         CollapsibleCardSpec {

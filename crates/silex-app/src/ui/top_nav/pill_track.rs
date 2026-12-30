@@ -99,7 +99,7 @@ impl RenderOnce for TopNavTrack {
                     .flex_row()
                     .items_center()
                     .gap(px(4.0))
-                    .child(render_track_origin_probe(layout_rc.clone()))
+                    .child(render_track_origin_probe(Rc::clone(&layout_rc)))
                     // 弹簧滑动液态胶囊指示器
                     .when_some(indicator_bounds, |el, (pill_left, pill_width)| {
                         el.child(
@@ -118,7 +118,13 @@ impl RenderOnce for TopNavTrack {
                         )
                     })
                     .children(self.items.into_iter().enumerate().map(|(idx, item)| {
-                        render_pill_nav_item(item, idx, has_indicator, layout_rc.clone(), tokens)
+                        render_pill_nav_item(
+                            item,
+                            idx,
+                            has_indicator,
+                            Rc::clone(&layout_rc),
+                            tokens,
+                        )
                     })),
             )
     }

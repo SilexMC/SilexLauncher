@@ -155,7 +155,7 @@ fn render_instance_row(
             })
         })
         .on_click(move |_, _, cx| {
-            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
             versions.update(cx, |state, cx| {
                 state.select_instance(select_id.clone(), cx);
             });

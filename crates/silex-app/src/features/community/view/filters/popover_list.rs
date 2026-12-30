@@ -120,14 +120,14 @@ where
         window.use_keyed_state(layout_key, cx, |_, _| {
             Rc::new(RefCell::new(HoverPillLayout::default()))
         });
-    let layout_rc = layout_state.read(cx).clone();
+    let layout_rc = Rc::clone(layout_state.read(cx));
     let total_rows = items.len();
     let hovered_idx = *hovered_state.read(cx);
     let hover_pill =
         compute_hover_spring(id_prefix, total_rows, hovered_idx, &layout_rc, window, cx);
 
     let list_inner_id: SharedString = format!("{id_prefix}-hover-list-inner").into();
-    let origin_layout = layout_rc.clone();
+    let origin_layout = Rc::clone(&layout_rc);
     let list_leave_state = hovered_state.clone();
     let mut list_inner = div()
         .id(list_inner_id)
@@ -182,7 +182,7 @@ where
         let row_anim_id: SharedString = format!("{anim_id}-row-{idx}").into();
         let (row_opacity, row_offset_y) =
             cascade_row_entrance_with_id(row_anim_id, open_epoch, idx, 14, 5.0, window, cx);
-        let row_layout = layout_rc.clone();
+        let row_layout = Rc::clone(&layout_rc);
         let row_hover_state = hovered_state.clone();
         let row_id: SharedString = format!("{id_prefix}-opt-{idx}").into();
 

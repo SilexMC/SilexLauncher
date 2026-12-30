@@ -262,7 +262,7 @@ pub(crate) fn start_combined_install(
     let layout_for_refresh = layout.clone();
     let mc_for_bg = mc_version.clone();
     let name_for_bg = final_name.clone();
-    let cancel_for_bg = cancel_token.clone();
+    let cancel_for_bg = cancel_token;
 
     let Some(install_task) = TokioRuntime::spawn(cx, async move {
         execute_combined_install(

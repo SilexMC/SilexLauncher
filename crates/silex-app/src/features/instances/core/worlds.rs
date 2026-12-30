@@ -82,7 +82,7 @@ pub(crate) fn refresh_instance_worlds(cx: &mut App, instance_id: String) {
 
 /// 切换至主页并通过 QuickPlay 快捷启动指定实例的单人世界。
 pub(crate) fn quick_play_world(cx: &mut App, instance_id: String, world_folder: String) {
-    let instances = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+    let instances = crate::features::instances::InstanceStoreGlobal::entity(cx);
     instances.update(cx, |s, cx| {
         s.select_instance(instance_id.clone(), cx);
         s.close_detail(cx);

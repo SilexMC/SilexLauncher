@@ -104,7 +104,7 @@ fn render_brand_area(cx: &App) -> impl IntoElement {
         .gap(px(8.0))
         .cursor_pointer()
         .on_click(|_, _, cx| {
-            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+            let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
             versions.update(cx, |state, cx| state.close_detail(cx));
             AppState::set_route(cx, NavRoute::Home);
         })
@@ -160,8 +160,7 @@ fn render_center_nav(active_route: NavRoute) -> impl IntoElement {
                 .active(active_route == route)
                 .on_click(move |_, _, cx| {
                     if route != NavRoute::Instances {
-                        let versions =
-                            crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                        let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
                         versions.update(cx, |state, cx| state.close_detail(cx));
                     }
                     AppState::set_route(cx, route);

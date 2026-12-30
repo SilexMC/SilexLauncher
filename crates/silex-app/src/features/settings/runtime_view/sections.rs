@@ -156,8 +156,7 @@ fn render_java_header_actions() -> impl IntoElement {
             Button::new("set-java-rescan")
                 .label(t!("settings.java_rescan").to_string())
                 .on_click(|_, _, cx| {
-                    let versions =
-                        crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+                    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
                     versions.update(cx, |s, cx| s.refresh_javas(cx));
                     AppState::push_toast(
                         cx,

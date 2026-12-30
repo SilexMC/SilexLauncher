@@ -181,7 +181,7 @@ pub(crate) fn set_java_download_source(cx: &mut App, source: JavaRuntimeSource) 
 
 /// 异步验证用户手动选择的 `java.exe` 路径并将其并入已探测 Java 列表与持久化配置。
 pub(crate) fn import_custom_java(cx: &mut App, executable: PathBuf) {
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || inspect_java_executable(&executable)).await
     }) else {

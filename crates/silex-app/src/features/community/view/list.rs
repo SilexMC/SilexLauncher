@@ -137,7 +137,7 @@ fn render_virtualized_hit_card(
     let layout_state = window.use_keyed_state("mr-hit-list-layout", cx, |_, _| {
         Rc::new(RefCell::new(HitListLayout::default()))
     });
-    let layout_rc = layout_state.read(cx).clone();
+    let layout_rc = Rc::clone(layout_state.read(cx));
     let hovered_idx = (*hovered_state.read(cx)).filter(|&i| i < total_rows);
 
     let hover_indicator = compute_hover_spring(total_rows, hovered_idx, &layout_rc, window, cx);
@@ -192,7 +192,7 @@ fn render_virtualized_hit_card(
         .child(render_list_viewport_probe(
             total_rows,
             scroll_handle.clone(),
-            layout_rc.clone(),
+            Rc::clone(&layout_rc),
         ))
         .when_some(hover_indicator, |el, (top, height, opacity)| {
             el.child(render_hover_backdrop(top, height, opacity, tokens))

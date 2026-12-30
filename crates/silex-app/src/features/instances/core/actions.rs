@@ -58,7 +58,7 @@ pub fn parse_instance_config_form(
 
 /// 打开实例详情并异步同步纳管资源与扫描世界存档。
 pub(crate) fn open_instance_detail(cx: &mut App, instance_id: String) {
-    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx).clone();
+    let versions = crate::features::instances::InstanceStoreGlobal::entity(cx);
     versions.update(cx, |state, cx| {
         state.open_detail(instance_id.clone(), cx);
     });
