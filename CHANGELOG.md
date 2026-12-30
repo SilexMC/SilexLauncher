@@ -5,6 +5,37 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.6.0] - 2026-12-30
+
+### 性能优化
+
+- **app**: 消除下载主页设置账号衣柜与启动链路深拷贝 ([5cf476b](https://github.com/SilexMC/SilexLauncher/commit/5cf476bb6aa1872d2b744446a84b252d3b533663))
+- **app**: 深度消除社区模块详情依赖与筛选渲染克隆 ([c62af35](https://github.com/SilexMC/SilexLauncher/commit/c62af3542cb9e2cf2aa09b6e035843a2104e0a8d))
+- **app**: 深度消除实例管理页与资源抽屉每帧克隆 ([fb3b7b9](https://github.com/SilexMC/SilexLauncher/commit/fb3b7b988956190e62274bb0ef176f03301b409d))
+- **app**: 优化实例资源列表与社区详情渲染热路径 ([6ef186f](https://github.com/SilexMC/SilexLauncher/commit/6ef186fe6f814d6880292a81fd378c97a5313947))
+- **app**: 贯通社区详情与检索链路 Arc 零拷贝透传 ([5ab614a](https://github.com/SilexMC/SilexLauncher/commit/5ab614ac1dce3e2de1ef2f8213cc014faf122533))
+
+### 重构优化
+
+- **lint**: 清理全仓按值传参、认知复杂度、冗余闭包与无效属性 ([ca45d85](https://github.com/SilexMC/SilexLauncher/commit/ca45d85bbd289c94d7462ae09d88cf91f26f1219))
+- **core**: 封装核心请求参数并同步重组设置页状态结构体 ([8ce31a3](https://github.com/SilexMC/SilexLauncher/commit/8ce31a3791fe3975370fdb49d1b098fd6402567c))
+- **app**: 重组社区状态、拆解超长函数并清零参数抑制 ([e94283a](https://github.com/SilexMC/SilexLauncher/commit/e94283aceeb7c59c5ad050250650b0da7068ad1c))
+- **app**: 重组实例与资源状态结构体并清零参数抑制 ([622b4a0](https://github.com/SilexMC/SilexLauncher/commit/622b4a0c076bd8cb250153b520b5f3593b3a950f))
+- **app**: 重组衣柜与下载页状态并清零下载及会话参数抑制 ([ef017a3](https://github.com/SilexMC/SilexLauncher/commit/ef017a317ba136f91a6b032ae39543a0f5921ad7))
+- **skin**: 封装皮肤光栅渲染场景参数并同步视口调用 ([dd11b3f](https://github.com/SilexMC/SilexLauncher/commit/dd11b3ffcbceeca24d91e5287073d499bdfa4bd2))
+- **app**: 收敛共享内凹输入框与设置页排版原语 ([8d2ee4a](https://github.com/SilexMC/SilexLauncher/commit/8d2ee4aac54ad1f04727ee57aff26c63de0699a1))
+- **app**: 消除 features 切片循环依赖并补充无环静态门禁 ([849f66a](https://github.com/SilexMC/SilexLauncher/commit/849f66a9703f836fe43407126da54bc0415feb3f))
+- **app**: 清零 allow(dead_code) 并移除 ui 与状态层死代码 ([508a6ae](https://github.com/SilexMC/SilexLauncher/commit/508a6ae8e012cb198ad817729b97b42d26417725))
+- **core**: 完成 silex-core 11 域单向 DAG 与目录拓扑重组 ([#14](https://github.com/SilexMC/SilexLauncher/issues/14)) ([ac3ed5b](https://github.com/SilexMC/SilexLauncher/commit/ac3ed5be7b110a993aea275e7716be163abea42e))
+- **app**: 完成 silex-app 五层单向 DAG 与垂直切片目录拓扑重构 ([#12](https://github.com/SilexMC/SilexLauncher/issues/12)) ([28218bd](https://github.com/SilexMC/SilexLauncher/commit/28218bdbb97e25c523c56ed70d95f8a2d76d4f61))
+
+### 界面与代码风格
+
+- **ui**: 移除顶栏左上角版本号胶囊 ([03ebe56](https://github.com/SilexMC/SilexLauncher/commit/03ebe5613588bab090d274cdfef829a3ab009cbb))
+
+### 杂项维护
+
+- **lint**: 启用克隆相关 Clippy 门禁并清零全仓告警 ([669a73d](https://github.com/SilexMC/SilexLauncher/commit/669a73d2831ad1bc5d446a0af5f040a4eade41df))
 ## [1.5.0] - 2026-12-28
 
 ### 新增功能
