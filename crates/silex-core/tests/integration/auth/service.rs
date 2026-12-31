@@ -657,3 +657,118 @@ fn set_offline_skin_persists_and_survives_re_adding_same_offline_user() -> Resul
     assert_eq!(cleared.offline_skin_variant, None);
     Ok(())
 }
+
+#[test]
+fn update_account_skin_url_persists_and_clears() -> Result<()> {
+    let guard = TempDirGuard::new("acct-service-skin-url")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let store = AccountStore::from_paths(&paths);
+    let mut service = AccountService::with_vault(store, Arc::new(InMemoryVault::new()));
+
+    let ms_id = Uuid::new_v4();
+    let ms = AccountSummary {
+        record_id: ms_id,
+        username: "SkinTester".to_owned(),
+        profile_uuid: Uuid::new_v4(),
+        kind: AccountKind::Microsoft,
+        skin_url: Some("https://textures.minecraft.net/texture/old".to_owned()),
+        token_expires_at: Some(1_900_000_000),
+        offline_skin_id: None,
+        offline_skin_variant: None,
+    };
+    service.upsert_account(ms, None, true)?;
+
+    let new_url = "https://textures.minecraft.net/texture/updated".to_owned();
+    let updated = service.update_account_skin_url(ms_id, Some(new_url.clone()))?;
+    assert_eq!(updated.skin_url.as_deref(), Some(new_url.as_str()));
+
+    let reloaded = service.get_account(ms_id)?;
+    assert_eq!(
+        reloaded.as_ref().and_then(|a| a.skin_url.as_deref()),
+        Some(new_url.as_str())
+    );
+
+    let cleared = service.update_account_skin_url(ms_id, None)?;
+    assert_eq!(cleared.skin_url, None);
+    assert_eq!(service.get_account(ms_id)?.and_then(|a| a.skin_url), None);
+
+    let missing = service.update_account_skin_url(Uuid::new_v4(), Some(new_url));
+    assert!(matches!(missing, Err(CoreError::InvalidConfig { .. })));
+    Ok(())
+}
+
+#[tokio::test]
+async fn force_refresh_microsoft_session_refreshes_even_before_expiry() -> Result<()> {
+    let server = MockServer::start().await;
+    let base_url = server.uri();
+
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "token_type": "Bearer",
+            "scope": "XboxLive.signin offline_access",
+            "expires_in": 3600,
+            "access_token": "ms-oauth-forced-access",
+            "refresh_token": "ms-oauth-forced-refresh-v2"
+        })))
+        .mount(&server)
+        .await;
+    mount_xbox_and_mc_chain(&server, "mc-jwt-forced", 86_400, "ForceRefreshUser").await;
+
+    let guard = TempDirGuard::new("ms-force-refresh")?;
+    let paths = LauncherPaths::from_root(guard.path());
+    let mut service = AccountService::with_vault(
+        AccountStore::from_paths(&paths),
+        Arc::new(InMemoryVault::new()),
+    );
+
+    // 写入一个本地看起来远未过期的账号，验证 force_refresh 仍会强制换取新令牌
+    let record_id = Uuid::new_v4();
+    let far_future = mc_authkit::jiff::Timestamp::now().as_second() + 86_400;
+    let summary = AccountSummary {
+        record_id,
+        username: "ForceRefreshUser".to_owned(),
+        profile_uuid: Uuid::parse_str("069a79f4-44e9-4726-a5be-fca90e38aaf5").unwrap(),
+        kind: AccountKind::Microsoft,
+        skin_url: Some("https://textures.minecraft.net/texture/old".to_owned()),
+        token_expires_at: Some(far_future),
+        offline_skin_id: None,
+        offline_skin_variant: None,
+    };
+    let secrets = StoredSecrets {
+        access_token: Some(SecretToken::new("mc-jwt-stale")),
+        refresh_token: Some(SecretToken::new("ms-oauth-refresh-v1")),
+        client_token: None,
+    };
+    service.upsert_account(summary.clone(), Some(&secrets), true)?;
+    assert!(!AccountService::microsoft_token_needs_refresh(
+        &summary,
+        Duration::from_secs(300)
+    ));
+
+    let client = reqwest::Client::default();
+    let config =
+        MicrosoftAuthConfig::new("test-public-client-id").with_endpoints(mock_endpoints(&base_url));
+    let refreshed = service
+        .force_refresh_microsoft_session(record_id, client, config, |_| {})
+        .await?;
+    assert_eq!(
+        refreshed.skin_url.as_deref(),
+        Some("https://textures.minecraft.net/texture/demo-skin")
+    );
+
+    let updated_secrets = service
+        .load_secrets(record_id)?
+        .ok_or_else(|| CoreError::Vault {
+            kind: silex_core::VaultErrorKind::Read,
+            detail: "expected forced refreshed secrets".to_owned(),
+        })?;
+    assert_eq!(
+        updated_secrets
+            .access_token
+            .as_ref()
+            .map(SecretToken::expose_secret),
+        Some("mc-jwt-forced")
+    );
+    Ok(())
+}

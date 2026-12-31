@@ -35,24 +35,7 @@ pub async fn fetch_microsoft_profile_skins_from(
                 detail: format!("failed to parse mojang profile skins: {err}"),
             })?;
 
-    let active_skin = profile
-        .skins
-        .iter()
-        .position(|s| s.state.eq_ignore_ascii_case("ACTIVE"))
-        .or_else(|| (!profile.skins.is_empty()).then_some(0))
-        .map(|idx| profile.skins.swap_remove(idx));
-
-    let (skin_url, skin_variant) = match active_skin {
-        Some(skin) => {
-            let variant = if skin.variant.eq_ignore_ascii_case("SLIM") {
-                SkinModelVariant::Slim
-            } else {
-                SkinModelVariant::Classic
-            };
-            (Some(skin.url), variant)
-        }
-        None => (None, SkinModelVariant::Classic),
-    };
+    let (skin_url, skin_variant) = extract_active_skin(&mut profile.skins);
 
     let capes = profile
         .capes
@@ -74,13 +57,16 @@ pub async fn fetch_microsoft_profile_skins_from(
 }
 
 /// 向指定 Mojang Services 基地址上传正版皮肤（`POST /minecraft/profile/skins`）。
+///
+/// 上传成功时尽力从响应体 `MojangProfileResponse` 中提取最新激活皮肤的 URL；
+/// 若服务端返回空体或无法解析为档案 JSON，则退化返回 `Ok(None)` 而非报错。
 pub async fn upload_microsoft_skin_to(
     client: &reqwest::Client,
     base_url: &str,
     access_token: &str,
     png_bytes: Vec<u8>,
     variant: SkinModelVariant,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let url = format!("{}/minecraft/profile/skins", base_url.trim_end_matches('/'));
     let file_part = Part::bytes(png_bytes)
         .file_name("skin.png")
@@ -107,7 +93,38 @@ pub async fn upload_microsoft_skin_to(
             });
         }
     };
-    ensure_success_status(&resp, &url)
+    ensure_success_status(&resp, &url)?;
+
+    let body_bytes = match resp.bytes().await {
+        Ok(bytes) if !bytes.is_empty() => bytes,
+        _ => return Ok(None),
+    };
+    let Ok(mut profile) = serde_json::from_slice::<MojangProfileResponse>(&body_bytes) else {
+        return Ok(None);
+    };
+    let (skin_url, _) = extract_active_skin(&mut profile.skins);
+    Ok(skin_url.filter(|u| !u.trim().is_empty()))
+}
+
+/// 从 Mojang 皮肤列表中提取当前 `ACTIVE`（若无则取首项）皮肤 URL 与模型变体。
+fn extract_active_skin(skins: &mut Vec<MojangSkinEntry>) -> (Option<String>, SkinModelVariant) {
+    let active_skin = skins
+        .iter()
+        .position(|s| s.state.eq_ignore_ascii_case("ACTIVE"))
+        .or_else(|| (!skins.is_empty()).then_some(0))
+        .map(|idx| skins.swap_remove(idx));
+
+    match active_skin {
+        Some(skin) => {
+            let variant = if skin.variant.eq_ignore_ascii_case("SLIM") {
+                SkinModelVariant::Slim
+            } else {
+                SkinModelVariant::Classic
+            };
+            (Some(skin.url), variant)
+        }
+        None => (None, SkinModelVariant::Classic),
+    }
 }
 
 /// 切换或隐藏正版账号的激活披风（`cape_id = Some(id)` 装备，`None` 隐藏）。

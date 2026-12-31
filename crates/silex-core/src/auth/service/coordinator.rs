@@ -227,6 +227,28 @@ impl AccountService {
         Ok(updated)
     }
 
+    /// 更新指定账号的远端皮肤纹理 URL 并持久化至账号索引。
+    pub fn update_account_skin_url(
+        &mut self,
+        record_id: Uuid,
+        skin_url: Option<String>,
+    ) -> Result<AccountSummary> {
+        let mut index = self.load_index()?.index;
+        let Some(target) = index
+            .accounts
+            .iter_mut()
+            .find(|item| item.record_id == record_id)
+        else {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("account record '{record_id}' not found"),
+            });
+        };
+        target.skin_url = skin_url;
+        let updated = target.clone();
+        self.save_index(index)?;
+        Ok(updated)
+    }
+
     /// 新增或更新一个账号记录及其敏感令牌。
     ///
     /// 写入顺序遵循安全优先：若存在非空敏感令牌，先写入 [`CredentialVault`]；

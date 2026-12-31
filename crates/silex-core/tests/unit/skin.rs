@@ -162,7 +162,24 @@ async fn mojang_remote_profile_sync_and_skin_upload() -> Result<()> {
     Mock::given(method("POST"))
         .and(path("/minecraft/profile/skins"))
         .and(header("authorization", "Bearer test-token"))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "069a79f444e94726a5befca90e38aaf5",
+            "name": "Notch",
+            "skins": [
+                {
+                    "id": "skin-old",
+                    "state": "INACTIVE",
+                    "url": "https://textures.minecraft.net/texture/old-skin",
+                    "variant": "CLASSIC"
+                },
+                {
+                    "id": "skin-new",
+                    "state": "ACTIVE",
+                    "url": "https://textures.minecraft.net/texture/new-uploaded-skin",
+                    "variant": "CLASSIC"
+                }
+            ]
+        })))
         .mount(&server)
         .await;
 
@@ -178,14 +195,35 @@ async fn mojang_remote_profile_sync_and_skin_upload() -> Result<()> {
     assert!(profile.capes[0].active);
 
     let png = encode_test_skin_png();
-    upload_microsoft_skin_to(
+    let uploaded_url = upload_microsoft_skin_to(
         &client,
         &server.uri(),
+        "test-token",
+        png.clone(),
+        SkinModelVariant::Classic,
+    )
+    .await?;
+    assert_eq!(
+        uploaded_url.as_deref(),
+        Some("https://textures.minecraft.net/texture/new-uploaded-skin")
+    );
+
+    // 响应体为空或非档案 JSON 时应优雅退化为 Ok(None) 而非报错
+    let empty_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/minecraft/profile/skins"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&empty_server)
+        .await;
+    let empty_url = upload_microsoft_skin_to(
+        &client,
+        &empty_server.uri(),
         "test-token",
         png,
         SkinModelVariant::Classic,
     )
     .await?;
+    assert_eq!(empty_url, None);
     Ok(())
 }
 

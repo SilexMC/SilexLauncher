@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use super::WardrobePage;
 use super::dock::active_account_summary;
-use super::sync_tasks::{self, UploadSkinTaskParams, resolve_online_account};
+use super::sync_tasks::{self, SelectCapeTaskParams, UploadSkinTaskParams, resolve_online_account};
 use crate::app::{AppState, ToastKind};
-use crate::features::accounts::{actions as account_actions, skin_cache};
+use crate::features::accounts::{AccountStoreGlobal, actions as account_actions, skin_cache};
 
 impl WardrobePage {
     /// 判断异步回写任务是否仍与当前活跃账号及代际一致。
@@ -107,6 +107,12 @@ impl WardrobePage {
                 page.account_sync.sync_task = None;
                 match result {
                     Ok(Ok(outcome)) => {
+                        if let Some((list, active, mode)) = outcome.account_snapshot {
+                            let accounts_entity = AccountStoreGlobal::entity(cx);
+                            accounts_entity.update(cx, |state, cx| {
+                                state.apply_snapshot(list, active, mode, cx);
+                            });
+                        }
                         if let Some(list) = outcome.reloaded_skins {
                             page.library.skins = list;
                         }
@@ -140,10 +146,11 @@ impl WardrobePage {
                     }
                     Ok(Err(err)) => {
                         if notify_user {
+                            let detail = account_actions::localize_auth_error(&err);
                             AppState::push_toast(
                                 cx,
                                 ToastKind::Error,
-                                format!("{}: {err}", t!("wardrobe.toast_sync_failed")),
+                                format!("{}: {detail}", t!("wardrobe.toast_sync_failed")),
                             );
                         }
                     }
@@ -195,6 +202,7 @@ impl WardrobePage {
         };
 
         let record_id = ctx.account.record_id;
+        let is_yggdrasil = matches!(ctx.account.kind, AccountKind::Yggdrasil { .. });
         let req_epoch = self.account_sync.sync_epoch;
         self.account_sync.uploading = true;
         cx.notify();
@@ -224,16 +232,38 @@ impl WardrobePage {
                 page.account_sync.uploading = false;
                 page.account_sync.upload_task = None;
                 match result {
-                    Ok(Ok(())) => {
+                    Ok(Ok(outcome)) => {
+                        if let Some((list, active, mode)) = outcome.account_snapshot {
+                            let accounts_entity = AccountStoreGlobal::entity(cx);
+                            accounts_entity.update(cx, |state, cx| {
+                                state.apply_snapshot(list, active, mode, cx);
+                            });
+                        }
                         page.account_sync.applied_skin_id = Some(selected_id);
                         page.account_sync.applied_variant = Some(variant);
+
+                        let skin_url_override = if outcome.new_skin_url.is_some() {
+                            Some(outcome.new_skin_url)
+                        } else if is_yggdrasil {
+                            Some(None)
+                        } else {
+                            None
+                        };
+                        if !skin_cache::apply_account_skin_bytes(
+                            cx,
+                            record_id,
+                            &outcome.png_bytes,
+                            skin_url_override,
+                        ) {
+                            skin_cache::invalidate_account_skin(cx, record_id);
+                            skin_cache::prefetch_account_skins(cx);
+                        }
+
                         AppState::push_toast(
                             cx,
                             ToastKind::Success,
                             t!("wardrobe.toast_apply_success").to_string(),
                         );
-                        skin_cache::invalidate_account_skin(cx, record_id);
-                        skin_cache::prefetch_account_skins(cx);
                     }
                     Ok(Err(silex_core::CoreError::SkinUploadUnsupported { .. })) => {
                         page.account_sync.remote_upload_supported = Some(false);
@@ -244,10 +274,11 @@ impl WardrobePage {
                         );
                     }
                     Ok(Err(err)) => {
+                        let detail = account_actions::localize_auth_error(&err);
                         AppState::push_toast(
                             cx,
                             ToastKind::Error,
-                            format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
+                            format!("{}: {detail}", t!("wardrobe.toast_apply_failed")),
                         );
                     }
                     Err(err) => {
@@ -403,11 +434,13 @@ impl WardrobePage {
         let next_cape_id = cape_id.clone();
 
         let Some(bg_task) = sync_tasks::spawn_select_cape_task(
-            req_account_id,
-            cape_id,
-            cape_url,
-            ctx.http_client,
-            ctx.account_service,
+            SelectCapeTaskParams {
+                account: ctx.account,
+                cape_id,
+                cape_url,
+                http_client: ctx.http_client,
+                account_service: ctx.account_service,
+            },
             cx,
         ) else {
             return;
@@ -421,9 +454,15 @@ impl WardrobePage {
                 }
                 page.account_sync.cape_task = None;
                 match result {
-                    Ok(Ok(cape_tex)) => {
+                    Ok(Ok(outcome)) => {
+                        if let Some((list, active, mode)) = outcome.account_snapshot {
+                            let accounts_entity = AccountStoreGlobal::entity(cx);
+                            accounts_entity.update(cx, |state, cx| {
+                                state.apply_snapshot(list, active, mode, cx);
+                            });
+                        }
                         page.account_sync.active_cape_id = next_cape_id;
-                        if let Some(tex) = cape_tex {
+                        if let Some(tex) = outcome.cape_texture {
                             page.viewport.update(cx, |vp, cx| {
                                 vp.set_cape(Some(tex), cx);
                                 vp.set_cape_enabled(true, cx);
@@ -440,10 +479,11 @@ impl WardrobePage {
                         );
                     }
                     Ok(Err(err)) => {
+                        let detail = account_actions::localize_auth_error(&err);
                         AppState::push_toast(
                             cx,
                             ToastKind::Error,
-                            format!("{}: {err}", t!("wardrobe.toast_cape_failed")),
+                            format!("{}: {detail}", t!("wardrobe.toast_cape_failed")),
                         );
                     }
                     Err(err) => {

@@ -151,6 +151,41 @@ pub(crate) fn invalidate_account_skin(cx: &mut App, record_id: Uuid) {
     });
 }
 
+/// 直接使用本地皮肤 PNG 字节立即更新账号纹理与 64px 头像缓存，并按需同步内存中的 `skin_url`。
+///
+/// 当 `new_skin_url` 为 `Some(url_opt)` 时同步更新账号摘要中的 `skin_url`；
+/// 传入 `None` 时保留现有 `skin_url` 不变。成功解码并刷新缓存后返回 `true`。
+pub(crate) fn apply_account_skin_bytes(
+    cx: &mut App,
+    record_id: Uuid,
+    png_bytes: &[u8],
+    new_skin_url: Option<Option<String>>,
+) -> bool {
+    let Ok(texture) = SkinTexture::from_image_bytes(png_bytes) else {
+        return false;
+    };
+    let Some(avatar) = build_avatar_render_image(&texture) else {
+        return false;
+    };
+    let accounts = AccountStoreGlobal::entity(cx);
+    accounts.update(cx, |state, cx| {
+        state.skin_in_flight.remove(&record_id);
+        state.skin_failed.remove(&record_id);
+        state.skin_textures.insert(record_id, texture);
+        state.skin_avatars.insert(record_id, avatar);
+        if let Some(skin_url) = new_skin_url
+            && let Some(summary) = state
+                .accounts
+                .iter_mut()
+                .find(|acc| acc.record_id == record_id)
+        {
+            summary.skin_url = skin_url;
+        }
+        cx.notify();
+    });
+    true
+}
+
 /// 从 Yggdrasil `sessionserver` 查询角色档案并解析 `textures.SKIN.url`。
 async fn fetch_yggdrasil_skin_url(
     client: &reqwest::Client,

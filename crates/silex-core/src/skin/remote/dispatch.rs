@@ -102,6 +102,8 @@ pub async fn download_cape_texture(client: &reqwest::Client, url: &str) -> Resul
 }
 
 /// 将本地皮肤 PNG 与模型变体上传并应用到当前正版或外置账号。
+///
+/// 上传成功后返回服务端响应中最新的皮肤纹理 URL（Yggdrasil 或空响应体时为 `None`）。
 pub async fn upload_skin_to_account(
     client: &reqwest::Client,
     kind: &AccountKind,
@@ -109,7 +111,7 @@ pub async fn upload_skin_to_account(
     access_token: &str,
     png_bytes: Vec<u8>,
     variant: SkinModelVariant,
-) -> Result<()> {
+) -> Result<Option<String>> {
     // 上传前本地严格校验皮肤尺寸，避免发送无效图片
     let _validated = SkinTexture::from_image_bytes(&png_bytes)?;
 
@@ -133,7 +135,8 @@ pub async fn upload_skin_to_account(
                 png_bytes,
                 variant,
             )
-            .await
+            .await?;
+            Ok(None)
         }
         AccountKind::Offline => Err(CoreError::InvalidConfig {
             detail: "offline accounts do not support remote skin upload".to_string(),

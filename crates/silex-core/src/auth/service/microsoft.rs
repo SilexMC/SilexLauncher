@@ -132,6 +132,34 @@ impl AccountService {
         leeway: Duration,
         on_progress: impl FnMut(MicrosoftAuthStep),
     ) -> Result<AccountSummary> {
+        let ctx = self.load_microsoft_refresh_context(record_id).await?;
+        if !Self::microsoft_token_needs_refresh(&ctx.summary, leeway) {
+            return Ok(ctx.summary);
+        }
+        self.refresh_microsoft_account_with_context(ctx, client, config, on_progress)
+            .await
+    }
+
+    /// 忽略本地过期时间，强制使用 `refresh_token` 刷新指定微软账号会话并回写凭据库。
+    ///
+    /// 适用于远端接口返回 `401 Unauthorized`（如本地时钟偏移或令牌被远端提前吊销）后的单次重试。
+    pub async fn force_refresh_microsoft_session(
+        &mut self,
+        record_id: Uuid,
+        client: reqwest::Client,
+        config: MicrosoftAuthConfig,
+        on_progress: impl FnMut(MicrosoftAuthStep),
+    ) -> Result<AccountSummary> {
+        let ctx = self.load_microsoft_refresh_context(record_id).await?;
+        self.refresh_microsoft_account_with_context(ctx, client, config, on_progress)
+            .await
+    }
+
+    /// 读取微软账号摘要与当前凭据，校验账号类型与访问令牌存在性。
+    async fn load_microsoft_refresh_context(
+        &self,
+        record_id: Uuid,
+    ) -> Result<MicrosoftRefreshContext> {
         let Some(summary) = self.get_account_async(record_id).await? else {
             return Err(CoreError::InvalidConfig {
                 detail: format!("account record '{record_id}' not found"),
@@ -143,40 +171,55 @@ impl AccountService {
             });
         }
 
-        let secrets =
+        let mut secrets =
             self.load_secrets_async(record_id)
                 .await?
                 .ok_or_else(|| CoreError::Vault {
                     kind: VaultErrorKind::Read,
                     detail: format!("missing credentials for Microsoft account '{record_id}'"),
                 })?;
-        let access_token = secrets.access_token.ok_or_else(|| CoreError::Vault {
-            kind: VaultErrorKind::Read,
-            detail: format!("missing access token for Microsoft account '{record_id}'"),
-        })?;
+        let access_token = secrets
+            .access_token
+            .take()
+            .ok_or_else(|| CoreError::Vault {
+                kind: VaultErrorKind::Read,
+                detail: format!("missing access token for Microsoft account '{record_id}'"),
+            })?;
+        Ok(MicrosoftRefreshContext {
+            summary,
+            access_token,
+            refresh_token: secrets.refresh_token,
+        })
+    }
 
-        if !Self::microsoft_token_needs_refresh(&summary, leeway) {
-            return Ok(summary);
-        }
-
+    /// 使用已加载的微软账号上下文执行刷新并原子回写索引与凭据库。
+    async fn refresh_microsoft_account_with_context(
+        &mut self,
+        ctx: MicrosoftRefreshContext,
+        client: reqwest::Client,
+        config: MicrosoftAuthConfig,
+        on_progress: impl FnMut(MicrosoftAuthStep),
+    ) -> Result<AccountSummary> {
         validate_microsoft_client_id(&config)?;
-        let expires_at = summary
+        let record_id = ctx.summary.record_id;
+        let expires_at = ctx
+            .summary
             .token_expires_at
             .and_then(|sec| Timestamp::from_second(sec).ok())
             .unwrap_or(Timestamp::UNIX_EPOCH);
 
         let existing = MicrosoftAccount {
             profile: Profile {
-                id: summary.profile_uuid,
-                name: summary.username,
-                skin: summary.skin_url.map(|url| Skin {
+                id: ctx.summary.profile_uuid,
+                name: ctx.summary.username,
+                skin: ctx.summary.skin_url.map(|url| Skin {
                     id: None,
                     url,
                     variant: None,
                 }),
             },
-            access_token,
-            refresh_token: secrets.refresh_token,
+            access_token: ctx.access_token,
+            refresh_token: ctx.refresh_token,
             expires_at,
             xuid: None,
         };
@@ -232,6 +275,13 @@ impl AccountService {
         self.upsert_account_async(summary, Some(secrets), set_active)
             .await
     }
+}
+
+/// 微软账号刷新流程所需的非敏感摘要与敏感令牌上下文。
+struct MicrosoftRefreshContext {
+    summary: AccountSummary,
+    access_token: mc_authkit::SecretToken,
+    refresh_token: Option<mc_authkit::SecretToken>,
 }
 
 /// 校验调用方显式注入了非空的 Azure Public `client_id`。
