@@ -294,8 +294,11 @@ async fn await_core_task<T: 'static>(
             reset_idle(weak_versions, cx);
             None
         }
-        Ok(Err(CoreError::JavaVersionMismatch { required, found })) => {
-            let detail = localize_core_error(&CoreError::JavaVersionMismatch { required, found });
+        Ok(Err(
+            err @ (CoreError::JavaVersionMismatch { required, .. }
+            | CoreError::NoCompatibleJava { required }),
+        )) => {
+            let detail = localize_core_error(&err);
             let guide = t!("settings.java_launch_guide_toast", required = required).to_string();
             let _ = weak_versions.update(cx, |state, cx| {
                 state.last_error = Some(detail);

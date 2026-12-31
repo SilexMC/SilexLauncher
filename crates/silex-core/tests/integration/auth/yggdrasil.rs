@@ -129,6 +129,7 @@ async fn yggdrasil_single_profile_ali_discovery_validate_and_refresh() -> Result
     let secrets = service
         .load_secrets(summary.record_id)?
         .ok_or_else(|| CoreError::Vault {
+            kind: silex_core::VaultErrorKind::Read,
             detail: "expected stored yggdrasil secrets".to_owned(),
         })?;
     assert_eq!(
@@ -189,6 +190,7 @@ async fn yggdrasil_single_profile_ali_discovery_validate_and_refresh() -> Result
         service
             .load_secrets(summary.record_id)?
             .ok_or_else(|| CoreError::Vault {
+                kind: silex_core::VaultErrorKind::Read,
                 detail: "expected refreshed yggdrasil secrets".to_owned(),
             })?;
     assert_eq!(

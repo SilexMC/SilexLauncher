@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "此 Microsoft 帳號尚未擁有 Minecraft: Java Edition 或未建立遊戲檔案。"
   runtime_unavailable: "背景非同步執行階段無法使用，請重新啟動啟動器後重試。"
   invalid_custom_java: "指定的 Java 執行檔無效或無法讀取"
+  vault_corrupted: "本機憑證庫資料已損毀或缺失，請重新登入該帳號。"
 
 wardrobe:
   reset_view: "重設"

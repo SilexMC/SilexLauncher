@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "该微软账号尚未拥有 Minecraft: Java Edition 或未创建游戏档案。"
   runtime_unavailable: "后台异步运行时不可用，请重启启动器后重试。"
   invalid_custom_java: "指定的 Java 可执行文件无效或无法读取"
+  vault_corrupted: "本地凭据库数据已损坏或缺失，请重新登录该账号。"
 
 wardrobe:
   reset_view: "复位"

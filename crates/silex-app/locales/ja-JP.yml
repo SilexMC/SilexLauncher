@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "この Microsoft アカウントは Minecraft: Java Edition を所有していないか、プロフィールがありません。"
   runtime_unavailable: "バックグラウンドの非同期ランタイムを利用できません。SilexLauncher を再起動してください。"
   invalid_custom_java: "無効または読み取り不能な Java 実行ファイルです"
+  vault_corrupted: "保存された認証情報が破損または欠落しています。もう一度サインインしてください。"
 
 wardrobe:
   reset_view: "リセット"

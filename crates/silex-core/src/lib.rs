@@ -30,4 +30,4 @@ pub mod minecraft;
 pub mod launch;
 pub mod updater;
 
-pub use error::{CoreError, Result};
+pub use error::{CoreError, Result, VaultErrorKind};

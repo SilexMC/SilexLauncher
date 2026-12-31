@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::AccountService;
 use crate::auth::model::{AccountKind, AccountSummary, StoredSecrets};
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// Yggdrasil 登录编排结果。
 ///
@@ -117,12 +117,15 @@ impl AccountService {
             self.load_secrets_async(record_id)
                 .await?
                 .ok_or_else(|| CoreError::Vault {
+                    kind: VaultErrorKind::Read,
                     detail: format!("missing credentials for Yggdrasil account '{record_id}'"),
                 })?;
         let access_token = secrets.access_token.ok_or_else(|| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: format!("missing access token for Yggdrasil account '{record_id}'"),
         })?;
         let client_token = secrets.client_token.ok_or_else(|| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: format!("missing client token for Yggdrasil account '{record_id}'"),
         })?;
 

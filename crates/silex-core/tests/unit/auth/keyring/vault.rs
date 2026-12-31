@@ -126,11 +126,13 @@ impl KeyringBackend for MockKeyringBackend {
         }
         if self.should_inject_set_failure(key) {
             return Err(CoreError::Vault {
+                kind: VaultErrorKind::Write,
                 detail: format!("injected write failure on key '{key}'"),
             });
         }
         if secret.len() > self.max_blob_bytes {
             return Err(CoreError::Vault {
+                kind: VaultErrorKind::Write,
                 detail: format!(
                     "blob size {} exceeds mock platform limit {}",
                     secret.len(),
@@ -139,6 +141,7 @@ impl KeyringBackend for MockKeyringBackend {
             });
         }
         let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Write,
             detail: "mock keyring lock poisoned".to_owned(),
         })?;
         guard.insert((service.to_owned(), key.to_owned()), secret.to_vec());
@@ -152,6 +155,7 @@ impl KeyringBackend for MockKeyringBackend {
             });
         }
         let guard = self.entries.read().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: "mock keyring lock poisoned".to_owned(),
         })?;
         Ok(guard.get(&(service.to_owned(), key.to_owned())).cloned())
@@ -164,6 +168,7 @@ impl KeyringBackend for MockKeyringBackend {
             });
         }
         let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Delete,
             detail: "mock keyring lock poisoned".to_owned(),
         })?;
         guard.remove(&(service.to_owned(), key.to_owned()));
@@ -196,6 +201,7 @@ fn chunked_roundtrip_handles_tokens_above_windows_2560_byte_limit() -> Result<()
     assert!(backend.entry_count() > 6);
 
     let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected stored secrets".to_owned(),
     })?;
     assert_eq!(
@@ -225,6 +231,7 @@ fn chunked_roundtrip_handles_tokens_above_windows_2560_byte_limit() -> Result<()
     assert_eq!(backend.entry_count(), 2);
 
     let reloaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected updated secrets".to_owned(),
     })?;
     assert_eq!(
@@ -294,6 +301,7 @@ fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
             &SecretField::Access.meta_key(record_id),
         )
         .ok_or_else(|| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: "expected access meta key".to_owned(),
         })?;
     let meta = parse_chunk_meta(&meta_bytes, SecretField::Access)?;
@@ -306,13 +314,17 @@ fn missing_chunk_returns_vault_error_without_leaking_secret() -> Result<()> {
 
     let err = vault.load(record_id);
     match err {
-        Err(CoreError::Vault { detail }) => {
+        Err(CoreError::Vault {
+            kind: VaultErrorKind::Corrupted,
+            detail,
+        }) => {
             assert!(!detail.contains(secret_marker));
             assert!(detail.contains("missing chunk 1"));
         }
         other => {
             return Err(CoreError::Vault {
-                detail: format!("expected Vault error, got {other:?}"),
+                kind: VaultErrorKind::Corrupted,
+                detail: format!("expected Vault Corrupted error, got {other:?}"),
             });
         }
     }
@@ -350,6 +362,7 @@ fn v2_chunk_write_failure_rolls_back_new_chunks_and_preserves_old_secrets() -> R
     // 临时新分代分片已被清理，旧凭据完整无损
     assert_eq!(backend.entry_count(), stable_count);
     let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected preserved old secrets".to_owned(),
     })?;
     assert_eq!(
@@ -397,6 +410,7 @@ fn v2_meta_commit_failure_rolls_back_previous_meta_and_new_chunks() -> Result<()
     // 第 1 个字段 meta 已回滚为旧值，全部新分代 chunk 已被清理
     assert_eq!(backend.entry_count(), stable_count);
     let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected rolled back secrets".to_owned(),
     })?;
     assert_eq!(
@@ -441,6 +455,7 @@ fn legacy_v1_metadata_is_readable_and_upgraded_to_v2_on_store() -> Result<()> {
     backend.insert_raw_key(KEYRING_SERVICE_NAME, &v1_chunk1, b"LEGACY_V1_PART2");
 
     let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected legacy v1 secret".to_owned(),
     })?;
     assert_eq!(
@@ -461,6 +476,7 @@ fn legacy_v1_metadata_is_readable_and_upgraded_to_v2_on_store() -> Result<()> {
     let new_meta_bytes = backend
         .get_raw_key(KEYRING_SERVICE_NAME, &v1_meta_key)
         .ok_or_else(|| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: "expected upgraded meta key".to_owned(),
         })?;
     let new_meta = parse_chunk_meta(&new_meta_bytes, SecretField::Access)?;
@@ -470,6 +486,7 @@ fn legacy_v1_metadata_is_readable_and_upgraded_to_v2_on_store() -> Result<()> {
     assert_eq!(backend.entry_count(), 2);
 
     let reloaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected upgraded v2 secret".to_owned(),
     })?;
     assert_eq!(
@@ -498,6 +515,7 @@ fn real_os_keyring_roundtrip_and_cleanup() -> Result<()> {
 
     vault.store(record_id, &secrets)?;
     let loaded = vault.load(record_id)?.ok_or_else(|| CoreError::Vault {
+        kind: VaultErrorKind::Read,
         detail: "expected real os keyring secrets".to_owned(),
     })?;
     assert_eq!(

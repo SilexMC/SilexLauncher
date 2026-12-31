@@ -185,6 +185,7 @@ async fn microsoft_device_code_flow_stores_index_and_vault_separately() -> Resul
     let stored = service
         .load_secrets(summary.record_id)?
         .ok_or_else(|| CoreError::Vault {
+            kind: silex_core::VaultErrorKind::Read,
             detail: "expected stored secrets".to_owned(),
         })?;
     assert_eq!(
@@ -327,6 +328,7 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
         service
             .load_secrets(summary.record_id)?
             .ok_or_else(|| CoreError::Vault {
+                kind: silex_core::VaultErrorKind::Read,
                 detail: "expected refreshed secrets".to_owned(),
             })?;
     assert_eq!(

@@ -15,7 +15,7 @@ use crate::auth::keyring::OsKeyringVault;
 use crate::auth::model::{AccountKind, AccountSummary, SkinModelVariant, StoredSecrets};
 use crate::auth::store::{AccountLoadOutcome, AccountLoadStatus, AccountStore, AccountsIndex};
 use crate::auth::vault::{CredentialVault, InMemoryVault};
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 账号服务的凭据与索引存储运行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +108,10 @@ impl AccountService {
             });
         }
         let store = self.store.clone();
-        spawn_blocking_vault("load accounts index", move || store.load()).await
+        spawn_blocking_vault(VaultErrorKind::Read, "load accounts index", move || {
+            store.load()
+        })
+        .await
     }
 
     /// 返回全部已登记的非敏感账号列表。
@@ -160,7 +163,10 @@ impl AccountService {
         record_id: Uuid,
     ) -> Result<Option<StoredSecrets>> {
         let vault = Arc::clone(&self.vault);
-        spawn_blocking_vault("load credentials", move || vault.load(record_id)).await
+        spawn_blocking_vault(VaultErrorKind::Read, "load credentials", move || {
+            vault.load(record_id)
+        })
+        .await
     }
 
     /// 使用 Mojang `OfflinePlayer:<username>` UUIDv3 规范登记离线账号（同 UUID 复用原 `record_id` 与已绑定皮肤）。
@@ -263,7 +269,7 @@ impl AccountService {
             VaultMode::Persistent => {
                 let store = self.store.clone();
                 let vault = Arc::clone(&self.vault);
-                spawn_blocking_vault("upsert account", move || {
+                spawn_blocking_vault(VaultErrorKind::Write, "upsert account", move || {
                     upsert_account_persistent(
                         &store,
                         vault.as_ref(),

@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "This Microsoft account does not own Minecraft: Java Edition or has no profile."
   runtime_unavailable: "Background async runtime is unavailable. Please restart SilexLauncher."
   invalid_custom_java: "Invalid or unreadable Java executable"
+  vault_corrupted: "Stored credentials are corrupted or incomplete. Please sign in again."
 
 wardrobe:
   reset_view: "Reset"

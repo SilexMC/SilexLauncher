@@ -6,7 +6,7 @@ use std::sync::RwLock;
 use uuid::Uuid;
 
 use super::model::StoredSecrets;
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 凭据安全存储抽象。
 ///
@@ -40,6 +40,7 @@ impl InMemoryVault {
 impl CredentialVault for InMemoryVault {
     fn store(&self, record_id: Uuid, secrets: &StoredSecrets) -> Result<()> {
         let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Write,
             detail: "in-memory vault lock poisoned".to_owned(),
         })?;
         guard.insert(record_id, secrets.clone());
@@ -48,6 +49,7 @@ impl CredentialVault for InMemoryVault {
 
     fn load(&self, record_id: Uuid) -> Result<Option<StoredSecrets>> {
         let guard = self.entries.read().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: "in-memory vault lock poisoned".to_owned(),
         })?;
         Ok(guard.get(&record_id).cloned())
@@ -55,6 +57,7 @@ impl CredentialVault for InMemoryVault {
 
     fn delete(&self, record_id: Uuid) -> Result<()> {
         let mut guard = self.entries.write().map_err(|_| CoreError::Vault {
+            kind: VaultErrorKind::Delete,
             detail: "in-memory vault lock poisoned".to_owned(),
         })?;
         guard.remove(&record_id);

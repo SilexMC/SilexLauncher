@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "Esta cuenta de Microsoft no posee Minecraft: Java Edition o no tiene perfil."
   runtime_unavailable: "El entorno asíncrono en segundo plano no está disponible. Reinicia SilexLauncher."
   invalid_custom_java: "Ejecutable Java no válido o ilegible"
+  vault_corrupted: "Las credenciales guardadas están dañadas o incompletas. Inicia sesión de nuevo."
 
 wardrobe:
   reset_view: "Restablecer"

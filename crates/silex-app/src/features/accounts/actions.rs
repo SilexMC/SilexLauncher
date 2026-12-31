@@ -286,6 +286,10 @@ pub(crate) fn open_url(cx: &mut App, url: &str) {
 pub fn localize_auth_error(err: &CoreError) -> String {
     match err {
         CoreError::KeyringUnavailable { .. } => t!("errors.keyring_unavailable").to_string(),
+        CoreError::Vault {
+            kind: silex_core::VaultErrorKind::Corrupted,
+            ..
+        } => t!("errors.vault_corrupted").to_string(),
         CoreError::Auth(auth_err) => match auth_err {
             AuthError::Xsts(XstsErrorCode::NoXboxAccount) => t!("errors.xsts_no_xbox").to_string(),
             AuthError::Xsts(XstsErrorCode::ChildAccountNeedsFamilyConsent) => {

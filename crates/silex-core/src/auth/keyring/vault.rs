@@ -20,7 +20,7 @@ use super::backend::{KeyringBackend, NativeKeyringBackend};
 use super::meta::{ChunkMeta, MAX_CHUNKS_PER_FIELD, SecretField, new_generation, parse_chunk_meta};
 use crate::auth::model::{KEYRING_SERVICE_NAME, StoredSecrets};
 use crate::auth::vault::CredentialVault;
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 单个 Keyring 条目的默认最大分片字节数（Windows 凭据管理器上限 2560 字节，取 1024 保留安全余量）。
 pub(crate) const DEFAULT_MAX_CHUNK_BYTES: usize = 1024;
@@ -96,6 +96,7 @@ impl OsKeyringVault {
                 if count > MAX_CHUNKS_PER_FIELD {
                     let name = field.as_str();
                     return Err(CoreError::Vault {
+                        kind: VaultErrorKind::Write,
                         detail: format!(
                             "secret field '{name}' exceeded maximum chunk limit ({MAX_CHUNKS_PER_FIELD})"
                         ),
@@ -246,7 +247,10 @@ impl OsKeyringVault {
             let Some(raw_chunk) = self.backend.get_secret(&self.service_name, &key)? else {
                 let detail =
                     format!("missing chunk {index} of {chunk_count} for secret field '{name}'");
-                return Err(CoreError::Vault { detail });
+                return Err(CoreError::Vault {
+                    kind: VaultErrorKind::Corrupted,
+                    detail,
+                });
             };
             let chunk = Zeroizing::new(raw_chunk);
             assembled.extend_from_slice(&chunk);
@@ -255,6 +259,7 @@ impl OsKeyringVault {
         // 通过借用校验后再拷贝为 String，确保 assembled 在任何退出路径均由 Zeroizing 清零。
         let text = std::str::from_utf8(&assembled)
             .map_err(|_| CoreError::Vault {
+                kind: VaultErrorKind::Corrupted,
                 detail: format!("assembled secret field '{name}' is not valid UTF-8"),
             })?
             .to_owned();

@@ -193,13 +193,10 @@ fn selects_java_for_mc_1_21_and_rejects_empty_list() {
         assert_eq!(java.major_version, 21);
     }
 
-    // 空列表时拒绝且 found = 0
+    // 空列表时返回无兼容 Java 运行时错误
     assert!(matches!(
         select_java_for_version(&[], 21),
-        Err(CoreError::JavaVersionMismatch {
-            required: 21,
-            found: 0
-        })
+        Err(CoreError::NoCompatibleJava { required: 21 })
     ));
 }
 

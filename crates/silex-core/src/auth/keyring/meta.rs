@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 单个字段最大允许分片数上限（防止元数据损坏时出现异常循环读取）。
 pub(super) const MAX_CHUNKS_PER_FIELD: usize = 256;
@@ -102,6 +102,7 @@ pub(super) fn new_generation() -> String {
 pub(super) fn parse_chunk_meta(bytes: &[u8], field: SecretField) -> Result<ChunkMeta> {
     let name = field.as_str();
     let err = |msg: &str| CoreError::Vault {
+        kind: VaultErrorKind::Corrupted,
         detail: format!("{msg} for field '{name}'"),
     };
     let text = std::str::from_utf8(bytes).map_err(|_| err("corrupted chunk metadata"))?;
@@ -136,10 +137,12 @@ pub(super) fn parse_chunk_meta(bytes: &[u8], field: SecretField) -> Result<Chunk
 fn parse_chunk_count(raw: &str, field: SecretField) -> Result<usize> {
     let name = field.as_str();
     let count = raw.parse::<usize>().map_err(|_| CoreError::Vault {
+        kind: VaultErrorKind::Corrupted,
         detail: format!("invalid chunk count in metadata for field '{name}'"),
     })?;
     if count > MAX_CHUNKS_PER_FIELD {
         return Err(CoreError::Vault {
+            kind: VaultErrorKind::Corrupted,
             detail: format!("chunk count {count} exceeds safety limit for field '{name}'"),
         });
     }

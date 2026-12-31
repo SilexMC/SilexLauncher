@@ -34,7 +34,8 @@ pub const fn required_java_major_for_version(java_version_major: Option<u32>) ->
 ///    - 当 `required_major == 8` 时严禁使用高版本回退，直接返回 [`CoreError::JavaVersionMismatch`]；
 ///    - 当 `required_major > 8` 时，在 `major_version > required_major` 中选择主版本最接近
 ///      `required_major`（最小兼容高版本）的运行时；
-/// 3. 若仍无兼容项，返回 [`CoreError::JavaVersionMismatch`]（空列表时 `found = 0`，非空时取最高主版本）。
+/// 3. 若未检测到任何 Java，返回 [`CoreError::NoCompatibleJava`]；若已有 Java 但均不兼容，
+///    返回 [`CoreError::JavaVersionMismatch`]（`found` 取已检测到 Java 的最高主版本）。
 pub fn select_java_for_version(
     installations: &[JavaInstallation],
     required_major: u32,
@@ -62,11 +63,11 @@ pub fn select_java_for_version(
         return Ok(compatible);
     }
 
-    let found = installations
-        .iter()
-        .map(|item| item.major_version)
-        .max()
-        .unwrap_or(0);
+    let Some(found) = installations.iter().map(|item| item.major_version).max() else {
+        return Err(CoreError::NoCompatibleJava {
+            required: required_major,
+        });
+    };
     Err(CoreError::JavaVersionMismatch {
         required: required_major,
         found,

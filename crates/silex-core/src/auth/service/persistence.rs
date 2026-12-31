@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::auth::model::{AccountSummary, StoredSecrets};
 use crate::auth::store::{AccountStore, AccountsIndex};
 use crate::auth::vault::CredentialVault;
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 持久化模式的共享写入逻辑：先写凭据，再读改写索引，失败时尽力清理新产生的孤立凭据。
 pub(super) fn upsert_account_persistent(
@@ -71,7 +71,11 @@ fn cleanup_orphaned_secrets(vault: &dyn CredentialVault, record_id: Uuid) {
 }
 
 /// 在 Tokio 阻塞线程池上执行同步磁盘或 Keyring 操作，防止阻塞异步运行时工作线程。
-pub(super) async fn spawn_blocking_vault<T, F>(action: &'static str, task: F) -> Result<T>
+pub(super) async fn spawn_blocking_vault<T, F>(
+    kind: VaultErrorKind,
+    action: &'static str,
+    task: F,
+) -> Result<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
@@ -79,6 +83,7 @@ where
     tokio::task::spawn_blocking(task)
         .await
         .map_err(|err| CoreError::Vault {
+            kind,
             detail: format!("background task failed during {action}: {err}"),
         })?
 }

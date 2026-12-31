@@ -634,6 +634,7 @@ errors:
   no_game_ownership: "На этом аккаунте Microsoft нет Minecraft: Java Edition или профиля."
   runtime_unavailable: "Фоновая асинхронная среда недоступна. Перезапустите SilexLauncher."
   invalid_custom_java: "Недопустимый или нечитаемый файл Java"
+  vault_corrupted: "Сохраненные учетные данные повреждены или неполны. Войдите снова."
 
 wardrobe:
   reset_view: "Сброс"

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::AccountService;
 use crate::auth::model::{AccountKind, AccountSummary, StoredSecrets};
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, VaultErrorKind};
 
 /// 启动前静默续期的默认提前量（令牌剩余有效期不足 5 分钟即触发续期）。
 pub const DEFAULT_TOKEN_REFRESH_LEEWAY: Duration = Duration::from_secs(300);
@@ -147,9 +147,11 @@ impl AccountService {
             self.load_secrets_async(record_id)
                 .await?
                 .ok_or_else(|| CoreError::Vault {
+                    kind: VaultErrorKind::Read,
                     detail: format!("missing credentials for Microsoft account '{record_id}'"),
                 })?;
         let access_token = secrets.access_token.ok_or_else(|| CoreError::Vault {
+            kind: VaultErrorKind::Read,
             detail: format!("missing access token for Microsoft account '{record_id}'"),
         })?;
 

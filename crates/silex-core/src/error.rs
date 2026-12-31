@@ -3,21 +3,47 @@
 //! 核心层不直接生成面向终端用户的多语言文案，由上层 `silex-app` 根据错误变体与字段完成本地化渲染。
 //!
 //! ## 分层归属约定
-//! - **身份与凭据层**：[`CoreError::Auth`]、[`CoreError::KeyringUnavailable`]、[`CoreError::Vault`]
+//! - **身份与凭据层**：[`CoreError::Auth`]、[`CoreError::KeyringUnavailable`]、[`CoreError::Vault`]（含 [`VaultErrorKind`]）
 //! - **配置与输入校验层**：[`CoreError::InvalidConfig`]（用户配置、代理 URL、安全 ID、实例参数与内存边界）、
-//!   [`CoreError::DirectoriesUnavailable`]
+//!   [`CoreError::InvalidJavaPath`]、[`CoreError::DirectoriesUnavailable`]
 //! - **游戏元数据与归档层**：[`CoreError::InvalidMetadata`]（版本清单、版本 JSON、Maven 坐标、安装器归档、
 //!   Processor `Main-Class` / 输出路径边界校验）
 //! - **网络与完整性校验层**：[`CoreError::Mirror`]、[`CoreError::HashMismatch`]、[`CoreError::DownloadFailed`]
-//! - **运行时与执行层**：[`CoreError::JavaVersionMismatch`]、[`CoreError::ProcessorFailed`]、
-//!   [`CoreError::Io`]、[`CoreError::Cancelled`]
+//! - **运行时与执行层**：[`CoreError::NoCompatibleJava`]、[`CoreError::JavaVersionMismatch`]、
+//!   [`CoreError::ProcessorFailed`]、[`CoreError::Io`]、[`CoreError::Cancelled`]
 
+use std::fmt;
 use std::path::PathBuf;
 
 use thiserror::Error;
 
 /// 核心引擎统一结果类型。
 pub type Result<T> = std::result::Result<T, CoreError>;
+
+/// 凭据库（Vault）操作失败的强类型分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultErrorKind {
+    /// 读取凭据失败或所需令牌缺失。
+    Read,
+    /// 写入凭据失败。
+    Write,
+    /// 删除凭据失败。
+    Delete,
+    /// 凭据分片元数据或负载损坏、编码非法或分片缺失。
+    Corrupted,
+}
+
+impl fmt::Display for VaultErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Delete => "delete",
+            Self::Corrupted => "corrupted",
+        };
+        f.write_str(label)
+    }
+}
 
 /// `silex-core` 分层强类型错误。
 #[derive(Debug, Error)]
@@ -34,10 +60,19 @@ pub enum CoreError {
     },
 
     /// 凭据库读写失败。
-    #[error("credential vault operation failed: {detail}")]
+    #[error("credential vault {kind} failed: {detail}")]
     Vault {
+        /// 失败的操作或故障类别。
+        kind: VaultErrorKind,
         /// 操作失败说明。
         detail: String,
+    },
+
+    /// 用户指定的自定义 Java 可执行文件路径无效或无法读取版本信息。
+    #[error("invalid java executable path: {path}")]
+    InvalidJavaPath {
+        /// 无效的 Java 可执行文件路径。
+        path: PathBuf,
     },
 
     /// 配置或 URL 格式非法。
@@ -66,6 +101,13 @@ pub enum CoreError {
         /// 底层 I/O 错误。
         #[source]
         source: std::io::Error,
+    },
+
+    /// 系统中未检测到任何可用的兼容 Java 运行时。
+    #[error("no compatible java runtime found: required java {required}")]
+    NoCompatibleJava {
+        /// 目标 Minecraft 版本要求的 Java 主版本号。
+        required: u32,
     },
 
     /// 检测到 Java 主版本不满足目标 Minecraft 版本要求（Java 8 需精确匹配，现代版本需满足最低主版本）。
