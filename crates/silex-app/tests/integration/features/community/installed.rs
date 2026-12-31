@@ -73,7 +73,7 @@ impl InstalledTempDir {
 
 impl Drop for InstalledTempDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 
@@ -145,8 +145,8 @@ async fn spawn_hash_lookup_mock_server(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
                     response_body.len()
                 );
-                let _ = stream.write_all(resp.as_bytes()).await;
-                let _ = stream.shutdown().await;
+                drop(stream.write_all(resp.as_bytes()).await);
+                drop(stream.shutdown().await);
             });
         }
     });

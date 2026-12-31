@@ -328,6 +328,6 @@ fn resolves_multi_layer_inheritance_chain_from_disk() -> Result<()> {
             .any(|l| l.name == "com.mojang:brigadier:1.3.10")
     );
 
-    let _ = fs::remove_dir_all(&versions_dir);
+    drop(fs::remove_dir_all(&versions_dir));
     Ok(())
 }

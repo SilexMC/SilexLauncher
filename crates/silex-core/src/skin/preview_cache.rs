@@ -23,10 +23,11 @@ pub fn compute_preview_cache_key(skin_sha256: &str, variant: SkinModelVariant) -
     hasher.update(b":");
     hasher.update(SNAPSHOT_RENDERER_VERSION.as_bytes());
     let digest = hasher.finalize();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(32);
-    for byte in &digest[..16] {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
+    for &byte in &digest[..16] {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }

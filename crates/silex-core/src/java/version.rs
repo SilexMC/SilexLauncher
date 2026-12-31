@@ -271,8 +271,8 @@ fn try_inspect_via_version_command_with_timeout(
                         let now = Instant::now();
                         if now >= limit {
                             // 超时不 join 读线程，防止孙进程持有管道句柄导致卡死。
-                            let _ = child.kill();
-                            let _ = child.wait();
+                            drop(child.kill());
+                            drop(child.wait());
                             return None;
                         }
                         (limit - now).min(INSPECT_POLL_INTERVAL)
@@ -282,8 +282,8 @@ fn try_inspect_via_version_command_with_timeout(
                 std::thread::sleep(sleep_for);
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                drop(child.kill());
+                drop(child.wait());
                 return None;
             }
         }
@@ -308,7 +308,7 @@ fn try_inspect_via_version_command_with_timeout(
 fn spawn_pipe_drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     if let Some(mut reader) = pipe {
-        let _ = std::thread::Builder::new()
+        let spawn_res = std::thread::Builder::new()
             .name("silex-java-probe-drain".to_owned())
             .spawn(move || {
                 let mut collected = Vec::new();
@@ -322,10 +322,13 @@ fn spawn_pipe_drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver
                         collected.extend_from_slice(&buf[..take]);
                     }
                 }
-                let _ = tx.send(collected);
+                drop(tx.send(collected));
             });
+        if let Err(err) = spawn_res {
+            tracing::debug!(error = %err, "创建 Java 版本探测管道排空线程失败");
+        }
     } else {
-        let _ = tx.send(Vec::new());
+        drop(tx.send(Vec::new()));
     }
     rx
 }

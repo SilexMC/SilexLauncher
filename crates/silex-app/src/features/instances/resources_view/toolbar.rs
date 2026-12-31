@@ -30,16 +30,28 @@ fn editing_instance_id(cx: &App) -> Option<String> {
         .map(|i| i.manifest.id.clone())
 }
 
+/// 工具栏后台维护任务忙碌标志。
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ToolbarBusyFlags {
+    pub(super) checking_updates: bool,
+    pub(super) updating: bool,
+    pub(super) rolling_back: bool,
+}
+
+/// 工具栏关联抽屉展开状态。
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ToolbarDrawerFlags {
+    pub(super) library_open: bool,
+    pub(super) snapshots_open: bool,
+}
+
 /// 工具栏渲染快照。
 pub(super) struct ToolbarSnapshot {
     pub(super) filter: ResourceFilterKind,
     pub(super) total_count: usize,
     pub(super) syncing: bool,
-    pub(super) checking_updates: bool,
-    pub(super) updating: bool,
-    pub(super) rolling_back: bool,
-    pub(super) library_drawer_open: bool,
-    pub(super) snapshots_drawer_open: bool,
+    pub(super) busy: ToolbarBusyFlags,
+    pub(super) drawers: ToolbarDrawerFlags,
     pub(super) snapshots_count: usize,
 }
 
@@ -85,7 +97,7 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
             Button::new("inst-content-rollback-btn")
                 .icon(IconName::WindowRestore)
                 .label(t!("versions.content_rollback_btn").to_string())
-                .disabled(snap.rolling_back)
+                .disabled(snap.busy.rolling_back)
                 .on_click(|_, _, cx| {
                     let resources = ResourcesStoreGlobal::entity(cx);
                     resources.update(cx, ResourcesStoreState::toggle_snapshots_drawer);
@@ -141,11 +153,11 @@ fn render_action_buttons(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl In
 
 fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> impl IntoElement {
     let import_filter = snap.filter;
-    let checking_updates = snap.checking_updates;
-    let updating = snap.updating;
-    let rolling_back = snap.rolling_back;
-    let drawer_open = snap.library_drawer_open;
-    let snapshots_open = snap.snapshots_drawer_open;
+    let checking_updates = snap.busy.checking_updates;
+    let updating = snap.busy.updating;
+    let rolling_back = snap.busy.rolling_back;
+    let drawer_open = snap.drawers.library_open;
+    let snapshots_open = snap.drawers.snapshots_open;
     let snapshots_count = snap.snapshots_count;
 
     Popover::new("inst-content-more-popover")

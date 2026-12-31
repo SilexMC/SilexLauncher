@@ -301,6 +301,6 @@ async fn installs_mini_vanilla_version_end_to_end_and_skips_on_second_run() -> s
         .await;
     assert!(matches!(cancel_err, Err(CoreError::Cancelled)));
 
-    let _ = fs::remove_dir_all(&temp_root);
+    drop(fs::remove_dir_all(&temp_root));
     Ok(())
 }

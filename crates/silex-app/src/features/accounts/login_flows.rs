@@ -41,14 +41,14 @@ pub(crate) fn start_microsoft_device_code(cx: &mut App) {
                 MicrosoftAuthConfig::new(client_id),
                 true,
                 |prompt| {
-                    let _ = ui_tx.send(DeviceCodeUiEvent::Prompt(DeviceCodeState {
+                    drop(ui_tx.send(DeviceCodeUiEvent::Prompt(DeviceCodeState {
                         user_code: prompt.user_code.clone(),
                         verification_uri: prompt.verification_uri.clone(),
                         step_label: t!("accounts.ms_waiting_verify").to_string(),
-                    }));
+                    })));
                 },
                 |step| {
-                    let _ = step_tx.send(DeviceCodeUiEvent::Step(ms_step_label(step)));
+                    drop(step_tx.send(DeviceCodeUiEvent::Step(ms_step_label(step))));
                 },
             )
             .await?;
@@ -63,7 +63,7 @@ pub(crate) fn start_microsoft_device_code(cx: &mut App) {
                 let pump_weak = weak.clone();
                 let pump = cx.spawn(async move |cx: &mut AsyncApp| {
                     while let Some(ev) = ui_rx.recv().await {
-                        let _ = pump_weak.update(cx, |s, cx| {
+                        drop(pump_weak.update(cx, |s, cx| {
                             match ev {
                                 DeviceCodeUiEvent::Prompt(dc) => {
                                     s.auth_flow = AuthFlowState::DeviceCode(dc);
@@ -75,7 +75,7 @@ pub(crate) fn start_microsoft_device_code(cx: &mut App) {
                                 }
                             }
                             cx.notify();
-                        });
+                        }));
                     }
                 });
                 let result = task.await;
@@ -110,7 +110,7 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
                     set_active: true,
                 },
                 |authorize_url| {
-                    let _ = url_tx.send(authorize_url.to_owned());
+                    drop(url_tx.send(authorize_url.to_owned()));
                 },
                 |_| {},
             )
@@ -126,11 +126,11 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
                 let pump_weak = weak.clone();
                 let pump = cx.spawn(async move |cx: &mut AsyncApp| {
                     while let Some(url) = url_rx.recv().await {
-                        let _ = pump_weak.update(cx, |s, cx| {
+                        drop(pump_weak.update(cx, |s, cx| {
                             open_url(cx, &url);
                             s.auth_flow = AuthFlowState::PkceWaiting(url);
                             cx.notify();
-                        });
+                        }));
                     }
                 });
                 let result = task.await;
@@ -182,10 +182,10 @@ pub(crate) fn start_yggdrasil_login(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok(Ok(done))) => finish_login_result(Ok(Ok(done)), &weak, cx),
                 Ok(Ok(Err(pending))) => {
-                    let _ = weak.update(cx, |s, cx| {
+                    drop(weak.update(cx, |s, cx| {
                         s.auth_flow = AuthFlowState::PendingYggdrasil(pending);
                         cx.notify();
-                    });
+                    }));
                 }
                 Ok(Err(err)) => finish_login_result(Ok(Err(err)), &weak, cx),
                 Err(err) => finish_login_result(Err(err), &weak, cx),

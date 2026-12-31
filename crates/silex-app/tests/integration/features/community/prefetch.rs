@@ -68,8 +68,8 @@ async fn spawn_hover_mock_server() -> std::io::Result<String> {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
-                let _ = stream.write_all(resp.as_bytes()).await;
-                let _ = stream.shutdown().await;
+                drop(stream.write_all(resp.as_bytes()).await);
+                drop(stream.shutdown().await);
             });
         }
     });
@@ -89,7 +89,7 @@ impl TempDirGuard {
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 

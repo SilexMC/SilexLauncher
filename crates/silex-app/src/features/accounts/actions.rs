@@ -38,9 +38,9 @@ pub(crate) fn load_accounts(cx: &mut App) {
         cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| {
                 if let Ok(Ok((list, active, mode))) = task.await {
-                    let _ = weak.update(cx, |state, cx| {
+                    drop(weak.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
-                    });
+                    }));
                     cx.update(skin_cache::prefetch_account_skins);
                 }
             },
@@ -66,10 +66,10 @@ pub(crate) fn select_active_account(cx: &mut App, record_id: Uuid) {
         cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| {
                 if let Ok(Ok((username, (list, active, mode)))) = task.await {
-                    let _ = weak.update(cx, |state, cx| {
+                    drop(weak.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
                         state.set_menu_view(AccountMenuView::Main, cx);
-                    });
+                    }));
                     cx.update(|cx| {
                         AppState::push_toast(
                             cx,
@@ -101,10 +101,10 @@ pub(crate) fn remove_account(cx: &mut App, record_id: Uuid) {
         cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok((removed_name, (list, active, mode)))) => {
-                    let _ = weak.update(cx, |state, cx| {
+                    drop(weak.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
                         state.close_menu(cx);
-                    });
+                    }));
                     if let Some(name) = removed_name {
                         cx.update(|cx| {
                             AppState::push_toast(
@@ -166,10 +166,10 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
         let ui_task = cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok((name, (list, active, mode)))) => {
-                    let _ = weak.update(cx, |state, cx| {
+                    drop(weak.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
                         state.finish_auth_flow(false, cx);
-                    });
+                    }));
                     cx.update(|cx| {
                         skin_cache::invalidate_account_skin(cx, refreshed_id);
                         skin_cache::prefetch_account_skins(cx);
@@ -183,7 +183,7 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
                 Ok(Err(err)) => {
                     let msg = localize_auth_error(&err);
                     let kr = matches!(err, CoreError::KeyringUnavailable { .. });
-                    let _ = weak.update(cx, |s, cx| s.fail_auth_flow(msg.clone(), kr, cx));
+                    drop(weak.update(cx, |s, cx| s.fail_auth_flow(msg.clone(), kr, cx)));
                     push_error_toast(cx, msg);
                 }
                 Err(err) => push_error_toast(cx, err.to_string()),
@@ -242,11 +242,11 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
         cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok((list, active, mode))) => {
-                    let _ = weak.update(cx, |s, cx| {
+                    drop(weak.update(cx, |s, cx| {
                         s.apply_snapshot(list, active, mode, cx);
                         s.last_error = None;
                         cx.notify();
-                    });
+                    }));
                     cx.update(|cx| {
                         AppState::push_toast(
                             cx,
@@ -257,18 +257,18 @@ pub(crate) fn enable_in_memory_session(cx: &mut App) {
                 }
                 Ok(Err(err)) => {
                     let msg = localize_auth_error(&err);
-                    let _ = weak.update(cx, |s, cx| {
+                    drop(weak.update(cx, |s, cx| {
                         s.last_error = Some(msg.clone());
                         cx.notify();
-                    });
+                    }));
                     push_error_toast(cx, msg);
                 }
                 Err(err) => {
                     let msg = err.to_string();
-                    let _ = weak.update(cx, |s, cx| {
+                    drop(weak.update(cx, |s, cx| {
                         s.last_error = Some(msg.clone());
                         cx.notify();
-                    });
+                    }));
                     push_error_toast(cx, msg);
                 }
             },
@@ -336,10 +336,10 @@ pub(crate) fn finish_login_result(
 ) {
     match result {
         Ok(Ok((username, (list, active, mode)))) => {
-            let _ = weak.update(cx, |s, cx| {
+            drop(weak.update(cx, |s, cx| {
                 s.apply_snapshot(list, active, mode, cx);
                 s.finish_auth_flow(true, cx);
-            });
+            }));
             cx.update(|cx| {
                 skin_cache::prefetch_account_skins(cx);
                 AppState::push_toast(
@@ -352,10 +352,10 @@ pub(crate) fn finish_login_result(
         Ok(Err(err)) => {
             let msg = localize_auth_error(&err);
             let kr = matches!(err, CoreError::KeyringUnavailable { .. });
-            let _ = weak.update(cx, |s, cx| s.fail_auth_flow(msg, kr, cx));
+            drop(weak.update(cx, |s, cx| s.fail_auth_flow(msg, kr, cx)));
         }
         Err(err) => {
-            let _ = weak.update(cx, |s, cx| s.fail_auth_flow(err.to_string(), false, cx));
+            drop(weak.update(cx, |s, cx| s.fail_auth_flow(err.to_string(), false, cx)));
         }
     }
 }

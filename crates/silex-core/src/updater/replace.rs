@@ -42,7 +42,7 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
     let backup_old = append_extension(&current_exe, "old");
 
     // 清理可能遗留的临时文件
-    let _ = std::fs::remove_file(&staged_new);
+    drop(std::fs::remove_file(&staged_new));
 
     // 若下载的是 ZIP 压缩包，则安全提取其中的可执行文件；否则直接复制到 .new
     if lower_name.ends_with(".zip") {
@@ -54,7 +54,7 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
 
     // 校验新二进制头部，防止将损坏文件或 HTML 页面替换成可执行程序
     if let Err(err) = validate_executable_header(&staged_new) {
-        let _ = std::fs::remove_file(&staged_new);
+        drop(std::fs::remove_file(&staged_new));
         return Err(err);
     }
 
@@ -67,9 +67,9 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
     }
 
     // 原地替换：先移除旧 .old，再将当前 exe 重命名为 .old，最后将 .new 重命名为当前 exe
-    let _ = std::fs::remove_file(&backup_old);
+    drop(std::fs::remove_file(&backup_old));
     std::fs::rename(&current_exe, &backup_old).map_err(|source| {
-        let _ = std::fs::remove_file(&staged_new);
+        drop(std::fs::remove_file(&staged_new));
         CoreError::io(&current_exe, source)
     })?;
 
@@ -83,7 +83,7 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
                 "自更新替换失败后回滚旧版可执行文件失败"
             );
         }
-        let _ = std::fs::remove_file(&staged_new);
+        drop(std::fs::remove_file(&staged_new));
         return Err(CoreError::Io {
             path: current_exe,
             source,

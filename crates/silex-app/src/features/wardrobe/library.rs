@@ -104,9 +104,9 @@ impl WardrobePage {
             if let Ok(Ok(Some(paths))) = receiver.await
                 && !paths.is_empty()
             {
-                let _ = this.update(cx, |page, cx| {
+                drop(this.update(cx, |page, cx| {
                     page.import_external_paths(&paths, cx);
-                });
+                }));
             }
         })
         .detach();
@@ -286,13 +286,13 @@ impl WardrobePage {
 
             cx.spawn(async move |this, cx| {
                 let generated_path = bg_task.await.ok().flatten();
-                let _ = this.update(cx, |page, cx| {
+                drop(this.update(cx, |page, cx| {
                     page.library.in_flight_keys.remove(&key);
                     if let Some(path) = generated_path {
                         page.library.preview_paths.insert(key, path);
                         cx.notify();
                     }
-                });
+                }));
             })
             .detach();
         }
@@ -305,7 +305,7 @@ impl WardrobePage {
         };
         let valid_skins = self.library.skins.clone();
         if let Some(task) = TokioRuntime::spawn(cx, async move {
-            let _ = tokio::task::spawn_blocking(move || cache.cleanup_orphaned(&valid_skins)).await;
+            drop(tokio::task::spawn_blocking(move || cache.cleanup_orphaned(&valid_skins)).await);
         }) {
             task.detach();
         }

@@ -41,7 +41,8 @@ pub(super) fn render_filters(
         let downloads_entity = crate::app::downloads::DownloadStoreGlobal::entity(cx);
         let mr = crate::features::community::CommunityStoreGlobal::entity(cx).read(cx);
         let mc_versions = page
-            .mc_version_popover_open
+            .popovers
+            .is_open(super::state::CommunityPopoverKind::McVersion)
             .then(|| Arc::clone(&downloads_entity.read(cx).cached_mc_versions));
         (
             mr.search.sort,

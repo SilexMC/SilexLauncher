@@ -99,7 +99,7 @@ impl WardrobePage {
 
         let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
-            let _ = this.update(cx, |page, cx| {
+            drop(this.update(cx, |page, cx| {
                 if !page.is_sync_request_current(req_account_id, req_epoch) {
                     return;
                 }
@@ -156,7 +156,7 @@ impl WardrobePage {
                     }
                 }
                 cx.notify();
-            });
+            }));
         });
         self.account_sync.sync_task = Some(ui_task);
     }
@@ -217,7 +217,7 @@ impl WardrobePage {
 
         let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
-            let _ = this.update(cx, |page, cx| {
+            drop(this.update(cx, |page, cx| {
                 if !page.is_sync_request_current(record_id, req_epoch) {
                     return;
                 }
@@ -259,7 +259,7 @@ impl WardrobePage {
                     }
                 }
                 cx.notify();
-            });
+            }));
         });
         self.account_sync.upload_task = Some(ui_task);
     }
@@ -294,7 +294,7 @@ impl WardrobePage {
 
         let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
-            let _ = this.update(cx, |page, cx| {
+            drop(this.update(cx, |page, cx| {
                 if !page.is_sync_request_current(record_id, req_epoch) {
                     return;
                 }
@@ -331,7 +331,7 @@ impl WardrobePage {
                     }
                 }
                 cx.notify();
-            });
+            }));
         });
         self.account_sync.upload_task = Some(ui_task);
     }
@@ -415,7 +415,7 @@ impl WardrobePage {
 
         let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
-            let _ = this.update(cx, |page, cx| {
+            drop(this.update(cx, |page, cx| {
                 if !page.is_sync_request_current(req_account_id, req_epoch) {
                     return;
                 }
@@ -455,7 +455,7 @@ impl WardrobePage {
                     }
                 }
                 cx.notify();
-            });
+            }));
         });
         self.account_sync.cape_task = Some(ui_task);
     }

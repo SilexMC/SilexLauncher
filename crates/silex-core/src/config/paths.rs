@@ -358,10 +358,10 @@ fn is_dir_writable(dir: &Path) -> bool {
         .truncate(true)
         .open(&probe)
         .is_ok();
-    let _ = std::fs::remove_file(&probe);
+    drop(std::fs::remove_file(&probe));
 
     if !writable && created {
-        let _ = std::fs::remove_dir(dir);
+        drop(std::fs::remove_dir(dir));
     }
     writable
 }

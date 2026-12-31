@@ -37,8 +37,12 @@ pub(super) fn render_mc_combobox_column(
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
 
-    let mc_open = page.mc_version_popover_open;
-    let mc_epoch = page.mc_version_popover_epoch;
+    let mc_open = page
+        .popovers
+        .is_open(crate::features::community::view::state::CommunityPopoverKind::McVersion);
+    let mc_epoch = page
+        .popovers
+        .epoch(crate::features::community::view::state::CommunityPopoverKind::McVersion);
     let mc_chevron = if mc_open {
         IconName::ChevronUp
     } else {
@@ -50,10 +54,10 @@ pub(super) fn render_mc_combobox_column(
         .open(mc_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
-                if *open && !this.mc_version_popover_open {
-                    this.mc_version_popover_epoch = this.mc_version_popover_epoch.wrapping_add(1);
-                }
-                this.mc_version_popover_open = *open;
+                this.popovers.set_open(
+                    crate::features::community::view::state::CommunityPopoverKind::McVersion,
+                    *open,
+                );
                 cx.notify();
             });
         })
@@ -144,8 +148,12 @@ pub(super) fn render_loader_popover_column(
         .unwrap_or_else(|| t!("downloads.community_all").to_string());
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
-    let loader_open = page.loader_popover_open;
-    let loader_epoch = page.loader_popover_epoch;
+    let loader_open = page
+        .popovers
+        .is_open(crate::features::community::view::state::CommunityPopoverKind::Loader);
+    let loader_epoch = page
+        .popovers
+        .epoch(crate::features::community::view::state::CommunityPopoverKind::Loader);
 
     let popover = Popover::new("mr-loader-popover")
         .anchor(Anchor::TopLeft)
@@ -153,10 +161,10 @@ pub(super) fn render_loader_popover_column(
         .open(loader_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
-                if *open && !this.loader_popover_open {
-                    this.loader_popover_epoch = this.loader_popover_epoch.wrapping_add(1);
-                }
-                this.loader_popover_open = *open;
+                this.popovers.set_open(
+                    crate::features::community::view::state::CommunityPopoverKind::Loader,
+                    *open,
+                );
                 cx.notify();
             });
         })
@@ -203,8 +211,12 @@ pub(super) fn render_sort_popover_column(
         .unwrap_or_else(|| t!("downloads.sort_relevance").to_string());
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
-    let sort_open = page.sort_popover_open;
-    let sort_epoch = page.sort_popover_epoch;
+    let sort_open = page
+        .popovers
+        .is_open(crate::features::community::view::state::CommunityPopoverKind::Sort);
+    let sort_epoch = page
+        .popovers
+        .epoch(crate::features::community::view::state::CommunityPopoverKind::Sort);
 
     let popover = Popover::new("mr-sort-popover")
         .anchor(Anchor::TopRight)
@@ -212,10 +224,10 @@ pub(super) fn render_sort_popover_column(
         .open(sort_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
-                if *open && !this.sort_popover_open {
-                    this.sort_popover_epoch = this.sort_popover_epoch.wrapping_add(1);
-                }
-                this.sort_popover_open = *open;
+                this.popovers.set_open(
+                    crate::features::community::view::state::CommunityPopoverKind::Sort,
+                    *open,
+                );
                 cx.notify();
             });
         })
@@ -256,8 +268,12 @@ pub(super) fn render_category_multiselect_column(
     let summary = format_category_summary(options, &active_categories);
     let page_entity_toggle = cx.entity();
     let page_entity_pick = cx.entity();
-    let cat_open = page.category_popover_open;
-    let cat_epoch = page.category_popover_epoch;
+    let cat_open = page
+        .popovers
+        .is_open(crate::features::community::view::state::CommunityPopoverKind::Category);
+    let cat_epoch = page
+        .popovers
+        .epoch(crate::features::community::view::state::CommunityPopoverKind::Category);
 
     let popover = Popover::new("mr-category-multiselect-popover")
         .anchor(Anchor::TopLeft)
@@ -265,10 +281,10 @@ pub(super) fn render_category_multiselect_column(
         .open(cat_open)
         .on_open_change(move |open, _window, cx| {
             page_entity_toggle.update(cx, |this, cx| {
-                if *open && !this.category_popover_open {
-                    this.category_popover_epoch = this.category_popover_epoch.wrapping_add(1);
-                }
-                this.category_popover_open = *open;
+                this.popovers.set_open(
+                    crate::features::community::view::state::CommunityPopoverKind::Category,
+                    *open,
+                );
                 cx.notify();
             });
         })

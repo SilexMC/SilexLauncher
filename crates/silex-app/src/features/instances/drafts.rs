@@ -287,10 +287,10 @@ impl InstancesPage {
             })
             .count();
 
-        self.export_panel.draft.include.mods = mods > 0;
+        self.export_panel.draft.include.content.mods = mods > 0;
         self.export_panel.draft.include.include_disabled = disabled_mods > 0;
-        self.export_panel.draft.include.resourcepacks = resourcepacks > 0;
-        self.export_panel.draft.include.shaderpacks = shaderpacks > 0;
+        self.export_panel.draft.include.content.resourcepacks = resourcepacks > 0;
+        self.export_panel.draft.include.content.shaderpacks = shaderpacks > 0;
         self.export_panel.draft.counts_synced_instance_id = Some(inst.manifest.id.clone());
     }
 }

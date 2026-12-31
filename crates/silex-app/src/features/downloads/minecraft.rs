@@ -16,12 +16,12 @@ use gpui_kit::{
 use rust_i18n::t;
 use silex_core::minecraft::{VersionEntry, VersionManifest};
 
-use crate::features::downloads::DownloadsPage;
 use crate::features::downloads::actions as download_actions;
 use crate::features::downloads::install_confirm::render_install_confirm;
 use crate::features::downloads::manifest_groups::{
     ManifestGroup, classify_version, partition_versions, render_version_row,
 };
+use crate::features::downloads::{DownloadsPage, ManifestAccordions};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::motion::accordion_progress;
 use crate::ui::widgets::{EmptyState, InlineHint, PixelBlockKind, Tone};
@@ -125,13 +125,21 @@ fn render_accordions_body(
     let (releases, snapshots, olds, april_fools) = partition_versions(&manifest.versions);
     let accordions = page.minecraft.accordions;
     let groups = [
-        (ManifestGroup::Release, releases, accordions.release),
-        (ManifestGroup::Snapshot, snapshots, accordions.snapshot),
-        (ManifestGroup::Old, olds, accordions.old),
+        (
+            ManifestGroup::Release,
+            releases,
+            accordions.is_release_open(),
+        ),
+        (
+            ManifestGroup::Snapshot,
+            snapshots,
+            accordions.is_snapshot_open(),
+        ),
+        (ManifestGroup::Old, olds, accordions.is_old_open()),
         (
             ManifestGroup::AprilFools,
             april_fools,
-            accordions.april_fools,
+            accordions.is_april_fools_open(),
         ),
     ];
 
@@ -277,13 +285,13 @@ fn render_accordion_card(
                 .cursor_pointer()
                 .hover(move |s| s.bg(tokens.accent_soft.opacity(0.32)))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let slot = match group {
-                        ManifestGroup::Release => &mut this.minecraft.accordions.release,
-                        ManifestGroup::Snapshot => &mut this.minecraft.accordions.snapshot,
-                        ManifestGroup::Old => &mut this.minecraft.accordions.old,
-                        ManifestGroup::AprilFools => &mut this.minecraft.accordions.april_fools,
+                    let bit = match group {
+                        ManifestGroup::Release => ManifestAccordions::bit_for(0),
+                        ManifestGroup::Snapshot => ManifestAccordions::bit_for(1),
+                        ManifestGroup::Old => ManifestAccordions::bit_for(2),
+                        ManifestGroup::AprilFools => ManifestAccordions::bit_for(3),
                     };
-                    *slot = !*slot;
+                    this.minecraft.accordions.toggle_bit(bit);
                     cx.notify();
                 }))
                 .child(

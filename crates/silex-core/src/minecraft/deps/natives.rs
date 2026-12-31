@@ -157,7 +157,7 @@ fn extract_native_reader_inner<R: Read + Seek>(
         let written = match copy_result {
             Ok(bytes) => bytes,
             Err(source) => {
-                let _ = fs::remove_file(&output_path);
+                drop(fs::remove_file(&output_path));
                 return Err(CoreError::Io {
                     path: output_path,
                     source,
@@ -166,7 +166,7 @@ fn extract_native_reader_inner<R: Read + Seek>(
         };
 
         if written > max_entry_bytes || written > *remaining_total_bytes {
-            let _ = fs::remove_file(&output_path);
+            drop(fs::remove_file(&output_path));
             return Err(CoreError::InvalidMetadata {
                 detail: format!(
                     "native archive entry '{raw_name}' in '{}' exceeded extraction size limit during streaming",

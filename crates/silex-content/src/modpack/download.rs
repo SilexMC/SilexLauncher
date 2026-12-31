@@ -202,7 +202,7 @@ async fn process_single_pack_file(
         let instance_id_owned = instance_id.to_owned();
         tokio::task::spawn_blocking(move || -> Result<bool> {
             let stored_res = resources_clone.blobs().put_file(&temp_path);
-            let _ = remove_file_forcing_writable(&temp_path);
+            drop(remove_file_forcing_writable(&temp_path));
             let stored = stored_res?;
             resources_clone.register_stored_blob(
                 &stored,
@@ -226,7 +226,7 @@ async fn process_single_pack_file(
         let dest_path = instance_dir.join(&rel_path);
         tokio::task::spawn_blocking(move || -> Result<bool> {
             let copy_res = copy_to_exclusive_file(&temp_path, &dest_path);
-            let _ = remove_file_forcing_writable(&temp_path);
+            drop(remove_file_forcing_writable(&temp_path));
             copy_res?;
             Ok(false)
         })

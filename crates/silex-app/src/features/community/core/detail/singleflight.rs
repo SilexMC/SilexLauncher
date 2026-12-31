@@ -83,17 +83,19 @@ pub(super) fn spawn_persist_bundle_async(cx: &mut App, params: PersistBundlePara
         return;
     }
     if let Some(task) = TokioRuntime::spawn(cx, async move {
-        let _ = tokio::task::spawn_blocking(move || {
-            cache_put_project_bundle(
-                &remote_cache,
-                &project_id,
-                &detail,
-                &proj_validators,
-                &versions,
-                &vers_validators,
-            );
-        })
-        .await;
+        drop(
+            tokio::task::spawn_blocking(move || {
+                cache_put_project_bundle(
+                    &remote_cache,
+                    &project_id,
+                    &detail,
+                    &proj_validators,
+                    &versions,
+                    &vers_validators,
+                );
+            })
+            .await,
+        );
     }) {
         task.detach();
     }
@@ -151,17 +153,19 @@ async fn execute_singleflight_bundle(
                     );
                     let d_bg = Arc::clone(&detail);
                     let v_bg = Arc::clone(&versions);
-                    let _ = tokio::task::spawn_blocking(move || {
-                        cache_put_project_bundle(
-                            &remote_cache,
-                            &project_id,
-                            &d_bg,
-                            &proj_validators,
-                            &v_bg,
-                            &vers_validators,
-                        );
-                    })
-                    .await;
+                    drop(
+                        tokio::task::spawn_blocking(move || {
+                            cache_put_project_bundle(
+                                &remote_cache,
+                                &project_id,
+                                &d_bg,
+                                &proj_validators,
+                                &v_bg,
+                                &vers_validators,
+                            );
+                        })
+                        .await,
+                    );
                 } else {
                     l1_cache.put_project(project_id.clone(), Arc::clone(&detail), proj_validators);
                     l1_cache.put_versions(project_id, Arc::clone(&versions), vers_validators);

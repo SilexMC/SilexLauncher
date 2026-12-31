@@ -152,7 +152,7 @@ fn copy_atomically(source_path: &Path, target_path: &Path) -> Result<()> {
     })();
 
     if copy_result.is_err() {
-        let _ = remove_file_forcing_writable(&temp_path);
+        drop(remove_file_forcing_writable(&temp_path));
     }
 
     copy_result

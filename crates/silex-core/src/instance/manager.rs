@@ -159,7 +159,7 @@ impl InstanceManager {
                 instance_dir,
             }),
             Err(err) => {
-                let _ = fs::remove_dir_all(&instance_dir);
+                drop(fs::remove_dir_all(&instance_dir));
                 Err(err)
             }
         }

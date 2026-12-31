@@ -131,10 +131,10 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                                 if let Ok(Ok(Some(paths))) = receiver.await
                                     && let Some(file) = paths.into_iter().next()
                                 {
-                                    let _ = weak.update(cx, |this, cx| {
+                                    drop(weak.update(cx, |this, cx| {
                                         this.import_panel.draft.source_path = Some(file);
                                         cx.notify();
-                                    });
+                                    }));
                                 }
                             })
                             .detach();

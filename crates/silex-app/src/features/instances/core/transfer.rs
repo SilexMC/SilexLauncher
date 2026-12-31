@@ -51,7 +51,7 @@ pub(crate) fn set_instance_icon(cx: &mut App, instance_id: String, source_file: 
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
                 if candidate.is_file() {
-                    let _ = fs::remove_file(&candidate);
+                    drop(fs::remove_file(&candidate));
                 }
             }
             let file_name = format!("icon.{ext}");
@@ -109,7 +109,7 @@ pub(crate) fn set_instance_builtin_icon(
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
                 if candidate.is_file() {
-                    let _ = fs::remove_file(&candidate);
+                    drop(fs::remove_file(&candidate));
                 }
             }
             Ok(())
@@ -152,7 +152,7 @@ pub(crate) fn clear_instance_icon(cx: &mut App, instance_id: String) {
             for old_ext in SUPPORTED_ICON_EXTENSIONS {
                 let candidate = record.instance_dir.join(format!("icon.{old_ext}"));
                 if candidate.is_file() {
-                    let _ = fs::remove_file(&candidate);
+                    drop(fs::remove_file(&candidate));
                 }
             }
             Ok(())

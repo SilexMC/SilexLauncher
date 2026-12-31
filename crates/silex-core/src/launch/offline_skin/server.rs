@@ -105,11 +105,13 @@ impl OfflineSkinServer {
                             Ok((stream, _)) => {
                                 let conn_state = Arc::clone(&state);
                                 tokio::spawn(async move {
-                                    let _ = tokio::time::timeout(
-                                        IO_TIMEOUT,
-                                        handle_connection(stream, conn_state),
-                                    )
-                                    .await;
+                                    drop(
+                                        tokio::time::timeout(
+                                            IO_TIMEOUT,
+                                            handle_connection(stream, conn_state),
+                                        )
+                                        .await,
+                                    );
                                 });
                             }
                             Err(err) => {

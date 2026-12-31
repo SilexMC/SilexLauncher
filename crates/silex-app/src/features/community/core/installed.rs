@@ -181,17 +181,20 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                     if !missed_hashes.is_empty()
                         && let Some(cache) = remote_cache.as_ref().map(Arc::clone)
                     {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            if let Err(err) = cache.put_hash_misses_batch("sha512", &missed_hashes)
-                            {
-                                tracing::debug!(
-                                    %err,
-                                    count = missed_hashes.len(),
-                                    "failed to persist modrinth hash miss negative cache"
-                                );
-                            }
-                        })
-                        .await;
+                        drop(
+                            tokio::task::spawn_blocking(move || {
+                                if let Err(err) =
+                                    cache.put_hash_misses_batch("sha512", &missed_hashes)
+                                {
+                                    tracing::debug!(
+                                        %err,
+                                        count = missed_hashes.len(),
+                                        "failed to persist modrinth hash miss negative cache"
+                                    );
+                                }
+                            })
+                            .await,
+                        );
                     }
                 }
             }
@@ -199,12 +202,14 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
 
         if let Some(cache) = remote_cache {
             let pinned_ids: Vec<String> = snap.project_ids.iter().cloned().collect();
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Err(err) = cache.sync_pinned_projects(&pinned_ids) {
-                    tracing::warn!(error = %err, "同步已固定 Modrinth 项目缓存失败");
-                }
-            })
-            .await;
+            drop(
+                tokio::task::spawn_blocking(move || {
+                    if let Err(err) = cache.sync_pinned_projects(&pinned_ids) {
+                        tracing::warn!(error = %err, "同步已固定 Modrinth 项目缓存失败");
+                    }
+                })
+                .await,
+            );
         }
 
         Ok::<_, silex_content::ContentError>(snap)

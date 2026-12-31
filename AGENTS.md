@@ -7,7 +7,7 @@
 1. **语言与格式**：文档、注释（`///` / `//!` / `//`）与提交信息一律使用**简体中文**，**严禁 Emoji**；Rust 标识符保持英文。
 2. **凭据与脱敏**：令牌仅存 OS Keyring，严禁将 `access_token` / `refresh_token` / `client_token` 明文写入配置或日志；Keyring 不可用时仅本次会话内存态运行并提示用户，严禁静默降级落盘。微软登录为 OAuth Public Client，仅由 `silex-app` 注入默认公开 `client_id`（支持 `SILEX_MS_CLIENT_ID` 覆写），严禁引入 `client_secret`。日志、子进程输出、命令预览与诊断导出必须经过 `LogSanitizer`。
 3. **UI 文案隔离**：`silex-core` 严禁硬编码面向用户的自然语言提示，须返回强类型错误或结构化事件；`silex-app` 统一走 `rust-i18n`（7 语种一致性由 `just arch-check` 校验）。
-4. **门禁与安全围栏**：严禁削弱编译器、Clippy、`rustfmt`、`cargo-deny` 或 `xtask` 规则；生产源码严禁 `#[allow(...)]`，确需豁免须使用带理由的 `#[expect(..., reason = "...")]` 并经审阅。除 `silex-app/src/shell/tray_windows.rs` 外全仓禁止 `unsafe`。
+4. **门禁与安全围栏**：严禁削弱编译器、Clippy（含 `let_underscore_must_use` / `await_holding_lock` / `await_holding_refcell_ref` / `struct_excessive_bools`）、`rustfmt`、`cargo-deny` 或 `xtask` 规则（含薄重导出壳禁令、`std::os::unix::fs::symlink` 白名单、`async` 同步阻塞 I/O 禁令、`silex-app` `std::fs` 白名单与 `.detach()` 棘轮预算）；生产源码严禁 `#[allow(...)]`，确需豁免须使用带理由的 `#[expect(..., reason = "...")]` 并经审阅。除 `silex-app/src/shell/tray_windows.rs` 外全仓禁止 `unsafe`。
 5. **合规与 Git 边界**：严禁从 `../Cache/` 复制源码，严禁将 `../Debug/` 或真实凭据带入仓库，严禁在上级非 Git 目录 `SilexMC/` 执行 Git 操作。
 6. **暂缓范围**：除非用户明确要求，否则不要主动实现 CurseForge 在线 API、崩溃诊断分析器、便携模式加密保险库或联机模块。
 

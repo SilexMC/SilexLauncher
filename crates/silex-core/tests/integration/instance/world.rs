@@ -191,9 +191,9 @@ fn parses_modern_gzip_level_dat_with_unicode_and_icon() -> Result<()> {
     assert!(!summary.allow_commands);
     assert_eq!(summary.difficulty, Some(WorldDifficulty::Hard));
     assert!(summary.difficulty_locked);
-    assert_eq!(summary.version_name.as_deref(), Some("1.21.4"));
-    assert_eq!(summary.data_version, Some(4189));
-    assert!(!summary.is_snapshot);
+    assert_eq!(summary.version.name.as_deref(), Some("1.21.4"));
+    assert_eq!(summary.version.data_version, Some(4189));
+    assert!(!summary.version.is_snapshot);
     assert_eq!(summary.last_played_ms, Some(1_735_000_000_123));
     assert_eq!(
         summary.icon_path,
@@ -225,8 +225,8 @@ fn parses_legacy_uncompressed_nbt_and_falls_back_level_name() -> Result<()> {
     assert!(!summary.hardcore);
     assert!(summary.allow_commands);
     assert_eq!(summary.difficulty, Some(WorldDifficulty::Easy));
-    assert!(summary.version_name.is_none());
-    assert!(summary.data_version.is_none());
+    assert!(summary.version.name.is_none());
+    assert!(summary.version.data_version.is_none());
     assert!(summary.last_played_ms.is_none());
     assert!(summary.icon_path.is_none());
     Ok(())
@@ -323,7 +323,7 @@ fn scans_sorts_and_skips_corrupted_worlds_without_failing() -> Result<()> {
         .map(|w| w.folder_name.as_str())
         .collect();
     assert_eq!(folders, vec!["w-newer", "w-older", "w-unplayed"]);
-    assert!(report.worlds[0].is_snapshot);
+    assert!(report.worlds[0].version.is_snapshot);
 
     let skipped: Vec<&str> = report
         .skipped

@@ -65,6 +65,13 @@ struct LanguageSettingsState {
     game_language_sync_select: Entity<SelectState<SearchableVec<SharedString>>>,
 }
 
+/// 「启动」分区可折叠卡片的展开状态。
+#[derive(Debug, Clone, Copy, Default)]
+struct LaunchCardAccordions {
+    launch_options: bool,
+    advanced_launch: bool,
+}
+
 /// 「启动」分区交互状态（内存分配、窗口尺寸与高级启动参数）。
 struct LaunchSettingsState {
     memory_auto: bool,
@@ -83,8 +90,7 @@ struct LaunchSettingsState {
     jvm_args_input: Entity<InputState>,
     game_args_input: Entity<InputState>,
     pre_launch_cmd_input: Entity<InputState>,
-    launch_options_open: bool,
-    advanced_launch_open: bool,
+    cards: LaunchCardAccordions,
 }
 
 /// 「Java」分区交互状态（探测模式、当前路径与托管运行时下载面板）。

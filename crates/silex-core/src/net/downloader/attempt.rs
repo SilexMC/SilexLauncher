@@ -194,7 +194,7 @@ async fn attempt_single_url(
     let (bytes, actual_hash) = match stream_res {
         Ok(result) => result,
         Err(err) => {
-            let _ = tokio::fs::remove_file(&part_path).await;
+            drop(tokio::fs::remove_file(&part_path).await);
             return Err(err);
         }
     };
@@ -202,7 +202,7 @@ async fn attempt_single_url(
     if let Some(expected_size) = task.expected_size
         && bytes != expected_size
     {
-        let _ = tokio::fs::remove_file(&part_path).await;
+        drop(tokio::fs::remove_file(&part_path).await);
         return Err(AttemptError::SizeMismatch {
             expected: expected_size,
             actual: bytes,
@@ -212,7 +212,7 @@ async fn attempt_single_url(
     if let (Some(expected), Some(actual)) = (&task.expected_hash, actual_hash)
         && !expected.matches(&actual)
     {
-        let _ = tokio::fs::remove_file(&part_path).await;
+        drop(tokio::fs::remove_file(&part_path).await);
         return Err(AttemptError::HashMismatch {
             expected: expected.hex.clone(),
             actual,
@@ -220,7 +220,7 @@ async fn attempt_single_url(
     }
 
     if let Err(source) = tokio::fs::rename(&part_path, &task.destination).await {
-        let _ = tokio::fs::remove_file(&part_path).await;
+        drop(tokio::fs::remove_file(&part_path).await);
         return Err(io_attempt_err(&task.destination, source));
     }
 

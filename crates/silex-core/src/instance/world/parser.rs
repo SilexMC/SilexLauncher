@@ -10,7 +10,7 @@ use crate::error::{CoreError, Result};
 use crate::instance::manifest::InstanceRecord;
 use crate::instance::world::model::{
     LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
-    WorldGameMode, WorldSummary,
+    WorldGameMode, WorldSummary, WorldVersionInfo,
 };
 use crate::instance::world::nbt::{NbtTag, read_nbt_file};
 
@@ -98,9 +98,11 @@ pub fn load_world(world_dir: &Path) -> Result<WorldSummary> {
         allow_commands,
         difficulty,
         difficulty_locked,
-        version_name,
-        data_version,
-        is_snapshot,
+        version: WorldVersionInfo {
+            name: version_name,
+            data_version,
+            is_snapshot,
+        },
         last_played_ms,
         icon_path,
     })

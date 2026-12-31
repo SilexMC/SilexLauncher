@@ -8,7 +8,7 @@ mod utf8;
 
 pub use model::{
     LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
-    WorldGameMode, WorldSummary,
+    WorldGameMode, WorldSummary, WorldVersionInfo,
 };
 pub use nbt::{
     MAX_LEVEL_DAT_BYTES, MAX_NBT_DEPTH, MAX_NBT_NODES, NbtCompound, NbtTag, parse_nbt_bytes,

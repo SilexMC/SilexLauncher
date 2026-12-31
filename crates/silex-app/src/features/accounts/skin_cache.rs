@@ -112,7 +112,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
             cx.spawn(
                 async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| {
                     let outcome = task.await.ok().flatten();
-                    let _ = weak.update(cx, |state, cx| {
+                    drop(weak.update(cx, |state, cx| {
                         state.skin_in_flight.remove(&record_id);
                         match outcome {
                             Some((resolved_url, texture, avatar)) => {
@@ -132,7 +132,7 @@ pub(crate) fn prefetch_account_skins(cx: &mut App) {
                             }
                         }
                         cx.notify();
-                    });
+                    }));
                 },
             )
             .detach();

@@ -62,11 +62,11 @@ impl TrayHandle {
                 cmd_rx,
             )),
             Ok(Err(err)) => {
-                let _ = thread.join();
+                drop(thread.join());
                 Err(err)
             }
             Err(_) => {
-                let _ = thread.join();
+                drop(thread.join());
                 Err("tray thread terminated before reporting readiness".to_owned())
             }
         }
@@ -82,7 +82,7 @@ impl Drop for TrayHandle {
             }
         }
         if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
+            drop(handle.join());
         }
     }
 }
@@ -169,7 +169,7 @@ fn run_tray_thread(
             null(),
         );
         if hwnd.is_null() {
-            let _ = ready_tx.send(Err("CreateWindowExW failed for tray window".to_owned()));
+            drop(ready_tx.send(Err("CreateWindowExW failed for tray window".to_owned())));
             return;
         }
 
@@ -187,7 +187,7 @@ fn run_tray_thread(
 
         if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {
             DestroyWindow(hwnd);
-            let _ = ready_tx.send(Err("Shell_NotifyIconW(NIM_ADD) failed".to_owned()));
+            drop(ready_tx.send(Err("Shell_NotifyIconW(NIM_ADD) failed".to_owned())));
             return;
         }
 
@@ -202,7 +202,7 @@ fn run_tray_thread(
         });
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(ctx) as isize);
 
-        let _ = ready_tx.send(Ok(hwnd as isize));
+        drop(ready_tx.send(Ok(hwnd as isize)));
 
         let mut msg: MSG = core::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -245,10 +245,14 @@ unsafe fn show_context_menu(
 
             match selected {
                 MENU_ID_SHOW => {
-                    let _ = tx.send(TrayCommand::Restore);
+                    if let Err(err) = tx.send(TrayCommand::Restore) {
+                        tracing::debug!(error = %err, "托盘恢复命令通道已关闭");
+                    }
                 }
                 MENU_ID_QUIT => {
-                    let _ = tx.send(TrayCommand::Quit);
+                    if let Err(err) = tx.send(TrayCommand::Quit) {
+                        tracing::debug!(error = %err, "托盘退出命令通道已关闭");
+                    }
                 }
                 _ => {}
             }
@@ -282,8 +286,10 @@ unsafe extern "system" fn tray_wnd_proc(
                 let event = (lparam & 0xFFFF) as u32;
                 match event {
                     WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
-                        if let Some(ctx) = ptr.as_ref() {
-                            let _ = ctx.tx.send(TrayCommand::Restore);
+                        if let Some(ctx) = ptr.as_ref()
+                            && let Err(err) = ctx.tx.send(TrayCommand::Restore)
+                        {
+                            tracing::debug!(error = %err, "托盘双击恢复命令通道已关闭");
                         }
                     }
                     WM_RBUTTONUP => {

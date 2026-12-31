@@ -154,10 +154,10 @@ fn should_include_resource(view: &InstanceResourceView, include: &ExportIncludeO
         return false;
     }
     match view.reference.kind {
-        ResourceKind::Mod => include.mods,
-        ResourceKind::ResourcePack => include.resourcepacks,
-        ResourceKind::ShaderPack => include.shaderpacks,
-        ResourceKind::DataPack => include.saves,
+        ResourceKind::Mod => include.content.mods,
+        ResourceKind::ResourcePack => include.content.resourcepacks,
+        ResourceKind::ShaderPack => include.content.shaderpacks,
+        ResourceKind::DataPack => include.instance.saves,
         ResourceKind::Unknown => false,
     }
 }

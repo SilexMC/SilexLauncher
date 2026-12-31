@@ -38,7 +38,7 @@ impl TempDirGuard {
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 
@@ -252,7 +252,7 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
             }
             if let (Some(redirect), Some(csrf_state)) = (redirect_uri, state) {
                 let callback_url = format!("{redirect}?code=mock-auth-code&state={csrf_state}");
-                let _ = reqwest::Client::default().get(callback_url).send().await;
+                drop(reqwest::Client::default().get(callback_url).send().await);
             }
         }
     });
@@ -269,13 +269,13 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
             },
             |url| {
                 if let Some(sender) = tx_opt.take() {
-                    let _ = sender.send(url.to_owned());
+                    drop(sender.send(url.to_owned()));
                 }
             },
             |_| {},
         )
         .await?;
-    let _ = browser_sim.await;
+    drop(browser_sim.await);
 
     assert_eq!(summary.username, "PkcePlayer");
 

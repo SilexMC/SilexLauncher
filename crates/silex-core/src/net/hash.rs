@@ -1,6 +1,5 @@
 //! 流式文件摘要计算（SHA-1 / SHA-256）与本地完整性校验。
 
-use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -162,9 +161,11 @@ pub async fn verify_file(
 
 /// 将字节切片编码为小写十六进制字符串。
 fn encode_lower_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(&mut out, "{byte:02x}");
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }

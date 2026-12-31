@@ -172,7 +172,7 @@ impl SkinViewport {
                 })
                 .await;
 
-            let _ = this.update(cx, |vp, cx| {
+            drop(this.update(cx, |vp, cx| {
                 vp.render.render_in_flight = false;
                 let (returned_fb, next_image) = result;
                 if vp.render.generation == job_gen {
@@ -184,7 +184,7 @@ impl SkinViewport {
                         cx.notify();
                     }
                 }
-            });
+            }));
         })
         .detach();
     }

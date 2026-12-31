@@ -118,7 +118,7 @@ pub(crate) fn copy_zip_entry_to_file_bounded<R: Read>(
     let copied = io::copy(&mut entry.take(limit), &mut out)
         .map_err(|source| CoreError::io(target, source))?;
     if copied > max_bytes {
-        let _ = fs::remove_file(target);
+        drop(fs::remove_file(target));
         return Err(CoreError::InvalidMetadata {
             detail: format!(
                 "archive entry exceeded max extraction size or cumulative budget at '{}'",

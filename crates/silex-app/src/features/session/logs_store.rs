@@ -245,8 +245,8 @@ impl LogStore {
             self.running_pid = None;
             if let Some(rt) = TokioRuntime::handle(cx) {
                 rt.spawn(async move {
-                    let _ = handle.kill().await;
-                    let _ = handle.wait().await;
+                    drop(handle.kill().await);
+                    drop(handle.wait().await);
                 });
             }
             cx.notify();
@@ -302,9 +302,9 @@ impl LogStore {
                 } else {
                     None
                 };
-                let _ = weak.update(cx, |store, cx| {
+                drop(weak.update(cx, |store, cx| {
                     store.mark_process_exited(exit_status.as_ref().and_then(|s| s.exit_code), cx);
-                });
+                }));
                 on_exit(exit_status, cx);
             }),
         );

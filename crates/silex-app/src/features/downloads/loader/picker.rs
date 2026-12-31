@@ -22,14 +22,24 @@ use crate::ui::widgets::{StatusBadge, Tone};
 
 const DRAWER_MAX_HEIGHT_PX: f32 = 340.0;
 
+/// Loader 槽位当前可用性状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoaderSlotAvailability {
+    /// 列表已加载且可用，或正在加载中。
+    Available,
+    /// 尚未拉取，展开时需触发拉取。
+    NeedsFetch,
+    /// 已加载但该 MC 版本无可用 Loader 版本。
+    Unavailable,
+}
+
 /// Loader 卡片头部渲染状态快照。
 struct CardHeaderState<'a> {
     selected: Option<&'a str>,
     compat_note: Option<LoaderCompatNote>,
     effective_expanded: bool,
     show_drawer: bool,
-    is_unavailable: bool,
-    needs_fetch: bool,
+    availability: LoaderSlotAvailability,
 }
 
 /// Loader 选择卡片的渲染输入上下文。
@@ -57,8 +67,12 @@ pub(crate) fn render_loader_card(
     } = props;
     let selected = selection.selected_version(kind);
     let compat_note = selection.compat_note(kind);
-    let is_unavailable = matches!(slot, LoaderListSlot::Loaded(list) if list.is_empty());
-    let needs_fetch = matches!(slot, LoaderListSlot::Idle);
+    let availability = match slot {
+        LoaderListSlot::Loaded(list) if list.is_empty() => LoaderSlotAvailability::Unavailable,
+        LoaderListSlot::Idle => LoaderSlotAvailability::NeedsFetch,
+        _ => LoaderSlotAvailability::Available,
+    };
+    let is_unavailable = availability == LoaderSlotAvailability::Unavailable;
 
     let effective_expanded = is_expanded && !is_unavailable;
     let expand_progress = accordion_progress(loader_anim_id(kind), effective_expanded, window, cx);
@@ -73,8 +87,7 @@ pub(crate) fn render_loader_card(
             compat_note,
             effective_expanded,
             show_drawer,
-            is_unavailable,
-            needs_fetch,
+            availability,
         },
         tokens,
     );
@@ -133,9 +146,9 @@ fn render_loader_card_header(
 ) -> impl IntoElement + use<> {
     let mc_for_header = version_id.to_owned();
     let card_group = loader_group_id(kind);
-    let is_unavailable = state.is_unavailable;
+    let is_unavailable = state.availability == LoaderSlotAvailability::Unavailable;
     let effective_expanded = state.effective_expanded;
-    let needs_fetch = state.needs_fetch;
+    let needs_fetch = state.availability == LoaderSlotAvailability::NeedsFetch;
 
     let mut header = div()
         .id(loader_row_id(kind))

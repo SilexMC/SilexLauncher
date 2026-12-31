@@ -222,7 +222,7 @@ impl DetailTempDir {
 
 impl Drop for DetailTempDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        drop(fs::remove_dir_all(&self.0));
     }
 }
 
@@ -252,11 +252,11 @@ async fn spawn_failing_mock_server() -> std::io::Result<String> {
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf).await;
+                drop(stream.read(&mut buf).await);
                 let resp =
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                let _ = stream.write_all(resp.as_bytes()).await;
-                let _ = stream.shutdown().await;
+                drop(stream.write_all(resp.as_bytes()).await);
+                drop(stream.shutdown().await);
             });
         }
     });

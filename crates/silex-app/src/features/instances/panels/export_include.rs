@@ -78,7 +78,7 @@ pub(super) fn render_include_card(
             id: "exp-inc-mods",
             label: t!("versions.filter_mods").to_string(),
             meta: CheckboxRowMeta::Count(counts.mods),
-            checked: inc.mods,
+            checked: inc.content.mods,
             field: IncludeField::Mods,
         },
         ExportIncludeRowProps {
@@ -92,35 +92,35 @@ pub(super) fn render_include_card(
             id: "exp-inc-res",
             label: t!("versions.filter_resourcepacks").to_string(),
             meta: CheckboxRowMeta::Count(counts.resourcepacks),
-            checked: inc.resourcepacks,
+            checked: inc.content.resourcepacks,
             field: IncludeField::ResourcePacks,
         },
         ExportIncludeRowProps {
             id: "exp-inc-shd",
             label: t!("versions.filter_shaders").to_string(),
             meta: CheckboxRowMeta::Count(counts.shaderpacks),
-            checked: inc.shaderpacks,
+            checked: inc.content.shaderpacks,
             field: IncludeField::ShaderPacks,
         },
         ExportIncludeRowProps {
             id: "exp-inc-cfg",
             label: t!("versions.export_inc_config").to_string(),
             meta: CheckboxRowMeta::Path("config"),
-            checked: inc.config,
+            checked: inc.instance.config,
             field: IncludeField::Config,
         },
         ExportIncludeRowProps {
             id: "exp-inc-opt",
             label: t!("versions.export_inc_options").to_string(),
             meta: CheckboxRowMeta::Path("options.txt"),
-            checked: inc.options_txt,
+            checked: inc.instance.options_txt,
             field: IncludeField::OptionsTxt,
         },
         ExportIncludeRowProps {
             id: "exp-inc-saves",
             label: t!("versions.export_inc_saves").to_string(),
             meta: CheckboxRowMeta::Path("saves"),
-            checked: inc.saves,
+            checked: inc.instance.saves,
             field: IncludeField::Saves,
         },
     ];
@@ -182,17 +182,23 @@ pub(super) fn render_include_card(
                             cx.listener(move |this, _, _, cx| {
                                 let inc = &mut this.export_panel.draft.include;
                                 match field {
-                                    IncludeField::Mods => inc.mods = !inc.mods,
+                                    IncludeField::Mods => inc.content.mods = !inc.content.mods,
                                     IncludeField::DisabledMods => {
                                         inc.include_disabled = !inc.include_disabled
                                     }
                                     IncludeField::ResourcePacks => {
-                                        inc.resourcepacks = !inc.resourcepacks
+                                        inc.content.resourcepacks = !inc.content.resourcepacks
                                     }
-                                    IncludeField::ShaderPacks => inc.shaderpacks = !inc.shaderpacks,
-                                    IncludeField::Config => inc.config = !inc.config,
-                                    IncludeField::OptionsTxt => inc.options_txt = !inc.options_txt,
-                                    IncludeField::Saves => inc.saves = !inc.saves,
+                                    IncludeField::ShaderPacks => {
+                                        inc.content.shaderpacks = !inc.content.shaderpacks
+                                    }
+                                    IncludeField::Config => {
+                                        inc.instance.config = !inc.instance.config
+                                    }
+                                    IncludeField::OptionsTxt => {
+                                        inc.instance.options_txt = !inc.instance.options_txt
+                                    }
+                                    IncludeField::Saves => inc.instance.saves = !inc.instance.saves,
                                 }
                                 cx.notify();
                             }),

@@ -15,18 +15,62 @@ use crate::features::instances::core::worlds as worlds_actions;
 use crate::features::instances::{InstanceStoreGlobal, ResourcesStoreGlobal, WorldsStoreGlobal};
 use crate::infra::i18n::AppLocale;
 
+/// 社区筛选栏的互斥下拉弹层类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommunityPopoverKind {
+    /// Minecraft 游戏版本下拉弹层。
+    McVersion = 0,
+    /// 加载器下拉弹层。
+    Loader = 1,
+    /// 分类多选下拉弹层。
+    Category = 2,
+    /// 排序方式下拉弹层。
+    Sort = 3,
+}
+
+/// 社区筛选栏互斥弹层开关与各自打开代次状态。
+#[derive(Debug, Default)]
+pub(crate) struct CommunityPopovers {
+    active: Option<CommunityPopoverKind>,
+    epochs: [u64; 4],
+}
+
+impl CommunityPopovers {
+    pub(crate) fn is_open(&self, kind: CommunityPopoverKind) -> bool {
+        self.active == Some(kind)
+    }
+
+    pub(crate) fn epoch(&self, kind: CommunityPopoverKind) -> u64 {
+        self.epochs[kind as usize]
+    }
+
+    pub(crate) fn set_open(&mut self, kind: CommunityPopoverKind, open: bool) {
+        if open {
+            if self.active != Some(kind) {
+                self.epochs[kind as usize] = self.epochs[kind as usize].wrapping_add(1);
+            }
+            self.active = Some(kind);
+        } else if self.active == Some(kind) {
+            self.active = None;
+        }
+    }
+
+    pub(crate) fn close(&mut self, kind: CommunityPopoverKind) {
+        if self.active == Some(kind) {
+            self.active = None;
+        }
+    }
+
+    pub(crate) fn close_all(&mut self) {
+        self.active = None;
+    }
+}
+
 /// 独立持有社区检索输入、筛选弹层、整合包名称输入与滚动状态的 GPUI 视图实体。
 pub(crate) struct CommunityView {
     pub(crate) community_search_input: Entity<InputState>,
     pub(crate) community_mc_input: Entity<InputState>,
-    pub(crate) mc_version_popover_open: bool,
-    pub(crate) mc_version_popover_epoch: u64,
-    pub(crate) loader_popover_open: bool,
-    pub(crate) loader_popover_epoch: u64,
-    pub(crate) category_popover_open: bool,
-    pub(crate) category_popover_epoch: u64,
-    pub(crate) sort_popover_open: bool,
-    pub(crate) sort_popover_epoch: u64,
+    pub(crate) popovers: CommunityPopovers,
     pub(crate) community_scroll_handle: ScrollHandle,
     pub(crate) modpack_name_input: Entity<InputState>,
     filter_synced_project_type: Option<ProjectType>,
@@ -115,7 +159,7 @@ impl CommunityView {
                         .as_deref()
                         != next.as_deref();
                     if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.mc_version_popover_open = false;
+                        this.popovers.close(CommunityPopoverKind::McVersion);
                     }
                     if changed {
                         let mr = CommunityStoreGlobal::entity(cx);
@@ -132,14 +176,7 @@ impl CommunityView {
         Self {
             community_search_input,
             community_mc_input,
-            mc_version_popover_open: false,
-            mc_version_popover_epoch: 0,
-            loader_popover_open: false,
-            loader_popover_epoch: 0,
-            category_popover_open: false,
-            category_popover_epoch: 0,
-            sort_popover_open: false,
-            sort_popover_epoch: 0,
+            popovers: CommunityPopovers::default(),
             community_scroll_handle: ScrollHandle::new(),
             modpack_name_input,
             filter_synced_project_type: Some(ProjectType::Mod),
@@ -169,7 +206,7 @@ impl CommunityView {
 
     /// 清空已选分类标签并触发搜索。
     pub(crate) fn clear_community_categories(&mut self, cx: &mut Context<Self>) {
-        self.category_popover_open = false;
+        self.popovers.close(CommunityPopoverKind::Category);
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, CommunityStoreState::clear_categories);
         modrinth_actions::search_projects(cx, true);
@@ -186,7 +223,7 @@ impl CommunityView {
         let display = version.clone().unwrap_or_default();
         self.community_mc_input
             .update(cx, |inp, cx| inp.set_value(display, window, cx));
-        self.mc_version_popover_open = false;
+        self.popovers.close(CommunityPopoverKind::McVersion);
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_game_version(version, cx));
         modrinth_actions::search_projects(cx, true);
@@ -195,7 +232,7 @@ impl CommunityView {
 
     /// 选中或清空加载器筛选，关闭弹出列表并立即触发搜索。
     pub(crate) fn apply_community_loader(&mut self, loader: Option<&str>, cx: &mut Context<Self>) {
-        self.loader_popover_open = false;
+        self.popovers.close(CommunityPopoverKind::Loader);
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_loader(loader, cx));
         modrinth_actions::search_projects(cx, true);
@@ -204,7 +241,7 @@ impl CommunityView {
 
     /// 选中排序方式，关闭弹出列表并立即触发搜索。
     pub(crate) fn apply_community_sort(&mut self, sort: SearchSort, cx: &mut Context<Self>) {
-        self.sort_popover_open = false;
+        self.popovers.close(CommunityPopoverKind::Sort);
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, |s, cx| s.set_sort(sort, cx));
         modrinth_actions::search_projects(cx, true);
@@ -215,10 +252,7 @@ impl CommunityView {
     pub(crate) fn clear_community_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.community_mc_input
             .update(cx, |inp, cx| inp.set_value(String::new(), window, cx));
-        self.mc_version_popover_open = false;
-        self.loader_popover_open = false;
-        self.category_popover_open = false;
-        self.sort_popover_open = false;
+        self.popovers.close_all();
         let mr = CommunityStoreGlobal::entity(cx);
         mr.update(cx, CommunityStoreState::clear_filters);
         modrinth_actions::search_projects(cx, true);
@@ -341,10 +375,7 @@ impl CommunityView {
                     .update(cx, |inp, cx| inp.set_value(mc_text, window, cx));
                 self.last_filter_sync_seq = filter_sync_seq;
             }
-            self.mc_version_popover_open = false;
-            self.loader_popover_open = false;
-            self.category_popover_open = false;
-            self.sort_popover_open = false;
+            self.popovers.close_all();
             self.filter_synced_project_type = Some(project_type);
         }
 

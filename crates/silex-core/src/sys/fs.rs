@@ -60,12 +60,12 @@ pub fn write_bytes_atomic(path: &Path, content: &[u8]) -> Result<()> {
     })();
 
     if let Err(source) = write_result {
-        let _ = fs::remove_file(&tmp_path);
+        drop(fs::remove_file(&tmp_path));
         return Err(CoreError::io(&tmp_path, source));
     }
 
     if let Err(source) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
+        drop(fs::remove_file(&tmp_path));
         return Err(CoreError::io(path, source));
     }
 
@@ -159,7 +159,9 @@ fn quarantine_sensitive_file(path: &Path, reason: &str) -> Result<PathBuf> {
     write_text_atomic(&backup_path, &redacted_notice)?;
 
     // 先覆写清空再移除原文件，避免明文凭据继续留在原始路径。
-    let _ = fs::write(path, b"");
+    if let Err(err) = fs::write(path, b"") {
+        tracing::debug!(path = %path.display(), error = %err, "覆写敏感文件失败，继续尝试删除");
+    }
     if let Err(source) = fs::remove_file(path)
         && source.kind() != ErrorKind::NotFound
     {

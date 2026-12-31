@@ -61,11 +61,21 @@ struct ActiveJavaTask {
     speed: u64,
 }
 
+/// 托管 Java 主版本当前的本地安装状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JavaInstallStatus {
+    /// 未安装任何对应主版本。
+    NotInstalled,
+    /// 系统已有外部 Java，但非启动器托管。
+    SystemInstalled,
+    /// 已安装启动器托管运行时。
+    Managed,
+}
+
 /// 单行托管 Java 下载项的渲染快照。
 struct JavaDownloadRowSpec {
     major: u32,
-    is_managed: bool,
-    is_installed: bool,
+    install_status: JavaInstallStatus,
     is_required: bool,
     active_task: Option<ActiveJavaTask>,
     any_downloading: bool,
@@ -119,11 +129,18 @@ pub(super) fn render_java_download_card(
                 cx,
             );
 
+            let install_status = if is_managed {
+                JavaInstallStatus::Managed
+            } else if is_installed {
+                JavaInstallStatus::SystemInstalled
+            } else {
+                JavaInstallStatus::NotInstalled
+            };
+
             render_download_row(
                 JavaDownloadRowSpec {
                     major,
-                    is_managed,
-                    is_installed,
+                    install_status,
                     is_required,
                     active_task,
                     any_downloading,
@@ -191,12 +208,12 @@ fn render_download_row(
 ) -> Div {
     let JavaDownloadRowSpec {
         major,
-        is_managed,
-        is_installed,
+        install_status,
         is_required,
         active_task,
         any_downloading,
     } = spec;
+    let is_managed = install_status == JavaInstallStatus::Managed;
     let mut title_row = h_row(8.0).child(text_span(
         format!("Java {major}"),
         13.5,
@@ -211,18 +228,22 @@ fn render_download_row(
             tokens.status_danger,
         ));
     }
-    if is_managed {
-        title_row = title_row.child(badge(
-            t!("settings.java_badge_managed").to_string(),
-            tokens.accent_soft,
-            tokens.accent,
-        ));
-    } else if is_installed {
-        title_row = title_row.child(badge(
-            t!("settings.java_badge_installed").to_string(),
-            tokens.surface_card_elevated,
-            tokens.text_secondary,
-        ));
+    match install_status {
+        JavaInstallStatus::Managed => {
+            title_row = title_row.child(badge(
+                t!("settings.java_badge_managed").to_string(),
+                tokens.accent_soft,
+                tokens.accent,
+            ));
+        }
+        JavaInstallStatus::SystemInstalled => {
+            title_row = title_row.child(badge(
+                t!("settings.java_badge_installed").to_string(),
+                tokens.surface_card_elevated,
+                tokens.text_secondary,
+            ));
+        }
+        JavaInstallStatus::NotInstalled => {}
     }
 
     let (action_btn, progress_info) = match active_task {
@@ -253,7 +274,7 @@ fn render_download_row(
                     let entity = cx.entity();
                     trigger_java_download(entity, major, cx);
                 }));
-            if is_required || !is_installed {
+            if is_required || install_status == JavaInstallStatus::NotInstalled {
                 btn = btn.primary();
             }
             (btn, None)

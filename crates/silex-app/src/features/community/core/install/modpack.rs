@@ -152,7 +152,7 @@ async fn download_and_import_mrpack(
         emit_mrpack_progress(&tx, ev, &extracting_label);
     })
     .await;
-    let _ = tokio::fs::remove_file(&temp_path).await;
+    drop(tokio::fs::remove_file(&temp_path).await);
     res
 }
 

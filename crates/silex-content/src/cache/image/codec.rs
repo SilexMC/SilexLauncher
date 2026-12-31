@@ -42,13 +42,14 @@ static TEMP_FILE_NONCE: AtomicU64 = AtomicU64::new(1);
 
 /// 计算源 URL 的 SHA-256 十六进制小写摘要（用作 `image_cache.url_hash` 及磁盘文件名）。
 pub fn url_hash(source_url: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hasher = Sha256::new();
     hasher.update(source_url.as_bytes());
     let digest = hasher.finalize();
     let mut out = String::with_capacity(64);
     for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }
@@ -199,7 +200,7 @@ pub(super) fn write_icon_atomically(
     })();
 
     if let Err(source) = write_res {
-        let _ = fs::remove_file(&tmp_path);
+        drop(fs::remove_file(&tmp_path));
         return Err(ContentError::Io {
             path: tmp_path,
             source,
@@ -207,7 +208,7 @@ pub(super) fn write_icon_atomically(
     }
 
     if let Err(source) = fs::rename(&tmp_path, &final_path) {
-        let _ = fs::remove_file(&tmp_path);
+        drop(fs::remove_file(&tmp_path));
         return Err(ContentError::Io {
             path: final_path,
             source,

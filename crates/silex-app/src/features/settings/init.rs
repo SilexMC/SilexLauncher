@@ -140,8 +140,7 @@ impl SettingsPage {
                 jvm_args_input: rt.jvm_args_input,
                 game_args_input: rt.game_args_input,
                 pre_launch_cmd_input: rt.pre_launch_cmd_input,
-                launch_options_open: false,
-                advanced_launch_open: false,
+                cards: super::LaunchCardAccordions::default(),
             },
             java: JavaSettingsState {
                 java_auto: config.java.auto_select,

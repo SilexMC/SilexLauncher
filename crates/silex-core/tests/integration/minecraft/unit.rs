@@ -203,7 +203,7 @@ fn saves_and_loads_manifest_cache_atomically() -> Result<()> {
     let reloaded = VersionManifest::load_from_file(&cache_file)?;
     assert_eq!(reloaded, manifest);
 
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
     Ok(())
 }
 

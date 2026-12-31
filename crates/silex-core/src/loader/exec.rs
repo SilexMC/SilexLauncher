@@ -54,10 +54,10 @@ impl Drop for TempWorkDirGuard {
         }
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn_blocking(move || {
-                let _ = fs::remove_dir_all(path);
+                drop(fs::remove_dir_all(path));
             });
         } else {
-            let _ = fs::remove_dir_all(path);
+            drop(fs::remove_dir_all(path));
         }
     }
 }
@@ -201,8 +201,8 @@ pub(crate) async fn run_monitored_java_with_timeout(spec: MonitoredJavaSpec<'_>)
 }
 
 async fn kill_and_drain(child: &mut Child, out_task: JoinHandle<()>, err_task: JoinHandle<()>) {
-    let _ = child.kill().await;
-    let _ = tokio::time::timeout(PIPE_DRAIN_TIMEOUT_ABORTED, child.wait()).await;
+    drop(child.kill().await);
+    drop(tokio::time::timeout(PIPE_DRAIN_TIMEOUT_ABORTED, child.wait()).await);
     tokio::join!(
         drain_task_bounded(out_task, PIPE_DRAIN_TIMEOUT_ABORTED),
         drain_task_bounded(err_task, PIPE_DRAIN_TIMEOUT_ABORTED),
@@ -212,7 +212,7 @@ async fn kill_and_drain(child: &mut Child, out_task: JoinHandle<()>, err_task: J
 async fn drain_task_bounded(mut handle: JoinHandle<()>, timeout: Duration) {
     if tokio::time::timeout(timeout, &mut handle).await.is_err() {
         handle.abort();
-        let _ = handle.await;
+        drop(handle.await);
     }
 }
 

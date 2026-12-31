@@ -24,5 +24,5 @@ pub use model::{
 };
 pub use world::{
     LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
-    WorldGameMode, WorldSummary, load_world, scan_instance_worlds, scan_worlds,
+    WorldGameMode, WorldSummary, WorldVersionInfo, load_world, scan_instance_worlds, scan_worlds,
 };

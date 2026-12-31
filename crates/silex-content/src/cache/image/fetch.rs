@@ -100,7 +100,7 @@ impl ImageCache {
                 Ok(data) => Ok(data.clone()),
                 Err(err) => Err(err.to_string()),
             };
-            let _ = tx.send(payload);
+            drop(tx.send(payload));
         }
 
         result

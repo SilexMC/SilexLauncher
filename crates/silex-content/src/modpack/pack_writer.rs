@@ -24,19 +24,19 @@ pub(super) fn collect_exclusive_overrides(
     include: &ExportIncludeOptions,
     out: &mut Vec<(String, PathBuf)>,
 ) -> Result<()> {
-    if include.config {
+    if include.instance.config {
         let cfg_dir = instance_dir.join("config");
         if cfg_dir.is_dir() {
             collect_dir_recursive(&cfg_dir, instance_dir, out)?;
         }
     }
-    if include.options_txt {
+    if include.instance.options_txt {
         let opts_file = instance_dir.join("options.txt");
         if opts_file.is_file() {
             out.push(("options.txt".to_owned(), opts_file));
         }
     }
-    if include.saves {
+    if include.instance.saves {
         let saves_dir = instance_dir.join("saves");
         if saves_dir.is_dir() {
             collect_dir_recursive(&saves_dir, instance_dir, out)?;
@@ -186,7 +186,7 @@ pub(super) fn write_mrpack_atomically(
     })();
 
     if result.is_err() {
-        let _ = remove_file_forcing_writable(&temp_path);
+        drop(remove_file_forcing_writable(&temp_path));
     }
     result
 }

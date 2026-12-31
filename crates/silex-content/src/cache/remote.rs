@@ -41,11 +41,13 @@ struct RemoteCacheInner {
 
 impl Drop for RemoteCacheInner {
     fn drop(&mut self) {
-        let _ = flush_pending_touches_inner(
+        if let Err(err) = flush_pending_touches_inner(
             &self.write_conn,
             &self.pending_touches,
             unix_timestamp_secs(),
-        );
+        ) {
+            tracing::debug!(error = %err, "RemoteCache 析构刷写待落盘访问记录失败");
+        }
     }
 }
 

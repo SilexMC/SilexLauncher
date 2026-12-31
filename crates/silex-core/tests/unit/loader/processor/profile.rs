@@ -72,6 +72,6 @@ fn resolve_data_map_enforces_cumulative_budget_and_cleans_up() -> Result<()> {
         assert!(!work_dir.join("data/c.bin").exists());
         Ok(())
     })();
-    let _ = fs::remove_dir_all(&dir);
+    drop(fs::remove_dir_all(&dir));
     res
 }

@@ -79,15 +79,17 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                 last_modified,
             }) => {
                 l1_cache.touch_search(&cache_key, etag.as_deref(), last_modified.as_deref());
-                let _ = tokio::task::spawn_blocking(move || {
-                    cache_touch_revalidated(
-                        &remote_cache,
-                        &cache_key,
-                        etag.as_deref(),
-                        last_modified.as_deref(),
-                    );
-                })
-                .await;
+                drop(
+                    tokio::task::spawn_blocking(move || {
+                        cache_touch_revalidated(
+                            &remote_cache,
+                            &cache_key,
+                            etag.as_deref(),
+                            last_modified.as_deref(),
+                        );
+                    })
+                    .await,
+                );
                 Ok::<_, silex_content::ContentError>(None)
             }
             Ok(ConditionalResponse::Modified {
@@ -104,16 +106,18 @@ pub(super) fn spawn_search_network_task(cx: &mut App, req: SearchNetworkRequest)
                 let cache_bg = remote_cache;
                 let key_bg = cache_key;
                 let value_bg = Arc::clone(&value);
-                let _ = tokio::task::spawn_blocking(move || {
-                    cache_put_json_with_validators(
-                        &cache_bg,
-                        &key_bg,
-                        SEARCH_CACHE_CATEGORY,
-                        value_bg.as_ref(),
-                        &validators,
-                    );
-                })
-                .await;
+                drop(
+                    tokio::task::spawn_blocking(move || {
+                        cache_put_json_with_validators(
+                            &cache_bg,
+                            &key_bg,
+                            SEARCH_CACHE_CATEGORY,
+                            value_bg.as_ref(),
+                            &validators,
+                        );
+                    })
+                    .await,
+                );
                 Ok(Some(value))
             }
             Err(err) if err.is_cancelled() => Err(err),

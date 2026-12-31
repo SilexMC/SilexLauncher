@@ -234,40 +234,59 @@ pub struct MrpackImportReport {
     pub installed_loader: bool,
 }
 
-/// 导出 `.mrpack` 时包含内容开关。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExportIncludeOptions {
+/// 导出 `.mrpack` 时包含的托管内容资源开关（`mods/`、`resourcepacks/`、`shaderpacks/`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportContentIncludes {
     /// 是否包含 `mods/`。
     pub mods: bool,
     /// 是否包含 `resourcepacks/`。
     pub resourcepacks: bool,
     /// 是否包含 `shaderpacks/`。
     pub shaderpacks: bool,
+}
+
+impl Default for ExportContentIncludes {
+    fn default() -> Self {
+        Self {
+            mods: true,
+            resourcepacks: true,
+            shaderpacks: true,
+        }
+    }
+}
+
+/// 导出 `.mrpack` 时包含的实例本地配置与存档开关（`config/`、`options.txt`、`saves/`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportInstanceIncludes {
     /// 是否包含 `config/`。
     pub config: bool,
     /// 是否包含 `options.txt`。
     pub options_txt: bool,
     /// 是否包含 `saves/`（默认 `false`）。
     pub saves: bool,
+}
+
+impl Default for ExportInstanceIncludes {
+    fn default() -> Self {
+        Self {
+            config: true,
+            options_txt: true,
+            saves: false,
+        }
+    }
+}
+
+/// 导出 `.mrpack` 时包含内容开关。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportIncludeOptions {
+    /// 托管内容目录开关（模组、资源包、光影包）。
+    pub content: ExportContentIncludes,
+    /// 实例本地数据开关（配置目录、`options.txt`、世界存档）。
+    pub instance: ExportInstanceIncludes,
     /// 是否包含 `.disabled` 禁用的资源文件（默认 `false`）。
     pub include_disabled: bool,
     /// 额外要打包进 `overrides/` 的实例相对文件或目录路径。
     pub extra_paths: Vec<String>,
-}
-
-impl Default for ExportIncludeOptions {
-    fn default() -> Self {
-        Self {
-            mods: true,
-            resourcepacks: true,
-            shaderpacks: true,
-            config: true,
-            options_txt: true,
-            saves: false,
-            include_disabled: false,
-            extra_paths: Vec::new(),
-        }
-    }
 }
 
 /// `.mrpack` 导出选项。

@@ -39,7 +39,7 @@ impl TempDirGuard {
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 
@@ -667,10 +667,10 @@ async fn fetch_text_with_mirror_limited_rejects_oversized_content_length_and_str
     let server_task = tokio::spawn(async move {
         if let Ok((mut socket, _)) = listener.accept().await {
             let mut req_buf = [0u8; 512];
-            let _ = socket.read(&mut req_buf).await;
+            drop(socket.read(&mut req_buf).await);
             let resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
-            let _ = socket.write_all(resp).await;
-            let _ = socket.shutdown().await;
+            drop(socket.write_all(resp).await);
+            drop(socket.shutdown().await);
         }
     });
 
@@ -687,7 +687,7 @@ async fn fetch_text_with_mirror_limited_rejects_oversized_content_length_and_str
         &CancellationToken::new(),
     )
     .await;
-    let _ = server_task.await;
+    drop(server_task.await);
     assert!(matches!(chunk_err, Err(CoreError::Mirror { .. })));
     Ok(())
 }

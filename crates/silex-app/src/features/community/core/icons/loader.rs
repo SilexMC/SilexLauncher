@@ -167,34 +167,36 @@ pub(crate) fn prefetch_icons(urls: Vec<String>, cancel: CancellationToken, cx: &
     let cancel_for_disk = cancel.clone();
 
     let Some(disk_task) = TokioRuntime::spawn(cx, async move {
-        let _ = tokio::task::spawn_blocking(move || {
-            for url in urls_for_disk {
-                if cancel_for_disk.is_cancelled() {
-                    break;
-                }
-                let item = match cache_for_disk.get_cached_image_with_bytes(&url) {
-                    Ok(CacheLookup::Fresh((cached, bytes))) if !bytes.is_empty() => {
-                        DiskBatchItem::Fresh {
-                            url,
-                            bytes,
-                            light_backdrop: cached.light_backdrop.unwrap_or(false),
-                        }
+        drop(
+            tokio::task::spawn_blocking(move || {
+                for url in urls_for_disk {
+                    if cancel_for_disk.is_cancelled() {
+                        break;
                     }
-                    Ok(CacheLookup::Stale((cached, bytes))) if !bytes.is_empty() => {
-                        DiskBatchItem::Stale {
-                            url,
-                            bytes,
-                            light_backdrop: cached.light_backdrop.unwrap_or(false),
+                    let item = match cache_for_disk.get_cached_image_with_bytes(&url) {
+                        Ok(CacheLookup::Fresh((cached, bytes))) if !bytes.is_empty() => {
+                            DiskBatchItem::Fresh {
+                                url,
+                                bytes,
+                                light_backdrop: cached.light_backdrop.unwrap_or(false),
+                            }
                         }
+                        Ok(CacheLookup::Stale((cached, bytes))) if !bytes.is_empty() => {
+                            DiskBatchItem::Stale {
+                                url,
+                                bytes,
+                                light_backdrop: cached.light_backdrop.unwrap_or(false),
+                            }
+                        }
+                        Ok(CacheLookup::Miss) | Ok(_) | Err(_) => DiskBatchItem::Miss { url },
+                    };
+                    if disk_tx.blocking_send(item).is_err() {
+                        break;
                     }
-                    Ok(CacheLookup::Miss) | Ok(_) | Err(_) => DiskBatchItem::Miss { url },
-                };
-                if disk_tx.blocking_send(item).is_err() {
-                    break;
                 }
-            }
-        })
-        .await;
+            })
+            .await,
+        );
     }) else {
         release_in_flight_batch(&community, epoch, pending, cx);
         return;

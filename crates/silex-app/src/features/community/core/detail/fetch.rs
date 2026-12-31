@@ -12,7 +12,8 @@ use silex_core::net::MirrorProvider;
 use tokio_util::sync::CancellationToken;
 
 use crate::features::community::core::store::cache::{
-    BundlePersistTask, CachedJson, cache_get_json_stale_fallback, persist_bundle_blocking,
+    BundleCacheStatus, BundlePersistTask, CachedJson, cache_get_json_stale_fallback,
+    persist_bundle_blocking,
 };
 use crate::features::community::core::store::l1_cache::L1Entry;
 
@@ -298,10 +299,22 @@ pub async fn fetch_project_bundle(
     let proj_outcome = proj_res?;
     let vers_outcome = vers_res?;
 
-    let proj_changed = proj_outcome.is_modified();
-    let vers_changed = vers_outcome.is_modified();
-    let proj_not_mod = proj_outcome.is_not_modified();
-    let vers_not_mod = vers_outcome.is_not_modified();
+    let proj_status = if proj_outcome.is_modified() {
+        BundleCacheStatus::Modified
+    } else if proj_outcome.is_not_modified() {
+        BundleCacheStatus::NotModified
+    } else {
+        BundleCacheStatus::Unchanged
+    };
+    let vers_status = if vers_outcome.is_modified() {
+        BundleCacheStatus::Modified
+    } else if vers_outcome.is_not_modified() {
+        BundleCacheStatus::NotModified
+    } else {
+        BundleCacheStatus::Unchanged
+    };
+    let any_changed =
+        proj_status == BundleCacheStatus::Modified || vers_status == BundleCacheStatus::Modified;
 
     let proj_cached = proj_outcome.into_cached();
     let vers_cached = vers_outcome.into_cached();
@@ -313,11 +326,9 @@ pub async fn fetch_project_bundle(
             proj_key,
             vers_key,
             detail: Arc::clone(&proj_cached.value),
-            proj_changed,
+            proj_status,
             versions: Arc::clone(&vers_cached.value),
-            vers_changed,
-            proj_not_mod,
-            vers_not_mod,
+            vers_status,
             proj_validators: proj_cached.validators,
             vers_validators: vers_cached.validators,
         };
@@ -333,6 +344,6 @@ pub async fn fetch_project_bundle(
         versions: vers_cached.value,
         proj_validators,
         vers_validators,
-        any_changed: proj_changed || vers_changed,
+        any_changed,
     })
 }

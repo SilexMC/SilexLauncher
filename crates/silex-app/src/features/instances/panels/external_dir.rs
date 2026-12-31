@@ -109,8 +109,8 @@ fn render_dir_picker(
                         if let Ok(Ok(Some(paths))) = receiver.await
                             && let Some(dir) = paths.into_iter().next()
                         {
-                            let _ = window_handle.update(cx, |_, window, cx| {
-                                let _ = weak.update(cx, |this, cx| {
+                            drop(window_handle.update(cx, |_, window, cx| {
+                                drop(weak.update(cx, |this, cx| {
                                     let cur_name =
                                         this.import_panel.name_input.read(cx).value().to_string();
                                     if cur_name.trim().is_empty() {
@@ -121,8 +121,8 @@ fn render_dir_picker(
                                     }
                                     this.import_panel.draft.source_path = Some(dir);
                                     cx.notify();
-                                });
-                            });
+                                }));
+                            }));
                         }
                     })
                     .detach();

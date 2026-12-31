@@ -80,7 +80,7 @@ impl BlobStore {
         let hashes = match write_result {
             Ok(hashes) => hashes,
             Err(err) => {
-                let _ = remove_file_forcing_writable(&temp_path);
+                drop(remove_file_forcing_writable(&temp_path));
                 return Err(err);
             }
         };
@@ -159,7 +159,7 @@ impl BlobStore {
             && meta.is_file()
             && meta.len() == hashes.size
         {
-            let _ = remove_file_forcing_writable(temp_path);
+            drop(remove_file_forcing_writable(temp_path));
             set_readonly(&target_path, true)?;
             return Ok(StoredBlob {
                 hashes,
@@ -188,7 +188,7 @@ impl BlobStore {
                     && meta.is_file()
                     && meta.len() == hashes.size
                 {
-                    let _ = remove_file_forcing_writable(temp_path);
+                    drop(remove_file_forcing_writable(temp_path));
                     set_readonly(&target_path, true)?;
                     return Ok(StoredBlob {
                         hashes,
@@ -196,7 +196,7 @@ impl BlobStore {
                         deduplicated: true,
                     });
                 }
-                let _ = remove_file_forcing_writable(temp_path);
+                drop(remove_file_forcing_writable(temp_path));
                 Err(ContentError::io(&target_path, err))
             }
         }
@@ -246,7 +246,7 @@ impl BlobStore {
         }
 
         if remaining == 0 {
-            let _ = fs::remove_dir(bucket_path);
+            drop(fs::remove_dir(bucket_path));
         }
 
         Ok(())

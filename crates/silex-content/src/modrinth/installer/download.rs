@@ -1,6 +1,5 @@
 //! 流式远程文件下载与 SHA-512 / SHA-1 / 字节大小联合校验辅助模块。
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use sha1::{Digest as _, Sha1};
@@ -139,7 +138,7 @@ impl ModrinthInstaller {
         let modrinth_owned = modrinth.map(|(pid, vid)| (pid.to_owned(), vid.to_owned()));
         tokio::task::spawn_blocking(move || -> Result<(IndexedBlob, bool)> {
             let stored_res = resources.blobs().put_file(&temp_path);
-            let _ = remove_file_forcing_writable(&temp_path);
+            drop(remove_file_forcing_writable(&temp_path));
             let stored = stored_res?;
 
             let modrinth_ref = modrinth_owned
@@ -230,8 +229,9 @@ pub(crate) async fn download_url_to_temp_verified_with_progress(
     .await;
     if outcome.is_err() {
         let cleanup_path = temp_path.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || remove_file_forcing_writable(&cleanup_path)).await;
+        drop(
+            tokio::task::spawn_blocking(move || remove_file_forcing_writable(&cleanup_path)).await,
+        );
     }
     outcome.map(|()| temp_path)
 }
@@ -342,9 +342,11 @@ async fn stream_and_verify(
 }
 
 fn encode_lower_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(&mut out, "{b:02x}");
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
 }

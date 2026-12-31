@@ -211,7 +211,9 @@ pub(super) fn trigger_download_and_apply(page: Entity<SettingsPage>, cx: &mut Ap
                 .is_some_and(|total| prog.downloaded_bytes >= total);
             if done || now.duration_since(last_emit) >= Duration::from_millis(60) {
                 last_emit = now;
-                let _ = progress_tx.send(prog);
+                if let Err(err) = progress_tx.send(prog) {
+                    tracing::debug!(error = %err, "自更新下载进度通道已关闭");
+                }
             }
         })
         .await

@@ -15,8 +15,8 @@ pub use export::export_mrpack;
 pub(crate) use import::import_mrpack;
 pub use import::{MrpackImportProgress, import_mrpack_with_progress};
 pub use model::{
-    ExportIncludeOptions, MrpackExportOptions, MrpackExportReport, MrpackImportOptions,
-    MrpackImportReport,
+    ExportContentIncludes, ExportIncludeOptions, ExportInstanceIncludes, MrpackExportOptions,
+    MrpackExportReport, MrpackImportOptions, MrpackImportReport,
 };
 #[cfg(test)]
 pub(crate) use model::{

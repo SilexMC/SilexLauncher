@@ -43,10 +43,14 @@ async fn lookup_version_by_hash_cached(
     if res.is_none()
         && let Some(cache) = remote_cache
     {
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = cache.put_hash_misses_batch("sha512", &[hash]);
-        })
-        .await;
+        drop(
+            tokio::task::spawn_blocking(move || {
+                if let Err(err) = cache.put_hash_misses_batch("sha512", &[hash]) {
+                    tracing::debug!(error = %err, "写入版本切换 hash 负缓存失败");
+                }
+            })
+            .await,
+        );
     }
     Ok(res)
 }

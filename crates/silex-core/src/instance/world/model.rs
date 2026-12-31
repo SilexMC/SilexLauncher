@@ -64,6 +64,17 @@ impl WorldDifficulty {
     }
 }
 
+/// 单人世界存档的版本元数据（对应 `Data.Version` 复合标签与 `Data.DataVersion`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorldVersionInfo {
+    /// 存档最后保存时的 Minecraft 版本名称（`Data.Version.Name`）。
+    pub name: Option<String>,
+    /// 存档数据版本号（优先 `Data.Version.Id`，缺失时回退 `Data.DataVersion`）。
+    pub data_version: Option<i32>,
+    /// 是否为快照版本存档（`Data.Version.Snapshot`）。
+    pub is_snapshot: bool,
+}
+
 /// 单个单人世界存档的解析摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorldSummary {
@@ -83,12 +94,8 @@ pub struct WorldSummary {
     pub difficulty: Option<WorldDifficulty>,
     /// 是否锁定难度（`Data.DifficultyLocked`）。
     pub difficulty_locked: bool,
-    /// 存档最后保存时的 Minecraft 版本名称（`Data.Version.Name`）。
-    pub version_name: Option<String>,
-    /// 存档数据版本号（优先 `Data.Version.Id`，缺失时回退 `Data.DataVersion`）。
-    pub data_version: Option<i32>,
-    /// 是否为快照版本存档（`Data.Version.Snapshot`）。
-    pub is_snapshot: bool,
+    /// 存档版本信息。
+    pub version: WorldVersionInfo,
     /// 最后游玩时间戳（Unix Epoch 毫秒，对应 `Data.LastPlayed`；非正值视为 `None`）。
     pub last_played_ms: Option<i64>,
     /// 可选世界缩略图路径（存在 `icon.png` 文件时为 `Some`）。

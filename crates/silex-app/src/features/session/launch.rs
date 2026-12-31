@@ -184,7 +184,7 @@ async fn run_launch_pipeline(
         return;
     }
 
-    let _ = weak_versions.update(cx, |s, cx| s.set_launch_phase(LaunchPhase::Java, 0.5, cx));
+    drop(weak_versions.update(cx, |s, cx| s.set_launch_phase(LaunchPhase::Java, 0.5, cx)));
 
     let layout = config.storage_layout();
     let layout_for_spawn = layout.clone();
@@ -218,9 +218,9 @@ async fn run_launch_pipeline(
             })?
         })
     });
-    let _ = weak_versions.update(cx, |s, cx| {
+    drop(weak_versions.update(cx, |s, cx| {
         s.set_launch_phase(LaunchPhase::Natives, 0.82, cx);
-    });
+    }));
     let Some(spawned) = await_core_task(spawn_task, &weak_versions, cx).await else {
         return;
     };
@@ -244,10 +244,10 @@ async fn run_launch_pipeline(
             move |exit_status, cx| {
                 // 游戏进程结束后再释放本地离线皮肤服务，确保运行期间皮肤与材质请求持续可用。
                 drop(offline_skin_server);
-                let _ = weak_on_exit.update(cx, |state, cx| {
+                drop(weak_on_exit.update(cx, |state, cx| {
                     state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
                     state.refresh_instances(layout, cx);
-                });
+                }));
                 cx.update(|cx| {
                     if AppState::is_in_tray(cx) {
                         AppState::restore_from_tray(cx);
@@ -273,9 +273,9 @@ async fn run_launch_pipeline(
             cx,
         );
     });
-    let _ = weak_versions.update(cx, |s, cx| {
+    drop(weak_versions.update(cx, |s, cx| {
         s.set_launch_phase(LaunchPhase::Running, 1.0, cx);
-    });
+    }));
     cx.update(|cx| AppState::push_toast(cx, ToastKind::Success, t!("home.running").to_string()));
 }
 
@@ -300,10 +300,10 @@ async fn await_core_task<T: 'static>(
         )) => {
             let detail = localize_core_error(&err);
             let guide = t!("settings.java_launch_guide_toast", required = required).to_string();
-            let _ = weak_versions.update(cx, |state, cx| {
+            drop(weak_versions.update(cx, |state, cx| {
                 state.last_error = Some(detail);
                 state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
-            });
+            }));
             cx.update(|cx| {
                 AppState::push_toast(cx, ToastKind::Error, guide);
                 AppState::open_java_download_guide(cx, required);
@@ -322,16 +322,16 @@ async fn await_core_task<T: 'static>(
 }
 
 fn reset_idle(weak: &WeakEntity<InstanceStoreState>, cx: &mut AsyncApp) {
-    let _ = weak.update(cx, |state, cx| {
+    drop(weak.update(cx, |state, cx| {
         state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
-    });
+    }));
 }
 
 fn reset_on_error(weak: &WeakEntity<InstanceStoreState>, message: String, cx: &mut AsyncApp) {
-    let _ = weak.update(cx, |state, cx| {
+    drop(weak.update(cx, |state, cx| {
         state.last_error = Some(message.clone());
         state.set_launch_phase(LaunchPhase::Idle, 0.0, cx);
-    });
+    }));
     cx.update(|cx| {
         AppState::push_toast(cx, ToastKind::Error, message);
     });

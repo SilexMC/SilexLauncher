@@ -116,7 +116,9 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
     .detach();
 
     let cb = Arc::new(move |prog: JavaInstallProgress| {
-        let _ = tx.send(prog);
+        if let Err(err) = tx.send(prog) {
+            tracing::debug!(error = %err, "Java 安装进度通道已关闭");
+        }
     });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {

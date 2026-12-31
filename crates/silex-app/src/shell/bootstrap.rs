@@ -32,9 +32,11 @@ pub(crate) fn run() {
     #[cfg(feature = "dhat-heap")]
     let _dhat_profiler = dhat::Profiler::new_heap();
 
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .try_init();
+    drop(
+        tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .try_init(),
+    );
 
     // 静默清理上次自更新后遗留的旧版本可执行文件
     silex_core::updater::cleanup_old_binary();

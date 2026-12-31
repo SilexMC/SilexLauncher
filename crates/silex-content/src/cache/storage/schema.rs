@@ -191,7 +191,9 @@ pub(in crate::cache) fn run_migrations(conn: &mut Connection) -> Result<()> {
         // 新建数据库（current_version == 0）或已是 v3 时无需重复 VACUUM。
         if current_version > 0 && current_version < 3 {
             conn.execute_batch("VACUUM;")?;
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            if let Err(err) = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
+                tracing::debug!(error = %err, "远程缓存迁移后 WAL checkpoint 失败");
+            }
         }
     }
     Ok(())

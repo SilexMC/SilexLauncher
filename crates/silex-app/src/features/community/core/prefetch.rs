@@ -107,10 +107,12 @@ pub(super) fn prefetch_search_projects_batch(cx: &mut App, project_ids: Vec<Stri
         let api = ModrinthClient::new(http_client).with_mirror_provider(mirror);
         match api.get_projects(&missing_ids, cancel).await {
             Ok(projects) if !projects.is_empty() => {
-                let _ = tokio::task::spawn_blocking(move || {
-                    cache_put_projects_batch(&remote_cache, &projects);
-                })
-                .await;
+                drop(
+                    tokio::task::spawn_blocking(move || {
+                        cache_put_projects_batch(&remote_cache, &projects);
+                    })
+                    .await,
+                );
             }
             Ok(_) => {}
             Err(err) if err.is_cancelled() => {}

@@ -29,7 +29,7 @@ fn portable_layout_resolves_beside_exe_and_creates_base_dirs() {
     assert!(paths.cache_dir.is_dir());
     assert!(paths.logs_dir.is_dir());
 
-    let _ = std::fs::remove_dir_all(&sandbox);
+    drop(std::fs::remove_dir_all(&sandbox));
 }
 
 #[test]

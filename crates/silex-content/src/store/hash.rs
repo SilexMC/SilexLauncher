@@ -1,6 +1,5 @@
 //! 三合一摘要流式计算（SHA-1 / SHA-256 / SHA-512）与十六进制校验辅助函数。
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -128,9 +127,11 @@ pub(super) fn is_hex_len(value: &str, expected_len: usize) -> bool {
 
 /// 将摘要字节切片编码为小写十六进制字符串。
 fn encode_lower_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(&mut out, "{byte:02x}");
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }

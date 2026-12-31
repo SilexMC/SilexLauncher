@@ -197,7 +197,7 @@ pub async fn install_managed_java(
         })
         .await;
 
-        let _ = tokio::fs::remove_file(&archive_path).await;
+        drop(tokio::fs::remove_file(&archive_path).await);
 
         match attempt {
             Ok(()) => {
@@ -231,7 +231,7 @@ pub async fn install_managed_java(
                         })
                     })();
                     if result.is_err() {
-                        let _ = std::fs::remove_dir_all(&staging_dir);
+                        drop(std::fs::remove_dir_all(&staging_dir));
                     }
                     result
                 })
@@ -260,11 +260,11 @@ pub async fn install_managed_java(
                 }
             }
             Err(CoreError::Cancelled) => {
-                let _ = tokio::fs::remove_dir_all(&staging_dir).await;
+                drop(tokio::fs::remove_dir_all(&staging_dir).await);
                 return Err(CoreError::Cancelled);
             }
             Err(err) => {
-                let _ = tokio::fs::remove_dir_all(&staging_dir).await;
+                drop(tokio::fs::remove_dir_all(&staging_dir).await);
                 tracing::warn!(
                     major_version,
                     source = candidate.slug(),

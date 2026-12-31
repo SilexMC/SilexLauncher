@@ -50,8 +50,8 @@ pub(crate) fn render_content_tab(
     let snap = read_content_snapshot(mod_list_style, cx);
 
     let any_updating =
-        snap.toolbar.updating || snap.updating_single_path.is_some() || snap.rolling_back;
-    let library_drawer_open = snap.toolbar.library_drawer_open;
+        snap.toolbar.busy.updating || snap.updating_single_path.is_some() || snap.rolling_back;
+    let library_drawer_open = snap.toolbar.drawers.library_open;
     let syncing = snap.toolbar.syncing;
     let total_count = snap.toolbar.total_count;
 
@@ -139,11 +139,15 @@ fn read_content_snapshot(
             filter: res.active.filter,
             total_count: res.active.items.len(),
             syncing: res.active.syncing,
-            checking_updates: res.updates.checking,
-            updating: res.updates.updating,
-            rolling_back: res.maintenance.rolling_back,
-            library_drawer_open,
-            snapshots_drawer_open,
+            busy: toolbar::ToolbarBusyFlags {
+                checking_updates: res.updates.checking,
+                updating: res.updates.updating,
+                rolling_back: res.maintenance.rolling_back,
+            },
+            drawers: toolbar::ToolbarDrawerFlags {
+                library_open: library_drawer_open,
+                snapshots_open: snapshots_drawer_open,
+            },
             snapshots_count: res.maintenance.snapshots.len(),
         },
         filtered_items,

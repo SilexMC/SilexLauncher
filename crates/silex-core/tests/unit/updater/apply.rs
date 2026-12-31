@@ -28,7 +28,7 @@ fn validates_executable_magic_bytes() {
     std::fs::write(&good, b"MZ\x90\x00dummy").unwrap();
     assert!(validate_executable_header(&good).is_ok());
 
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(std::fs::remove_dir_all(&dir));
 }
 
 #[test]

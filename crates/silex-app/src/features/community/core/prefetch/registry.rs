@@ -93,7 +93,7 @@ impl InFlightGuard {
 
     fn finish_with(&mut self, outcome: PrefetchBundleOutcome) {
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(Some(outcome));
+            drop(tx.send(Some(outcome)));
         }
         self.registry.remove_if_order(&self.project_id, self.order);
     }

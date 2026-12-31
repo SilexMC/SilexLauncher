@@ -33,7 +33,7 @@ pub(super) fn render_launch_options_card(
         CollapsibleCardSpec {
             toggle_id: "set-launch-options-toggle",
             title: t!("settings.launch_options_title").to_string(),
-            open: page.launch.launch_options_open,
+            open: page.launch.cards.launch_options,
             max_body_h: 280.0,
             tokens,
         },
@@ -41,7 +41,7 @@ pub(super) fn render_launch_options_card(
         cx,
         move |_, _, cx| {
             entity.update(cx, |this, cx| {
-                this.launch.launch_options_open = !this.launch.launch_options_open;
+                this.launch.cards.launch_options = !this.launch.cards.launch_options;
                 cx.notify();
             });
         },
@@ -99,11 +99,11 @@ pub(super) fn render_advanced_launch_card(
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let (high_perf_gpu, prefer_java_exe, lock_memory) = {
-        let launch = &cx.global::<AppState>().config.launch;
+        let flags = cx.global::<AppState>().config.launch.runtime_flags;
         (
-            launch.high_perf_gpu,
-            launch.prefer_java_exe,
-            launch.lock_memory,
+            flags.high_perf_gpu,
+            flags.prefer_java_exe,
+            flags.lock_memory,
         )
     };
     let entity = cx.entity();
@@ -112,7 +112,7 @@ pub(super) fn render_advanced_launch_card(
         CollapsibleCardSpec {
             toggle_id: "set-adv-launch-toggle",
             title: t!("settings.advanced_launch_title").to_string(),
-            open: page.launch.advanced_launch_open,
+            open: page.launch.cards.advanced_launch,
             max_body_h: 360.0,
             tokens,
         },
@@ -120,7 +120,7 @@ pub(super) fn render_advanced_launch_card(
         cx,
         move |_, _, cx| {
             entity.update(cx, |this, cx| {
-                this.launch.advanced_launch_open = !this.launch.advanced_launch_open;
+                this.launch.cards.advanced_launch = !this.launch.cards.advanced_launch;
                 cx.notify();
             });
         },
@@ -161,7 +161,10 @@ pub(super) fn render_advanced_launch_card(
                         |_, _, cx| {
                             update_and_persist_config(
                                 cx,
-                                |cfg| cfg.launch.high_perf_gpu = !cfg.launch.high_perf_gpu,
+                                |cfg| {
+                                    cfg.launch.runtime_flags.high_perf_gpu =
+                                        !cfg.launch.runtime_flags.high_perf_gpu;
+                                },
                                 None,
                             );
                         },
@@ -174,7 +177,10 @@ pub(super) fn render_advanced_launch_card(
                         |_, _, cx| {
                             update_and_persist_config(
                                 cx,
-                                |cfg| cfg.launch.prefer_java_exe = !cfg.launch.prefer_java_exe,
+                                |cfg| {
+                                    cfg.launch.runtime_flags.prefer_java_exe =
+                                        !cfg.launch.runtime_flags.prefer_java_exe;
+                                },
                                 None,
                             );
                         },
@@ -187,7 +193,10 @@ pub(super) fn render_advanced_launch_card(
                         |_, _, cx| {
                             update_and_persist_config(
                                 cx,
-                                |cfg| cfg.launch.lock_memory = !cfg.launch.lock_memory,
+                                |cfg| {
+                                    cfg.launch.runtime_flags.lock_memory =
+                                        !cfg.launch.runtime_flags.lock_memory;
+                                },
                                 None,
                             );
                         },

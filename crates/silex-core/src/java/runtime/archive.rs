@@ -62,7 +62,7 @@ pub(super) async fn download_archive_with_candidates(
         }
         last_url = url.as_str();
 
-        let _ = tokio::fs::remove_file(dest).await;
+        drop(tokio::fs::remove_file(dest).await);
         match stream_single_archive(client, url, dest, expected_size, &cancel, progress).await {
             Ok(()) => {
                 if verify_file(dest, expected_size, expected_hash.as_ref()).await? {
@@ -71,7 +71,7 @@ pub(super) async fn download_archive_with_candidates(
                 last_err = "archive checksum or size verification failed".to_owned();
             }
             Err(CoreError::Cancelled) => {
-                let _ = tokio::fs::remove_file(dest).await;
+                drop(tokio::fs::remove_file(dest).await);
                 return Err(CoreError::Cancelled);
             }
             Err(err) => {
@@ -80,7 +80,7 @@ pub(super) async fn download_archive_with_candidates(
         }
     }
 
-    let _ = tokio::fs::remove_file(dest).await;
+    drop(tokio::fs::remove_file(dest).await);
     Err(CoreError::DownloadFailed {
         url: last_url.to_owned(),
         path: dest.to_path_buf(),

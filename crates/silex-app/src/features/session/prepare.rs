@@ -225,8 +225,8 @@ pub(super) fn prepare_and_spawn(
         .overrides
         .resolve_for_instance(record.instance_dir.clone())?;
     let mut java = resolve_java(layout, &resolved_preview, java_cfg, required_java)?;
-    apply_prefer_java_exe(&mut java, launch_cfg.prefer_java_exe);
-    apply_windows_gpu_preference(&java.executable, launch_cfg.high_perf_gpu);
+    apply_prefer_java_exe(&mut java, launch_cfg.runtime_flags.prefer_java_exe);
+    apply_windows_gpu_preference(&java.executable, launch_cfg.runtime_flags.high_perf_gpu);
 
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -298,7 +298,7 @@ pub(super) fn prepare_and_spawn(
                 launch_cfg.memory_min_mb.min(options.instance.max_memory_mb);
         }
     }
-    options.lock_memory = launch_cfg.lock_memory;
+    options.lock_memory = launch_cfg.runtime_flags.lock_memory;
 
     match launch_cfg.window_size {
         WindowSizePreset::Default => {}

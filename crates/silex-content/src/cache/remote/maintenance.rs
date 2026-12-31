@@ -31,7 +31,9 @@ impl RemoteCache {
             tx.commit()?;
 
             conn.execute_batch("VACUUM;")?;
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            if let Err(err) = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
+                tracing::debug!(error = %err, "清理缓存后 WAL checkpoint 失败");
+            }
 
             let mut counters = self.lock_counters()?;
             counters.clear();
@@ -115,7 +117,9 @@ impl RemoteCache {
         }
 
         run_incremental_vacuum(&conn, 0)?;
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        if let Err(err) = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);") {
+            tracing::debug!(error = %err, "空间回收后 WAL checkpoint 失败");
+        }
         Ok(true)
     }
 
@@ -193,7 +197,7 @@ fn cleanup_orphans_recursive(
         })?;
         if file_type.is_dir() {
             cleanup_orphans_recursive(root, &path, referenced, removed)?;
-            let _ = fs::remove_dir(&path);
+            drop(fs::remove_dir(&path));
         } else if file_type.is_file() {
             let rel = path
                 .strip_prefix(root)

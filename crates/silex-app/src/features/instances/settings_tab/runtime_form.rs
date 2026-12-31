@@ -218,11 +218,11 @@ fn render_custom_java_picker(
                                 if let Ok(Ok(Some(paths))) = receiver.await
                                     && let Some(file) = paths.into_iter().next()
                                 {
-                                    let _ = weak.update(cx, |this, cx| {
+                                    drop(weak.update(cx, |this, cx| {
                                         this.settings.draft.manual_java = true;
                                         this.settings.draft.java_path = Some(file);
                                         cx.notify();
-                                    });
+                                    }));
                                 }
                             })
                             .detach();

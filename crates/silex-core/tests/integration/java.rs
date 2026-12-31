@@ -15,7 +15,7 @@ struct TempDirGuard(PathBuf);
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        drop(std::fs::remove_dir_all(&self.0));
     }
 }
 
@@ -477,7 +477,7 @@ fn inspects_java_executable_preferring_release_file() {
     assert!(created.is_ok());
 
     let inspected = inspect_java_executable(&fake_exe);
-    let _ = std::fs::remove_dir_all(&base);
+    drop(std::fs::remove_dir_all(&base));
 
     assert_eq!(
         inspected,

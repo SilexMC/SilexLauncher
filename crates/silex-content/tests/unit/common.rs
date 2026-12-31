@@ -41,7 +41,7 @@ impl TempDirGuard {
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         clear_readonly_tree(&self.path);
-        let _ = fs::remove_dir_all(&self.path);
+        drop(fs::remove_dir_all(&self.path));
     }
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn clear_readonly_tree(dir: &Path) {
             if p.is_dir() {
                 clear_readonly_tree(&p);
             } else {
-                let _ = set_readonly(&p, false);
+                drop(set_readonly(&p, false));
             }
         }
     }

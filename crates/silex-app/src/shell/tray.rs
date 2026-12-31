@@ -174,9 +174,9 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
                 });
 
                 for window in cx.windows() {
-                    let _ = window.update(cx, |_, window, _| {
+                    drop(window.update(cx, |_, window, _| {
                         window.remove_window();
-                    });
+                    }));
                 }
 
                 // 在窗口与页面实体完成析构后，主动归还空闲堆页以压低常驻内存。
@@ -193,9 +193,9 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
     }
 
     for window in cx.windows() {
-        let _ = window.update(cx, |_, window, _| {
+        drop(window.update(cx, |_, window, _| {
             window.minimize_window();
-        });
+        }));
     }
 }
 

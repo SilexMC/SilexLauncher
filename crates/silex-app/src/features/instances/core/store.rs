@@ -326,7 +326,7 @@ impl InstanceStoreState {
         self._scan_task = Some(
             cx.spawn(async move |weak: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let outcome = task.await;
-                let _ = weak.update(cx, |state, cx| {
+                drop(weak.update(cx, |state, cx| {
                     state.loading = false;
                     match outcome {
                         Ok(Ok(Ok(report))) => {
@@ -352,7 +352,7 @@ impl InstanceStoreState {
                         Err(err) => state.last_error = Some(err.to_string()),
                     }
                     cx.notify();
-                });
+                }));
             }),
         );
     }
@@ -386,12 +386,12 @@ impl InstanceStoreState {
         self._java_task = Some(
             cx.spawn(async move |weak: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let outcome = task.await;
-                let _ = weak.update(cx, |state, cx| {
+                drop(weak.update(cx, |state, cx| {
                     if let Ok(Ok(Ok(list))) = outcome {
                         state.javas = list;
                         cx.notify();
                     }
-                });
+                }));
             }),
         );
     }

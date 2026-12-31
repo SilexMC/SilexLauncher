@@ -225,7 +225,7 @@ impl ImageCache {
                         "failed to self-heal oversized cached image, pruning stale entry"
                     );
                     let _ = self.cache.delete_image_record(&hash)?;
-                    let _ = fs::remove_file(&abs_path);
+                    drop(fs::remove_file(&abs_path));
                     return Ok(CacheLookup::Miss);
                 }
             }

@@ -19,17 +19,41 @@ use crate::features::downloads::{minecraft, tasks};
 use crate::infra::i18n::AppLocale;
 use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
-/// Minecraft 原版清单可折叠手风琴分类展开状态。
+/// Minecraft 原版清单可折叠手风琴分类展开状态（按位存储各分类展开标志）。
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ManifestAccordions {
-    /// 正式版分组是否展开。
-    pub(super) release: bool,
-    /// 预览版分组是否展开。
-    pub(super) snapshot: bool,
-    /// 远古版分组是否展开。
-    pub(super) old: bool,
-    /// 愚人节版分组是否展开。
-    pub(super) april_fools: bool,
+    open_mask: u8,
+}
+
+impl ManifestAccordions {
+    const RELEASE_BIT: u8 = 1 << 0;
+    const SNAPSHOT_BIT: u8 = 1 << 1;
+    const OLD_BIT: u8 = 1 << 2;
+    const APRIL_FOOLS_BIT: u8 = 1 << 3;
+
+    pub(super) fn is_release_open(self) -> bool {
+        (self.open_mask & Self::RELEASE_BIT) != 0
+    }
+
+    pub(super) fn is_snapshot_open(self) -> bool {
+        (self.open_mask & Self::SNAPSHOT_BIT) != 0
+    }
+
+    pub(super) fn is_old_open(self) -> bool {
+        (self.open_mask & Self::OLD_BIT) != 0
+    }
+
+    pub(super) fn is_april_fools_open(self) -> bool {
+        (self.open_mask & Self::APRIL_FOOLS_BIT) != 0
+    }
+
+    pub(super) fn toggle_bit(&mut self, bit: u8) {
+        self.open_mask ^= bit;
+    }
+
+    pub(super) const fn bit_for(index: u8) -> u8 {
+        1 << index
+    }
 }
 
 /// 下载中心输入框与选中版本联动态。

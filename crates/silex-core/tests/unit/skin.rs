@@ -49,7 +49,7 @@ fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
         raw.extend_from_slice(&rgba[row * stride..(row + 1) * stride]);
     }
     let mut encoder = ZlibEncoder::new(Cursor::new(Vec::new()), Compression::fast());
-    let _ = encoder.write_all(&raw);
+    encoder.write_all(&raw).unwrap();
     let compressed = encoder.finish().map(Cursor::into_inner).unwrap_or_default();
     write_chunk(&mut png, b"IDAT", &compressed);
     write_chunk(&mut png, b"IEND", &[]);
@@ -125,7 +125,9 @@ fn skin_store_import_dedup_variant_delete_and_preview_cache() -> Result<()> {
     assert!(store.delete_skin(first.skin.id)?);
     assert!(!store.texture_path(&first.skin.sha256).exists());
 
-    let _ = fs::remove_dir_all(paths.data_dir.parent().unwrap_or(&paths.data_dir));
+    drop(fs::remove_dir_all(
+        paths.data_dir.parent().unwrap_or(&paths.data_dir),
+    ));
     Ok(())
 }
 

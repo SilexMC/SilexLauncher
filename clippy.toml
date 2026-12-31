@@ -11,6 +11,9 @@ allow-unwrap-in-tests = true
 # 函数参数上限（与 AGENTS.md「结构先于平铺：参数超过 6 个封装为参数结构体」对齐）
 too-many-arguments-threshold = 6
 
+# 结构体布尔字段上限（与 AGENTS.md「3 个以上互斥布尔标志封装为状态枚举」对齐）
+max-struct-bools = 3
+
 # 禁止绕过共享网络构建器发起裸请求（确保继承代理与超时策略）
 disallowed-methods = [
     { path = "reqwest::get", reason = "必须经由 silex_core::net::client 共享构建器发起请求，确保继承代理与超时策略" },

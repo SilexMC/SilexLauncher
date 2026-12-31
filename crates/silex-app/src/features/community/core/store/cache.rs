@@ -282,6 +282,17 @@ pub fn cache_put_project_bundle(
     }
 }
 
+/// 单侧远程缓存拉取结果的持久化状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BundleCacheStatus {
+    /// 未触发网络变更（无需落盘）。
+    Unchanged,
+    /// 拉取到新内容（需写入缓存）。
+    Modified,
+    /// 命中 HTTP 304（仅刷新验证器时间戳）。
+    NotModified,
+}
+
 /// 并发拉取项目详情与版本列表后的按需写盘/304 刷新任务。
 pub(crate) struct BundlePersistTask {
     pub(crate) cache: Option<Arc<RemoteCache>>,
@@ -289,18 +300,17 @@ pub(crate) struct BundlePersistTask {
     pub(crate) proj_key: String,
     pub(crate) vers_key: String,
     pub(crate) detail: Arc<ProjectDetail>,
-    pub(crate) proj_changed: bool,
+    pub(crate) proj_status: BundleCacheStatus,
     pub(crate) versions: Arc<[ProjectVersion]>,
-    pub(crate) vers_changed: bool,
-    pub(crate) proj_not_mod: bool,
-    pub(crate) vers_not_mod: bool,
+    pub(crate) vers_status: BundleCacheStatus,
     pub(crate) proj_validators: CacheValidators,
     pub(crate) vers_validators: CacheValidators,
 }
 
 /// 在阻塞线程中按变更状态执行单事务落盘、单侧更新或 304 验证器刷新，并归还验证器避免调用方克隆。
 pub(crate) fn persist_bundle_blocking(t: BundlePersistTask) -> (CacheValidators, CacheValidators) {
-    if t.proj_changed && t.vers_changed {
+    if t.proj_status == BundleCacheStatus::Modified && t.vers_status == BundleCacheStatus::Modified
+    {
         cache_put_project_bundle(
             &t.cache,
             &t.project_id,
@@ -311,48 +321,56 @@ pub(crate) fn persist_bundle_blocking(t: BundlePersistTask) -> (CacheValidators,
         );
         return (t.proj_validators, t.vers_validators);
     }
-    if t.proj_changed {
-        let pv = &t.proj_validators;
-        cache_put_json_with_validators(
-            &t.cache,
-            &t.proj_key,
-            PROJECT_CACHE_CATEGORY,
-            t.detail.as_ref(),
-            pv,
-        );
-        if t.detail.id != t.project_id && !t.detail.id.is_empty() {
-            let key = project_cache_key(&t.detail.id);
+    match t.proj_status {
+        BundleCacheStatus::Modified => {
+            let pv = &t.proj_validators;
             cache_put_json_with_validators(
                 &t.cache,
-                &key,
+                &t.proj_key,
                 PROJECT_CACHE_CATEGORY,
                 t.detail.as_ref(),
                 pv,
             );
+            if t.detail.id != t.project_id && !t.detail.id.is_empty() {
+                let key = project_cache_key(&t.detail.id);
+                cache_put_json_with_validators(
+                    &t.cache,
+                    &key,
+                    PROJECT_CACHE_CATEGORY,
+                    t.detail.as_ref(),
+                    pv,
+                );
+            }
         }
-    } else if t.proj_not_mod {
-        let etag = t.proj_validators.etag.as_deref();
-        let lm = t.proj_validators.last_modified.as_deref();
-        cache_touch_revalidated(&t.cache, &t.proj_key, etag, lm);
-        if t.detail.id != t.project_id && !t.detail.id.is_empty() {
-            cache_touch_revalidated(&t.cache, &project_cache_key(&t.detail.id), etag, lm);
+        BundleCacheStatus::NotModified => {
+            let etag = t.proj_validators.etag.as_deref();
+            let lm = t.proj_validators.last_modified.as_deref();
+            cache_touch_revalidated(&t.cache, &t.proj_key, etag, lm);
+            if t.detail.id != t.project_id && !t.detail.id.is_empty() {
+                cache_touch_revalidated(&t.cache, &project_cache_key(&t.detail.id), etag, lm);
+            }
         }
+        BundleCacheStatus::Unchanged => {}
     }
-    if t.vers_changed {
-        cache_put_json_with_validators(
-            &t.cache,
-            &t.vers_key,
-            VERSIONS_CACHE_CATEGORY,
-            t.versions.as_ref(),
-            &t.vers_validators,
-        );
-    } else if t.vers_not_mod {
-        cache_touch_revalidated(
-            &t.cache,
-            &t.vers_key,
-            t.vers_validators.etag.as_deref(),
-            t.vers_validators.last_modified.as_deref(),
-        );
+    match t.vers_status {
+        BundleCacheStatus::Modified => {
+            cache_put_json_with_validators(
+                &t.cache,
+                &t.vers_key,
+                VERSIONS_CACHE_CATEGORY,
+                t.versions.as_ref(),
+                &t.vers_validators,
+            );
+        }
+        BundleCacheStatus::NotModified => {
+            cache_touch_revalidated(
+                &t.cache,
+                &t.vers_key,
+                t.vers_validators.etag.as_deref(),
+                t.vers_validators.last_modified.as_deref(),
+            );
+        }
+        BundleCacheStatus::Unchanged => {}
     }
     (t.proj_validators, t.vers_validators)
 }

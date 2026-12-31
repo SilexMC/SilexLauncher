@@ -68,7 +68,7 @@ fn extract_tar_gz_rejects_escaping_symlink() {
     assert!(err.to_string().contains("escapes runtime root"));
     assert!(!root.join("outside").exists());
 
-    let _ = fs::remove_dir_all(&root);
+    drop(fs::remove_dir_all(&root));
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn extract_tar_gz_rejects_absolute_symlink() {
     let err = extract_archive(&archive, &dest, true).unwrap_err();
     assert!(err.to_string().contains("absolute symlink target"));
 
-    let _ = fs::remove_dir_all(&root);
+    drop(fs::remove_dir_all(&root));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn extract_tar_gz_accepts_valid_relative_symlink() {
         assert_eq!(target, PathBuf::from("../lib/libjvm.so"));
     }
 
-    let _ = fs::remove_dir_all(&root);
+    drop(fs::remove_dir_all(&root));
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn promote_staging_dir_replaces_existing_and_cleans_backup() {
         .collect();
     assert!(leftover_backups.is_empty());
 
-    let _ = fs::remove_dir_all(&root);
+    drop(fs::remove_dir_all(&root));
 }
 
 #[test]
@@ -179,5 +179,5 @@ fn promote_staging_dir_rolls_back_when_staging_rename_fails() {
         .collect();
     assert!(leftover_backups.is_empty());
 
-    let _ = fs::remove_dir_all(&root);
+    drop(fs::remove_dir_all(&root));
 }

@@ -144,7 +144,7 @@ fn scans_instance_dir_for_mods_and_shaders() {
     let tmp = std::env::temp_dir().join(format!("silex-mem-profile-test-{}", std::process::id()));
     let mods_dir = tmp.join("mods");
     let shaders_dir = tmp.join("shaderpacks");
-    let _ = std::fs::remove_dir_all(&tmp);
+    drop(std::fs::remove_dir_all(&tmp));
     assert!(std::fs::create_dir_all(&mods_dir).is_ok());
     assert!(std::fs::create_dir_all(&shaders_dir).is_ok());
 
@@ -169,5 +169,5 @@ fn scans_instance_dir_for_mods_and_shaders() {
     assert!(p_shader_32.has_shaders);
     assert!(p_shader_32.is_32bit_java);
 
-    let _ = std::fs::remove_dir_all(&tmp);
+    drop(std::fs::remove_dir_all(&tmp));
 }

@@ -162,6 +162,30 @@ pub enum WindowSizePreset {
     },
 }
 
+/// 高级运行时开关标志（以扁平字段序列化进 `config.toml` 的 `[launch]` 节）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRuntimeFlags {
+    /// 高级选项：要求 Java 使用高性能显卡。
+    #[serde(default = "default_true")]
+    pub high_perf_gpu: bool,
+    /// 高级选项：使用 `java.exe` 而不是 `javaw.exe`。
+    #[serde(default)]
+    pub prefer_java_exe: bool,
+    /// 高级选项：锁定内存分配（`-Xms = -Xmx`）。
+    #[serde(default)]
+    pub lock_memory: bool,
+}
+
+impl Default for LaunchRuntimeFlags {
+    fn default() -> Self {
+        Self {
+            high_perf_gpu: true,
+            prefer_java_exe: false,
+            lock_memory: false,
+        }
+    }
+}
+
 /// 启动器全局启动与高级启动选项配置（持久化至 `config.toml`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlobalLaunchConfig {
@@ -192,15 +216,9 @@ pub struct GlobalLaunchConfig {
     /// 高级选项：启动前执行命令。
     #[serde(default)]
     pub pre_launch_command: String,
-    /// 高级选项：要求 Java 使用高性能显卡。
-    #[serde(default = "default_true")]
-    pub high_perf_gpu: bool,
-    /// 高级选项：使用 `java.exe` 而不是 `javaw.exe`。
-    #[serde(default)]
-    pub prefer_java_exe: bool,
-    /// 高级选项：锁定内存分配（`-Xms = -Xmx`）。
-    #[serde(default)]
-    pub lock_memory: bool,
+    /// 高级运行时开关（高性能显卡、优先 `java.exe`、锁定内存分配）。
+    #[serde(flatten, default)]
+    pub runtime_flags: LaunchRuntimeFlags,
 }
 
 impl Default for GlobalLaunchConfig {
@@ -215,9 +233,7 @@ impl Default for GlobalLaunchConfig {
             jvm_args: default_global_jvm_args(),
             game_args: String::new(),
             pre_launch_command: String::new(),
-            high_perf_gpu: true,
-            prefer_java_exe: false,
-            lock_memory: false,
+            runtime_flags: LaunchRuntimeFlags::default(),
         }
     }
 }

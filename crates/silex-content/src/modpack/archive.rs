@@ -191,7 +191,7 @@ fn copy_bounded<R: Read>(
         written = written.saturating_add(n as u64);
         if written > remaining_budget {
             drop(out);
-            let _ = fs::remove_file(dest_path);
+            drop(fs::remove_file(dest_path));
             return Err(ContentError::Modpack {
                 detail: format!(
                     "mrpack overrides exceeded extraction budget while extracting '{entry_label}'"

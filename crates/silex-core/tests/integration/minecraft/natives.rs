@@ -100,7 +100,7 @@ fn extract_valid_natives_flattens_nested_and_keeps_versioned_so() {
         b"macos-jnilib"
     );
 
-    let _ = fs::remove_dir_all(&temp);
+    drop(fs::remove_dir_all(&temp));
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn extract_filters_meta_inf_exclude_prefixes_and_non_native_files() {
     assert!(!target.join("lwjgl.dll.sha1").exists());
     assert!(!target.join("libfoo.so.sha1").exists());
 
-    let _ = fs::remove_dir_all(&temp);
+    drop(fs::remove_dir_all(&temp));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn extract_rejects_zip_slip_variants_without_leaking_files() {
         assert!(!target.join("evil.dll").exists());
         assert!(!target.join("evil.so").exists());
 
-        let _ = fs::remove_dir_all(&temp);
+        drop(fs::remove_dir_all(&temp));
     }
 }
 
@@ -293,7 +293,7 @@ fn prepare_natives_supports_clean_and_reuse_and_rejects_unsafe_version_id() {
     );
     assert!(instance_natives.join("lwjgl.dll").exists());
 
-    let _ = fs::remove_dir_all(&temp);
+    drop(fs::remove_dir_all(&temp));
 }
 
 #[test]
@@ -337,5 +337,5 @@ fn extract_rejects_single_entry_and_cumulative_zip_bombs() {
         "overflowing partial file must be removed"
     );
 
-    let _ = fs::remove_dir_all(&temp);
+    drop(fs::remove_dir_all(&temp));
 }
