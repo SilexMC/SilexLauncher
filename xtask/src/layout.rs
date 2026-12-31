@@ -7,7 +7,8 @@ use crate::CheckReport;
 use crate::ast_check::inspect_rust_source;
 use crate::fs_walk::{collect_files, file_to_module_path, rel_slash};
 use crate::rules::{
-    EXPECT_FILE_ALLOWLIST, MAX_SRC_FILE_LINES, UNSAFE_FILE_ALLOWLIST, WORKSPACE_CRATES,
+    APP_MAX_DETACH_COUNT, APP_STD_FS_ALLOWLIST, EXPECT_FILE_ALLOWLIST, MAX_SRC_FILE_LINES,
+    SYMLINK_FILE_ALLOWLIST, UNSAFE_FILE_ALLOWLIST, WORKSPACE_CRATES,
 };
 
 /// 运行代码卫生与物理边界门禁。
@@ -21,7 +22,7 @@ pub(crate) fn check_layout_and_hygiene(repo_root: &Path) -> CheckReport {
 
         check_no_mod_rs(repo_root, &src_dir, &mut report);
         check_no_mod_rs(repo_root, &tests_dir, &mut report);
-        check_src_files(repo_root, &src_dir, &mut report);
+        check_src_files(repo_root, crate_name, &src_dir, &mut report);
         check_dir_no_emoji(repo_root, &tests_dir, &mut report);
     }
 
@@ -58,7 +59,7 @@ fn check_no_mod_rs(repo_root: &Path, base_dir: &Path, report: &mut CheckReport) 
     }
 }
 
-fn check_src_files(repo_root: &Path, src_dir: &Path, report: &mut CheckReport) {
+fn check_src_files(repo_root: &Path, crate_name: &str, src_dir: &Path, report: &mut CheckReport) {
     let files = match collect_files(src_dir) {
         Ok(f) => f,
         Err(err) => {
@@ -67,12 +68,16 @@ fn check_src_files(repo_root: &Path, src_dir: &Path, report: &mut CheckReport) {
         }
     };
 
+    let mut app_detach_total = 0usize;
+    let mut app_detach_files: Vec<(String, usize)> = Vec::new();
+
     for path in files {
         if path.extension().is_none_or(|ext| ext != "rs") {
             continue;
         }
         let rel = rel_slash(repo_root, &path);
-        if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        let file_name = path.file_name().and_then(|n| n.to_str());
+        if let Some(name) = file_name
             && (name == "tests.rs" || name.ends_with("_tests.rs"))
         {
             report.push(format!("禁止在 src/ 放置测试文件：{rel}"));
@@ -94,6 +99,9 @@ fn check_src_files(repo_root: &Path, src_dir: &Path, report: &mut CheckReport) {
         }
 
         check_text_no_emoji(&rel, &content, report);
+
+        let is_dir_entry =
+            matches!(file_name, Some("lib.rs" | "main.rs")) || path.with_extension("").is_dir();
 
         let mod_path = file_to_module_path(src_dir, &path);
         match inspect_rust_source(&content, &mod_path) {
@@ -121,9 +129,50 @@ fn check_src_files(repo_root: &Path, src_dir: &Path, report: &mut CheckReport) {
                         ast.expect_attrs
                     ));
                 }
+                if !is_dir_entry && ast.module_shape.is_thin_reexport_shell() {
+                    report.push(format!(
+                        "禁止薄重导出兼容壳（无自有定义项且非目录入口模块）：{rel}"
+                    ));
+                }
+                if ast.has_unix_symlink && !SYMLINK_FILE_ALLOWLIST.contains(&rel.as_str()) {
+                    report.push(format!(
+                        "白名单外禁止直接调用 std::os::unix::fs::symlink（请改用 silex_core::sys::fs::create_validated_symlink）：{rel}"
+                    ));
+                }
+                if !ast.async_blocking_io.is_empty() {
+                    let calls: Vec<&str> =
+                        ast.async_blocking_io.iter().map(String::as_str).collect();
+                    report.push(format!(
+                        "async 上下文禁止直接调用同步阻塞 I/O（请改用 tokio::fs 或包入 tokio::task::spawn_blocking）：{rel} -> {calls:?}"
+                    ));
+                }
+                if crate_name == "silex-app" {
+                    if ast.has_std_fs && !APP_STD_FS_ALLOWLIST.contains(&rel.as_str()) {
+                        report.push(format!(
+                            "silex-app 白名单外禁止直接引用 std::fs（业务逻辑请下沉至 silex-core / silex-content）：{rel}"
+                        ));
+                    }
+                    if ast.detach_call_count > 0 {
+                        app_detach_total += ast.detach_call_count;
+                        app_detach_files.push((rel, ast.detach_call_count));
+                    }
+                }
             }
             Err(err) => report.push(format!("AST 解析失败 {rel}：{err}")),
         }
+    }
+
+    if crate_name == "silex-app" && app_detach_total > APP_MAX_DETACH_COUNT {
+        app_detach_files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let summary: Vec<String> = app_detach_files
+            .iter()
+            .map(|(file, count)| format!("{file} ({count})"))
+            .collect();
+        report.push(format!(
+            "silex-app 生产代码 .detach() 调用总数超标：{app_detach_total} 次（棘轮上限 {APP_MAX_DETACH_COUNT}，超出 {} 次）；涉及文件：{}",
+            app_detach_total - APP_MAX_DETACH_COUNT,
+            summary.join(", ")
+        ));
     }
 }
 

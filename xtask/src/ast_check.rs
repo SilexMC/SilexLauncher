@@ -4,15 +4,38 @@
 //! - 所有生产代码中的 `crate::...` / `super::...` / `self::...` 模块引用路径（包含 `use` 分组树、表达式路径与类型路径）
 //! - 生产文件中的内联 `#[cfg(test)] mod ... { ... }` 测试块
 //! - 生产代码中的 `unsafe` 块/函数/trait/impl
-//! - 生产代码中的 `#[allow(...)]` 属性（防绕过门禁）
+//! - 生产代码中的 `#[allow(...)]` / `#[expect(...)]` 属性（防绕过门禁）
+//! - 薄重导出兼容壳判定（`pub use` 与自有定义项存在性）
+//! - `std::os::unix::fs::symlink` 直接引用检测
+//! - `async fn` / `async {}` 异步上下文内直接调用同步阻塞 I/O（`std::fs` / `rusqlite`）检测
+//! - `std::fs` 引用检测（用于 `silex-app` 文件系统白名单）
+//! - `.detach()` 方法调用计数（用于 `silex-app` 棘轮预算门禁）
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, ExprPath, ExprUnsafe, ForeignItemFn, ItemFn, ItemImpl, ItemMod, ItemTrait, ItemUse,
-    Meta, Path as SynPath, TypePath, UseTree,
+    Attribute, ExprAsync, ExprCall, ExprMethodCall, ExprPath, ExprUnsafe, File as SynFile,
+    ForeignItemFn, ImplItemFn, Item, ItemFn, ItemImpl, ItemMod, ItemTrait, ItemUse, Meta,
+    Path as SynPath, TraitItemFn, TypePath, UseTree, Visibility,
 };
+
+/// 模块顶层项形态摘要（用于识别无自有定义项的薄重导出兼容壳）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleShape {
+    /// 是否包含至少一条生产代码中的 `pub use`（含 `pub(crate)` / `pub(super)` 等非私有重导出）。
+    pub has_pub_use: bool,
+    /// 是否包含至少一个生产代码中的自有定义项（`fn`/`struct`/`enum`/`trait`/`impl`/`const`/`static`/`type`/`mod`/`macro_rules!` 等）。
+    pub has_own_definition: bool,
+}
+
+impl ModuleShape {
+    /// 判断是否满足薄重导出兼容壳特征（仅有 `pub use` 且无任何自有定义项）。
+    #[must_use]
+    pub const fn is_thin_reexport_shell(self) -> bool {
+        self.has_pub_use && !self.has_own_definition
+    }
+}
 
 /// 单个 Rust 源文件的 AST 检查结果。
 #[derive(Debug, Default)]
@@ -27,6 +50,16 @@ pub struct AstFileReport {
     pub allow_attrs: Vec<String>,
     /// 发现的 `#[expect(...)]` 属性列表（记录被豁免的 lint 名称）。
     pub expect_attrs: Vec<String>,
+    /// 模块顶层项形态摘要（用于检测薄重导出兼容壳）。
+    pub module_shape: ModuleShape,
+    /// 是否在生产代码中直接引用了 `os::unix::fs::symlink`。
+    pub has_unix_symlink: bool,
+    /// 是否在生产代码中引用了 `std::fs`。
+    pub has_std_fs: bool,
+    /// 在 `async` 上下文（且不在 `spawn_blocking` 闭包内）中直接调用的同步阻塞 I/O 路径集合。
+    pub async_blocking_io: BTreeSet<String>,
+    /// 生产代码中 `.detach()` 无参方法调用的总次数。
+    pub detach_call_count: usize,
 }
 
 /// 解析单个 Rust 源文件并提取 AST 静态检查信息。
@@ -37,14 +70,25 @@ pub fn inspect_rust_source(
     let syntax_tree = syn::parse_file(source).map_err(|err| format!("syn 解析失败：{err}"))?;
     let mut visitor = AstVisitor {
         module_stack: current_module_path.to_vec(),
+        in_async_context: false,
+        std_fs_aliases: HashSet::new(),
+        std_fs_items: HashSet::new(),
+        rusqlite_aliases: HashSet::new(),
+        rusqlite_items: HashSet::new(),
         report: AstFileReport::default(),
     };
+    visitor.prescan_top_level_items(&syntax_tree);
     visitor.visit_file(&syntax_tree);
     Ok(visitor.report)
 }
 
 struct AstVisitor {
     module_stack: Vec<String>,
+    in_async_context: bool,
+    std_fs_aliases: HashSet<String>,
+    std_fs_items: HashSet<String>,
+    rusqlite_aliases: HashSet<String>,
+    rusqlite_items: HashSet<String>,
     report: AstFileReport,
 }
 
@@ -65,11 +109,137 @@ impl AstVisitor {
         })
     }
 
+    /// 预扫描文件顶层项：判断自有定义项存在性，并预先收集文件级 `use` 别名供后续 `async` 阻塞 I/O 检测使用。
+    fn prescan_top_level_items(&mut self, file: &SynFile) {
+        for item in &file.items {
+            if Self::item_is_cfg_test(item) {
+                continue;
+            }
+            match item {
+                Item::Use(item_use) => {
+                    if !matches!(item_use.vis, Visibility::Inherited) {
+                        self.report.module_shape.has_pub_use = true;
+                    }
+                    let mut prefix = Vec::new();
+                    self.collect_use_imports(&item_use.tree, &mut prefix);
+                }
+                Item::Fn(_)
+                | Item::Struct(_)
+                | Item::Enum(_)
+                | Item::Trait(_)
+                | Item::TraitAlias(_)
+                | Item::Impl(_)
+                | Item::Const(_)
+                | Item::Static(_)
+                | Item::Type(_)
+                | Item::Mod(_)
+                | Item::Macro(_)
+                | Item::Union(_)
+                | Item::ForeignMod(_) => {
+                    self.report.module_shape.has_own_definition = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn item_is_cfg_test(item: &Item) -> bool {
+        let attrs: &[Attribute] = match item {
+            Item::Const(i) => &i.attrs,
+            Item::Enum(i) => &i.attrs,
+            Item::ExternCrate(i) => &i.attrs,
+            Item::Fn(i) => &i.attrs,
+            Item::ForeignMod(i) => &i.attrs,
+            Item::Impl(i) => &i.attrs,
+            Item::Macro(i) => &i.attrs,
+            Item::Mod(i) => &i.attrs,
+            Item::Static(i) => &i.attrs,
+            Item::Struct(i) => &i.attrs,
+            Item::Trait(i) => &i.attrs,
+            Item::TraitAlias(i) => &i.attrs,
+            Item::Type(i) => &i.attrs,
+            Item::Union(i) => &i.attrs,
+            Item::Use(i) => &i.attrs,
+            _ => return false,
+        };
+        Self::is_cfg_test(attrs)
+    }
+
     fn record_path_segments(&mut self, raw_segments: &[String]) {
         if let Some(resolved) = resolve_to_crate_path(&self.module_stack, raw_segments)
             && !resolved.is_empty()
         {
             self.report.resolved_crate_paths.insert(resolved);
+        }
+    }
+
+    fn check_forbidden_segments(&mut self, segments: &[String]) {
+        if contains_unix_symlink(segments) {
+            self.report.has_unix_symlink = true;
+        }
+        if is_std_fs_path(segments) {
+            self.report.has_std_fs = true;
+        }
+    }
+
+    /// 收集 `use` 语句引入的 `std::fs` / `rusqlite` 模块别名与项名（不含 `#[cfg(test)]`）。
+    fn collect_use_imports(&mut self, tree: &UseTree, prefix: &mut Vec<String>) {
+        match tree {
+            UseTree::Path(p) => {
+                prefix.push(p.ident.to_string());
+                self.collect_use_imports(&p.tree, prefix);
+                prefix.pop();
+            }
+            UseTree::Name(n) => {
+                let name = n.ident.to_string();
+                if name == "self" {
+                    self.register_use_leaf(prefix, prefix.last().cloned());
+                } else {
+                    prefix.push(name.clone());
+                    self.register_use_leaf(prefix, Some(name));
+                    prefix.pop();
+                }
+            }
+            UseTree::Rename(r) => {
+                let orig = r.ident.to_string();
+                let alias = r.rename.to_string();
+                if orig == "self" {
+                    self.register_use_leaf(prefix, Some(alias));
+                } else {
+                    prefix.push(orig);
+                    self.register_use_leaf(prefix, Some(alias));
+                    prefix.pop();
+                }
+            }
+            UseTree::Glob(_) => {
+                self.check_forbidden_segments(prefix);
+            }
+            UseTree::Group(g) => {
+                for item in &g.items {
+                    self.collect_use_imports(item, prefix);
+                }
+            }
+        }
+    }
+
+    fn register_use_leaf(&mut self, full_path: &[String], local_name: Option<String>) {
+        self.check_forbidden_segments(full_path);
+
+        let Some(local) = local_name else {
+            return;
+        };
+        if local == "_" {
+            return;
+        }
+
+        if full_path == ["std", "fs"] {
+            self.std_fs_aliases.insert(local);
+        } else if full_path.len() >= 3 && full_path[0] == "std" && full_path[1] == "fs" {
+            self.std_fs_items.insert(local);
+        } else if full_path == ["rusqlite"] {
+            self.rusqlite_aliases.insert(local);
+        } else if full_path.len() >= 2 && full_path[0] == "rusqlite" {
+            self.rusqlite_items.insert(local);
         }
     }
 
@@ -83,15 +253,18 @@ impl AstVisitor {
             UseTree::Name(n) => {
                 prefix.push(n.ident.to_string());
                 self.record_path_segments(prefix);
+                self.check_forbidden_segments(prefix);
                 prefix.pop();
             }
             UseTree::Rename(r) => {
                 prefix.push(r.ident.to_string());
                 self.record_path_segments(prefix);
+                self.check_forbidden_segments(prefix);
                 prefix.pop();
             }
             UseTree::Glob(_) => {
                 self.record_path_segments(prefix);
+                self.check_forbidden_segments(prefix);
             }
             UseTree::Group(g) => {
                 for item in &g.items {
@@ -101,16 +274,46 @@ impl AstVisitor {
         }
     }
 
-    fn record_syn_path(&mut self, path: &SynPath) {
-        if path.leading_colon.is_some() {
-            return;
-        }
+    fn record_syn_path(&mut self, path: &SynPath, check_async_io: bool) {
         let segments: Vec<String> = path
             .segments
             .iter()
             .map(|seg| seg.ident.to_string())
             .collect();
-        self.record_path_segments(&segments);
+        if path.leading_colon.is_none() {
+            self.record_path_segments(&segments);
+        }
+        self.check_forbidden_segments(&segments);
+
+        if check_async_io && self.in_async_context {
+            self.check_async_blocking_io(&segments);
+        }
+    }
+
+    fn check_async_blocking_io(&mut self, segments: &[String]) {
+        if segments.is_empty() {
+            return;
+        }
+        let joined = segments.join("::");
+        // 直接路径：std::fs::* 或 rusqlite::*
+        if (segments.len() >= 3 && segments[0] == "std" && segments[1] == "fs")
+            || (segments.len() >= 2 && segments[0] == "rusqlite")
+        {
+            self.report.async_blocking_io.insert(joined);
+            return;
+        }
+        // 通过 `use std::fs` / `use std::fs as ...` 引入后的 `fs::*`
+        if segments.len() >= 2
+            && (self.std_fs_aliases.contains(&segments[0])
+                || self.rusqlite_aliases.contains(&segments[0]))
+        {
+            self.report.async_blocking_io.insert(joined);
+            return;
+        }
+        // 通过 `use std::fs::read_to_string` / `use rusqlite::Connection` 等直接导入项的调用
+        if self.std_fs_items.contains(&segments[0]) || self.rusqlite_items.contains(&segments[0]) {
+            self.report.async_blocking_io.insert(joined);
+        }
     }
 }
 
@@ -121,7 +324,7 @@ impl<'ast> Visit<'ast> for AstVisitor {
             if node.content.is_some() {
                 self.report.inline_test_mods.push(node.ident.to_string());
             }
-            // 跳过 #[cfg(test)] 项，不将其测试依赖混入生产 DAG
+            // 跳过 #[cfg(test)] 项，不将其测试依赖混入生产 DAG 与统计
             return;
         }
         self.module_stack.push(node.ident.to_string());
@@ -133,10 +336,10 @@ impl<'ast> Visit<'ast> for AstVisitor {
         if Self::is_cfg_test(&node.attrs) {
             return;
         }
-        if node.leading_colon.is_none() {
-            let mut prefix = Vec::new();
-            self.collect_use_tree(&node.tree, &mut prefix);
-        }
+        let mut prefix = Vec::new();
+        self.collect_use_tree(&node.tree, &mut prefix);
+        let mut import_prefix = Vec::new();
+        self.collect_use_imports(&node.tree, &mut import_prefix);
         visit::visit_item_use(self, node);
     }
 
@@ -147,7 +350,78 @@ impl<'ast> Visit<'ast> for AstVisitor {
         if node.sig.unsafety.is_some() {
             self.report.has_unsafe = true;
         }
+        let prev_async = self.in_async_context;
+        if node.sig.asyncness.is_some() {
+            self.in_async_context = true;
+        }
         visit::visit_item_fn(self, node);
+        self.in_async_context = prev_async;
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
+        if Self::is_cfg_test(&node.attrs) {
+            return;
+        }
+        if node.sig.unsafety.is_some() {
+            self.report.has_unsafe = true;
+        }
+        let prev_async = self.in_async_context;
+        if node.sig.asyncness.is_some() {
+            self.in_async_context = true;
+        }
+        visit::visit_impl_item_fn(self, node);
+        self.in_async_context = prev_async;
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
+        if Self::is_cfg_test(&node.attrs) {
+            return;
+        }
+        if node.sig.unsafety.is_some() {
+            self.report.has_unsafe = true;
+        }
+        let prev_async = self.in_async_context;
+        if node.sig.asyncness.is_some() {
+            self.in_async_context = true;
+        }
+        visit::visit_trait_item_fn(self, node);
+        self.in_async_context = prev_async;
+    }
+
+    fn visit_expr_async(&mut self, node: &'ast ExprAsync) {
+        let prev_async = self.in_async_context;
+        self.in_async_context = true;
+        visit::visit_expr_async(self, node);
+        self.in_async_context = prev_async;
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast ExprCall) {
+        let is_spawn_blocking = is_spawn_blocking_call(&node.func);
+        self.visit_expr(&node.func);
+        let prev_async = self.in_async_context;
+        if is_spawn_blocking {
+            self.in_async_context = false;
+        }
+        for arg in &node.args {
+            self.visit_expr(arg);
+        }
+        self.in_async_context = prev_async;
+    }
+
+    fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+        if node.method == "detach" && node.args.is_empty() {
+            self.report.detach_call_count += 1;
+        }
+        let is_spawn_blocking = node.method == "spawn_blocking";
+        self.visit_expr(&node.receiver);
+        let prev_async = self.in_async_context;
+        if is_spawn_blocking {
+            self.in_async_context = false;
+        }
+        for arg in &node.args {
+            self.visit_expr(arg);
+        }
+        self.in_async_context = prev_async;
     }
 
     fn visit_item_impl(&mut self, node: &'ast ItemImpl) {
@@ -185,14 +459,14 @@ impl<'ast> Visit<'ast> for AstVisitor {
 
     fn visit_expr_path(&mut self, node: &'ast ExprPath) {
         if node.qself.is_none() {
-            self.record_syn_path(&node.path);
+            self.record_syn_path(&node.path, true);
         }
         visit::visit_expr_path(self, node);
     }
 
     fn visit_type_path(&mut self, node: &'ast TypePath) {
         if node.qself.is_none() {
-            self.record_syn_path(&node.path);
+            self.record_syn_path(&node.path, false);
         }
         visit::visit_type_path(self, node);
     }
@@ -212,6 +486,30 @@ impl<'ast> Visit<'ast> for AstVisitor {
             self.report.expect_attrs.push(text);
         }
     }
+}
+
+/// 判断调用表达式的目标函数名末段是否为 `spawn_blocking`。
+fn is_spawn_blocking_call(func: &syn::Expr) -> bool {
+    if let syn::Expr::Path(expr_path) = func {
+        return expr_path
+            .path
+            .segments
+            .last()
+            .is_some_and(|seg| seg.ident == "spawn_blocking");
+    }
+    false
+}
+
+/// 判断路径段是否包含连续的 `os::unix::fs::symlink`。
+fn contains_unix_symlink(segments: &[String]) -> bool {
+    segments
+        .windows(4)
+        .any(|w| w[0] == "os" && w[1] == "unix" && w[2] == "fs" && w[3] == "symlink")
+}
+
+/// 判断路径段是否引用了 `std::fs`。
+fn is_std_fs_path(segments: &[String]) -> bool {
+    segments.len() >= 2 && segments[0] == "std" && segments[1] == "fs"
 }
 
 /// 将 `crate::...`、`super::...` 或 `self::...` 路径归一化为绝对 `crate` 内模块路径段。

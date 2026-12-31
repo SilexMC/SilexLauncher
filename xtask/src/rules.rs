@@ -13,6 +13,22 @@ pub(crate) const UNSAFE_FILE_ALLOWLIST: &[&str] = &["crates/silex-app/src/shell/
 /// 允许出现 `#[expect(...)]` 的生产源码文件白名单（默认空集，防豁免静默回潮）。
 pub(crate) const EXPECT_FILE_ALLOWLIST: &[&str] = &[];
 
+/// 允许直接引用 `std::os::unix::fs::symlink` 的生产源码文件白名单（相对仓库根目录）。
+pub(crate) const SYMLINK_FILE_ALLOWLIST: &[&str] = &["crates/silex-core/src/sys/fs.rs"];
+
+/// 允许在 `silex-app` 生产源码中直接引用 `std::fs` 的最小文件白名单（相对仓库根目录）。
+pub(crate) const APP_STD_FS_ALLOWLIST: &[&str] = &[
+    // 桌面「打开目录」动作在唤起系统文件管理器前确保目标目录存在
+    "crates/silex-app/src/app/services.rs",
+    // 实例自定义图标选择对话框后的本地文件复制与旧图标清理
+    "crates/silex-app/src/features/instances/core/transfer.rs",
+    // 日志窗口「导出日志」对话框保存已脱敏日志文本
+    "crates/silex-app/src/features/session/logs_store.rs",
+];
+
+/// `silex-app` 生产源码中 `.detach()` 调用次数的棘轮上限（只允许减少、禁止超标）。
+pub(crate) const APP_MAX_DETACH_COUNT: usize = 84;
+
 /// Crate 级依赖禁令（支持精确匹配或前缀通配 `*`）。
 pub(crate) struct CrateDepBan {
     pub(crate) crate_name: &'static str,

@@ -118,4 +118,5 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 2. `silex-core` 永远不硬编码 Azure `client_id`，所有认证配置由调用方显式传入。
 3. 所有令牌凭据严格经由 `CredentialVault` 存入 OS Keyring；任何日志、错误回显与启动命令预览必须经过 `LogSanitizer`。
 4. `silex-skin` 强制 `#![forbid(unsafe_code)]`，保持零 GPUI / 零异步依赖，并在 `[profile.dev]` 与 `[profile.release]` 下均开启 `opt-level = 3`。
-5. 全仓遵循 `unwrap_used = "deny"`、`expect_used = "deny"`、`panic = "deny"`。
+5. 全仓遵循 `unwrap_used = "deny"`、`expect_used = "deny"`、`panic = "deny"`、`let_underscore_must_use = "deny"`、`await_holding_lock = "deny"`、`await_holding_refcell_ref = "deny"` 及 `struct_excessive_bools = "warn"`（`max-struct-bools = 3`）。
+6. `just arch-check`（`xtask` AST 静态门禁）强制守护：禁止薄重导出兼容壳、白名单外禁止 `std::os::unix::fs::symlink`、`async` 上下文禁止直接同步阻塞 I/O（`std::fs` / `rusqlite`）、`silex-app` `std::fs` 最小白名单与 `.detach()` 棘轮预算门禁。

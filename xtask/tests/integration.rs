@@ -128,3 +128,187 @@ fn validates_commit_message_format_and_rejects_emoji() {
             .any(|v| v.contains("Emoji") && v.contains("U+1F680"))
     );
 }
+
+#[test]
+fn detects_thin_reexport_shell_vs_real_module() {
+    // 反例：仅有 pub use 且无自有定义项 -> 命中薄重导出壳
+    let thin_shell = r#"
+        pub use crate::foo::bar::Baz;
+        pub(crate) use crate::foo::qux;
+    "#;
+    let shell_report = inspect_rust_source(thin_shell, &["a".into()]).expect("valid rust");
+    assert!(shell_report.module_shape.is_thin_reexport_shell());
+
+    // 正例：含自有定义项（如 fn / struct / mod 等）-> 非薄壳
+    let real_mod = r#"
+        pub use crate::foo::bar::Baz;
+        pub fn helper() -> usize { 1 }
+    "#;
+    let real_report = inspect_rust_source(real_mod, &["a".into()]).expect("valid rust");
+    assert!(real_report.module_shape.has_pub_use);
+    assert!(real_report.module_shape.has_own_definition);
+    assert!(!real_report.module_shape.is_thin_reexport_shell());
+
+    // 正例：仅有私有 use，无 pub use -> 非薄重导出壳
+    let private_only = r#"
+        use crate::foo::bar::Baz;
+    "#;
+    let priv_report = inspect_rust_source(private_only, &["a".into()]).expect("valid rust");
+    assert!(!priv_report.module_shape.is_thin_reexport_shell());
+}
+
+#[test]
+fn detects_unix_symlink_in_use_and_expr_paths() {
+    // 反例 1：通过 use 引入
+    let via_use = r#"
+        use std::os::unix::fs::symlink;
+        fn link() {}
+    "#;
+    assert!(
+        inspect_rust_source(via_use, &["sys".into()])
+            .expect("valid rust")
+            .has_unix_symlink
+    );
+
+    // 反例 2：通过完整表达式路径调用
+    let via_expr = r#"
+        fn link() {
+            let _ = std::os::unix::fs::symlink("a", "b");
+        }
+    "#;
+    assert!(
+        inspect_rust_source(via_expr, &["sys".into()])
+            .expect("valid rust")
+            .has_unix_symlink
+    );
+
+    // 正例：注释、字符串及 #[cfg(test)] 不误报
+    let safe = r#"
+        // std::os::unix::fs::symlink
+        const DOC: &str = "std::os::unix::fs::symlink";
+        #[cfg(test)]
+        fn test_only() {
+            let _ = std::os::unix::fs::symlink("a", "b");
+        }
+    "#;
+    assert!(
+        !inspect_rust_source(safe, &["sys".into()])
+            .expect("valid rust")
+            .has_unix_symlink
+    );
+}
+
+#[test]
+fn detects_sync_blocking_io_in_async_context_and_allows_spawn_blocking() {
+    // 反例：async fn / async 块内直接调用 std::fs、导入后的 fs::* 与 rusqlite::*
+    let bad_async = r#"
+        use std::fs;
+        use rusqlite::Connection;
+
+        async fn bad_direct() {
+            let _ = std::fs::read_to_string("a.txt");
+            let _ = fs::remove_file("b.txt");
+            let _ = Connection::open("db.sqlite");
+        }
+
+        fn bad_async_block() {
+            let _fut = async {
+                let _ = rusqlite::Connection::open_in_memory();
+            };
+        }
+    "#;
+    let bad_report = inspect_rust_source(bad_async, &["net".into()]).expect("valid rust");
+    assert!(
+        bad_report
+            .async_blocking_io
+            .contains("std::fs::read_to_string")
+    );
+    assert!(bad_report.async_blocking_io.contains("fs::remove_file"));
+    assert!(bad_report.async_blocking_io.contains("Connection::open"));
+    assert!(
+        bad_report
+            .async_blocking_io
+            .contains("rusqlite::Connection::open_in_memory")
+    );
+
+    // 正例：同步函数、spawn_blocking 闭包内以及 tokio::fs 调用均允许
+    let good_async = r#"
+        use std::fs;
+
+        fn sync_ok() {
+            let _ = fs::read_to_string("a.txt");
+        }
+
+        async fn async_ok() {
+            let _ = tokio::fs::read_to_string("a.txt").await;
+            let _ = tokio::task::spawn_blocking(|| {
+                let _ = fs::read_to_string("b.txt");
+                let _ = std::fs::write("c.txt", b"ok");
+                let _ = rusqlite::Connection::open_in_memory();
+            })
+            .await;
+        }
+    "#;
+    let good_report = inspect_rust_source(good_async, &["net".into()]).expect("valid rust");
+    assert!(
+        good_report.async_blocking_io.is_empty(),
+        "unexpected blocking io: {:?}",
+        good_report.async_blocking_io
+    );
+}
+
+#[test]
+fn detects_std_fs_references_for_app_allowlist() {
+    let with_use = r#"
+        use std::fs;
+        fn f() {}
+    "#;
+    assert!(
+        inspect_rust_source(with_use, &["app".into()])
+            .expect("valid rust")
+            .has_std_fs
+    );
+
+    let with_path = r#"
+        fn f() {
+            let _ = std::fs::create_dir_all("x");
+        }
+    "#;
+    assert!(
+        inspect_rust_source(with_path, &["app".into()])
+            .expect("valid rust")
+            .has_std_fs
+    );
+
+    let without_std_fs = r#"
+        use tokio::fs;
+        async fn f() {
+            let _ = fs::remove_file("x").await;
+        }
+    "#;
+    assert!(
+        !inspect_rust_source(without_std_fs, &["app".into()])
+            .expect("valid rust")
+            .has_std_fs
+    );
+}
+
+#[test]
+fn counts_detach_method_calls_in_production_code_only() {
+    let src = r#"
+        fn run(cx: &mut App) {
+            cx.spawn(async move |_| {}).detach();
+            let task = cx.spawn(async move |_| {});
+            task.detach();
+            // 注释里的 .detach() 不应计数
+            let _s = ".detach()";
+        }
+
+        #[cfg(test)]
+        fn test_detach(cx: &mut App) {
+            cx.spawn(async move |_| {}).detach();
+        }
+    "#;
+    let report = inspect_rust_source(src, &["features".into()]).expect("valid rust");
+    assert_eq!(report.detach_call_count, 2);
+}
