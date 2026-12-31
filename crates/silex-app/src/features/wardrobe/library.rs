@@ -81,8 +81,10 @@ impl WardrobePage {
             skin.variant = core_variant;
         }
 
-        if let Some(store) = self.library.store.as_ref() {
-            let _ = store.set_variant(active_id, core_variant);
+        if let Some(store) = self.library.store.as_ref()
+            && let Err(err) = store.set_variant(active_id, core_variant)
+        {
+            tracing::warn!(%active_id, error = %err, "持久化皮肤模型变体失败");
         }
 
         self.schedule_missing_previews(cx);

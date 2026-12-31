@@ -76,11 +76,18 @@ pub async fn export_mrpack(
                             && (f.url.starts_with("https://") || f.url.starts_with("http://"))
                     })
                 {
-                    let _ = resources_clone.index().update_modrinth_cache(
+                    if let Err(err) = resources_clone.index().update_modrinth_cache(
                         &blob.hashes.sha256,
                         Some(&ver.project_id),
                         Some(&ver.id),
-                    );
+                    ) {
+                        tracing::warn!(
+                            sha256 = %blob.hashes.sha256,
+                            project_id = %ver.project_id,
+                            error = %err,
+                            "导出整合包时更新 Modrinth 资源索引缓存失败"
+                        );
+                    }
                     remote_files.push(MrpackFile {
                         path: view.reference.relative_path,
                         hashes: MrpackHashes {

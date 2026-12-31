@@ -261,11 +261,12 @@ pub(super) async fn download_mojang_runtime(
         tokio::task::spawn_blocking(move || -> Result<()> {
             use std::os::unix::fs::PermissionsExt;
             for exec_path in executables {
-                if let Ok(meta) = std::fs::metadata(&exec_path) {
-                    let mut perms = meta.permissions();
-                    perms.set_mode(perms.mode() | 0o111);
-                    let _ = std::fs::set_permissions(&exec_path, perms);
-                }
+                let meta = std::fs::metadata(&exec_path)
+                    .map_err(|source| CoreError::io(&exec_path, source))?;
+                let mut perms = meta.permissions();
+                perms.set_mode(perms.mode() | 0o111);
+                std::fs::set_permissions(&exec_path, perms)
+                    .map_err(|source| CoreError::io(&exec_path, source))?;
             }
             for (link_rel, target) in symlinks {
                 create_validated_symlink(&staging_dir, &link_rel, &target)?;

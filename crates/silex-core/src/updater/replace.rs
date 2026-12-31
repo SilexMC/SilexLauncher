@@ -75,7 +75,14 @@ pub fn apply_downloaded_update(downloaded_path: &Path) -> Result<()> {
 
     if let Err(source) = std::fs::rename(&staged_new, &current_exe) {
         // 尽量回滚原可执行文件，避免启动器缺失
-        let _ = std::fs::rename(&backup_old, &current_exe);
+        if let Err(rollback_err) = std::fs::rename(&backup_old, &current_exe) {
+            tracing::warn!(
+                backup = %backup_old.display(),
+                target = %current_exe.display(),
+                error = %rollback_err,
+                "自更新替换失败后回滚旧版可执行文件失败"
+            );
+        }
         let _ = std::fs::remove_file(&staged_new);
         return Err(CoreError::Io {
             path: current_exe,

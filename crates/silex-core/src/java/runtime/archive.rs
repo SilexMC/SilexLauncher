@@ -238,7 +238,8 @@ fn extract_zip(archive_path: &Path, dest_dir: &Path) -> Result<()> {
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(mode));
+            std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(mode))
+                .map_err(|source| CoreError::io(&out_path, source))?;
         }
     }
     Ok(())
@@ -341,7 +342,8 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             #[cfg(unix)]
             if let Ok(mode) = entry.header().mode() {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(mode));
+                std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(mode))
+                    .map_err(|source| CoreError::io(&out_path, source))?;
             }
         }
     }

@@ -229,7 +229,13 @@ impl ResourceManager {
         for entry in &refs {
             let blob_path = self.blobs.get_path(&entry.blob_sha256)?;
             let abs_path = record.instance_dir.join(&entry.relative_path);
-            let _ = unlink_resource(&abs_path, blob_path.as_deref());
+            if let Err(err) = unlink_resource(&abs_path, blob_path.as_deref()) {
+                tracing::warn!(
+                    path = %abs_path.display(),
+                    error = %err,
+                    "删除实例时解除资源硬链接失败"
+                );
+            }
         }
         self.index.remove_all_instance_resources(instance_id)?;
         self.index.delete_all_instance_snapshots(instance_id)?;
@@ -265,8 +271,14 @@ fn clear_readonly_recursive(dir: &Path) -> Result<()> {
         let path = entry.path();
         if path.is_dir() {
             clear_readonly_recursive(&path)?;
-        } else if path.is_file() {
-            let _ = set_readonly(&path, false);
+        } else if path.is_file()
+            && let Err(err) = set_readonly(&path, false)
+        {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "清除实例文件只读标记失败"
+            );
         }
     }
     Ok(())

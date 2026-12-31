@@ -243,7 +243,13 @@ impl SkinStore {
                 return Ok(SkinLibraryIndex::default());
             }
             Err(err) if err.kind() == ErrorKind::InvalidData => {
-                let _ = backup_corrupted_file(&path);
+                if let Err(backup_err) = backup_corrupted_file(&path) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %backup_err,
+                        "备份损坏的皮肤库索引文件失败"
+                    );
+                }
                 return Ok(SkinLibraryIndex::default());
             }
             Err(source) => return Err(CoreError::Io { path, source }),
@@ -251,8 +257,19 @@ impl SkinStore {
 
         match serde_json::from_str::<SkinLibraryIndex>(&raw) {
             Ok(index) => Ok(index),
-            Err(_) => {
-                let _ = backup_corrupted_file(&path);
+            Err(parse_err) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %parse_err,
+                    "皮肤库索引解析失败，准备备份损坏文件并重建"
+                );
+                if let Err(backup_err) = backup_corrupted_file(&path) {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %backup_err,
+                        "备份损坏的皮肤库索引文件失败"
+                    );
+                }
                 Ok(SkinLibraryIndex::default())
             }
         }

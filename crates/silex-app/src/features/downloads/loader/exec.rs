@@ -286,9 +286,22 @@ async fn install_optifine(
     if target.is_forge_coexist {
         let layout_sync = ctx.layout.clone();
         let inst_sync = target.instance_id.to_owned();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(mgr) = ResourceManager::open(layout_sync) {
-                let _ = mgr.sync_instance(&inst_sync);
+        let _ = tokio::task::spawn_blocking(move || match ResourceManager::open(layout_sync) {
+            Ok(mgr) => {
+                if let Err(err) = mgr.sync_instance(&inst_sync) {
+                    tracing::warn!(
+                        instance_id = %inst_sync,
+                        error = %err,
+                        "Forge 共存安装后同步实例资源索引失败"
+                    );
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    instance_id = %inst_sync,
+                    error = %err,
+                    "Forge 共存安装后打开资源管理器失败"
+                );
             }
         })
         .await;

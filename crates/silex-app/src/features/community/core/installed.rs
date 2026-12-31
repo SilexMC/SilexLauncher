@@ -151,11 +151,18 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
                     let mut matched_hashes = HashSet::with_capacity(found.len());
                     for (sha512, ver) in found {
                         let lower = sha512.to_ascii_lowercase();
-                        if let Some(sha256) = sha512_to_sha256.get(&lower) {
-                            let _ = mgr.index().update_modrinth_cache(
+                        if let Some(sha256) = sha512_to_sha256.get(&lower)
+                            && let Err(err) = mgr.index().update_modrinth_cache(
                                 sha256,
                                 Some(&ver.project_id),
                                 Some(&ver.id),
+                            )
+                        {
+                            tracing::warn!(
+                                %sha256,
+                                project_id = %ver.project_id,
+                                error = %err,
+                                "更新已安装资源的 Modrinth 索引缓存失败"
                             );
                         }
                         matched_hashes.insert(lower);
@@ -193,7 +200,9 @@ pub(crate) fn refresh_installed_snapshot(cx: &mut App, instance_id: String) {
         if let Some(cache) = remote_cache {
             let pinned_ids: Vec<String> = snap.project_ids.iter().cloned().collect();
             let _ = tokio::task::spawn_blocking(move || {
-                let _ = cache.sync_pinned_projects(&pinned_ids);
+                if let Err(err) = cache.sync_pinned_projects(&pinned_ids) {
+                    tracing::warn!(error = %err, "同步已固定 Modrinth 项目缓存失败");
+                }
             })
             .await;
         }

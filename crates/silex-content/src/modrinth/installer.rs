@@ -304,16 +304,26 @@ impl ModrinthInstaller {
             }
             if !cache_updates.is_empty() {
                 let resources = self.resources.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                if let Err(err) = tokio::task::spawn_blocking(move || {
                     for (sha256, pid, vid) in cache_updates {
-                        let _ = resources.index().update_modrinth_cache(
-                            &sha256,
-                            Some(&pid),
-                            Some(&vid),
-                        );
+                        if let Err(update_err) =
+                            resources
+                                .index()
+                                .update_modrinth_cache(&sha256, Some(&pid), Some(&vid))
+                        {
+                            tracing::warn!(
+                                %sha256,
+                                project_id = %pid,
+                                error = %update_err,
+                                "更新 Modrinth 资源索引缓存失败"
+                            );
+                        }
                     }
                 })
-                .await;
+                .await
+                {
+                    tracing::warn!(error = %err, "后台更新 Modrinth 资源索引缓存任务失败");
+                }
             }
         }
 
