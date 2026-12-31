@@ -2,22 +2,37 @@
 //!
 //! 1:1 映射自冻结原型 `DesignPrototype/src/theme/tokens.css`，严格使用 GPUI 原生纯色与 RGBA。
 
-use gpui_kit::{BoxShadow, Hsla, Pixels, point, px};
+use gpui_kit::{App, BoxShadow, Hsla, Pixels, Size, point, px, size};
 
 use crate::ui::theme::palettes::{AccentPalette, SilexThemeMode, WindowBackdropMode, hex, rgba_u8};
+
+/// 自适应窗口尺寸计算结果（逻辑像素）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ResolvedWindowSize {
+    /// 推荐初始窗口尺寸。
+    pub(crate) initial: Size<Pixels>,
+    /// 生效的窗口最小尺寸（不会超出当前显示器可见工作区）。
+    pub(crate) min: Size<Pixels>,
+}
 
 /// 布局尺度与圆角阶梯常量。
 pub(crate) struct LayoutTokens;
 
 impl LayoutTokens {
-    /// 默认主窗口宽度（px）。
-    pub(crate) const WINDOW_W: f32 = 1024.0;
-    /// 默认主窗口高度（px）。
-    pub(crate) const WINDOW_H: f32 = 690.0;
+    /// 默认主窗口目标宽度（px，较小或高缩放屏幕上按可见工作区自适应收缩）。
+    pub(crate) const WINDOW_W: f32 = 960.0;
+    /// 默认主窗口目标高度（px，较小或高缩放屏幕上按可见工作区自适应收缩）。
+    pub(crate) const WINDOW_H: f32 = 640.0;
     /// 主窗口最小宽度（px）。
-    pub(crate) const WINDOW_MIN_W: f32 = 880.0;
+    pub(crate) const WINDOW_MIN_W: f32 = 820.0;
     /// 主窗口最小高度（px）。
-    pub(crate) const WINDOW_MIN_H: f32 = 580.0;
+    pub(crate) const WINDOW_MIN_H: f32 = 540.0;
+    /// 初始窗口占当前显示器可见工作区宽度的最大比例。
+    const WINDOW_MAX_WORK_AREA_W_RATIO: f32 = 0.72;
+    /// 初始窗口占当前显示器可见工作区高度的最大比例。
+    const WINDOW_MAX_WORK_AREA_H_RATIO: f32 = 0.74;
+    /// 极小屏幕下的工作区安全留边（px）。
+    const WINDOW_WORK_AREA_MARGIN: f32 = 24.0;
     /// 顶部一体化胶囊导航栏高度（px）。
     pub(crate) const HEADER_H: f32 = 56.0;
     /// 下载页与设置页左侧极简窄栏宽度（px）。
@@ -68,6 +83,64 @@ impl LayoutTokens {
     #[inline]
     pub(crate) fn radius_pill() -> Pixels {
         px(Self::RADIUS_PILL)
+    }
+
+    /// 根据显示器逻辑可见工作区自适应计算初始窗口与最小窗口尺寸。
+    ///
+    /// 在 1920x1080 配合 125%/150% DPI 缩放等逻辑工作区较紧凑的屏幕上，按比例等比收缩
+    /// 初始窗口尺寸至工作区舒适占比内，避免启动后窗口几乎铺满屏幕；在极小屏幕上同步钳制
+    /// 最小尺寸以防越界。
+    pub(crate) fn resolve_window_size(
+        preferred: (f32, f32),
+        min_size: (f32, f32),
+        visible_area: Option<(f32, f32)>,
+    ) -> ResolvedWindowSize {
+        let (pref_w, pref_h) = (preferred.0.max(1.0), preferred.1.max(1.0));
+        let (min_w, min_h) = (min_size.0.clamp(1.0, pref_w), min_size.1.clamp(1.0, pref_h));
+
+        let Some((avail_w, avail_h)) = visible_area.filter(|(w, h)| *w > 0.0 && *h > 0.0) else {
+            return ResolvedWindowSize {
+                initial: size(px(pref_w.round()), px(pref_h.round())),
+                min: size(px(min_w.round()), px(min_h.round())),
+            };
+        };
+
+        let safe_w = (avail_w - Self::WINDOW_WORK_AREA_MARGIN)
+            .max(1.0)
+            .min(avail_w)
+            .floor();
+        let safe_h = (avail_h - Self::WINDOW_WORK_AREA_MARGIN)
+            .max(1.0)
+            .min(avail_h)
+            .floor();
+
+        let eff_min_w = min_w.min(safe_w).round();
+        let eff_min_h = min_h.min(safe_h).round();
+
+        let cap_w = avail_w * Self::WINDOW_MAX_WORK_AREA_W_RATIO;
+        let cap_h = avail_h * Self::WINDOW_MAX_WORK_AREA_H_RATIO;
+        let scale = (cap_w / pref_w).min(cap_h / pref_h).min(1.0);
+
+        let init_w = (pref_w * scale).round().clamp(eff_min_w, safe_w);
+        let init_h = (pref_h * scale).round().clamp(eff_min_h, safe_h);
+
+        ResolvedWindowSize {
+            initial: size(px(init_w), px(init_h)),
+            min: size(px(eff_min_w), px(eff_min_h)),
+        }
+    }
+
+    /// 按主显示器当前逻辑可见工作区计算自适应窗口尺寸。
+    pub(crate) fn resolve_window_size_for_primary_display(
+        preferred: (f32, f32),
+        min_size: (f32, f32),
+        cx: &App,
+    ) -> ResolvedWindowSize {
+        let visible_area = cx.primary_display().map(|display| {
+            let bounds = display.visible_bounds();
+            (f32::from(bounds.size.width), f32::from(bounds.size.height))
+        });
+        Self::resolve_window_size(preferred, min_size, visible_area)
     }
 }
 
@@ -372,3 +445,7 @@ impl ThemeTokens {
         }]
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/ui/tokens.rs"]
+mod tests;

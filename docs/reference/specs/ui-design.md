@@ -14,7 +14,7 @@ SilexLauncher 采用 100% 原创的**深黑曜石板岩 + 天蓝（默认）/ �
 | 强调色与状态色 | 默认天蓝 `AccentId::Sky` `#0EA5E9`（悬停 `#0284C7` / 按压 `#0369A1`） | 同左；内置含 `Teal`（`#14B8A6`）在内的 8 色板 | 成功 `#34D399`、警告 `#FBBF24`、危险 `#F87171` |
 
 - **圆角阶梯**：小元件与像素图标 `6px` / 按钮与输入框 `8px` / 通用卡片与窗口 `12px` / 主启动舞台大卡与弹窗 `14px` / 导航与徽章胶囊 `999px`。
-- **尺度与排版**：窗口默认 `1024 x 690`（最小 `880 x 580`）；顶部一体化导航栏高 `56px`；紧凑表单控件高 `34px`；设置卡片流限宽 `840px`。正文字体使用系统 UI 字体（Windows 为 `Microsoft YaHei UI`），日志与诊断使用等宽字体（`cx.theme().mono_font_family`，默认 `Consolas` / `Cascadia Mono`）；像素头像与方块图标保持锐利像素边缘（NearestNeighbor）。
+- **尺度与排版**：窗口默认目标尺寸 `960 x 640`（最小 `820 x 540`），并按主显示器逻辑可见工作区（扣除 DPI 缩放与任务栏）自动等比收缩至舒适占比（上限约 `72% x 74%`），避免在 1080p 高缩放屏上显得过大；顶部一体化导航栏高 `56px`；紧凑表单控件高 `34px`；设置卡片流限宽 `840px`。正文字体使用系统 UI 字体（Windows 为 `Microsoft YaHei UI`），日志与诊断使用等宽字体（`cx.theme().mono_font_family`，默认 `Consolas` / `Cascadia Mono`）；像素头像与方块图标保持锐利像素边缘（NearestNeighbor）。
 - **动效与 3D 视口**：内置 `components/motion.rs`、`top_nav/spring_layout.rs` 与 `gpui_kit::base::Spring` 实现的弹簧胶囊轨迹、手风琴展开与入场动效；衣柜页接入纯 Rust 软光栅渲染库 `silex-skin` 与后台线程驱动的 `SkinViewport`（支持拖拽旋转与惯性）。
 - **国际化与文案克制原则**：界面通过 `rust-i18n` v4 支持 7 种语言（`zh-CN`、`zh-TW`、`en-US`、`ja-JP`、`ru-RU`、`es-ES`、`pt-BR`），卡片与提示坚持极简短语和状态标签，不在常规界面堆砌底层工程术语。
 

@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext, AsyncApp, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, ScrollStrategy, StatefulInteractiveElement, Styled, Subscription,
-    UniformListScrollHandle, Window, WindowBounds, WindowControlArea, WindowOptions, div, px, size,
+    UniformListScrollHandle, Window, WindowBounds, WindowControlArea, WindowOptions, div, px,
     uniform_list,
 };
 use rust_i18n::t;
@@ -39,13 +39,14 @@ pub(crate) fn open_or_focus_log_window(cx: &mut App) {
         AppState::set_log_window(cx, None);
     }
 
+    let window_size = LayoutTokens::resolve_window_size_for_primary_display(
+        (LOG_WINDOW_W, LOG_WINDOW_H),
+        (LOG_WINDOW_MIN_W, LOG_WINDOW_MIN_H),
+        cx,
+    );
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(
-            None,
-            size(px(LOG_WINDOW_W), px(LOG_WINDOW_H)),
-            cx,
-        )),
-        window_min_size: Some(size(px(LOG_WINDOW_MIN_W), px(LOG_WINDOW_MIN_H))),
+        window_bounds: Some(WindowBounds::centered(None, window_size.initial, cx)),
+        window_min_size: Some(window_size.min),
         titlebar: Some(TitleBar::title_bar_options()),
         ..WindowOptions::default()
     };

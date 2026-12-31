@@ -8,9 +8,7 @@
 #[cfg(target_os = "windows")]
 use gpui_kit::Task;
 use gpui_kit::component::TitleBar;
-use gpui_kit::{
-    App, AppContext, BorrowAppContext, Global, TaskExt, WindowBounds, WindowOptions, px, size,
-};
+use gpui_kit::{App, AppContext, BorrowAppContext, Global, TaskExt, WindowBounds, WindowOptions};
 #[cfg(target_os = "windows")]
 use rust_i18n::t;
 
@@ -88,16 +86,14 @@ pub(crate) fn init(cx: &mut App) {
 
 /// 打开主窗口（供冷启动与托盘恢复共用）。
 pub(crate) fn open_main_window(cx: &mut App) {
+    let window_size = LayoutTokens::resolve_window_size_for_primary_display(
+        (LayoutTokens::WINDOW_W, LayoutTokens::WINDOW_H),
+        (LayoutTokens::WINDOW_MIN_W, LayoutTokens::WINDOW_MIN_H),
+        cx,
+    );
     let window_options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(
-            None,
-            size(px(LayoutTokens::WINDOW_W), px(LayoutTokens::WINDOW_H)),
-            cx,
-        )),
-        window_min_size: Some(size(
-            px(LayoutTokens::WINDOW_MIN_W),
-            px(LayoutTokens::WINDOW_MIN_H),
-        )),
+        window_bounds: Some(WindowBounds::centered(None, window_size.initial, cx)),
+        window_min_size: Some(window_size.min),
         titlebar: Some(TitleBar::title_bar_options()),
         ..WindowOptions::default()
     };
