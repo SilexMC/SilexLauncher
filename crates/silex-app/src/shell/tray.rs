@@ -180,7 +180,7 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
                 }
 
                 // 在窗口与页面实体完成析构后，主动归还空闲堆页以压低常驻内存。
-                let _ = crate::infra::runtime::TokioRuntime::spawn(cx, async {
+                crate::infra::runtime::TokioRuntime::spawn_detached(cx, async {
                     tokio::time::sleep(std::time::Duration::from_millis(120)).await;
                     crate::infra::allocator::collect(true);
                 });

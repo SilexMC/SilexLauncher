@@ -155,7 +155,7 @@ impl AppState {
             cx.update(|cx| {
                 if cx.global::<Self>().route_gc_seq == seq {
                     crate::infra::allocator::collect(true);
-                    let _ = TokioRuntime::spawn(cx, async {
+                    TokioRuntime::spawn_detached(cx, async {
                         crate::infra::allocator::collect(true);
                     });
                 }

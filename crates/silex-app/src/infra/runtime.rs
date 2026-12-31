@@ -64,6 +64,8 @@ impl TokioRuntime {
     /// 在 Tokio 线程池中执行异步任务，并返回可与 GPUI 生命周期绑定的 [`Task`]。
     ///
     /// 若调用方丢弃返回的 [`Task`]，底层 Tokio 任务会被自动 `abort()`。
+    /// 若需要派发不绑定 GPUI 实体生命周期的后台 fire-and-forget 任务，请改用 [`Self::spawn_detached`]。
+    #[must_use = "丢弃返回的 Task 会经由 AbortOnDrop 立即取消底层 Tokio 任务；若无需绑定生命周期请改用 spawn_detached"]
     pub(crate) fn spawn<F, R>(cx: &App, future: F) -> Option<Task<Result<R, JoinError>>>
     where
         F: Future<Output = R> + Send + 'static,
@@ -74,6 +76,18 @@ impl TokioRuntime {
             cx.background_executor()
                 .spawn(AbortOnDrop::new(join_handle)),
         )
+    }
+
+    /// 在 Tokio 线程池中派发与 GPUI 实体生命周期解耦的后台任务。
+    ///
+    /// 该任务不经由 [`AbortOnDrop`] 包装，会在 Tokio 运行时内独立运行直至完成或应用退出关闭运行时。
+    pub(crate) fn spawn_detached<F>(cx: &App, future: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if let Some(rt) = cx.try_global::<Self>() {
+            drop(rt.handle.spawn(future));
+        }
     }
 }
 
@@ -123,3 +137,7 @@ impl<T> Drop for AbortOnDrop<T> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/infra/runtime.rs"]
+mod tests;
