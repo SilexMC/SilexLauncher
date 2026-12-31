@@ -17,12 +17,7 @@ unmaintained = "workspace"
 # 发现已撤回（yanked）的 crate 版本时发出警告
 yanked = "warn"
 # 如有上游间接依赖导致的不可规避安全告警，须逐条记录原因与跟踪日期（严禁盲目忽略真实漏洞）
-ignore = [
-    # 上游间接依赖（gpui-kit/accesskit_unix/ashpd/atspi、keyring/secret-service/zbus-secret-service-keyring-store）
-    # 当前均将 zbus 锁定在 ^5，暂无法升级至修复版本 zbus >= 6.9.0；仅影响 Linux 侧 D-Bus 连接稳定性（DoS）。
-    # 跟踪日期：2026-12-28，待上述上游适配 zbus 6.x 后移除。
-    "RUSTSEC-2026-0724",
-]
+ignore = []
 
 [licenses]
 # 许可证文本匹配阈值
