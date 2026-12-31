@@ -10,7 +10,7 @@ use silex_core::skin::{ArmorCatalog, ArmorTrimMaterialEntry};
 
 use super::WardrobePage;
 use super::armor::{TRIM_MATERIAL_FIRST_ROW, TRIM_MATERIAL_SECOND_ROW, slot_index};
-use super::armor_grid::{
+use super::armor_grid::primitives::{
     GridLayoutSpec, SelectionRect, TileSpec, animate_sliding_selection, render_animated_grid,
     render_section_title, render_selectable_tile,
 };

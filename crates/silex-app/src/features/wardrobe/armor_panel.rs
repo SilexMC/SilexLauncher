@@ -19,7 +19,8 @@ use silex_skin::SkinVariant;
 
 use super::WardrobePage;
 use super::armor::{ArmorCatalogLoadState, ArmorPanelTab};
-use super::armor_grid::{render_material_section, render_section_title, render_slot_tabs};
+use super::armor_grid::primitives::render_section_title;
+use super::armor_grid::{render_material_section, render_slot_tabs};
 use super::armor_trim_grid::{render_trim_material_section, render_trim_pattern_section};
 use super::dock::active_account_summary;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
