@@ -23,11 +23,13 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
         .items_center()
         .gap(px(2.0))
         .child(render_win_btn(
-            "win-minimize",
-            IconName::Minus,
-            13.0,
-            false,
-            WindowControlArea::Min,
+            WinBtnSpec {
+                id: "win-minimize",
+                icon: IconName::Minus,
+                icon_px: 13.0,
+                is_close: false,
+                control_area: WindowControlArea::Min,
+            },
             tokens,
             (!cfg!(target_os = "windows")).then_some(Box::new(
                 |window: &mut gpui_kit::Window, _: &mut App| {
@@ -36,11 +38,13 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             ) as WinBtnHandler),
         ))
         .child(render_win_btn(
-            "win-maximize",
-            max_icon,
-            max_px,
-            false,
-            WindowControlArea::Max,
+            WinBtnSpec {
+                id: "win-maximize",
+                icon: max_icon,
+                icon_px: max_px,
+                is_close: false,
+                control_area: WindowControlArea::Max,
+            },
             tokens,
             // Windows 下若在 on_click 中 stop_propagation()，会截断 WM_NCLBUTTONUP
             // 导致 gpui-fast-windows 无法走原生 HTMAXBUTTON（SW_MAXIMIZE <-> SW_NORMAL）切换；
@@ -58,38 +62,52 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
             },
         ))
         .child(render_win_btn(
-            "win-close",
-            IconName::X,
-            13.0,
-            true,
-            WindowControlArea::Close,
+            WinBtnSpec {
+                id: "win-close",
+                icon: IconName::X,
+                icon_px: 13.0,
+                is_close: true,
+                control_area: WindowControlArea::Close,
+            },
             tokens,
             Some(Box::new(|_: &mut gpui_kit::Window, cx: &mut App| {
-                cx.quit();
+                #[cfg(target_os = "windows")]
+                {
+                    crate::shell::tray::hide_to_tray(cx);
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    cx.quit();
+                }
             }) as WinBtnHandler),
         ))
 }
 
 type WinBtnHandler = Box<dyn Fn(&mut gpui_kit::Window, &mut App) + 'static>;
 
-fn render_win_btn(
+#[derive(Clone, Copy)]
+struct WinBtnSpec {
     id: &'static str,
     icon: IconName,
     icon_px: f32,
     is_close: bool,
     control_area: WindowControlArea,
+}
+
+fn render_win_btn(
+    spec: WinBtnSpec,
     tokens: ThemeTokens,
     on_click: Option<WinBtnHandler>,
 ) -> impl IntoElement {
-    let (hover_bg, hover_fg): (gpui_kit::Hsla, gpui_kit::Hsla) = if is_close {
+    let (hover_bg, hover_fg): (gpui_kit::Hsla, gpui_kit::Hsla) = if spec.is_close {
         (tokens.status_danger_solid, gpui_kit::rgb(0xFFFFFF).into())
     } else {
         (tokens.surface_item_hover, tokens.text_strong)
     };
 
     div()
-        .id(id)
-        .group(id)
+        .id(spec.id)
+        .group(spec.id)
         .w(px(30.0))
         .h(px(28.0))
         .flex()
@@ -97,7 +115,7 @@ fn render_win_btn(
         .justify_center()
         .rounded(LayoutTokens::radius_xs())
         .cursor_pointer()
-        .window_control_area(control_area)
+        .window_control_area(spec.control_area)
         .hover(move |s| s.bg(hover_bg))
         .when_some(on_click, |el, handler| {
             el.on_click(move |_, window, cx| {
@@ -107,9 +125,9 @@ fn render_win_btn(
         })
         .child(
             gpui_kit::svg()
-                .path(icon.path())
-                .size(px(icon_px))
+                .path(spec.icon.path())
+                .size(px(spec.icon_px))
                 .text_color(tokens.text_secondary)
-                .group_hover(id, move |s| s.text_color(hover_fg)),
+                .group_hover(spec.id, move |s| s.text_color(hover_fg)),
         )
 }

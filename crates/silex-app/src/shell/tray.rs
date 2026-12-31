@@ -54,6 +54,7 @@ pub(crate) enum TrayCommand {
 #[derive(Default)]
 struct TrayState {
     in_tray: bool,
+    quitting: bool,
     #[cfg(target_os = "windows")]
     handle: Option<windows::TrayHandle>,
     #[cfg(target_os = "windows")]
@@ -78,6 +79,7 @@ pub(crate) fn init(cx: &mut App) {
     .detach();
 
     cx.on_app_quit(|cx| {
+        mark_quitting(cx);
         shutdown(cx);
         async {}
     })
@@ -101,9 +103,34 @@ pub(crate) fn open_main_window(cx: &mut App) {
     };
 
     gpui_kit::open_window(window_options, cx, move |window, cx| {
+        #[cfg(target_os = "windows")]
+        window.on_window_should_close(cx, |_window, cx| {
+            if is_in_tray(cx) || is_quitting(cx) {
+                return true;
+            }
+            cx.defer(hide_to_tray);
+            false
+        });
+
         cx.new(|cx| LauncherShell::new(window, cx))
     })
     .detach_and_log_err(cx);
+}
+
+/// 返回应用当前是否处于退出流程中。
+#[cfg(target_os = "windows")]
+fn is_quitting(cx: &App) -> bool {
+    cx.try_global::<TrayState>()
+        .is_some_and(|state| state.quitting)
+}
+
+/// 标记应用进入退出流程（放行后续窗口销毁，不再拦截收纳至托盘）。
+fn mark_quitting(cx: &mut App) {
+    if cx.has_global::<TrayState>() {
+        cx.update_global::<TrayState, _>(|state, _| {
+            state.quitting = true;
+        });
+    }
 }
 
 /// 返回启动器当前是否已收纳到系统托盘。
@@ -135,6 +162,7 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
                             }
                             TrayCommand::Quit => {
                                 cx.update(|cx| {
+                                    mark_quitting(cx);
                                     shutdown(cx);
                                     cx.quit();
                                 });
