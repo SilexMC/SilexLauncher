@@ -7,7 +7,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::java::model::JavaArch;
-use crate::java::runtime::archive::{download_archive_with_candidates, extract_archive};
+use crate::java::runtime::archive::{
+    ArchiveDownloadRequest, download_archive_with_candidates, extract_archive,
+};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::net::hash::ExpectedHash;
 
@@ -114,12 +116,14 @@ pub(super) async fn download_zulu_runtime(
 
     download_archive_with_candidates(
         client,
-        std::slice::from_ref(&pkg.download_url),
-        archive_path,
-        None,
-        expected_hash,
-        cancel,
-        progress.as_ref(),
+        ArchiveDownloadRequest {
+            candidates: std::slice::from_ref(&pkg.download_url),
+            dest: archive_path,
+            expected_size: None,
+            expected_hash,
+            cancel,
+            progress: progress.as_ref(),
+        },
     )
     .await?;
 

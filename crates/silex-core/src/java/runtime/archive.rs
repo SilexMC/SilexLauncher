@@ -1,9 +1,8 @@
 //! Java 运行时归档（`.zip` / `.tar.gz`）流式下载、安全解压与原子落盘辅助。
 
-use std::ffi::OsString;
 use std::fs::File;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
 use tar::Archive;
@@ -15,162 +14,45 @@ use zip::ZipArchive;
 use crate::error::{CoreError, Result};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::net::hash::{ExpectedHash, verify_file};
+#[cfg(unix)]
+use crate::sys::fs::create_validated_symlink;
+use crate::sys::fs::{validate_relative_path, validate_symlink_target};
 
-/// 判断字符串是否带有 Windows 驱动器前缀（如 `C:/...`、`c:\...` 或 `C:foo`）。
-///
-/// `std::path::Component::Prefix` 仅在 Windows 上生效，此处显式检查以确保 Linux/macOS
-/// 上同样拒绝归档内携带盘符前缀的路径或符号链接目标。
-fn has_windows_drive_prefix(raw: &str) -> bool {
-    let bytes = raw.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-}
-
-/// 校验归档或清单内的相对路径，严禁路径穿越、绝对路径或驱动器前缀。
-pub(super) fn validate_relative_path(raw: &str) -> Result<PathBuf> {
+/// 校验归档条目相对路径，兼容 tar/zip 常见的顶层 `./` 前缀与目录尾随 `/` 后委托统一防遍历校验。
+fn validate_archive_entry_path(raw: &str) -> Result<PathBuf> {
     let normalized = raw.replace('\\', "/");
-    if has_windows_drive_prefix(&normalized) {
+    if normalized.starts_with('/') {
         return Err(CoreError::InvalidConfig {
             detail: format!("unsafe relative runtime path: '{raw}'"),
         });
     }
-    let mut clean = PathBuf::new();
-    for comp in Path::new(&normalized).components() {
-        match comp {
-            Component::Normal(part) => clean.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(CoreError::InvalidConfig {
-                    detail: format!("unsafe relative runtime path: '{raw}'"),
-                });
-            }
-        }
-    }
-    if clean.as_os_str().is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("empty runtime path: '{raw}'"),
-        });
-    }
-    Ok(clean)
+    let trimmed = normalized.trim_start_matches("./").trim_end_matches('/');
+    validate_relative_path(trimmed)
 }
 
-/// 校验符号链接目标路径，确保相对 `link_rel` 词法解析后严格落在目标根目录内部。
-///
-/// 禁止绝对路径、驱动器前缀、空目标、指向根目录自身，以及通过 `..` 逃逸出目标根目录。
-pub(super) fn validate_symlink_target(link_rel: &Path, raw_target: &str) -> Result<PathBuf> {
-    if raw_target.is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: format!("empty symlink target for '{}'", link_rel.display()),
-        });
-    }
-
-    let normalized = raw_target.replace('\\', "/");
-    if has_windows_drive_prefix(&normalized) {
-        return Err(CoreError::InvalidConfig {
-            detail: format!(
-                "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
-                link_rel.display()
-            ),
-        });
-    }
-    let mut stack: Vec<OsString> = Vec::new();
-    if let Some(parent) = link_rel.parent() {
-        for comp in parent.components() {
-            match comp {
-                Component::Normal(part) => stack.push(part.to_os_string()),
-                Component::CurDir => {}
-                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                    return Err(CoreError::InvalidConfig {
-                        detail: format!("unsafe symlink base path: '{}'", link_rel.display()),
-                    });
-                }
-            }
-        }
-    }
-
-    for comp in Path::new(&normalized).components() {
-        match comp {
-            Component::Normal(part) => stack.push(part.to_os_string()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if stack.pop().is_none() {
-                    return Err(CoreError::InvalidConfig {
-                        detail: format!(
-                            "symlink target escapes runtime root: '{}' -> '{raw_target}'",
-                            link_rel.display()
-                        ),
-                    });
-                }
-            }
-            Component::RootDir | Component::Prefix(_) => {
-                return Err(CoreError::InvalidConfig {
-                    detail: format!(
-                        "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
-                        link_rel.display()
-                    ),
-                });
-            }
-        }
-    }
-
-    if stack.is_empty() {
-        return Err(CoreError::InvalidConfig {
-            detail: format!(
-                "symlink target points to runtime root: '{}' -> '{raw_target}'",
-                link_rel.display()
-            ),
-        });
-    }
-
-    Ok(stack.into_iter().collect())
-}
-
-/// 在 Unix 平台上安全创建经校验的符号链接，并禁止经过已有符号链接祖先目录创建条目。
-#[cfg(unix)]
-pub(super) fn create_validated_symlink(
-    dest_dir: &Path,
-    link_rel: &Path,
-    raw_target: &str,
-) -> Result<()> {
-    validate_symlink_target(link_rel, raw_target)?;
-
-    let mut cur = dest_dir.to_path_buf();
-    if let Some(parent) = link_rel.parent() {
-        for comp in parent.components() {
-            if let Component::Normal(part) = comp {
-                cur.push(part);
-                if let Ok(meta) = std::fs::symlink_metadata(&cur)
-                    && meta.file_type().is_symlink()
-                {
-                    return Err(CoreError::InvalidConfig {
-                        detail: format!(
-                            "refusing to create symlink through symlink ancestor: '{}'",
-                            link_rel.display()
-                        ),
-                    });
-                }
-            }
-        }
-    }
-
-    let out_path = dest_dir.join(link_rel);
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
-    }
-    let _ = std::fs::remove_file(&out_path);
-    std::os::unix::fs::symlink(raw_target, &out_path)
-        .map_err(|source| CoreError::io(&out_path, source))
+/// 归档多源候选下载参数。
+pub(super) struct ArchiveDownloadRequest<'a> {
+    pub candidates: &'a [String],
+    pub dest: &'a Path,
+    pub expected_size: Option<u64>,
+    pub expected_hash: Option<ExpectedHash>,
+    pub cancel: CancellationToken,
+    pub progress: Option<&'a JavaProgressCallback>,
 }
 
 /// 按候选 URL 顺序流式下载归档文件至 `dest`，支持取消、字节进度回调与可选 SHA-256 校验。
 pub(super) async fn download_archive_with_candidates(
     client: &reqwest::Client,
-    candidates: &[String],
-    dest: &Path,
-    expected_size: Option<u64>,
-    expected_hash: Option<ExpectedHash>,
-    cancel: CancellationToken,
-    progress: Option<&JavaProgressCallback>,
+    request: ArchiveDownloadRequest<'_>,
 ) -> Result<()> {
+    let ArchiveDownloadRequest {
+        candidates,
+        dest,
+        expected_size,
+        expected_hash,
+        cancel,
+        progress,
+    } = request;
     let mut last_err = String::new();
     let mut last_url = "";
 
@@ -326,7 +208,7 @@ fn extract_zip(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             continue;
         };
         let raw_name = raw_name.into_owned();
-        let Ok(rel) = validate_relative_path(&raw_name) else {
+        let Ok(rel) = validate_archive_entry_path(&raw_name) else {
             continue;
         };
         let stripped = match strip_prefix.as_deref() {
@@ -371,7 +253,7 @@ fn detect_zip_common_prefix(archive: &mut ZipArchive<File>) -> Option<PathBuf> {
         let Ok(raw_name) = entry.name() else {
             return None;
         };
-        let Ok(rel) = validate_relative_path(raw_name.as_ref()) else {
+        let Ok(rel) = validate_archive_entry_path(raw_name.as_ref()) else {
             return None;
         };
         let top = PathBuf::from(rel.components().next()?.as_os_str());
@@ -414,7 +296,7 @@ fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             })?
             .to_string_lossy()
             .into_owned();
-        let Ok(rel) = validate_relative_path(&raw_path) else {
+        let Ok(rel) = validate_archive_entry_path(&raw_path) else {
             continue;
         };
         let stripped = match strip_prefix.as_deref() {
@@ -482,7 +364,7 @@ fn detect_tar_gz_common_prefix(archive_path: &Path) -> Option<PathBuf> {
     for entry_res in entries {
         let entry = entry_res.ok()?;
         let raw = entry.path().ok()?.to_string_lossy().into_owned();
-        let rel = validate_relative_path(&raw).ok()?;
+        let rel = validate_archive_entry_path(&raw).ok()?;
         let top = PathBuf::from(rel.components().next()?.as_os_str());
         match &first_top {
             None => first_top = Some(top),

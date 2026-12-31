@@ -6,7 +6,7 @@ use flate2::write::GzEncoder;
 use tar::{Builder, EntryType, Header};
 use uuid::Uuid;
 
-use super::{extract_archive, promote_staging_dir, validate_symlink_target};
+use super::{extract_archive, promote_staging_dir};
 
 fn make_temp_dir(prefix: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("silex-{prefix}-{}", Uuid::new_v4()));
@@ -38,39 +38,6 @@ fn build_tar_gz(path: &Path, entries: &[(&str, EntryType, &[u8], Option<&str>)])
 
     let encoder = builder.into_inner().unwrap();
     encoder.finish().unwrap();
-}
-
-#[test]
-fn validates_safe_relative_symlink_targets() {
-    assert_eq!(
-        validate_symlink_target(Path::new("bin/java"), "javaw").unwrap(),
-        PathBuf::from("bin/javaw")
-    );
-    assert_eq!(
-        validate_symlink_target(
-            Path::new("jre/lib/amd64/libjsig.so"),
-            "../../lib/libjsig.so"
-        )
-        .unwrap(),
-        PathBuf::from("jre/lib/libjsig.so")
-    );
-    assert_eq!(
-        validate_symlink_target(Path::new("bin/java"), "../lib/server/libjvm.so").unwrap(),
-        PathBuf::from("lib/server/libjvm.so")
-    );
-}
-
-#[test]
-fn rejects_escaping_or_absolute_symlink_targets() {
-    assert!(validate_symlink_target(Path::new("bin/evil"), "/etc/passwd").is_err());
-    assert!(validate_symlink_target(Path::new("bin/evil"), "C:/Windows/System32").is_err());
-    assert!(validate_symlink_target(Path::new("bin/evil"), r"c:\Windows\System32").is_err());
-    assert!(validate_symlink_target(Path::new("bin/evil"), r"\\server\share\file").is_err());
-    assert!(validate_symlink_target(Path::new("bin/evil"), "../../outside").is_err());
-    assert!(validate_symlink_target(Path::new("top_link"), "../outside").is_err());
-    assert!(validate_symlink_target(Path::new("bin/self"), "..").is_err());
-    assert!(validate_symlink_target(Path::new("top"), ".").is_err());
-    assert!(validate_symlink_target(Path::new("bin/empty"), "").is_err());
 }
 
 #[test]

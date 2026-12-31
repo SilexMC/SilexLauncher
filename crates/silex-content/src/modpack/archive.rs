@@ -10,7 +10,6 @@ use crate::error::{ContentError, Result};
 use crate::modpack::model::{
     MRPACK_INDEX_FILE_NAME, MrpackIndex, ParsedPackDependencies, parse_pack_dependencies,
 };
-use crate::store::normalize_rel_path;
 
 /// `modrinth.index.json` 读取上限（16 MiB）。
 const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
@@ -154,17 +153,17 @@ pub(super) fn validate_mrpack_entry_path(raw: &str) -> Result<String> {
         });
     }
     let normalized = raw.replace('\\', "/");
-    if normalized.starts_with('/')
-        || normalized.contains(':')
-        || normalized.chars().any(char::is_control)
-    {
+    let trimmed = normalized.trim_start_matches("./");
+    if trimmed.contains(':') {
         return Err(ContentError::Modpack {
             detail: format!("unsafe mrpack path rejected: {raw}"),
         });
     }
-    normalize_rel_path(&normalized).map_err(|_| ContentError::Modpack {
-        detail: format!("unsafe mrpack path rejected: {raw}"),
-    })
+    let safe_path =
+        silex_core::sys::validate_relative_path(trimmed).map_err(|_| ContentError::Modpack {
+            detail: format!("unsafe mrpack path rejected: {raw}"),
+        })?;
+    Ok(safe_path.to_string_lossy().replace('\\', "/"))
 }
 
 /// 使用剩余字节预算流式写盘，防止 Zip Bomb 耗尽磁盘空间。

@@ -18,26 +18,15 @@ pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 /// 校验并安全拼接归档相对路径，严防 Zip Slip、绝对路径、盘符冒号与控制字符。
 pub(crate) fn join_safe_relative_path(root: &Path, raw_rel: &str) -> Result<PathBuf> {
     let trimmed = raw_rel.strip_prefix('/').unwrap_or(raw_rel);
-    if trimmed.is_empty()
-        || trimmed.ends_with('/')
-        || trimmed.contains('\\')
-        || trimmed.contains(':')
-        || trimmed.chars().any(char::is_control)
-    {
+    if trimmed.contains('\\') || trimmed.contains(':') {
         return Err(CoreError::InvalidMetadata {
             detail: format!("unsafe archive relative path '{raw_rel}'"),
         });
     }
-    let mut out = root.to_path_buf();
-    for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg.contains(':') {
-            return Err(CoreError::InvalidMetadata {
-                detail: format!("unsafe archive path segment '{seg}' in '{raw_rel}'"),
-            });
-        }
-        out.push(seg);
-    }
-    Ok(out)
+    crate::sys::fs::join_safe_relative_path(root, trimmed).map_err(|err| match err {
+        CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+        other => other,
+    })
 }
 
 /// 从 ZIP 归档读取 UTF-8 文本条目（带大小上限保护）。

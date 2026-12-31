@@ -1,8 +1,9 @@
 //! 跨平台原子文件写入与带损坏恢复的 TOML 存储辅助原语。
 
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use uuid::Uuid;
 
@@ -179,3 +180,174 @@ fn temp_file_path(path: &Path) -> PathBuf {
         _ => PathBuf::from(tmp_name),
     }
 }
+
+/// 判断字符串是否带有 Windows 驱动器前缀（如 `C:/...`、`c:\...` 或 `C:foo`）。
+///
+/// `std::path::Component::Prefix` 仅在 Windows 上生效，此处显式检查以确保 Linux/macOS
+/// 上同样拒绝归档或清单内携带盘符前缀的路径或符号链接目标。
+fn has_windows_drive_prefix(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// 校验并规范化安全相对路径，统一拦截空路径、空段、`.`、`..`、绝对路径、驱动器前缀与控制字符。
+///
+/// 反斜杠 `\` 会先统一归一化为 `/`，再逐段校验并返回安全的相对 [`PathBuf`]。
+pub fn validate_relative_path(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsafe relative path: '{raw}'"),
+        });
+    }
+
+    let normalized = raw.replace('\\', "/");
+    if normalized.starts_with('/') || has_windows_drive_prefix(&normalized) {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("unsafe relative path: '{raw}'"),
+        });
+    }
+
+    let mut clean = PathBuf::new();
+    for segment in normalized.split('/') {
+        if segment.is_empty()
+            || segment == "."
+            || segment == ".."
+            || has_windows_drive_prefix(segment)
+        {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("unsafe relative path segment '{segment}' in '{raw}'"),
+            });
+        }
+        clean.push(segment);
+    }
+
+    if clean.as_os_str().is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("empty relative path: '{raw}'"),
+        });
+    }
+
+    for comp in clean.components() {
+        if !matches!(comp, Component::Normal(_)) {
+            return Err(CoreError::InvalidConfig {
+                detail: format!("unsafe relative path: '{raw}'"),
+            });
+        }
+    }
+
+    Ok(clean)
+}
+
+/// 基于 [`validate_relative_path`] 校验相对路径并安全拼接到 `base` 目录。
+pub fn join_safe_relative_path(base: &Path, raw: &str) -> Result<PathBuf> {
+    let rel = validate_relative_path(raw)?;
+    Ok(base.join(rel))
+}
+
+/// 校验符号链接目标路径，确保相对 `link_rel` 词法解析后严格落在目标根目录内部。
+///
+/// 禁止绝对路径、驱动器前缀、空目标、指向根目录自身，以及通过 `..` 逃逸出目标根目录。
+pub fn validate_symlink_target(link_rel: &Path, raw_target: &str) -> Result<PathBuf> {
+    if raw_target.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!("empty symlink target for '{}'", link_rel.display()),
+        });
+    }
+
+    let normalized = raw_target.replace('\\', "/");
+    if has_windows_drive_prefix(&normalized) {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
+                link_rel.display()
+            ),
+        });
+    }
+    let mut stack: Vec<OsString> = Vec::new();
+    if let Some(parent) = link_rel.parent() {
+        for comp in parent.components() {
+            match comp {
+                Component::Normal(part) => stack.push(part.to_os_string()),
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!("unsafe symlink base path: '{}'", link_rel.display()),
+                    });
+                }
+            }
+        }
+    }
+
+    for comp in Path::new(&normalized).components() {
+        match comp {
+            Component::Normal(part) => stack.push(part.to_os_string()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if stack.pop().is_none() {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!(
+                            "symlink target escapes runtime root: '{}' -> '{raw_target}'",
+                            link_rel.display()
+                        ),
+                    });
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(CoreError::InvalidConfig {
+                    detail: format!(
+                        "absolute symlink target is forbidden: '{}' -> '{raw_target}'",
+                        link_rel.display()
+                    ),
+                });
+            }
+        }
+    }
+
+    if stack.is_empty() {
+        return Err(CoreError::InvalidConfig {
+            detail: format!(
+                "symlink target points to runtime root: '{}' -> '{raw_target}'",
+                link_rel.display()
+            ),
+        });
+    }
+
+    Ok(stack.into_iter().collect())
+}
+
+/// 在 Unix 平台上安全创建经校验的符号链接，并禁止经过已有符号链接祖先目录创建条目。
+#[cfg(unix)]
+pub fn create_validated_symlink(dest_dir: &Path, link_rel: &Path, raw_target: &str) -> Result<()> {
+    validate_symlink_target(link_rel, raw_target)?;
+
+    let mut cur = dest_dir.to_path_buf();
+    if let Some(parent) = link_rel.parent() {
+        for comp in parent.components() {
+            if let Component::Normal(part) = comp {
+                cur.push(part);
+                if let Ok(meta) = fs::symlink_metadata(&cur)
+                    && meta.file_type().is_symlink()
+                {
+                    return Err(CoreError::InvalidConfig {
+                        detail: format!(
+                            "refusing to create symlink through symlink ancestor: '{}'",
+                            link_rel.display()
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    let out_path = dest_dir.join(link_rel);
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
+    }
+    let _ = fs::remove_file(&out_path);
+    std::os::unix::fs::symlink(raw_target, &out_path)
+        .map_err(|source| CoreError::io(&out_path, source))
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/sys/fs.rs"]
+mod tests;

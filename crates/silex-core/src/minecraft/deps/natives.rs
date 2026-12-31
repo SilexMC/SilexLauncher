@@ -270,25 +270,14 @@ fn validate_zip_entry_path(
     enclosed_name: Option<PathBuf>,
     source_label: &Path,
 ) -> Result<PathBuf> {
-    let has_drive_prefix = raw_name.len() >= 2
-        && raw_name.as_bytes()[0].is_ascii_alphabetic()
-        && raw_name.as_bytes()[1] == b':';
-    let has_parent_segment = raw_name.split(['/', '\\']).any(|segment| segment == "..");
-
-    if raw_name.is_empty()
-        || raw_name.contains('\0')
-        || raw_name.starts_with('/')
-        || raw_name.starts_with('\\')
-        || has_drive_prefix
-        || has_parent_segment
-    {
-        return Err(CoreError::InvalidMetadata {
-            detail: format!(
-                "zip slip detected in archive '{}': unsafe entry '{raw_name}'",
-                source_label.display()
-            ),
-        });
-    }
+    let normalized = raw_name.replace('\\', "/");
+    let trimmed = normalized.strip_suffix('/').unwrap_or(&normalized);
+    crate::sys::fs::validate_relative_path(trimmed).map_err(|_| CoreError::InvalidMetadata {
+        detail: format!(
+            "zip slip detected in archive '{}': unsafe entry '{raw_name}'",
+            source_label.display()
+        ),
+    })?;
 
     enclosed_name.ok_or_else(|| CoreError::InvalidMetadata {
         detail: format!(

@@ -63,15 +63,15 @@ pub fn resolve_libraries(
         if !lib.natives.is_empty() {
             // 部分旧版库同时包含主 Classpath 工件与平台 natives 分类工件，需分别产出。
             if let Some(artifact) = lib.downloads.as_ref().and_then(|d| d.artifact.as_ref()) {
-                resolved.push(build_resolved_entry(
+                resolved.push(build_resolved_entry(ResolvedEntryInput {
                     lib,
-                    &coord,
-                    Some(artifact),
-                    LibraryKind::Classpath,
-                    true,
-                    Vec::new(),
+                    coord: &coord,
+                    artifact: Some(artifact),
+                    kind: LibraryKind::Classpath,
+                    on_classpath: true,
+                    extract_exclude: Vec::new(),
                     libraries_root,
-                )?);
+                })?);
             }
 
             if let Some(raw_classifier) = lib.natives.get(ctx.os_name.as_mojang_str()) {
@@ -84,15 +84,15 @@ pub fn resolve_libraries(
                     .as_ref()
                     .and_then(|d| d.classifiers.get(&classifier));
 
-                resolved.push(build_resolved_entry(
+                resolved.push(build_resolved_entry(ResolvedEntryInput {
                     lib,
-                    &native_coord,
-                    classifier_artifact,
-                    LibraryKind::Native,
-                    false,
+                    coord: &native_coord,
+                    artifact: classifier_artifact,
+                    kind: LibraryKind::Native,
+                    on_classpath: false,
                     extract_exclude,
                     libraries_root,
-                )?);
+                })?);
             }
             continue;
         }
@@ -109,15 +109,15 @@ pub fn resolve_libraries(
             Vec::new()
         };
         // 新版（1.19+）独立 `natives-*` JAR 既需要解压动态库，也需保留在 JVM Classpath 上。
-        resolved.push(build_resolved_entry(
+        resolved.push(build_resolved_entry(ResolvedEntryInput {
             lib,
-            &coord,
+            coord: &coord,
             artifact,
             kind,
-            true,
-            exclude,
+            on_classpath: true,
+            extract_exclude: exclude,
             libraries_root,
-        )?);
+        })?);
     }
 
     Ok(resolved)
@@ -137,16 +137,27 @@ pub fn extract_library_download_tasks(resolved: &[ResolvedLibrary]) -> Vec<Downl
     tasks
 }
 
-/// 构造单条 [`ResolvedLibrary`] 及对应的可选 [`DownloadTask`]。
-fn build_resolved_entry(
-    lib: &Library,
-    coord: &MavenCoordinate,
-    artifact: Option<&DownloadArtifact>,
+struct ResolvedEntryInput<'a> {
+    lib: &'a Library,
+    coord: &'a MavenCoordinate,
+    artifact: Option<&'a DownloadArtifact>,
     kind: LibraryKind,
     on_classpath: bool,
     extract_exclude: Vec<String>,
-    libraries_root: &Path,
-) -> Result<ResolvedLibrary> {
+    libraries_root: &'a Path,
+}
+
+/// 构造单条 [`ResolvedLibrary`] 及对应的可选 [`DownloadTask`]。
+fn build_resolved_entry(input: ResolvedEntryInput<'_>) -> Result<ResolvedLibrary> {
+    let ResolvedEntryInput {
+        lib,
+        coord,
+        artifact,
+        kind,
+        on_classpath,
+        extract_exclude,
+        libraries_root,
+    } = input;
     let relative_path = artifact
         .and_then(|a| a.path.as_deref())
         .filter(|p| !p.is_empty())
@@ -222,20 +233,13 @@ fn validate_path_segment(segment: &str, label: &str) -> Result<()> {
 
 /// 将 POSIX 风格的相对路径安全校验后拼接到本地根目录，严格拦截路径穿越与绝对路径。
 fn join_relative_posix_path(root: &Path, relative_posix: &str) -> Result<PathBuf> {
-    if relative_posix.is_empty()
-        || relative_posix.starts_with('/')
-        || relative_posix.ends_with('/')
-        || relative_posix.contains('\\')
-        || relative_posix.contains('\0')
-    {
+    if relative_posix.contains('\\') || relative_posix.contains(':') {
         return Err(CoreError::InvalidMetadata {
             detail: format!("unsafe library relative path '{relative_posix}'"),
         });
     }
-    let mut path = root.to_path_buf();
-    for segment in relative_posix.split('/') {
-        validate_path_segment(segment, "library path segment")?;
-        path.push(segment);
-    }
-    Ok(path)
+    crate::sys::fs::join_safe_relative_path(root, relative_posix).map_err(|err| match err {
+        CoreError::InvalidConfig { detail } => CoreError::InvalidMetadata { detail },
+        other => other,
+    })
 }

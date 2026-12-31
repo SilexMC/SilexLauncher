@@ -20,12 +20,12 @@ pub(crate) use link::{
 };
 #[cfg(test)]
 pub(crate) use link::{link_blob_to_target, set_readonly, toggle_disabled};
+pub(crate) use manager::validate_file_name;
 pub use manager::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
     ImportExternalRequest, InstanceResourceView, LibraryStorageStats, ResourceManager,
     RollbackReport, SyncInstanceReport,
 };
-pub(crate) use manager::{normalize_rel_path, validate_file_name};
 #[cfg(test)]
 pub(crate) use metadata::{fallback_display_name, parse_metadata_from_bytes};
 pub use model::{

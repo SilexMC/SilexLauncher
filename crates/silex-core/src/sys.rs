@@ -11,9 +11,12 @@ pub mod memory;
 pub mod sanitizer;
 
 pub use encoding::decode_log_line;
+#[cfg(unix)]
+pub use fs::create_validated_symlink;
 pub use fs::{
     TomlLoadResult, TomlParseError, backup_corrupted_file, corrupted_backup_path,
-    load_toml_with_recovery, write_bytes_atomic, write_text_atomic,
+    join_safe_relative_path, load_toml_with_recovery, validate_relative_path,
+    validate_symlink_target, write_bytes_atomic, write_text_atomic,
 };
 pub use id::validate_safe_id;
 pub use memory::{

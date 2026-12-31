@@ -7,7 +7,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::java::model::JavaArch;
-use crate::java::runtime::archive::{download_archive_with_candidates, extract_archive};
+use crate::java::runtime::archive::{
+    ArchiveDownloadRequest, download_archive_with_candidates, extract_archive,
+};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::net::hash::ExpectedHash;
 use crate::net::policy::MirrorPolicy;
@@ -51,16 +53,28 @@ fn adoptium_arch() -> Option<&'static str> {
     }
 }
 
+/// Adoptium 运行时下载请求参数。
+pub(super) struct AdoptiumDownloadRequest<'a> {
+    pub major_version: u32,
+    pub staging_dir: &'a Path,
+    pub archive_path: &'a Path,
+    pub client: &'a reqwest::Client,
+    pub mirror_policy: &'a MirrorPolicy,
+    pub cancel: CancellationToken,
+    pub progress: Option<JavaProgressCallback>,
+}
+
 /// 从 Adoptium (Eclipse Temurin) API 下载并解压指定主版本的精简 JRE 至 `staging_dir`。
-pub(super) async fn download_adoptium_runtime(
-    major_version: u32,
-    staging_dir: &Path,
-    archive_path: &Path,
-    client: &reqwest::Client,
-    mirror_policy: &MirrorPolicy,
-    cancel: CancellationToken,
-    progress: Option<JavaProgressCallback>,
-) -> Result<()> {
+pub(super) async fn download_adoptium_runtime(request: AdoptiumDownloadRequest<'_>) -> Result<()> {
+    let AdoptiumDownloadRequest {
+        major_version,
+        staging_dir,
+        archive_path,
+        client,
+        mirror_policy,
+        cancel,
+        progress,
+    } = request;
     let os = adoptium_os().ok_or_else(|| CoreError::InvalidConfig {
         detail: format!("Adoptium JRE unsupported OS: {}", std::env::consts::OS),
     })?;
@@ -129,12 +143,14 @@ pub(super) async fn download_adoptium_runtime(
         (!pkg.checksum.trim().is_empty()).then(|| ExpectedHash::sha256(pkg.checksum));
     download_archive_with_candidates(
         client,
-        &candidates,
-        archive_path,
-        Some(pkg.size),
-        expected_hash,
-        cancel,
-        progress.as_ref(),
+        ArchiveDownloadRequest {
+            candidates: &candidates,
+            dest: archive_path,
+            expected_size: Some(pkg.size),
+            expected_hash,
+            cancel,
+            progress: progress.as_ref(),
+        },
     )
     .await?;
 

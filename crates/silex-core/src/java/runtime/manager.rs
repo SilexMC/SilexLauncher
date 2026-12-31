@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
 use crate::java::model::{JavaArch, JavaInstallation};
-use crate::java::runtime::adoptium::download_adoptium_runtime;
+use crate::java::runtime::adoptium::{AdoptiumDownloadRequest, download_adoptium_runtime};
 use crate::java::runtime::archive::promote_staging_dir;
 use crate::java::runtime::mojang::{current_mojang_platform_key, download_mojang_runtime};
 use crate::java::runtime::scan::find_java_executable_in_dir;
@@ -315,15 +315,15 @@ async fn run_single_source(attempt: SingleSourceAttempt<'_>) -> Result<()> {
             .await
         }
         JavaRuntimeSource::Adoptium => {
-            download_adoptium_runtime(
-                attempt.major_version,
-                attempt.staging_dir,
-                attempt.archive_path,
-                attempt.client,
-                attempt.mirror_policy,
-                attempt.cancel,
-                attempt.progress,
-            )
+            download_adoptium_runtime(AdoptiumDownloadRequest {
+                major_version: attempt.major_version,
+                staging_dir: attempt.staging_dir,
+                archive_path: attempt.archive_path,
+                client: attempt.client,
+                mirror_policy: attempt.mirror_policy,
+                cancel: attempt.cancel,
+                progress: attempt.progress,
+            })
             .await
         }
         JavaRuntimeSource::AzulZulu => {
