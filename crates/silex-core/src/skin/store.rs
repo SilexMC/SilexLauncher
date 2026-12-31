@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::config::LauncherPaths;
 use crate::error::{CoreError, Result};
 use crate::skin::model::{
-    SKIN_LIBRARY_SCHEMA_VERSION, SavedSkin, SkinLibraryIndex, SkinModelVariant,
+    SKIN_LIBRARY_SCHEMA_VERSION, SavedArmorLoadout, SavedSkin, SkinLibraryIndex, SkinModelVariant,
 };
 use crate::sys::fs::{backup_corrupted_file, write_bytes_atomic, write_text_atomic};
 
@@ -86,6 +86,17 @@ impl SkinStore {
         self.store_png_bytes_inner(name, png_bytes, variant, false)
     }
 
+    /// 校验原始 PNG 字节并基于手臂 UV 自动探测 Classic/Slim 变体后导入本地皮肤库。
+    pub fn import_png_bytes_auto(
+        &self,
+        name: impl Into<String>,
+        png_bytes: &[u8],
+    ) -> Result<ImportSkinOutcome> {
+        let validated = SkinTexture::from_image_bytes(png_bytes)?;
+        let variant = SkinModelVariant::from(validated.detect_variant());
+        self.store_png_bytes_validated(name, png_bytes, variant, false)
+    }
+
     /// 同步账号当前皮肤到本地衣柜（若衣柜中已存在相同内容哈希的自定义皮肤则直接复用）。
     pub fn sync_account_skin_bytes(
         &self,
@@ -105,7 +116,16 @@ impl SkinStore {
     ) -> Result<ImportSkinOutcome> {
         // 先严格解码并校验 Minecraft 皮肤尺寸规范
         let _validated = SkinTexture::from_image_bytes(png_bytes)?;
+        self.store_png_bytes_validated(name, png_bytes, variant, deduplicate_entry)
+    }
 
+    fn store_png_bytes_validated(
+        &self,
+        name: impl Into<String>,
+        png_bytes: &[u8],
+        variant: SkinModelVariant,
+        deduplicate_entry: bool,
+    ) -> Result<ImportSkinOutcome> {
         let sha256 = sha256_hex(png_bytes);
         let tex_path = self.texture_path(&sha256);
         if !tex_path.is_file() {
@@ -134,6 +154,7 @@ impl SkinStore {
             sha256,
             variant,
             created_at_ms: now_unix_ms(),
+            armor_loadout: None,
         };
         index.skins.insert(0, saved);
         self.save_index(&mut index)?;
@@ -169,6 +190,39 @@ impl SkinStore {
             .unwrap_or("Custom Skin")
             .to_string();
         self.import_png_bytes(name, &bytes, variant)
+    }
+
+    /// 从磁盘 PNG 文件路径导入皮肤并自动探测 Classic/Slim 变体，默认以文件名（不含扩展名）作为皮肤名称。
+    pub fn import_png_file_auto(&self, path: &Path) -> Result<ImportSkinOutcome> {
+        let bytes = fs::read(path).map_err(|source| CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let name = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Custom Skin")
+            .to_string();
+        self.import_png_bytes_auto(name, &bytes)
+    }
+
+    /// 更新指定皮肤的盔甲穿搭方案并原子写回索引；全空穿搭会自动规范化为 `None`。
+    ///
+    /// 找到对应皮肤并完成更新返回 `Ok(true)`，未找到对应皮肤返回 `Ok(false)`。
+    pub fn set_armor_loadout(
+        &self,
+        skin_id: Uuid,
+        loadout: Option<SavedArmorLoadout>,
+    ) -> Result<bool> {
+        let mut index = self.load_index()?;
+        strip_legacy_builtins(&mut index.skins);
+
+        let Some(skin) = index.skins.iter_mut().find(|skin| skin.id == skin_id) else {
+            return Ok(false);
+        };
+        skin.armor_loadout = loadout.filter(|l| !l.is_empty());
+        self.save_index(&mut index)?;
+        Ok(true)
     }
 
     /// 更新指定皮肤的 Classic/Slim 模型变体并写回索引。

@@ -1,5 +1,6 @@
 //! Layer 2 3D 皮肤衣柜核心持久化存储、远端同步与离线 WebP 缩略图缓存域。
 
+mod armor;
 mod model;
 mod preview_cache;
 mod remote;
@@ -9,7 +10,14 @@ mod store;
 #[path = "../tests/unit/skin.rs"]
 mod tests;
 
-pub use model::{SKIN_LIBRARY_SCHEMA_VERSION, SavedSkin, SkinLibraryIndex, SkinModelVariant};
+pub use armor::{
+    ARMOR_CATALOG_SCHEMA_VERSION, ArmorCatalog, ArmorMaterialEntry, ArmorTrimMaterialEntry,
+    ArmorTrimPatternEntry, load_or_extract_armor_catalog, read_cached_armor_png,
+};
+pub use model::{
+    SKIN_LIBRARY_SCHEMA_VERSION, SavedArmorLoadout, SavedArmorSlot, SavedSkin, SkinLibraryIndex,
+    SkinModelVariant,
+};
 pub use preview_cache::{SkinPreviewCache, compute_preview_cache_key};
 pub use remote::{
     MOJANG_SERVICES_BASE_URL, RemoteCape, RemoteProfileSkins, download_cape_texture,

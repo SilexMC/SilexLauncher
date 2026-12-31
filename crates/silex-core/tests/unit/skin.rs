@@ -188,3 +188,123 @@ async fn mojang_remote_profile_sync_and_skin_upload() -> Result<()> {
     .await?;
     Ok(())
 }
+
+fn encode_slim_test_skin_png() -> Vec<u8> {
+    let mut pixels = vec![0_u8; 64 * 64 * 4];
+    for y in 20..32_u32 {
+        for x in 44..47_u32 {
+            let idx = ((y * 64 + x) * 4) as usize;
+            pixels[idx..idx + 4].copy_from_slice(&[200, 150, 120, 255]);
+        }
+    }
+    for y in 52..64_u32 {
+        for x in 36..39_u32 {
+            let idx = ((y * 64 + x) * 4) as usize;
+            pixels[idx..idx + 4].copy_from_slice(&[200, 150, 120, 255]);
+        }
+    }
+    encode_rgba_png(64, 64, &pixels)
+}
+
+#[test]
+fn skin_store_auto_detect_variant_and_armor_loadout_persistence() -> Result<()> {
+    let paths = make_temp_paths();
+    let store = SkinStore::from_paths(&paths);
+
+    // 1. import_png_bytes_auto 自动识别 Classic 与 Slim 皮肤
+    let classic_png = encode_test_skin_png();
+    let slim_png = encode_slim_test_skin_png();
+
+    let classic_outcome = store.import_png_bytes_auto("Classic Hero", &classic_png)?;
+    assert_eq!(classic_outcome.skin.variant, SkinModelVariant::Classic);
+    assert!(classic_outcome.skin.armor_loadout.is_none());
+
+    let slim_outcome = store.import_png_bytes_auto("Slim Alex", &slim_png)?;
+    assert_eq!(slim_outcome.skin.variant, SkinModelVariant::Slim);
+
+    // 2. import_png_file_auto 从文件自动探测并提取文件名作为默认名称
+    let slim_file = paths.data_dir.join("ForestScout.png");
+    fs::create_dir_all(&paths.data_dir).unwrap();
+    fs::write(&slim_file, &slim_png).unwrap();
+    let file_outcome = store.import_png_file_auto(&slim_file)?;
+    assert_eq!(file_outcome.skin.name, "ForestScout");
+    assert_eq!(file_outcome.skin.variant, SkinModelVariant::Slim);
+
+    // 3. set_armor_loadout 持久化后重新 load_skins 完整恢复
+    let loadout = SavedArmorLoadout {
+        slots: [
+            SavedArmorSlot {
+                material_id: Some("diamond".to_string()),
+                trim_pattern_id: Some("silence".to_string()),
+                trim_material_id: Some("amethyst".to_string()),
+                leather_color: None,
+                enchanted: true,
+            },
+            SavedArmorSlot {
+                material_id: Some("leather".to_string()),
+                trim_pattern_id: None,
+                trim_material_id: None,
+                leather_color: Some([180, 64, 96]),
+                enchanted: false,
+            },
+            SavedArmorSlot::default(),
+            SavedArmorSlot {
+                material_id: Some("netherite".to_string()),
+                trim_pattern_id: Some("sentry".to_string()),
+                trim_material_id: Some("gold".to_string()),
+                leather_color: None,
+                enchanted: true,
+            },
+        ],
+    };
+    assert!(!loadout.is_empty());
+    assert!(store.set_armor_loadout(slim_outcome.skin.id, Some(loadout.clone()))?);
+
+    let reloaded = store.load_skins()?;
+    let restored = reloaded
+        .iter()
+        .find(|s| s.id == slim_outcome.skin.id)
+        .expect("should find slim skin");
+    assert_eq!(restored.armor_loadout.as_ref(), Some(&loadout));
+
+    // 4. 设置全空 loadout 自动规范化为 None；不存在的 ID 返回 Ok(false)
+    let empty_loadout = SavedArmorLoadout::default();
+    assert!(empty_loadout.is_empty());
+    assert!(store.set_armor_loadout(slim_outcome.skin.id, Some(empty_loadout))?);
+    let cleared = store.load_skins()?;
+    let cleared_skin = cleared
+        .iter()
+        .find(|s| s.id == slim_outcome.skin.id)
+        .expect("should find slim skin");
+    assert!(cleared_skin.armor_loadout.is_none());
+
+    assert!(!store.set_armor_loadout(Uuid::new_v4(), Some(loadout))?);
+
+    // 5. 旧格式无 armor_loadout 字段的 skins.json 正常反序列化兼容
+    let legacy_id = Uuid::new_v4();
+    let legacy_json = serde_json::json!({
+        "version": 1,
+        "skins": [{
+            "id": legacy_id,
+            "name": "Legacy Entry",
+            "sha256": "deadbeef",
+            "variant": "classic",
+            "created_at_ms": 1700000000000_i64
+        }]
+    });
+    fs::write(
+        store.index_path(),
+        serde_json::to_string_pretty(&legacy_json).unwrap(),
+    )
+    .unwrap();
+    let legacy_skins = store.load_skins()?;
+    assert_eq!(legacy_skins.len(), 1);
+    assert_eq!(legacy_skins[0].id, legacy_id);
+    assert_eq!(legacy_skins[0].name, "Legacy Entry");
+    assert!(legacy_skins[0].armor_loadout.is_none());
+
+    drop(fs::remove_dir_all(
+        paths.data_dir.parent().unwrap_or(&paths.data_dir),
+    ));
+    Ok(())
+}
