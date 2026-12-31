@@ -4,8 +4,8 @@ mod process;
 mod stream;
 
 pub use process::{
-    DEFAULT_LOG_CHANNEL_CAPACITY, LOG_DRAIN_TIMEOUT, ProcessExitStatus, ProcessHandle,
-    SpawnedGameProcess, spawn_game_process, spawn_instance_process, spawn_managed_instance_process,
-    spawn_managed_process,
+    DEFAULT_LOG_CHANNEL_CAPACITY, LOG_DRAIN_TIMEOUT, ManagedInstanceTarget, ProcessExitStatus,
+    ProcessHandle, SpawnedGameProcess, spawn_game_process, spawn_instance_process,
+    spawn_managed_instance_process, spawn_managed_process,
 };
 pub use stream::{GameLogEvent, GameLogLevel, LogStream, MAX_LOG_LINE_BYTES, infer_log_level};

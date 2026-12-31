@@ -6,7 +6,9 @@ use std::path::Path;
 use crate::CheckReport;
 use crate::ast_check::inspect_rust_source;
 use crate::fs_walk::{collect_files, file_to_module_path, rel_slash};
-use crate::rules::{MAX_SRC_FILE_LINES, UNSAFE_FILE_ALLOWLIST, WORKSPACE_CRATES};
+use crate::rules::{
+    EXPECT_FILE_ALLOWLIST, MAX_SRC_FILE_LINES, UNSAFE_FILE_ALLOWLIST, WORKSPACE_CRATES,
+};
 
 /// 运行代码卫生与物理边界门禁。
 pub(crate) fn check_layout_and_hygiene(repo_root: &Path) -> CheckReport {
@@ -111,6 +113,12 @@ fn check_src_files(repo_root: &Path, src_dir: &Path, report: &mut CheckReport) {
                     report.push(format!(
                         "生产代码禁止 #[allow(...)]（确需豁免请使用 #[expect(..., reason = \"...\")]）：{rel} -> {:?}",
                         ast.allow_attrs
+                    ));
+                }
+                if !ast.expect_attrs.is_empty() && !EXPECT_FILE_ALLOWLIST.contains(&rel.as_str()) {
+                    report.push(format!(
+                        "白名单外禁止出现 #[expect(...)]（须消除根因或经审阅后登记至 EXPECT_FILE_ALLOWLIST）：{rel} -> {:?}",
+                        ast.expect_attrs
                     ));
                 }
             }

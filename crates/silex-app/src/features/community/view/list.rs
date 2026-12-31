@@ -29,7 +29,7 @@ use crate::features::community::view::widgets::card_shell;
 use crate::features::community::view::{project_type_icon, project_type_title};
 use crate::features::community::{actions as modrinth_actions, compute_pagination};
 use crate::ui::theme::ThemeTokens;
-use crate::ui::widgets::motion::cascade_row_entrance;
+use crate::ui::widgets::motion::{CascadeMotion, cascade_row_entrance};
 use crate::ui::widgets::{EmptyState, InlineHint, Tone};
 
 /// 社区搜索结果列表单行固定高度（像素），用于视口裁剪与悬停滑块解析定位。
@@ -161,7 +161,14 @@ fn render_virtualized_hit_card(
     let row_entrances: Vec<(usize, f32, Pixels)> = (start..end)
         .map(|idx| {
             let (opacity, offset_y) = if idx < CASCADE_ANIMATION_LIMIT {
-                cascade_row_entrance("mr-hit-row", reveal_key.clone(), idx, 22, 10.0, window, cx)
+                cascade_row_entrance(
+                    "mr-hit-row",
+                    reveal_key.clone(),
+                    idx,
+                    CascadeMotion::new(22, 10.0),
+                    window,
+                    cx,
+                )
             } else {
                 (1.0_f32, px(0.0))
             };

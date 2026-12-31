@@ -82,15 +82,8 @@ pub(super) fn append_voxel_outer_layer(
                     occludes(col as i32, row as i32 - 1),
                     occludes(col as i32, row as i32 + 1),
                 );
-                let (vmin, vmax, cull) = voxel_box_and_cull(
-                    face,
-                    spec.inner_min,
-                    spec.inner_max,
-                    step,
-                    spec.thickness,
-                    (col, row),
-                    neighbors,
-                );
+                let (vmin, vmax, cull) =
+                    voxel_box_and_cull(face, spec, step, (col, row), neighbors);
 
                 let uv = Vec2::new((tx as f32 + 0.5) / TEX_SIZE, (ty as f32 + 0.5) / TEX_SIZE);
                 push_culled_voxel_cube(dst, vmin, vmax, uv, cull);
@@ -114,13 +107,14 @@ fn face_tex_rect(face: BoxFace, u0: u32, v0: u32, w: u32, h: u32, d: u32) -> (u3
 /// 计算单个外层像素体素在骨骼局部空间的 `[min, max]` 坐标与 6 面剔除掩码。
 fn voxel_box_and_cull(
     face: BoxFace,
-    imin: Vec3,
-    imax: Vec3,
+    spec: &VoxelLayerSpec,
     (sx, sy, sz): (f32, f32, f32),
-    t: f32,
     (col, row): (u32, u32),
     (hide_c_neg, hide_c_pos, hide_r_neg, hide_r_pos): (bool, bool, bool, bool),
 ) -> (Vec3, Vec3, FaceCullMask) {
+    let imin = spec.inner_min;
+    let imax = spec.inner_max;
+    let t = spec.thickness;
     let c = col as f32;
     let r = row as f32;
 

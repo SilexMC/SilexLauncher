@@ -16,8 +16,8 @@ use silex_content::modrinth::SearchSort;
 
 use crate::features::community::core::FilterOption;
 use crate::features::community::view::filters::popovers_panel::{
-    render_category_popover_list, render_loader_popover_list, render_mc_version_popover_list,
-    render_sort_popover_list,
+    PopoverListCtx, render_category_popover_list, render_loader_popover_list,
+    render_mc_version_popover_list, render_sort_popover_list,
 };
 use crate::features::community::view::filters::{
     FILTER_CONTROL_HEIGHT, format_category_summary, render_column_header, render_control_shell,
@@ -74,9 +74,11 @@ pub(super) fn render_mc_combobox_column(
             render_mc_version_popover_list(
                 slice,
                 active_mc.as_deref(),
-                mc_epoch,
-                page_entity_pick.clone(),
-                tokens,
+                PopoverListCtx {
+                    open_epoch: mc_epoch,
+                    page_entity: page_entity_pick.clone(),
+                    tokens,
+                },
                 window,
                 cx,
             )
@@ -168,9 +170,11 @@ pub(super) fn render_loader_popover_column(
             render_loader_popover_list(
                 options,
                 active_loader.as_deref(),
-                loader_epoch,
-                page_entity_pick.clone(),
-                tokens,
+                PopoverListCtx {
+                    open_epoch: loader_epoch,
+                    page_entity: page_entity_pick.clone(),
+                    tokens,
+                },
                 window,
                 cx,
             )
@@ -278,9 +282,11 @@ pub(super) fn render_category_multiselect_column(
             render_category_popover_list(
                 options,
                 &active_categories,
-                cat_epoch,
-                page_entity_pick.clone(),
-                tokens,
+                PopoverListCtx {
+                    open_epoch: cat_epoch,
+                    page_entity: page_entity_pick.clone(),
+                    tokens,
+                },
                 window,
                 cx,
             )

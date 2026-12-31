@@ -60,8 +60,7 @@ async fn precheck_batch_update_and_rollback_restore_files_disabled_state_and_cle
     let new_lib_bytes = b"new-required-lib-v1-bytes";
 
     let core_v2 = make_project_version(
-        "ver-core-2",
-        "proj-core",
+        ("ver-core-2", "proj-core"),
         "core-mod-2.0.jar",
         format!("{}/cdn/core-mod-2.0.jar", server.uri()),
         core_v2_bytes,
@@ -72,8 +71,7 @@ async fn precheck_batch_update_and_rollback_restore_files_disabled_state_and_cle
         "1.21.1",
     );
     let opt_v2 = make_project_version(
-        "ver-opt-2",
-        "proj-opt",
+        ("ver-opt-2", "proj-opt"),
         "opt-mod-2.0.jar",
         format!("{}/cdn/opt-mod-2.0.jar", server.uri()),
         opt_v2_bytes,
@@ -81,8 +79,7 @@ async fn precheck_batch_update_and_rollback_restore_files_disabled_state_and_cle
         "1.21.1",
     );
     let new_lib_v1 = make_project_version(
-        "ver-new-lib-1",
-        "proj-new-lib",
+        ("ver-new-lib-1", "proj-new-lib"),
         "new-lib-1.0.jar",
         format!("{}/cdn/new-lib-1.0.jar", server.uri()),
         new_lib_bytes,

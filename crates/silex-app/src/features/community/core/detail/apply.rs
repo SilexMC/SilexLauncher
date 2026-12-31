@@ -74,12 +74,14 @@ pub(in crate::features::community) fn apply_project_detail_using_search_prefs(
     );
     commit_detail_with_target(
         s,
-        project_type,
-        target_mc,
-        target_loader,
-        detail,
-        versions,
-        preserve_expanded,
+        CommitDetailTarget {
+            project_type,
+            target_mc,
+            target_loader,
+            detail,
+            versions,
+            preserve_expanded,
+        },
     );
 }
 
@@ -108,24 +110,35 @@ pub(in crate::features::community) fn apply_project_detail_to_store(
     );
     commit_detail_with_target(
         s,
-        project_type,
-        target_mc,
-        target_loader,
-        detail,
-        versions,
-        preserve_expanded,
+        CommitDetailTarget {
+            project_type,
+            target_mc,
+            target_loader,
+            detail,
+            versions,
+            preserve_expanded,
+        },
     );
 }
 
-fn commit_detail_with_target(
-    s: &mut CommunityStoreState,
+struct CommitDetailTarget {
     project_type: ProjectType,
     target_mc: Option<String>,
     target_loader: Option<String>,
     detail: Arc<ProjectDetail>,
     versions: Arc<[ProjectVersion]>,
     preserve_expanded: bool,
-) {
+}
+
+fn commit_detail_with_target(s: &mut CommunityStoreState, target: CommitDetailTarget) {
+    let CommitDetailTarget {
+        project_type,
+        target_mc,
+        target_loader,
+        detail,
+        versions,
+        preserve_expanded,
+    } = target;
     s.detail.selected_project = Some(detail);
     s.detail.selected_versions = versions;
     let cached = s.rebuild_detail_groups(project_type, target_mc, target_loader);

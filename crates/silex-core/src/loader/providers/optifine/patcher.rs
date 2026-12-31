@@ -8,16 +8,28 @@ use crate::error::{CoreError, Result};
 use crate::loader::exec::run_monitored_java;
 use crate::sys::sanitizer::LogSanitizer;
 
+/// OptiFine `optifine.Patcher` 子进程调用参数。
+pub(super) struct OptiFinePatcherRequest<'a> {
+    pub java_executable: &'a Path,
+    pub shared_dir: &'a Path,
+    pub installer_jar: &'a Path,
+    pub minecraft_jar: &'a Path,
+    pub output_jar: &'a Path,
+    pub sanitizer: &'a LogSanitizer,
+    pub cancel: &'a CancellationToken,
+}
+
 /// 调用 Java 执行 `optifine.Patcher`，生成独立运行所需的 OptiFine 库 JAR。
-pub(super) async fn run_optifine_patcher(
-    java_executable: &Path,
-    shared_dir: &Path,
-    installer_jar: &Path,
-    minecraft_jar: &Path,
-    output_jar: &Path,
-    sanitizer: &LogSanitizer,
-    cancel: &CancellationToken,
-) -> Result<()> {
+pub(super) async fn run_optifine_patcher(req: OptiFinePatcherRequest<'_>) -> Result<()> {
+    let OptiFinePatcherRequest {
+        java_executable,
+        shared_dir,
+        installer_jar,
+        minecraft_jar,
+        output_jar,
+        sanitizer,
+        cancel,
+    } = req;
     if let Some(parent) = output_jar.parent() {
         tokio::fs::create_dir_all(parent)
             .await

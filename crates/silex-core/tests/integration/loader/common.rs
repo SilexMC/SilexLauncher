@@ -187,6 +187,6 @@ pub(super) fn dummy_launch_options(
             authlib_injector: None,
         },
         rule_ctx,
-        "0.2.0",
     )
+    .map(|opts| opts.with_launcher_version("0.2.0"))
 }

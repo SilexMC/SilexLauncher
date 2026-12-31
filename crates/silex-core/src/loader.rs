@@ -22,9 +22,10 @@ pub use providers::{
     ForgeProgressCallback, ForgeVersionEntry, LAUNCHWRAPPER_LEGACY_COORD, NeoForgeInstallEvent,
     NeoForgeInstallOptions, NeoForgeInstallReport, NeoForgeInstaller, NeoForgeProgressCallback,
     NeoForgeVersionEntry, OptiFineInstallEvent, OptiFineInstallMode, OptiFineInstallOptions,
-    OptiFineInstallReport, OptiFineInstaller, OptiFineProgressCallback, OptiFineVersionEntry,
-    build_forge_installer_url, filter_neoforge_versions, neoforge_version_prefix,
-    parse_forge_version_list, parse_optifine_version_list, split_optifine_version,
+    OptiFineInstallReport, OptiFineInstaller, OptiFineProgressCallback, OptiFineTarget,
+    OptiFineVersionEntry, build_forge_installer_url, filter_neoforge_versions,
+    neoforge_version_prefix, parse_forge_version_list, parse_optifine_version_list,
+    split_optifine_version,
 };
 pub use service::{
     LoaderInstallEvent, LoaderInstallOutcome, LoaderInstallRequest, LoaderProgressCallback,

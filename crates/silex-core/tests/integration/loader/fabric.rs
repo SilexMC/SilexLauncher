@@ -363,8 +363,8 @@ async fn install_fabric_downloads_libs_binds_instance_and_builds_launch_cmd() ->
             authlib_injector: None,
         },
         rule_ctx,
-        "0.2.0",
-    )?;
+    )?
+    .with_launcher_version("0.2.0");
     let cmd = build_launch_command(&launch_opts)?;
     assert!(
         cmd.raw_args()

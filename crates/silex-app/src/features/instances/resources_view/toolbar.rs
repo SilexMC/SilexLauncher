@@ -11,7 +11,9 @@ use silex_content::modrinth::ProjectType;
 use silex_content::store::BlobSearchQuery;
 use silex_core::instance::LoaderKind;
 
-use super::toolbar_filters::{render_filter_pills, render_menu_item, render_search_box};
+use super::toolbar_filters::{
+    MenuItemProps, render_filter_pills, render_menu_item, render_search_box,
+};
 use crate::app::AppState;
 use crate::app::downloads::DownloadCategory;
 use crate::app::navigation::InstanceBrowsePreset;
@@ -157,11 +159,13 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                 .flex_col()
                 .gap(px(2.0))
                 .child(render_menu_item(
-                    "inst-content-import",
-                    IconName::Plus,
-                    t!("versions.content_import_local").to_string(),
-                    false,
-                    false,
+                    MenuItemProps {
+                        id: "inst-content-import",
+                        icon: IconName::Plus,
+                        label: t!("versions.content_import_local").to_string(),
+                        active: false,
+                        disabled: false,
+                    },
                     tokens,
                     move |cx| {
                         let Some(inst_id) = editing_instance_id(cx) else {
@@ -191,11 +195,13 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     },
                 ))
                 .child(render_menu_item(
-                    "inst-content-library",
-                    IconName::Database,
-                    t!("versions.content_global_library").to_string(),
-                    drawer_open,
-                    false,
+                    MenuItemProps {
+                        id: "inst-content-library",
+                        icon: IconName::Database,
+                        label: t!("versions.content_global_library").to_string(),
+                        active: drawer_open,
+                        disabled: false,
+                    },
                     tokens,
                     |cx| {
                         let resources = ResourcesStoreGlobal::entity(cx);
@@ -210,15 +216,17 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     },
                 ))
                 .child(render_menu_item(
-                    "inst-content-check-updates",
-                    IconName::RefreshCw,
-                    if checking_updates {
-                        t!("versions.content_checking_updates").to_string()
-                    } else {
-                        t!("versions.content_check_updates").to_string()
+                    MenuItemProps {
+                        id: "inst-content-check-updates",
+                        icon: IconName::RefreshCw,
+                        label: if checking_updates {
+                            t!("versions.content_checking_updates").to_string()
+                        } else {
+                            t!("versions.content_check_updates").to_string()
+                        },
+                        active: false,
+                        disabled: checking_updates || updating || rolling_back,
                     },
-                    false,
-                    checking_updates || updating || rolling_back,
                     tokens,
                     |cx| {
                         if let Some(inst_id) = editing_instance_id(cx) {
@@ -227,19 +235,21 @@ fn render_more_actions_popover(snap: &ToolbarSnapshot, tokens: ThemeTokens) -> i
                     },
                 ))
                 .child(render_menu_item(
-                    "inst-content-snapshots",
-                    IconName::WindowRestore,
-                    if snapshots_count > 0 {
-                        t!(
-                            "versions.content_rollback_snapshots_count",
-                            count = snapshots_count
-                        )
-                        .to_string()
-                    } else {
-                        t!("versions.content_rollback_snapshots").to_string()
+                    MenuItemProps {
+                        id: "inst-content-snapshots",
+                        icon: IconName::WindowRestore,
+                        label: if snapshots_count > 0 {
+                            t!(
+                                "versions.content_rollback_snapshots_count",
+                                count = snapshots_count
+                            )
+                            .to_string()
+                        } else {
+                            t!("versions.content_rollback_snapshots").to_string()
+                        },
+                        active: snapshots_open,
+                        disabled: rolling_back,
                     },
-                    snapshots_open,
-                    rolling_back,
                     tokens,
                     |cx| {
                         let resources = ResourcesStoreGlobal::entity(cx);

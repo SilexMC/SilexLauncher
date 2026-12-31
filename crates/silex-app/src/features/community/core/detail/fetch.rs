@@ -158,12 +158,16 @@ async fn stale_fallback_async<T: serde::de::DeserializeOwned + Send + 'static>(
         .flatten()
 }
 
+struct SlotFetchContext<'a> {
+    remote_cache: &'a Option<Arc<RemoteCache>>,
+    project_id: &'a str,
+    cache_key: &'a str,
+    kind: &'a str,
+}
+
 /// 通用条件请求执行器：覆盖 Fresh 短路、Stale 304 校验、Modified 包装与 Stale-If-Error 降级。
 async fn resolve_slot<Raw, T, F, W>(
-    remote_cache: &Option<Arc<RemoteCache>>,
-    project_id: &str,
-    cache_key: &str,
-    kind: &str,
+    ctx: SlotFetchContext<'_>,
     slot: CachedSlot<T>,
     fetch: F,
     wrap: W,
@@ -174,6 +178,12 @@ where
     F: AsyncFnOnce(Option<&CacheValidators>) -> silex_content::Result<ConditionalResponse<Raw>>,
     W: FnOnce(Raw) -> Arc<T>,
 {
+    let SlotFetchContext {
+        remote_cache,
+        project_id,
+        cache_key,
+        kind,
+    } = ctx;
     let make_modified = |value: Raw, etag, last_modified, wrap: W| {
         FetchOutcome::Modified(CachedJson {
             value: wrap(value),
@@ -255,10 +265,12 @@ pub async fn fetch_project_bundle(
 
     let (proj_res, vers_res) = tokio::join!(
         resolve_slot::<ProjectDetail, _, _, _>(
-            &remote_cache,
-            &project_id,
-            &proj_key,
-            "project",
+            SlotFetchContext {
+                remote_cache: &remote_cache,
+                project_id: &project_id,
+                cache_key: &proj_key,
+                kind: "project",
+            },
             proj_slot,
             async |v| api
                 .get_project_conditional(project_id.as_str(), v, proj_cancel)
@@ -266,10 +278,12 @@ pub async fn fetch_project_bundle(
             Arc::new,
         ),
         resolve_slot::<Vec<ProjectVersion>, _, _, _>(
-            &remote_cache,
-            &project_id,
-            &vers_key,
-            "versions",
+            SlotFetchContext {
+                remote_cache: &remote_cache,
+                project_id: &project_id,
+                cache_key: &vers_key,
+                kind: "versions",
+            },
             vers_slot,
             async |v| {
                 api.list_project_versions_conditional(project_id.as_str(), &query, v, cancel)

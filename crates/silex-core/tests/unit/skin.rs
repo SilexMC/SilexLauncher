@@ -164,7 +164,7 @@ async fn mojang_remote_profile_sync_and_skin_upload() -> Result<()> {
         .mount(&server)
         .await;
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
     let profile = fetch_microsoft_profile_skins_from(&client, &server.uri(), "test-token").await?;
     assert_eq!(
         profile.skin_url.as_deref(),

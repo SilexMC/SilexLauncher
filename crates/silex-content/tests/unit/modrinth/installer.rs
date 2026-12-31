@@ -31,8 +31,7 @@ async fn installs_transitive_and_diamond_dependencies() {
     let a_bytes = b"mod-a-content";
 
     let ver_d = make_project_version(
-        "vd",
-        "proj-d",
+        ("vd", "proj-d"),
         "d.jar",
         format!("{}/dl/d.jar", server.uri()),
         d_bytes,
@@ -40,8 +39,7 @@ async fn installs_transitive_and_diamond_dependencies() {
         "1.20.1",
     );
     let ver_c = make_project_version(
-        "vc",
-        "proj-c",
+        ("vc", "proj-c"),
         "c.jar",
         format!("{}/dl/c.jar", server.uri()),
         c_bytes,
@@ -49,8 +47,7 @@ async fn installs_transitive_and_diamond_dependencies() {
         "1.20.1",
     );
     let ver_b = make_project_version(
-        "vb",
-        "proj-b",
+        ("vb", "proj-b"),
         "b.jar",
         format!("{}/dl/b.jar", server.uri()),
         b_bytes,
@@ -61,8 +58,7 @@ async fn installs_transitive_and_diamond_dependencies() {
         "1.20.1",
     );
     let ver_a = make_project_version(
-        "va",
-        "proj-a",
+        ("va", "proj-a"),
         "a.jar",
         format!("{}/dl/a.jar", server.uri()),
         a_bytes,
@@ -143,8 +139,7 @@ async fn circular_dependency_is_rejected() {
         .unwrap();
 
     let ver_b = make_project_version(
-        "vb",
-        "proj-b",
+        ("vb", "proj-b"),
         "b.jar",
         format!("{}/dl/b.jar", server.uri()),
         b"b",
@@ -152,8 +147,7 @@ async fn circular_dependency_is_rejected() {
         "1.20.1",
     );
     let ver_a = make_project_version(
-        "va",
-        "proj-a",
+        ("va", "proj-a"),
         "a.jar",
         format!("{}/dl/a.jar", server.uri()),
         b"a",
@@ -196,8 +190,7 @@ async fn skips_existing_local_dependency_and_deduplicates_blob() {
     let dep_bytes = b"existing-dep-jar";
     let main_bytes = b"main-mod-jar";
     let dep_ver = make_project_version(
-        "vd",
-        "proj-dep",
+        ("vd", "proj-dep"),
         "dep.jar",
         format!("{}/dl/dep.jar", server.uri()),
         dep_bytes,
@@ -205,8 +198,7 @@ async fn skips_existing_local_dependency_and_deduplicates_blob() {
         "1.20.1",
     );
     let main_ver = make_project_version(
-        "vm",
-        "proj-main",
+        ("vm", "proj-main"),
         "main.jar",
         format!("{}/dl/main.jar", server.uri()),
         main_bytes,
@@ -272,8 +264,7 @@ async fn installs_datapack_to_world_and_cow_update_preserves_other_instance() {
 
     let dp_bytes = b"datapack-zip";
     let dp_ver = make_project_version(
-        "dp1",
-        "proj-dp",
+        ("dp1", "proj-dp"),
         "cool-dp.zip",
         format!("{}/dl/cool-dp.zip", server.uri()),
         dp_bytes,
@@ -309,8 +300,7 @@ async fn installs_datapack_to_world_and_cow_update_preserves_other_instance() {
     let old_bytes = b"old-mod-v1";
     let new_bytes = b"new-mod-v2-content";
     let old_ver = make_project_version(
-        "v1",
-        "proj-mod",
+        ("v1", "proj-mod"),
         "mymod-1.0.jar",
         format!("{}/dl/mymod-1.0.jar", server.uri()),
         old_bytes,
@@ -318,8 +308,7 @@ async fn installs_datapack_to_world_and_cow_update_preserves_other_instance() {
         "1.20.1",
     );
     let new_ver = make_project_version(
-        "v2",
-        "proj-mod",
+        ("v2", "proj-mod"),
         "mymod-2.0.jar",
         format!("{}/dl/mymod-2.0.jar", server.uri()),
         new_bytes,
@@ -422,8 +411,7 @@ async fn tampered_download_returns_hash_mismatch_and_cleans_part() {
     let temp = TempDirGuard::new("mr-tampered");
     let (installer, mgr) = make_modrinth_installer(&server.uri(), temp.path());
     let ver = make_project_version(
-        "vt",
-        "proj-t",
+        ("vt", "proj-t"),
         "t.jar",
         format!("{}/dl/t.jar", server.uri()),
         b"expected-bytes",

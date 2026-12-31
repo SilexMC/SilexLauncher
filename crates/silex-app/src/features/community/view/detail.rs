@@ -241,15 +241,26 @@ fn render_missing_detail_card(
     card_shell(tokens).py(px(40.0)).child(body)
 }
 
-fn render_controls_card(
-    page: &CommunityView,
-    cached_groups: &CachedDetailGroups,
-    version_filter: &DetailVersionFilter,
+#[derive(Clone, Copy)]
+struct ControlsCardProps<'a> {
+    cached_groups: &'a CachedDetailGroups,
+    version_filter: &'a DetailVersionFilter,
     project_type: ProjectType,
     tokens: ThemeTokens,
+}
+
+fn render_controls_card(
+    page: &CommunityView,
+    props: ControlsCardProps<'_>,
     window: &mut Window,
     cx: &mut Context<CommunityView>,
 ) -> impl IntoElement {
+    let ControlsCardProps {
+        cached_groups,
+        version_filter,
+        project_type,
+        tokens,
+    } = props;
     let show_quick_filter = !cached_groups.major_series.is_empty() || cached_groups.has_snapshots;
     card_shell(tokens)
         .px(px(14.0))
@@ -329,10 +340,12 @@ pub(super) fn render_detail_view(
         ))
         .child(render_controls_card(
             page,
-            &cached_groups,
-            &snapshot.version_filter,
-            project_type,
-            tokens,
+            ControlsCardProps {
+                cached_groups: &cached_groups,
+                version_filter: &snapshot.version_filter,
+                project_type,
+                tokens,
+            },
             window,
             cx,
         ))

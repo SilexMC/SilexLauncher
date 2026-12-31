@@ -12,7 +12,9 @@ use tracing::debug;
 use url::Url;
 
 use crate::error::{ContentError, Result};
-use crate::modrinth::client::dispatch::{is_rate_limited_error, should_fallback_on_error};
+use crate::modrinth::client::dispatch::{
+    SequentialRequest, is_rate_limited_error, should_fallback_on_error,
+};
 use crate::modrinth::client::http::{JsonRequest, RetryPolicy, request_json_optional};
 use crate::modrinth::client::{CacheValidators, ConditionalResponse, ModrinthClient};
 
@@ -43,7 +45,14 @@ impl ModrinthClient {
     ) -> Result<Option<ConditionalResponse<T>>> {
         let [c0, c1, rest @ ..] = candidates else {
             return self
-                .dispatch_sequential(policy, &Method::GET, candidates, body, validators, cancel)
+                .dispatch_sequential(SequentialRequest {
+                    policy,
+                    method: &Method::GET,
+                    candidates,
+                    body,
+                    validators,
+                    cancel,
+                })
                 .await;
         };
 
@@ -123,14 +132,14 @@ impl ModrinthClient {
                     url = %primary.url,
                     "Modrinth API 主候选在宽限期内返回 404，立即回退至后续候选"
                 );
-                self.dispatch_sequential(
-                    ctx.policy,
-                    &Method::GET,
-                    remaining,
-                    ctx.body,
-                    ctx.validators,
-                    ctx.cancel,
-                )
+                self.dispatch_sequential(SequentialRequest {
+                    policy: ctx.policy,
+                    method: &Method::GET,
+                    candidates: remaining,
+                    body: ctx.body,
+                    validators: ctx.validators,
+                    cancel: ctx.cancel,
+                })
                 .await
             }
             Err(err) if err.is_cancelled() => Err(err),
@@ -143,14 +152,14 @@ impl ModrinthClient {
                         "Modrinth API 主候选在宽限期内失败，立即回退至后续候选"
                     );
                     return self
-                        .dispatch_sequential(
-                            ctx.policy,
-                            &Method::GET,
-                            remaining,
-                            ctx.body,
-                            ctx.validators,
-                            ctx.cancel,
-                        )
+                        .dispatch_sequential(SequentialRequest {
+                            policy: ctx.policy,
+                            method: &Method::GET,
+                            candidates: remaining,
+                            body: ctx.body,
+                            validators: ctx.validators,
+                            cancel: ctx.cancel,
+                        })
                         .await;
                 }
                 Err(err)
@@ -218,11 +227,11 @@ impl ModrinthClient {
                 Err(ContentError::Core(silex_core::CoreError::Cancelled))
             }
             RaceFirst::Zero(res0) => {
-                self.resolve_after_first_finished(res0, primary, fut1, &hedge, rest, ctx)
+                self.resolve_after_first_finished((res0, primary), fut1, &hedge, rest, ctx)
                     .await
             }
             RaceFirst::One(res1) => {
-                self.resolve_after_first_finished(res1, &hedge, fut0, primary, rest, ctx)
+                self.resolve_after_first_finished((res1, &hedge), fut0, primary, rest, ctx)
                     .await
             }
         }
@@ -231,8 +240,7 @@ impl ModrinthClient {
     /// 评估竞速先完成方结果；若未命中有效响应则继续等待另一方并回退剩余候选。
     async fn resolve_after_first_finished<T, B, FSecond>(
         &self,
-        first_res: Result<Option<ConditionalResponse<T>>>,
-        first_target: &HedgedTarget<'_>,
+        (first_res, first_target): (Result<Option<ConditionalResponse<T>>>, &HedgedTarget<'_>),
         mut second_fut: Pin<&mut FSecond>,
         second_target: &HedgedTarget<'_>,
         rest: &[Url],
@@ -290,14 +298,14 @@ impl ModrinthClient {
             Ok(None) => {
                 if !rest.is_empty() {
                     return self
-                        .dispatch_sequential(
-                            ctx.policy,
-                            &Method::GET,
-                            rest,
-                            ctx.body,
-                            ctx.validators,
-                            ctx.cancel,
-                        )
+                        .dispatch_sequential(SequentialRequest {
+                            policy: ctx.policy,
+                            method: &Method::GET,
+                            candidates: rest,
+                            body: ctx.body,
+                            validators: ctx.validators,
+                            cancel: ctx.cancel,
+                        })
                         .await;
                 }
                 if let Some(err) = first_err {
@@ -310,14 +318,14 @@ impl ModrinthClient {
                 self.report_mirror_failure(second_target.url, is_rate_limited_error(&err));
                 if !rest.is_empty() && should_fallback_on_error(&err) {
                     return self
-                        .dispatch_sequential(
-                            ctx.policy,
-                            &Method::GET,
-                            rest,
-                            ctx.body,
-                            ctx.validators,
-                            ctx.cancel,
-                        )
+                        .dispatch_sequential(SequentialRequest {
+                            policy: ctx.policy,
+                            method: &Method::GET,
+                            candidates: rest,
+                            body: ctx.body,
+                            validators: ctx.validators,
+                            cancel: ctx.cancel,
+                        })
                         .await;
                 }
                 Err(err)

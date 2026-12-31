@@ -10,7 +10,7 @@ use image::codecs::webp::WebPEncoder;
 
 use crate::error::SkinError;
 use crate::model::{PlayerModel, Pose, SkinVariant};
-use crate::raster::{FrameBuffer, RenderConfig, Renderer};
+use crate::raster::{FrameBuffer, RenderConfig, Renderer, SkinScene};
 use crate::texture::{CapeTexture, SkinTexture};
 
 /// 快照渲染管线版本号。
@@ -78,12 +78,15 @@ fn render_skin_snapshot_rgba(
     let mut fb = FrameBuffer::new();
     let render_cfg = config.to_render_config();
 
+    let pose = Pose::identity();
     renderer.render_with_cape(
-        &model,
-        texture,
-        cape,
-        &Pose::identity(),
-        &render_cfg,
+        &SkinScene {
+            model: &model,
+            texture,
+            cape,
+            pose: &pose,
+            config: &render_cfg,
+        },
         &mut fb,
     )?;
     Ok(fb.to_rgba_bytes())

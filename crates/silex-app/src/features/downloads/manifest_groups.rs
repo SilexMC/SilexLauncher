@@ -54,16 +54,30 @@ impl ManifestGroup {
     }
 }
 
+/// 单行原版版本条目渲染参数。
+#[derive(Clone, Copy)]
+pub(crate) struct VersionRowProps<'a> {
+    pub(crate) row_id: (&'static str, usize),
+    pub(crate) entry: &'a VersionEntry,
+    pub(crate) block_kind: PixelBlockKind,
+    pub(crate) installed: bool,
+    pub(crate) is_first: bool,
+    pub(crate) is_last: bool,
+}
+
 /// 渲染单个 Minecraft 版本条目行（像素方块 + 版本号/发布日期 + 已安装徽章或右箭头）。
 pub(crate) fn render_version_row(
-    row_id: (&'static str, usize),
-    entry: &VersionEntry,
-    block_kind: PixelBlockKind,
-    installed: bool,
-    is_first: bool,
-    is_last: bool,
+    props: VersionRowProps<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let VersionRowProps {
+        row_id,
+        entry,
+        block_kind,
+        installed,
+        is_first,
+        is_last,
+    } = props;
     let pick_id = entry.id.clone();
     let date_short = entry
         .release_time

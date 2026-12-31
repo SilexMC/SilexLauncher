@@ -1,24 +1,26 @@
 //! 1× / 4× RGSS MSAA 样本缓冲解析与直通 BGRA 输出。
 
+/// 样本缓冲解析参数。
+pub(super) struct ResolveParams<'a> {
+    pub out_w: u32,
+    pub out_h: u32,
+    pub msaa_4x: bool,
+    pub color_premul: &'a [u8],
+    pub bg_premul: Option<&'a [u8]>,
+    pub dilate_edges: bool,
+}
+
 /// 将角色样本缓冲与可选 1× 背景层解析写入目标直通 BGRA 字节切片。
 ///
-/// 当 `bg_premul` 为 `None` 时走纯前景快速路径，完全跳过背景层读取与合成。
-pub(super) fn resolve_samples_into_bgra(
-    out_w: u32,
-    out_h: u32,
-    msaa_4x: bool,
-    color_premul: &[u8],
-    bg_premul: Option<&[u8]>,
-    dilate_edges: bool,
-    out: &mut [u8],
-) {
-    match bg_premul {
-        Some(bg) => resolve_with_backdrop(msaa_4x, color_premul, bg, out),
-        None => resolve_foreground_only(msaa_4x, color_premul, out),
+/// 当 `params.bg_premul` 为 `None` 时走纯前景快速路径，完全跳过背景层读取与合成。
+pub(super) fn resolve_samples_into_bgra(params: &ResolveParams<'_>, out: &mut [u8]) {
+    match params.bg_premul {
+        Some(bg) => resolve_with_backdrop(params.msaa_4x, params.color_premul, bg, out),
+        None => resolve_foreground_only(params.msaa_4x, params.color_premul, out),
     }
 
-    if dilate_edges {
-        dilate_transparent_edges(out_w, out_h, out);
+    if params.dilate_edges {
+        dilate_transparent_edges(params.out_w, params.out_h, out);
     }
 }
 

@@ -25,7 +25,7 @@ use silex_core::net::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::features::downloads::core::task::DownloadTaskStage;
+use crate::app::downloads::task::DownloadTaskStage;
 use crate::features::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, loader_display_name,
 };
@@ -272,9 +272,11 @@ async fn install_optifine(
     ctx.service
         .optifine()
         .install(
-            ctx.mc_version,
-            &of_type,
-            &patch,
+            silex_core::loader::OptiFineTarget {
+                mc_version: ctx.mc_version,
+                optifine_type: &of_type,
+                patch: &patch,
+            },
             &opts,
             ctx.cancel.clone(),
             Some(cb),

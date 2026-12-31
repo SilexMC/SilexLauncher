@@ -118,6 +118,14 @@ pub fn spawn_game_process(
     )
 }
 
+/// 受托管游戏进程绑定的独立实例目标（用于退出时自动回写游玩时长）。
+pub struct ManagedInstanceTarget {
+    /// 实例管理器。
+    pub manager: InstanceManager,
+    /// 目标实例 ID。
+    pub instance_id: String,
+}
+
 /// 方案 A：拉起绑定到指定独立实例的游戏子进程，并在进程退出时自动回写累计游玩时长与最后游玩时间。
 pub fn spawn_instance_process(
     command: &LaunchCommand,
@@ -130,8 +138,10 @@ pub fn spawn_instance_process(
         command.raw_args(),
         command.working_dir(),
         command.sanitizer().clone(),
-        manager,
-        instance_id,
+        ManagedInstanceTarget {
+            manager,
+            instance_id: instance_id.into(),
+        },
         log_channel_capacity,
     )
 }
@@ -142,13 +152,12 @@ pub fn spawn_managed_instance_process(
     args: &[String],
     working_dir: &Path,
     sanitizer: LogSanitizer,
-    manager: InstanceManager,
-    instance_id: impl Into<String>,
+    target: ManagedInstanceTarget,
     log_channel_capacity: usize,
 ) -> Result<SpawnedGameProcess> {
     let session = PlaySessionTracker {
-        manager,
-        instance_id: instance_id.into(),
+        manager: target.manager,
+        instance_id: target.instance_id,
         started_at: Instant::now(),
     };
     spawn_managed_process_with_session(

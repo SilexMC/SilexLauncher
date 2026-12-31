@@ -799,8 +799,8 @@ fn for_instance_clamps_memory_bounds_consistently() -> Result<()> {
         sample_java(21, "/usr/bin/java"),
         auth.clone(),
         RuleContext::for_platform(OsName::Linux, OsArch::X64),
-        "0.2.0",
-    )?;
+    )?
+    .with_launcher_version("0.2.0");
     assert_eq!(high_opts.instance.min_memory_mb, 4096);
     assert_eq!(high_opts.instance.max_memory_mb, 4096);
 
@@ -816,8 +816,8 @@ fn for_instance_clamps_memory_bounds_consistently() -> Result<()> {
         sample_java(21, "/usr/bin/java"),
         auth,
         RuleContext::for_platform(OsName::Linux, OsArch::X64),
-        "0.2.0",
-    )?;
+    )?
+    .with_launcher_version("0.2.0");
     assert_eq!(low_opts.instance.min_memory_mb, 256);
     assert_eq!(low_opts.instance.max_memory_mb, 256);
 

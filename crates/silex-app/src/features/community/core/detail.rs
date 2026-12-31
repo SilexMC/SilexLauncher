@@ -30,7 +30,8 @@ pub(crate) use deps::ensure_expanded_dependencies_loaded;
 pub(crate) use fetch::{CachedSlot, ProjectBundleRequest, fetch_project_bundle};
 use l2_open::open_from_l2_and_network;
 use singleflight::{
-    DetailRefreshContext, spawn_network_detail_refresh, spawn_persist_bundle_async,
+    DetailRefreshContext, PersistBundleParams, spawn_network_detail_refresh,
+    spawn_persist_bundle_async,
 };
 use std::borrow::Cow;
 
@@ -136,12 +137,14 @@ fn try_open_from_hover_hot_slot(
     );
     spawn_persist_bundle_async(
         cx,
-        services.remote_cache.as_ref().map(Arc::clone),
-        project_id,
-        hot.detail,
-        hot.proj_validators,
-        hot.versions,
-        hot.vers_validators,
+        PersistBundleParams {
+            remote_cache: services.remote_cache.as_ref().map(Arc::clone),
+            project_id,
+            detail: hot.detail,
+            proj_validators: hot.proj_validators,
+            versions: hot.versions,
+            vers_validators: hot.vers_validators,
+        },
     );
     Ok(())
 }

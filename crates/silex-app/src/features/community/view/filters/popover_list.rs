@@ -16,7 +16,9 @@ use gpui_kit::{
 
 use crate::features::community::view::filters::popover_list_rows::render_all_row;
 use crate::ui::theme::ThemeTokens;
-use crate::ui::widgets::motion::{cascade_row_entrance_with_id, keyed_entrance};
+use crate::ui::widgets::motion::{
+    CascadeMotion, EntranceMotion, cascade_row_entrance_with_id, keyed_entrance,
+};
 
 /// 单选下拉列表行相对坐标与弹簧悬停高亮快照状态。
 #[derive(Default)]
@@ -110,8 +112,13 @@ where
         tokens,
     } = props;
     let anim_id: SharedString = format!("{id_prefix}-popover-anim").into();
-    let (drawer_opacity, drawer_offset_y) =
-        keyed_entrance(anim_id.clone(), open_epoch, 0, -8.0, 210, window, cx);
+    let (drawer_opacity, drawer_offset_y) = keyed_entrance(
+        anim_id.clone(),
+        open_epoch,
+        EntranceMotion::new(-8.0, 210),
+        window,
+        cx,
+    );
 
     let hovered_key: SharedString = format!("{id_prefix}-hovered-idx").into();
     let layout_key: SharedString = format!("{id_prefix}-hover-layout").into();
@@ -180,8 +187,14 @@ where
 
     for (idx, (label, active, on_click)) in items.into_iter().enumerate() {
         let row_anim_id: SharedString = format!("{anim_id}-row-{idx}").into();
-        let (row_opacity, row_offset_y) =
-            cascade_row_entrance_with_id(row_anim_id, open_epoch, idx, 14, 5.0, window, cx);
+        let (row_opacity, row_offset_y) = cascade_row_entrance_with_id(
+            row_anim_id,
+            open_epoch,
+            idx,
+            CascadeMotion::new(14, 5.0),
+            window,
+            cx,
+        );
         let row_layout = Rc::clone(&layout_rc);
         let row_hover_state = hovered_state.clone();
         let row_id: SharedString = format!("{id_prefix}-opt-{idx}").into();

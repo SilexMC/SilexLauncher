@@ -15,18 +15,60 @@ struct RevealTrigger<K> {
     reset_epoch: u64,
 }
 
+/// 弹性入场动效参数（延迟、初始位移与响应时长）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EntranceMotion {
+    pub(crate) delay_ms: u64,
+    pub(crate) offset_px: f32,
+    pub(crate) response_ms: u64,
+}
+
+impl EntranceMotion {
+    /// 构造无延迟的常规入场动效参数。
+    pub(crate) const fn new(offset_px: f32, response_ms: u64) -> Self {
+        Self {
+            delay_ms: 0,
+            offset_px,
+            response_ms,
+        }
+    }
+
+    /// 附加错峰延迟（毫秒）。
+    pub(crate) const fn with_delay(mut self, delay_ms: u64) -> Self {
+        self.delay_ms = delay_ms;
+        self
+    }
+}
+
+/// 瀑布流列表行错峰入场参数（步进延迟与初始位移）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CascadeMotion {
+    pub(crate) step_ms: u64,
+    pub(crate) offset_px: f32,
+}
+
+impl CascadeMotion {
+    /// 构造瀑布流错峰入场参数。
+    pub(crate) const fn new(step_ms: u64, offset_px: f32) -> Self {
+        Self { step_ms, offset_px }
+    }
+}
+
 /// 当 `key` 变化（或首次挂载）时返回从 `0.0 -> 1.0` 的弹性进度，并支持 `delay_ms` 错峰延迟。
 ///
 /// 返回 `(opacity, offset_px)`，适合做轻微淡入 + 位移入场。
 pub(crate) fn keyed_entrance<K: PartialEq + Clone + 'static>(
     id: impl Into<ElementId>,
     key: K,
-    delay_ms: u64,
-    offset_px: f32,
-    response_ms: u64,
+    motion: EntranceMotion,
     window: &mut Window,
     cx: &mut App,
 ) -> (f32, Pixels) {
+    let EntranceMotion {
+        delay_ms,
+        offset_px,
+        response_ms,
+    } = motion;
     let el_id: ElementId = id.into();
     let now = Instant::now();
     let trigger_key: SharedString = format!("motion-trigger-{el_id:?}").into();
@@ -188,12 +230,11 @@ pub(crate) fn cascade_row_entrance<K: PartialEq + Clone + 'static>(
     prefix: &'static str,
     key: K,
     index: usize,
-    step_ms: u64,
-    offset_px: f32,
+    motion: CascadeMotion,
     window: &mut Window,
     cx: &mut App,
 ) -> (f32, Pixels) {
-    cascade_row_entrance_with_id((prefix, index), key, index, step_ms, offset_px, window, cx)
+    cascade_row_entrance_with_id((prefix, index), key, index, motion, window, cx)
 }
 
 /// 带自定义全局唯一 ID 的错峰瀑布流入场（用于同时展开多个手风琴分组时避免行索引冲突）。
@@ -201,11 +242,16 @@ pub(crate) fn cascade_row_entrance_with_id<K: PartialEq + Clone + 'static>(
     id: impl Into<ElementId>,
     key: K,
     stagger_index: usize,
-    step_ms: u64,
-    offset_px: f32,
+    motion: CascadeMotion,
     window: &mut Window,
     cx: &mut App,
 ) -> (f32, Pixels) {
     let capped_idx = stagger_index.min(10) as u64;
-    keyed_entrance(id, key, capped_idx * step_ms, offset_px, 290, window, cx)
+    keyed_entrance(
+        id,
+        key,
+        EntranceMotion::new(motion.offset_px, 290).with_delay(capped_idx * motion.step_ms),
+        window,
+        cx,
+    )
 }

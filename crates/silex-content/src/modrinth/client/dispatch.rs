@@ -14,6 +14,16 @@ use crate::error::{ContentError, Result};
 use crate::modrinth::client::http::{JsonRequest, RetryPolicy, request_json_optional};
 use crate::modrinth::client::{CacheValidators, ConditionalResponse, ModrinthClient};
 
+/// 顺序候选分发请求参数。
+pub(super) struct SequentialRequest<'a, B> {
+    pub policy: &'a RetryPolicy,
+    pub method: &'a Method,
+    pub candidates: &'a [Url],
+    pub body: Option<&'a B>,
+    pub validators: Option<&'a CacheValidators>,
+    pub cancel: &'a CancellationToken,
+}
+
 /// 候选请求地址集合：单源场景零堆分配、零 `Url` 克隆。
 enum CandidateUrls<'a> {
     Single(&'a Url),
@@ -140,20 +150,30 @@ impl ModrinthClient {
                 .await;
         }
 
-        self.dispatch_sequential(&policy, method, candidate_slice, body, validators, cancel)
-            .await
+        self.dispatch_sequential(SequentialRequest {
+            policy: &policy,
+            method,
+            candidates: candidate_slice,
+            body,
+            validators,
+            cancel,
+        })
+        .await
     }
 
     /// 按候选顺序依次发送请求并向镜像路由器上报成功/失败反馈。
     pub(super) async fn dispatch_sequential<T: DeserializeOwned, B: Serialize>(
         &self,
-        policy: &RetryPolicy,
-        method: &Method,
-        candidates: &[Url],
-        body: Option<&B>,
-        validators: Option<&CacheValidators>,
-        cancel: &CancellationToken,
+        req: SequentialRequest<'_, B>,
     ) -> Result<Option<ConditionalResponse<T>>> {
+        let SequentialRequest {
+            policy,
+            method,
+            candidates,
+            body,
+            validators,
+            cancel,
+        } = req;
         let total = candidates.len();
 
         for (idx, candidate) in candidates.iter().enumerate() {

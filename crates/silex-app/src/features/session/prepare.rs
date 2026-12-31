@@ -259,15 +259,9 @@ pub(super) fn prepare_and_spawn(
     run_pre_launch_command(&launch_cfg.pre_launch_command, &record.instance_dir);
 
     let java_arch = java.arch;
-    let mut options = LaunchOptions::for_instance(
-        layout,
-        record,
-        version_meta,
-        java,
-        auth,
-        rule_context,
-        env!("CARGO_PKG_VERSION"),
-    )?;
+    let mut options =
+        LaunchOptions::for_instance(layout, record, version_meta, java, auth, rule_context)?
+            .with_launcher_version(env!("CARGO_PKG_VERSION"));
 
     // 将全局启动设置（内存、窗口、自定义信息、高级参数）合并到未覆写的实例字段中。
     if launch_cfg.memory_auto {

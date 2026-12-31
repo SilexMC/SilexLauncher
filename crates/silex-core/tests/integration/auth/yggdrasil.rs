@@ -86,7 +86,7 @@ async fn yggdrasil_single_profile_ali_discovery_validate_and_refresh() -> Result
         AccountStore::from_paths(&paths),
         Arc::new(InMemoryVault::new()),
     );
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     let outcome = service
         .login_yggdrasil(
@@ -251,7 +251,7 @@ async fn yggdrasil_multi_profile_selection_and_dedup_upsert() -> Result<()> {
         AccountStore::from_paths(&paths),
         Arc::new(InMemoryVault::new()),
     );
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
     let api_url = format!("{}/api/yggdrasil", server.uri());
 
     let outcome = service
@@ -366,7 +366,7 @@ async fn yggdrasil_refresh_preserves_existing_skin_url_when_response_omits_skin(
     service.upsert_account(summary, Some(&secrets), true)?;
 
     let refreshed = service
-        .ensure_yggdrasil_session_fresh(record_id, reqwest::Client::new())
+        .ensure_yggdrasil_session_fresh(record_id, reqwest::Client::default())
         .await?;
     assert_eq!(refreshed.skin_url.as_deref(), Some(expected_skin));
     Ok(())

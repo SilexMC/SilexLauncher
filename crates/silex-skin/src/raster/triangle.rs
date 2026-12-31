@@ -52,25 +52,23 @@ pub(super) struct TriSetup {
     pub(super) translucent_pass: bool,
 }
 
+/// 单个三角形光栅化 Pass 的矩阵、光照与混合模式参数。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TrianglePass {
+    pub(super) mvp: Mat4,
+    pub(super) world: Mat4,
+    pub(super) lights: LightRig,
+    pub(super) translucent_pass: bool,
+}
+
 /// 在屏幕空间光栅化单个三角形（自动分发 1× 或 4× RGSS MSAA 管线）。
 pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
     tri: &Triangle,
-    mvp: Mat4,
-    world: Mat4,
-    lights: LightRig,
+    pass: &TrianglePass,
     sample_tex: &F,
-    translucent_pass: bool,
     fb: &mut FrameBuffer,
 ) {
-    let Some(setup) = prepare_triangle(
-        tri,
-        mvp,
-        world,
-        lights,
-        fb.out_w as f32,
-        fb.out_h as f32,
-        translucent_pass,
-    ) else {
+    let Some(setup) = prepare_triangle(tri, pass, (fb.out_w as f32, fb.out_h as f32)) else {
         return;
     };
 
@@ -82,15 +80,13 @@ pub(super) fn rasterize_triangle<F: Fn(f32, f32) -> [u8; 4]>(
 }
 
 /// 执行三角形近平面剔除、透视投影、背面剔除、Flat Shading 光照与包围盒/边函数初始化。
-fn prepare_triangle(
-    tri: &Triangle,
-    mvp: Mat4,
-    world: Mat4,
-    lights: LightRig,
-    rw: f32,
-    rh: f32,
-    translucent_pass: bool,
-) -> Option<TriSetup> {
+fn prepare_triangle(tri: &Triangle, pass: &TrianglePass, (rw, rh): (f32, f32)) -> Option<TriSetup> {
+    let TrianglePass {
+        mvp,
+        world,
+        lights,
+        translucent_pass,
+    } = *pass;
     let mut clip = [Vec4::ZERO; 3];
     for i in 0..3 {
         let p = tri.verts[i].pos;

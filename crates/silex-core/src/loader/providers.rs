@@ -20,6 +20,6 @@ pub use neoforge::{
 };
 pub use optifine::{
     LAUNCHWRAPPER_LEGACY_COORD, OptiFineInstallEvent, OptiFineInstallMode, OptiFineInstallOptions,
-    OptiFineInstallReport, OptiFineInstaller, OptiFineProgressCallback, OptiFineVersionEntry,
-    parse_optifine_version_list, split_optifine_version,
+    OptiFineInstallReport, OptiFineInstaller, OptiFineProgressCallback, OptiFineTarget,
+    OptiFineVersionEntry, parse_optifine_version_list, split_optifine_version,
 };

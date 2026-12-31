@@ -118,15 +118,26 @@ fn render_filter_pill(
         .child(label)
 }
 
+pub(super) struct MenuItemProps {
+    pub(super) id: &'static str,
+    pub(super) icon: IconName,
+    pub(super) label: String,
+    pub(super) active: bool,
+    pub(super) disabled: bool,
+}
+
 pub(super) fn render_menu_item(
-    id: &'static str,
-    icon: IconName,
-    label: String,
-    active: bool,
-    disabled: bool,
+    props: MenuItemProps,
     tokens: ThemeTokens,
     on_click: impl Fn(&mut gpui_kit::App) + 'static,
 ) -> impl IntoElement {
+    let MenuItemProps {
+        id,
+        icon,
+        label,
+        active,
+        disabled,
+    } = props;
     let text_color = if disabled {
         tokens.text_muted
     } else if active {

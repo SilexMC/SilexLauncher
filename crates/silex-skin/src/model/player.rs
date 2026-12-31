@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 
-use super::geometry::{build_cape_part, push_mc_box};
+use super::geometry::{McBoxSpec, build_cape_part, push_mc_box};
 use super::types::{BoneId, PX, PartMesh, SkinVariant};
 use super::voxel::{VoxelLayerSpec, append_voxel_outer_layer, region_has_translucent};
 use crate::texture::{STANDARD_CAPE_HEIGHT, STANDARD_CAPE_WIDTH, STANDARD_SKIN_SIZE, SkinTexture};
@@ -51,12 +51,14 @@ impl PlayerModel {
             // 1. 内层实体盒（始终不透明）
             push_mc_box(
                 &mut opaque_tris,
-                inner_min,
-                inner_max,
-                (inner_uv.0 as f32, inner_uv.1 as f32),
-                dims_f,
-                (TEX_SIZE, TEX_SIZE),
-                false,
+                &McBoxSpec {
+                    min: inner_min,
+                    max: inner_max,
+                    uv_origin: (inner_uv.0 as f32, inner_uv.1 as f32),
+                    dims: dims_f,
+                    tex_size: (TEX_SIZE, TEX_SIZE),
+                    is_overlay: false,
+                },
             );
 
             // 2. 外层：64×64 走 3D 立体体素化，高清皮肤走膨胀薄壳
@@ -78,12 +80,14 @@ impl PlayerModel {
                 };
                 push_mc_box(
                     target_tris,
-                    inner_min - infl,
-                    inner_max + infl,
-                    (outer_uv.0 as f32, outer_uv.1 as f32),
-                    dims_f,
-                    (TEX_SIZE, TEX_SIZE),
-                    true,
+                    &McBoxSpec {
+                        min: inner_min - infl,
+                        max: inner_max + infl,
+                        uv_origin: (outer_uv.0 as f32, outer_uv.1 as f32),
+                        dims: dims_f,
+                        tex_size: (TEX_SIZE, TEX_SIZE),
+                        is_overlay: true,
+                    },
                 );
             }
 

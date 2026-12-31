@@ -12,9 +12,10 @@ use crate::loader::common::{
 };
 use crate::loader::processor::join_safe_relative_path;
 use crate::loader::providers::optifine::metadata::{
-    finalize_standalone_metadata, prepare_launchwrapper,
+    LaunchWrapperRequest, StandaloneMetadataRequest, finalize_standalone_metadata,
+    prepare_launchwrapper,
 };
-use crate::loader::providers::optifine::patcher::run_optifine_patcher;
+use crate::loader::providers::optifine::patcher::{OptiFinePatcherRequest, run_optifine_patcher};
 use crate::loader::providers::optifine::types::{
     OPTIFINE_BMCLAPI_BASE_URL, OptiFineInstallEvent, OptiFineInstallMode, OptiFineInstallOptions,
     OptiFineInstallReport, OptiFineProgressCallback, OptiFineVersionEntry,
@@ -31,6 +32,17 @@ pub struct OptiFineInstaller {
     client: reqwest::Client,
     mirror: Arc<dyn MirrorProvider>,
     downloader: Downloader,
+}
+
+/// OptiFine 目标版本定位参数。
+#[derive(Debug, Clone, Copy)]
+pub struct OptiFineTarget<'a> {
+    /// 目标 Minecraft 版本号。
+    pub mc_version: &'a str,
+    /// OptiFine 版本类型（如 `HD_U`）。
+    pub optifine_type: &'a str,
+    /// OptiFine 补丁代号（如 `I7`）。
+    pub patch: &'a str,
 }
 
 impl OptiFineInstaller {
@@ -84,13 +96,16 @@ impl OptiFineInstaller {
     /// 安装 OptiFine（独立补丁模式或 Forge 共存模组模式）。
     pub async fn install(
         &self,
-        mc_version: &str,
-        optifine_type: &str,
-        patch: &str,
+        target: OptiFineTarget<'_>,
         options: &OptiFineInstallOptions,
         cancel: CancellationToken,
         progress: Option<OptiFineProgressCallback>,
     ) -> Result<OptiFineInstallReport> {
+        let OptiFineTarget {
+            mc_version,
+            optifine_type,
+            patch,
+        } = target;
         validate_safe_id("minecraft version", mc_version)?;
         validate_safe_id("optifine type", optifine_type)?;
         validate_safe_id("optifine patch", patch)?;
@@ -197,12 +212,14 @@ impl OptiFineInstaller {
         let libraries_dir = options.shared_dir.join("libraries");
         let launchwrapper_coord = prepare_launchwrapper(
             &self.downloader,
-            &installer_jar_path,
-            &libraries_dir,
-            &options.libraries_base_url,
-            &ctx.cancel,
-            ctx.dl_cb,
-            ctx.progress,
+            LaunchWrapperRequest {
+                installer_jar: &installer_jar_path,
+                libraries_dir: &libraries_dir,
+                libraries_base_url: &options.libraries_base_url,
+                cancel: &ctx.cancel,
+                dl_cb: ctx.dl_cb,
+                progress: ctx.progress,
+            },
         )
         .await?;
 
@@ -219,15 +236,15 @@ impl OptiFineInstaller {
         let patched_library_path = join_safe_relative_path(&libraries_dir, &patched_rel)?;
 
         emit_event(ctx.progress, OptiFineInstallEvent::RunningPatcher);
-        run_optifine_patcher(
+        run_optifine_patcher(OptiFinePatcherRequest {
             java_executable,
-            &options.shared_dir,
-            &installer_jar_path,
-            &minecraft_jar_path,
-            &patched_library_path,
-            &options.sanitizer,
-            &ctx.cancel,
-        )
+            shared_dir: &options.shared_dir,
+            installer_jar: &installer_jar_path,
+            minecraft_jar: &minecraft_jar_path,
+            output_jar: &patched_library_path,
+            sanitizer: &options.sanitizer,
+            cancel: &ctx.cancel,
+        })
         .await?;
 
         let version_id = options.custom_version_id.clone().unwrap_or_else(|| {
@@ -236,16 +253,17 @@ impl OptiFineInstaller {
                 ctx.mc_version, ctx.optifine_type, ctx.patch
             )
         });
-        let (version_json_path, instance) = finalize_standalone_metadata(
-            ctx.mc_version,
-            ctx.version_label,
-            options,
-            &version_id,
-            &optifine_lib_coord,
-            &launchwrapper_coord,
-            ctx.progress,
-        )
-        .await?;
+        let (version_json_path, instance) =
+            finalize_standalone_metadata(StandaloneMetadataRequest {
+                mc_version: ctx.mc_version,
+                version_label: ctx.version_label,
+                options,
+                version_id: &version_id,
+                optifine_lib_coord: &optifine_lib_coord,
+                launchwrapper_coord: &launchwrapper_coord,
+                progress: ctx.progress,
+            })
+            .await?;
 
         emit_event(
             ctx.progress,

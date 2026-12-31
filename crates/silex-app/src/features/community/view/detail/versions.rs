@@ -25,7 +25,7 @@ use crate::features::community::view::detail::version_row::{VersionRowProps, ren
 use crate::features::community::view::widgets::card_shell;
 use crate::features::community::{InstalledResourcesSnapshot, VersionMcGroup};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
-use crate::ui::widgets::motion::{accordion_progress, cascade_row_entrance_with_id};
+use crate::ui::widgets::motion::{CascadeMotion, accordion_progress, cascade_row_entrance_with_id};
 use crate::ui::widgets::{EmptyState, StatusBadge, Tone};
 
 const ESTIMATED_ROW_HEIGHT_PX: f32 = 64.0;
@@ -206,8 +206,7 @@ pub(super) fn render_version_groups(
                     row_anim_id,
                     reveal_key.clone(),
                     v_idx,
-                    20,
-                    8.0,
+                    CascadeMotion::new(20, 8.0),
                     window,
                     cx,
                 );

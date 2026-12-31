@@ -122,9 +122,11 @@ impl VanillaInstaller {
                 version_id,
                 &metadata,
                 options,
-                cancel.clone(),
-                progress.as_ref(),
-                download_cb.as_ref().map(Arc::clone),
+                InstallTaskContext {
+                    cancel: cancel.clone(),
+                    progress: progress.as_ref(),
+                    download_cb: download_cb.as_ref().map(Arc::clone),
+                },
             )
             .await?;
 
@@ -189,10 +191,13 @@ impl VanillaInstaller {
         version_id: &str,
         metadata: &VersionMetadata,
         options: &InstallOptions,
-        cancel: CancellationToken,
-        progress: Option<&InstallProgressCallback>,
-        download_cb: Option<ProgressCallback>,
+        ctx: InstallTaskContext<'_>,
     ) -> Result<(Vec<DownloadTask>, PreparedInstallMeta)> {
+        let InstallTaskContext {
+            cancel,
+            progress,
+            download_cb,
+        } = ctx;
         let mut tasks = Vec::new();
         let mut client_jar_path = None;
 
@@ -246,4 +251,10 @@ impl VanillaInstaller {
             },
         ))
     }
+}
+
+struct InstallTaskContext<'a> {
+    cancel: CancellationToken,
+    progress: Option<&'a InstallProgressCallback>,
+    download_cb: Option<ProgressCallback>,
 }

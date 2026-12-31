@@ -5,7 +5,7 @@ mod injector;
 
 pub use injector::{
     AUTHLIB_INJECTOR_JAR_FILENAME, AUTHLIB_INJECTOR_LATEST_URL, AUTHLIB_INJECTOR_META_FILENAME,
-    AuthlibInjectorArtifact, AuthlibInjectorChecksums, AuthlibInjectorSpec,
+    AuthlibInjectorArtifact, AuthlibInjectorChecksums, AuthlibInjectorRequest, AuthlibInjectorSpec,
     PreparedAuthlibInjector, ensure_authlib_injector_jar, ensure_authlib_injector_jar_from_url,
     fetch_latest_artifact, fetch_latest_artifact_from_url,
     fetch_latest_artifact_from_url_with_cancel, fetch_latest_artifact_with_cancel,

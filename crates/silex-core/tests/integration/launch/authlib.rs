@@ -8,8 +8,8 @@ use std::time::Duration;
 use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::config::LauncherPaths;
 use silex_core::launch::{
-    AUTHLIB_INJECTOR_JAR_FILENAME, AUTHLIB_INJECTOR_META_FILENAME, AuthlibInjectorSpec,
-    ensure_authlib_injector_jar_from_url,
+    AUTHLIB_INJECTOR_JAR_FILENAME, AUTHLIB_INJECTOR_META_FILENAME, AuthlibInjectorRequest,
+    AuthlibInjectorSpec, ensure_authlib_injector_jar_from_url,
 };
 use silex_core::net::{
     DownloaderConfig, HashAlgorithm, MirrorProvider, ResourceKind, hash_bytes, part_file_path,
@@ -118,18 +118,18 @@ async fn authlib_injector_mirror_fallback_sha256_cache_and_jvm_args() -> Result<
     let mirror = Arc::new(TestMirrorProvider {
         mirror_base: mirror_server.uri(),
     });
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     // 首次准备：经由回退拉取元数据并下载 JAR，完成 SHA-256 校验
-    let first = ensure_authlib_injector_jar_from_url(
-        &cache_dir,
-        &official_latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let first = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: &cache_dir,
+        official_latest_url: &official_latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await?;
 
     assert!(first.downloaded);
@@ -144,15 +144,15 @@ async fn authlib_injector_mirror_fallback_sha256_cache_and_jvm_args() -> Result<
     );
 
     // 二次准备：本地 SHA-256 匹配应直接命中缓存跳过下载
-    let second = ensure_authlib_injector_jar_from_url(
-        &cache_dir,
-        &official_latest_url,
+    let second = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: &cache_dir,
+        official_latest_url: &official_latest_url,
         client,
         mirror,
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await?;
     assert!(!second.downloaded);
     assert_eq!(second.jar_path, first.jar_path);
@@ -233,17 +233,17 @@ async fn authlib_injector_corrupted_mirror_falls_back_to_official_and_rejects_al
     let mirror = Arc::new(TestMirrorProvider {
         mirror_base: mirror_server.uri(),
     });
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
-    let prepared = ensure_authlib_injector_jar_from_url(
-        &cache_dir,
-        &official_latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let prepared = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: &cache_dir,
+        official_latest_url: &official_latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await?;
     assert!(prepared.downloaded);
     assert_eq!(
@@ -266,15 +266,15 @@ async fn authlib_injector_corrupted_mirror_falls_back_to_official_and_rejects_al
 
     let guard2 = TempDirGuard::new("authlib-all-bad")?;
     let cache_dir2 = LauncherPaths::from_root(guard2.path()).authlib_injector_dir();
-    let err = ensure_authlib_injector_jar_from_url(
-        &cache_dir2,
-        &official_latest_url,
+    let err = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: &cache_dir2,
+        official_latest_url: &official_latest_url,
         client,
         mirror,
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await;
 
     assert!(matches!(err, Err(CoreError::HashMismatch { .. })));
@@ -317,15 +317,15 @@ async fn authlib_injector_cancels_during_latest_fetch_without_fallback() -> Resu
         trigger.cancel();
     });
 
-    let err = ensure_authlib_injector_jar_from_url(
+    let err = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
         cache_dir,
-        &latest_url,
-        reqwest::Client::new(),
+        official_latest_url: &latest_url,
+        client: reqwest::Client::default(),
         mirror,
-        fast_downloader_config(),
+        downloader_config: fast_downloader_config(),
         cancel,
-        None,
-    )
+        progress: None,
+    })
     .await;
 
     assert!(matches!(err, Err(CoreError::Cancelled)));
@@ -348,19 +348,19 @@ async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects
     let mirror = Arc::new(TestMirrorProvider {
         mirror_base: server.uri(),
     });
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     // 1. 无缓存时，超过 16 MiB 上限应返回 Mirror 错误
     let empty_guard = TempDirGuard::new("authlib-oversize-empty")?;
-    let err = ensure_authlib_injector_jar_from_url(
-        empty_guard.path(),
-        &latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let err = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: empty_guard.path(),
+        official_latest_url: &latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await;
     assert!(matches!(err, Err(CoreError::Mirror { .. })));
 
@@ -386,15 +386,15 @@ async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects
         source,
     })?;
 
-    let with_sidecar = ensure_authlib_injector_jar_from_url(
-        sidecar_guard.path(),
-        &latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let with_sidecar = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: sidecar_guard.path(),
+        official_latest_url: &latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await?;
     assert!(!with_sidecar.downloaded);
     assert_eq!(with_sidecar.artifact.version, "1.2.7");
@@ -407,15 +407,15 @@ async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects
         path: legacy_jar.clone(),
         source,
     })?;
-    let without_sidecar = ensure_authlib_injector_jar_from_url(
-        legacy_guard.path(),
-        &latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let without_sidecar = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: legacy_guard.path(),
+        official_latest_url: &latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await?;
     assert!(!without_sidecar.downloaded);
     assert_eq!(without_sidecar.artifact.version, "cached");
@@ -426,15 +426,15 @@ async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects
         path: jar_path.clone(),
         source,
     })?;
-    let err_tampered = ensure_authlib_injector_jar_from_url(
-        sidecar_guard.path(),
-        &latest_url,
-        client.clone(),
-        Arc::<TestMirrorProvider>::clone(&mirror),
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+    let err_tampered = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: sidecar_guard.path(),
+        official_latest_url: &latest_url,
+        client: client.clone(),
+        mirror: Arc::<TestMirrorProvider>::clone(&mirror),
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await;
     assert!(matches!(err_tampered, Err(CoreError::Mirror { .. })));
 
@@ -445,15 +445,15 @@ async fn authlib_injector_oversized_latest_falls_back_to_valid_cache_and_rejects
         path: bad_jar.clone(),
         source,
     })?;
-    let err_magic = ensure_authlib_injector_jar_from_url(
-        bad_magic_guard.path(),
-        &latest_url,
+    let err_magic = ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
+        cache_dir: bad_magic_guard.path(),
+        official_latest_url: &latest_url,
         client,
         mirror,
-        fast_downloader_config(),
-        CancellationToken::new(),
-        None,
-    )
+        downloader_config: fast_downloader_config(),
+        cancel: CancellationToken::new(),
+        progress: None,
+    })
     .await;
     assert!(matches!(err_magic, Err(CoreError::Mirror { .. })));
 

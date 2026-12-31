@@ -19,7 +19,7 @@ use crate::features::settings::runtime_view::java_tasks::{
 };
 use crate::ui::theme::{SilexTheme, ThemeTokens};
 use crate::ui::widgets::ProgressBar;
-use crate::ui::widgets::motion::cascade_row_entrance;
+use crate::ui::widgets::motion::{CascadeMotion, cascade_row_entrance};
 
 fn badge(text: String, bg: Hsla, fg: Hsla) -> Div {
     div()
@@ -110,8 +110,14 @@ pub(super) fn render_java_download_card(
                     speed: task.speed_bytes_per_sec,
                 });
 
-            let (row_opacity, row_offset_y) =
-                cascade_row_entrance("set-java-dl-row", is_open, idx, 32, 8.0, window, cx);
+            let (row_opacity, row_offset_y) = cascade_row_entrance(
+                "set-java-dl-row",
+                is_open,
+                idx,
+                CascadeMotion::new(32, 8.0),
+                window,
+                cx,
+            );
 
             render_download_row(
                 JavaDownloadRowSpec {

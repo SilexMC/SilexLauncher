@@ -129,7 +129,7 @@ async fn checks_github_releases_respecting_prerelease_flag() {
         .mount(&server)
         .await;
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     // 不含预发布：0.1.0 相比 0.1.0 已是最新
     let opts_stable = UpdateCheckOptions {
@@ -240,7 +240,7 @@ async fn falls_back_to_github_web_when_api_returns_403_rate_limit() {
         .mount(&server)
         .await;
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     // 1. 稳定版降级：1.0.0 -> 发现 v1.2.0，并提取出更新日志与当前平台资产
     let opts_stable = UpdateCheckOptions {

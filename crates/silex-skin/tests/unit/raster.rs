@@ -21,7 +21,16 @@ fn renders_voxel_skin_with_cape_and_animation() -> Result<(), SkinError> {
         let mut cfg = RenderConfig::new(160, 240);
         cfg.yaw_rad = 2.6;
         let pose = anim.advance(0.033);
-        renderer.render_with_cape(&model, &skin, Some(&cape), &pose, &cfg, &mut fb)?;
+        renderer.render_with_cape(
+            &crate::SkinScene {
+                model: &model,
+                texture: &skin,
+                cape: Some(&cape),
+                pose: &pose,
+                config: &cfg,
+            },
+            &mut fb,
+        )?;
         assert_eq!(fb.width(), 160);
         assert_eq!(fb.height(), 240);
 
@@ -71,18 +80,15 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
             cfg.ground_shadow = ground_shadow;
             cfg.spotlight = spotlight;
 
-            renderer.render_with_cape(&model, &skin, Some(&cape), &pose, &cfg, &mut fb_legacy)?;
-            renderer.render_with_cape_into_bgra(
-                &crate::SkinScene {
-                    model: &model,
-                    texture: &skin,
-                    cape: Some(&cape),
-                    pose: &pose,
-                    config: &cfg,
-                },
-                &mut fb_direct,
-                &mut direct_out,
-            )?;
+            let scene = crate::SkinScene {
+                model: &model,
+                texture: &skin,
+                cape: Some(&cape),
+                pose: &pose,
+                config: &cfg,
+            };
+            renderer.render_with_cape(&scene, &mut fb_legacy)?;
+            renderer.render_with_cape_into_bgra(&scene, &mut fb_direct, &mut direct_out)?;
 
             let pure_fg = spotlight.is_none() && !ground_shadow;
             if pure_fg {

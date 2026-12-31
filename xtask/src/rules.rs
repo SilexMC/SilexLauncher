@@ -10,6 +10,9 @@ pub(crate) const WORKSPACE_CRATES: &[&str] =
 /// 允许出现 `unsafe` 的生产源码文件白名单（相对仓库根目录，统一 `/` 分隔）。
 pub(crate) const UNSAFE_FILE_ALLOWLIST: &[&str] = &["crates/silex-app/src/shell/tray_windows.rs"];
 
+/// 允许出现 `#[expect(...)]` 的生产源码文件白名单（默认空集，防豁免静默回潮）。
+pub(crate) const EXPECT_FILE_ALLOWLIST: &[&str] = &[];
+
 /// Crate 级依赖禁令（支持精确匹配或前缀通配 `*`）。
 pub(crate) struct CrateDepBan {
     pub(crate) crate_name: &'static str,

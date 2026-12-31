@@ -14,7 +14,9 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::ui::theme::ThemeTokens;
-use crate::ui::widgets::motion::{cascade_row_entrance_with_id, keyed_entrance};
+use crate::ui::widgets::motion::{
+    CascadeMotion, EntranceMotion, cascade_row_entrance_with_id, keyed_entrance,
+};
 
 /// 分类多选弹出抽屉外壳的渲染配置参数。
 pub(super) struct CategoryPopoverProps<F, E> {
@@ -45,15 +47,26 @@ where
         tokens,
     } = props;
     let anim_id = "mr-cat-popover-anim";
-    let (drawer_opacity, drawer_offset_y) =
-        keyed_entrance(anim_id, open_epoch, 0, -8.0, 210, window, cx);
+    let (drawer_opacity, drawer_offset_y) = keyed_entrance(
+        anim_id,
+        open_epoch,
+        EntranceMotion::new(-8.0, 210),
+        window,
+        cx,
+    );
     let animated_rows: Vec<_> = rows
         .into_iter()
         .enumerate()
         .map(|(idx, row)| {
             let row_id: SharedString = format!("{anim_id}-row-{idx}").into();
-            let (row_opacity, row_offset_y) =
-                cascade_row_entrance_with_id(row_id, open_epoch, idx, 16, 6.0, window, cx);
+            let (row_opacity, row_offset_y) = cascade_row_entrance_with_id(
+                row_id,
+                open_epoch,
+                idx,
+                CascadeMotion::new(16, 6.0),
+                window,
+                cx,
+            );
             div().opacity(row_opacity).mt(row_offset_y).child(row)
         })
         .collect();

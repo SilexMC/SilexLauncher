@@ -16,6 +16,15 @@ use crate::store::model::{
     BlobHashes, IndexedBlob, InstanceResourceRef, LinkMode, ResourceKind, StoredBlob,
 };
 
+#[derive(Clone, Copy)]
+struct IngestFileSpec<'a> {
+    instance_id: &'a str,
+    file_path: &'a Path,
+    rel_path: &'a str,
+    default_kind: ResourceKind,
+    existing_ref: Option<&'a InstanceResourceRef>,
+}
+
 impl ResourceManager {
     /// 扫描指定实例的 `mods/`、`resourcepacks/`、`shaderpacks/` 并执行 XMCL 式自动纳管。
     ///
@@ -55,11 +64,13 @@ impl ResourceManager {
                 report.scanned_files += 1;
 
                 self.ingest_and_relink_instance_file(
-                    instance_id,
-                    &file_path,
-                    &rel_path,
-                    default_kind,
-                    existing_refs.get(&rel_path),
+                    IngestFileSpec {
+                        instance_id,
+                        file_path: &file_path,
+                        rel_path: &rel_path,
+                        default_kind,
+                        existing_ref: existing_refs.get(&rel_path),
+                    },
                     &mut report,
                 )?;
                 seen_paths.insert(rel_path);
@@ -83,13 +94,16 @@ impl ResourceManager {
     /// 处理单个扫描到的实例文件：计算摘要、入库/去重、原地硬链接与索引落盘。
     fn ingest_and_relink_instance_file(
         &self,
-        instance_id: &str,
-        file_path: &Path,
-        rel_path: &str,
-        default_kind: ResourceKind,
-        existing_ref: Option<&InstanceResourceRef>,
+        spec: IngestFileSpec<'_>,
         report: &mut SyncInstanceReport,
     ) -> Result<()> {
+        let IngestFileSpec {
+            instance_id,
+            file_path,
+            rel_path,
+            default_kind,
+            existing_ref,
+        } = spec;
         let hashes = compute_hashes_from_file(file_path)?;
         let enabled = !is_disabled_path(file_path);
 

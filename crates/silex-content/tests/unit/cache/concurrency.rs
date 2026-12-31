@@ -241,7 +241,7 @@ async fn image_cache_revalidates_with_304_without_overwriting_local_file() {
 
     let image_cache = ImageCache::new(
         Arc::clone(&remote),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ImageCache::default_url_resolver(),
     )
     .with_soft_ttl(Duration::from_secs(60));

@@ -15,15 +15,25 @@ use crate::features::community::view::filters::popover_list_rows::{
 use crate::features::community::view::{COMMUNITY_SORT_OPTIONS, CommunityView};
 use crate::ui::theme::ThemeTokens;
 
+/// 筛选栏弹出列表公共上下文（合并重复透传的页面实体、打开代际与主题 Token）。
+pub(super) struct PopoverListCtx {
+    pub(super) open_epoch: u64,
+    pub(super) page_entity: Entity<CommunityView>,
+    pub(super) tokens: ThemeTokens,
+}
+
 pub(super) fn render_category_popover_list(
     options: &'static [FilterOption],
     selected: &[String],
-    open_epoch: u64,
-    page_entity: Entity<CommunityView>,
-    tokens: ThemeTokens,
+    ctx: PopoverListCtx,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let PopoverListCtx {
+        open_epoch,
+        page_entity,
+        tokens,
+    } = ctx;
     let all_selected = selected.is_empty();
     let mut rows = Vec::with_capacity(options.len());
     for (idx, opt) in options.iter().enumerate() {
@@ -68,12 +78,15 @@ pub(super) fn render_category_popover_list(
 pub(super) fn render_loader_popover_list(
     options: &'static [FilterOption],
     active: Option<&str>,
-    open_epoch: u64,
-    page_entity: Entity<CommunityView>,
-    tokens: ThemeTokens,
+    ctx: PopoverListCtx,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let PopoverListCtx {
+        open_epoch,
+        page_entity,
+        tokens,
+    } = ctx;
     let all_selected = active.is_none();
     let items = options
         .iter()
@@ -157,12 +170,15 @@ pub(super) fn render_sort_popover_list(
 pub(super) fn render_mc_version_popover_list(
     versions: &[String],
     active: Option<&str>,
-    open_epoch: u64,
-    page_entity: Entity<CommunityView>,
-    tokens: ThemeTokens,
+    ctx: PopoverListCtx,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let PopoverListCtx {
+        open_epoch,
+        page_entity,
+        tokens,
+    } = ctx;
     let all_selected = active.is_none();
     let items = versions
         .iter()

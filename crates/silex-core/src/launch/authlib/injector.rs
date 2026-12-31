@@ -258,28 +258,49 @@ pub async fn ensure_authlib_injector_jar(
     cancel: CancellationToken,
     progress: Option<ProgressCallback>,
 ) -> Result<PreparedAuthlibInjector> {
-    ensure_authlib_injector_jar_from_url(
+    ensure_authlib_injector_jar_from_url(AuthlibInjectorRequest {
         cache_dir,
-        AUTHLIB_INJECTOR_LATEST_URL,
+        official_latest_url: AUTHLIB_INJECTOR_LATEST_URL,
         client,
         mirror,
         downloader_config,
         cancel,
         progress,
-    )
+    })
     .await
+}
+
+/// 获取并校验 `authlib-injector.jar` 所需的完整请求参数。
+pub struct AuthlibInjectorRequest<'a> {
+    /// 本地缓存目录。
+    pub cache_dir: &'a Path,
+    /// `latest.json` 官方元数据地址。
+    pub official_latest_url: &'a str,
+    /// HTTP 客户端。
+    pub client: reqwest::Client,
+    /// 镜像源提供方。
+    pub mirror: Arc<dyn MirrorProvider>,
+    /// 下载器配置。
+    pub downloader_config: DownloaderConfig,
+    /// 取消令牌。
+    pub cancel: CancellationToken,
+    /// 可选下载进度回调。
+    pub progress: Option<ProgressCallback>,
 }
 
 /// 从指定 `latest.json` 地址确保本地缓存目录中存在已校验的 `authlib-injector.jar`（支持离线缓存回退）。
 pub async fn ensure_authlib_injector_jar_from_url(
-    cache_dir: &Path,
-    official_latest_url: &str,
-    client: reqwest::Client,
-    mirror: Arc<dyn MirrorProvider>,
-    downloader_config: DownloaderConfig,
-    cancel: CancellationToken,
-    progress: Option<ProgressCallback>,
+    req: AuthlibInjectorRequest<'_>,
 ) -> Result<PreparedAuthlibInjector> {
+    let AuthlibInjectorRequest {
+        cache_dir,
+        official_latest_url,
+        client,
+        mirror,
+        downloader_config,
+        cancel,
+        progress,
+    } = req;
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }

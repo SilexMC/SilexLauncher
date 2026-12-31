@@ -81,7 +81,6 @@ impl LaunchOptions {
         java: JavaInstallation,
         auth: LaunchAuthContext,
         rule_context: RuleContext,
-        launcher_version: impl Into<String>,
     ) -> Result<Self> {
         let instance = record
             .manifest
@@ -97,13 +96,19 @@ impl LaunchOptions {
             natives_dir: record.natives_dir(),
             rule_context,
             launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
-            launcher_version: launcher_version.into(),
+            launcher_version: env!("CARGO_PKG_VERSION").to_owned(),
             quick_play_singleplayer: None,
             custom_version_type: None,
             fullscreen: false,
             extra_game_args: Vec::new(),
             lock_memory: false,
         })
+    }
+
+    /// 覆写启动器版本号（默认取当前 crate 版本号）。
+    pub fn with_launcher_version(mut self, launcher_version: impl Into<String>) -> Self {
+        self.launcher_version = launcher_version.into();
+        self
     }
 
     /// 配置 1.20+ 单人存档快捷启动（`--quickPlaySingleplayer <world_folder>`）。

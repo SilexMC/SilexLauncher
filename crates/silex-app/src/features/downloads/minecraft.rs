@@ -144,11 +144,13 @@ fn render_accordions_body(
         });
     for (group, entries, open) in groups {
         col = col.child(render_accordion_card(
-            group,
-            &entries,
-            open,
-            installed_ids,
-            tokens,
+            AccordionCardProps {
+                group,
+                entries: &entries,
+                open,
+                installed_ids,
+                tokens,
+            },
             window,
             cx,
         ));
@@ -203,25 +205,39 @@ fn render_latest_card(
                 .child(t!("downloads.latest").to_string()),
         )
         .child(render_version_row(
-            ("dl-latest-row", 0),
-            entry,
-            PixelBlockKind::Grass,
-            installed,
-            false,
-            true,
+            super::manifest_groups::VersionRowProps {
+                row_id: ("dl-latest-row", 0),
+                entry,
+                block_kind: PixelBlockKind::Grass,
+                installed,
+                is_first: false,
+                is_last: true,
+            },
             tokens,
         ))
 }
 
-fn render_accordion_card(
+#[derive(Clone, Copy)]
+struct AccordionCardProps<'a> {
     group: ManifestGroup,
-    entries: &[&VersionEntry],
+    entries: &'a [&'a VersionEntry],
     open: bool,
-    installed_ids: &HashSet<String>,
+    installed_ids: &'a HashSet<String>,
     tokens: ThemeTokens,
+}
+
+fn render_accordion_card(
+    props: AccordionCardProps<'_>,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> impl IntoElement {
+    let AccordionCardProps {
+        group,
+        entries,
+        open,
+        installed_ids,
+        tokens,
+    } = props;
     let (prefix, title_base, kind) = group.meta();
     let title = format!("{title_base} ({})", entries.len());
     let has_entries = !entries.is_empty();
@@ -313,12 +329,14 @@ fn render_accordion_card(
                                 let installed = installed_ids.contains(&entry.id);
                                 let is_last = idx + 1 == visible_count;
                                 render_version_row(
-                                    (prefix, idx),
-                                    entry,
-                                    kind,
-                                    installed,
-                                    false,
-                                    is_last,
+                                    super::manifest_groups::VersionRowProps {
+                                        row_id: (prefix, idx),
+                                        entry,
+                                        block_kind: kind,
+                                        installed,
+                                        is_first: false,
+                                        is_last,
+                                    },
                                     tokens,
                                 )
                             })
@@ -342,12 +360,14 @@ fn render_search_results(
             let installed = installed_ids.contains(&entry.id);
             let (_, _, kind) = classify_version(entry).meta();
             render_version_row(
-                ("dl-search-row", idx),
-                entry,
-                kind,
-                installed,
-                idx == 0,
-                idx + 1 == total,
+                super::manifest_groups::VersionRowProps {
+                    row_id: ("dl-search-row", idx),
+                    entry,
+                    block_kind: kind,
+                    installed,
+                    is_first: idx == 0,
+                    is_last: idx + 1 == total,
+                },
                 tokens,
             )
         }))

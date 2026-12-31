@@ -59,16 +59,26 @@ struct SingleflightBundleParams {
     cancel: CancellationToken,
 }
 
+/// 异步持久化项目详情与版本列表的参数包。
+pub(super) struct PersistBundleParams {
+    pub(super) remote_cache: Option<Arc<RemoteCache>>,
+    pub(super) project_id: String,
+    pub(super) detail: Arc<ProjectDetail>,
+    pub(super) proj_validators: CacheValidators,
+    pub(super) versions: Arc<[ProjectVersion]>,
+    pub(super) vers_validators: CacheValidators,
+}
+
 /// 异步将悬停热槽消费后的项目详情与版本列表单事务落盘到 `RemoteCache`。
-pub(super) fn spawn_persist_bundle_async(
-    cx: &mut App,
-    remote_cache: Option<Arc<RemoteCache>>,
-    project_id: String,
-    detail: Arc<ProjectDetail>,
-    proj_validators: CacheValidators,
-    versions: Arc<[ProjectVersion]>,
-    vers_validators: CacheValidators,
-) {
+pub(super) fn spawn_persist_bundle_async(cx: &mut App, params: PersistBundleParams) {
+    let PersistBundleParams {
+        remote_cache,
+        project_id,
+        detail,
+        proj_validators,
+        versions,
+        vers_validators,
+    } = params;
     if remote_cache.is_none() {
         return;
     }

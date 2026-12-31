@@ -142,7 +142,7 @@ async fn microsoft_device_code_flow_stores_index_and_vault_separately() -> Resul
         Arc::<InMemoryVault>::clone(&vault),
     );
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
     let config =
         MicrosoftAuthConfig::new("test-public-client-id").with_endpoints(mock_endpoints(&base_url));
 
@@ -228,7 +228,7 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
         Arc::new(InMemoryVault::new()),
     );
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
     let config =
         MicrosoftAuthConfig::new("test-public-client-id").with_endpoints(mock_endpoints(&base_url));
 
@@ -251,7 +251,7 @@ async fn microsoft_pkce_loopback_and_silent_refresh_work_end_to_end() -> Result<
             }
             if let (Some(redirect), Some(csrf_state)) = (redirect_uri, state) {
                 let callback_url = format!("{redirect}?code=mock-auth-code&state={csrf_state}");
-                let _ = reqwest::Client::new().get(callback_url).send().await;
+                let _ = reqwest::Client::default().get(callback_url).send().await;
             }
         }
     });
@@ -357,7 +357,7 @@ async fn blank_microsoft_client_id_is_rejected_without_hardcoded_fallback() -> R
 
     let err = service
         .login_microsoft_device_code(
-            reqwest::Client::new(),
+            reqwest::Client::default(),
             MicrosoftAuthConfig::new("   "),
             true,
             |_| {},

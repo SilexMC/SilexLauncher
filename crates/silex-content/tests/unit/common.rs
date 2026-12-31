@@ -211,8 +211,7 @@ pub(crate) fn make_modrinth_installer(
 
 /// 构造测试用 Modrinth `ProjectVersion`。
 pub(crate) fn make_project_version(
-    id: &str,
-    project_id: &str,
+    (id, project_id): (&str, &str),
     filename: &str,
     url: String,
     bytes: &[u8],

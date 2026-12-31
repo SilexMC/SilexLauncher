@@ -25,6 +25,8 @@ pub struct AstFileReport {
     pub has_unsafe: bool,
     /// 发现的 `#[allow(...)]` 属性列表（记录被抑制的 lint 名称）。
     pub allow_attrs: Vec<String>,
+    /// 发现的 `#[expect(...)]` 属性列表（记录被豁免的 lint 名称）。
+    pub expect_attrs: Vec<String>,
 }
 
 /// 解析单个 Rust 源文件并提取 AST 静态检查信息。
@@ -202,6 +204,12 @@ impl<'ast> Visit<'ast> for AstVisitor {
                 _ => String::new(),
             };
             self.report.allow_attrs.push(text);
+        } else if node.path().is_ident("expect") {
+            let text = match &node.meta {
+                Meta::List(list) => list.tokens.to_string(),
+                _ => String::new(),
+            };
+            self.report.expect_attrs.push(text);
         }
     }
 }

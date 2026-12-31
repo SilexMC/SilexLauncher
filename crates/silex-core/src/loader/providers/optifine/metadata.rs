@@ -83,16 +83,29 @@ pub(super) fn extract_embedded_launchwrapper(
     Ok(Some(format!("optifine:launchwrapper-of:{version}")))
 }
 
+/// LaunchWrapper 准备请求参数。
+pub(super) struct LaunchWrapperRequest<'a> {
+    pub installer_jar: &'a Path,
+    pub libraries_dir: &'a Path,
+    pub libraries_base_url: &'a str,
+    pub cancel: &'a CancellationToken,
+    pub dl_cb: Option<ProgressCallback>,
+    pub progress: Option<&'a OptiFineProgressCallback>,
+}
+
 /// 准备 LaunchWrapper 依赖（优先在阻塞线程池中提取内嵌 JAR，缺失时回退下载经典版 1.12）。
 pub(super) async fn prepare_launchwrapper(
     downloader: &Downloader,
-    installer_jar: &Path,
-    libraries_dir: &Path,
-    libraries_base_url: &str,
-    cancel: &CancellationToken,
-    dl_cb: Option<ProgressCallback>,
-    progress: Option<&OptiFineProgressCallback>,
+    req: LaunchWrapperRequest<'_>,
 ) -> Result<String> {
+    let LaunchWrapperRequest {
+        installer_jar,
+        libraries_dir,
+        libraries_base_url,
+        cancel,
+        dl_cb,
+        progress,
+    } = req;
     let jar_owned = installer_jar.to_path_buf();
     let libs_owned = libraries_dir.to_path_buf();
     let embedded = tokio::task::spawn_blocking(move || {
@@ -133,16 +146,30 @@ pub(super) async fn prepare_launchwrapper(
     Ok(coord)
 }
 
+/// 独立 OptiFine 元数据写入请求参数。
+pub(super) struct StandaloneMetadataRequest<'a> {
+    pub mc_version: &'a str,
+    pub version_label: &'a str,
+    pub options: &'a OptiFineInstallOptions,
+    pub version_id: &'a str,
+    pub optifine_lib_coord: &'a str,
+    pub launchwrapper_coord: &'a str,
+    pub progress: Option<&'a OptiFineProgressCallback>,
+}
+
 /// 异步原子写入 OptiFine 独立版 `version.json` 并可选绑定至目标独立实例。
 pub(super) async fn finalize_standalone_metadata(
-    mc_version: &str,
-    version_label: &str,
-    options: &OptiFineInstallOptions,
-    version_id: &str,
-    optifine_lib_coord: &str,
-    launchwrapper_coord: &str,
-    progress: Option<&OptiFineProgressCallback>,
+    req: StandaloneMetadataRequest<'_>,
 ) -> Result<(PathBuf, Option<InstanceRecord>)> {
+    let StandaloneMetadataRequest {
+        mc_version,
+        version_label,
+        options,
+        version_id,
+        optifine_lib_coord,
+        launchwrapper_coord,
+        progress,
+    } = req;
     emit_event(
         progress,
         OptiFineInstallEvent::WritingVersionMetadata {

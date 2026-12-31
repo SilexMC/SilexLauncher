@@ -16,16 +16,28 @@ use crate::net::downloader::types::{
 use crate::net::hash::StreamingHasher;
 use crate::net::mirror::MirrorProvider;
 
+/// 多源回退下载上下文。
+pub(super) struct FallbackDownloadContext<'a> {
+    pub client: &'a reqwest::Client,
+    pub mirror: &'a dyn MirrorProvider,
+    pub config: &'a DownloaderConfig,
+    pub cancel: CancellationToken,
+    pub progress: Option<&'a ProgressCallback>,
+}
+
 /// 按候选源顺序与指数退避重试策略执行单文件下载，并向镜像路由器回传健康状态。
 pub(super) async fn download_with_fallback(
-    client: &reqwest::Client,
-    mirror: &dyn MirrorProvider,
-    config: &DownloaderConfig,
+    ctx: FallbackDownloadContext<'_>,
     task: &DownloadTask,
     candidates: &[String],
-    cancel: CancellationToken,
-    progress: Option<&ProgressCallback>,
 ) -> Result<DownloadOutcome> {
+    let FallbackDownloadContext {
+        client,
+        mirror,
+        config,
+        cancel,
+        progress,
+    } = ctx;
     let mut attempt_count = 0usize;
     let mut last_error: Option<AttemptError> = None;
     let mut last_url: Option<&str> = None;
@@ -168,13 +180,15 @@ async fn attempt_single_url(
 
     let part_path = part_file_path(&task.destination);
     let stream_res = stream_response_to_part(
-        task,
         response,
-        &part_path,
-        total_bytes,
-        progress_min_interval,
-        cancel,
-        progress,
+        StreamPartContext {
+            task,
+            part_path: &part_path,
+            total_bytes,
+            progress_min_interval,
+            cancel,
+            progress,
+        },
     )
     .await;
     let (bytes, actual_hash) = match stream_res {
@@ -229,16 +243,28 @@ async fn attempt_single_url(
     ))
 }
 
-/// 将 HTTP 响应流式写入 `.part` 临时文件并同步计算摘要与节流进度。
-async fn stream_response_to_part(
-    task: &DownloadTask,
-    mut response: reqwest::Response,
-    part_path: &Path,
+struct StreamPartContext<'a> {
+    task: &'a DownloadTask,
+    part_path: &'a Path,
     total_bytes: Option<u64>,
     progress_min_interval: Duration,
-    cancel: &CancellationToken,
-    progress: Option<&ProgressCallback>,
+    cancel: &'a CancellationToken,
+    progress: Option<&'a ProgressCallback>,
+}
+
+/// 将 HTTP 响应流式写入 `.part` 临时文件并同步计算摘要与节流进度。
+async fn stream_response_to_part(
+    mut response: reqwest::Response,
+    ctx: StreamPartContext<'_>,
 ) -> std::result::Result<(u64, Option<String>), AttemptError> {
+    let StreamPartContext {
+        task,
+        part_path,
+        total_bytes,
+        progress_min_interval,
+        cancel,
+        progress,
+    } = ctx;
     if let Some(parent) = task.destination.parent()
         && !parent.as_os_str().is_empty()
     {

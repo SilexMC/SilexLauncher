@@ -133,7 +133,7 @@ async fn falls_back_from_mirror_500_and_404_to_official() {
         ..ModrinthClientConfig::default()
     };
 
-    let client_500 = ModrinthClient::with_config(reqwest::Client::new(), config.clone())
+    let client_500 = ModrinthClient::with_config(reqwest::Client::default(), config.clone())
         .with_mirror_provider(Arc::new(StaticMirror::new(vec![
             format!("{}/v2/project/sodium", mirror_srv.uri()),
             format!("{}/v2/project/sodium", official_srv.uri()),
@@ -147,7 +147,7 @@ async fn falls_back_from_mirror_500_and_404_to_official() {
         "sodium"
     );
 
-    let client_404 = ModrinthClient::with_config(reqwest::Client::new(), config)
+    let client_404 = ModrinthClient::with_config(reqwest::Client::default(), config)
         .with_mirror_provider(Arc::new(StaticMirror::new(vec![
             format!("{}/v2/project/iris", mirror_srv.uri()),
             format!("{}/v2/project/iris", official_srv.uri()),
@@ -193,12 +193,11 @@ async fn mirror_429_switches_immediately_to_official_and_reports_rate_limit() {
         hedge_delay: Duration::from_millis(600),
         ..ModrinthClientConfig::default()
     };
-    let client = ModrinthClient::with_config(reqwest::Client::new(), config).with_mirror_provider(
-        Arc::new(StaticMirror::with_feedback(
+    let client = ModrinthClient::with_config(reqwest::Client::default(), config)
+        .with_mirror_provider(Arc::new(StaticMirror::with_feedback(
             vec![mirror_url.clone(), official_url.clone()],
             Arc::clone(&feedback),
-        )),
-    );
+        )));
 
     let started = Instant::now();
     let sodium = client
@@ -244,7 +243,7 @@ async fn single_candidate_still_retries_429() {
         max_backoff: Duration::from_millis(50),
         ..ModrinthClientConfig::default()
     };
-    let client = ModrinthClient::with_config(reqwest::Client::new(), config);
+    let client = ModrinthClient::with_config(reqwest::Client::default(), config);
 
     let sodium = client
         .get_project("sodium", CancellationToken::new())
@@ -290,12 +289,11 @@ async fn hedged_request_returns_fast_secondary_when_primary_is_slow() {
         request_timeout: Duration::from_secs(5),
         ..ModrinthClientConfig::default()
     };
-    let client = ModrinthClient::with_config(reqwest::Client::new(), config).with_mirror_provider(
-        Arc::new(StaticMirror::with_feedback(
+    let client = ModrinthClient::with_config(reqwest::Client::default(), config)
+        .with_mirror_provider(Arc::new(StaticMirror::with_feedback(
             vec![primary_url, secondary_url.clone()],
             Arc::clone(&feedback),
-        )),
-    );
+        )));
 
     let started = Instant::now();
     let project = client
@@ -353,7 +351,7 @@ async fn conditional_request_extracts_validators_and_handles_304_not_modified() 
         base_url: format!("{}/v2", srv.uri()),
         ..ModrinthClientConfig::default()
     };
-    let client = ModrinthClient::with_config(reqwest::Client::new(), config);
+    let client = ModrinthClient::with_config(reqwest::Client::default(), config);
 
     let first = client
         .get_project_conditional("sodium", None, CancellationToken::new())
@@ -428,12 +426,11 @@ async fn hedged_conditional_request_treats_304_as_winner() {
         request_timeout: Duration::from_secs(5),
         ..ModrinthClientConfig::default()
     };
-    let client = ModrinthClient::with_config(reqwest::Client::new(), config).with_mirror_provider(
-        Arc::new(StaticMirror::with_feedback(
+    let client = ModrinthClient::with_config(reqwest::Client::default(), config)
+        .with_mirror_provider(Arc::new(StaticMirror::with_feedback(
             vec![primary_url, secondary_url.clone()],
             Arc::clone(&feedback),
-        )),
-    );
+        )));
 
     let validators = CacheValidators {
         etag: Some(etag.to_owned()),

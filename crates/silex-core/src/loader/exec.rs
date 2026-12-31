@@ -62,6 +62,17 @@ impl Drop for TempWorkDirGuard {
     }
 }
 
+/// 受控 Java 安装子进程的执行参数。
+pub(crate) struct MonitoredJavaSpec<'a> {
+    pub java_executable: &'a Path,
+    pub args: &'a [String],
+    pub working_dir: &'a Path,
+    pub label: &'a str,
+    pub sanitizer: &'a LogSanitizer,
+    pub cancel: &'a CancellationToken,
+    pub timeout: Duration,
+}
+
 /// 运行受控 Java 安装子进程（使用 [`DEFAULT_JAVA_EXEC_TIMEOUT`] 超时上限）。
 pub(crate) async fn run_monitored_java(
     java_executable: &Path,
@@ -71,28 +82,29 @@ pub(crate) async fn run_monitored_java(
     sanitizer: &LogSanitizer,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    run_monitored_java_with_timeout(
+    run_monitored_java_with_timeout(MonitoredJavaSpec {
         java_executable,
         args,
         working_dir,
         label,
         sanitizer,
         cancel,
-        DEFAULT_JAVA_EXEC_TIMEOUT,
-    )
+        timeout: DEFAULT_JAVA_EXEC_TIMEOUT,
+    })
     .await
 }
 
 /// 运行受控 Java 安装子进程（无黑窗、禁 stdin、取消/超时强杀、有界排空与脱敏尾部采集）。
-pub(crate) async fn run_monitored_java_with_timeout(
-    java_executable: &Path,
-    args: &[String],
-    working_dir: &Path,
-    label: &str,
-    sanitizer: &LogSanitizer,
-    cancel: &CancellationToken,
-    timeout: Duration,
-) -> Result<()> {
+pub(crate) async fn run_monitored_java_with_timeout(spec: MonitoredJavaSpec<'_>) -> Result<()> {
+    let MonitoredJavaSpec {
+        java_executable,
+        args,
+        working_dir,
+        label,
+        sanitizer,
+        cancel,
+        timeout,
+    } = spec;
     if cancel.is_cancelled() {
         return Err(CoreError::Cancelled);
     }

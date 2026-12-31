@@ -49,20 +49,18 @@ pub(super) async fn resolve_required_dependencies(
         state.visiting.insert(root.project_id.clone());
     }
 
+    let visit_ctx = DependencyVisitCtx {
+        client,
+        existing_projects,
+        options,
+        cancel,
+    };
+
     for dep in &root.dependencies {
         if dep.dependency_type != DependencyType::Required {
             continue;
         }
-        visit_dependency(
-            client,
-            dep,
-            existing_projects,
-            options,
-            1,
-            &mut state,
-            cancel,
-        )
-        .await?;
+        visit_dependency(&visit_ctx, dep, 1, &mut state).await?;
     }
 
     Ok(ResolvedDependencies {
@@ -78,15 +76,25 @@ struct ResolverState {
     ordered_deps: Vec<ProjectVersion>,
 }
 
+struct DependencyVisitCtx<'a> {
+    client: &'a ModrinthClient,
+    existing_projects: &'a HashSet<String>,
+    options: &'a ModrinthInstallOptions,
+    cancel: &'a CancellationToken,
+}
+
 async fn visit_dependency(
-    client: &ModrinthClient,
+    ctx: &DependencyVisitCtx<'_>,
     dep: &crate::modrinth::model::VersionDependency,
-    existing_projects: &HashSet<String>,
-    options: &ModrinthInstallOptions,
     depth: usize,
     state: &mut ResolverState,
-    cancel: &CancellationToken,
 ) -> Result<()> {
+    let DependencyVisitCtx {
+        client,
+        existing_projects,
+        options,
+        cancel,
+    } = *ctx;
     if cancel.is_cancelled() {
         return Err(ContentError::Core(silex_core::CoreError::Cancelled));
     }
@@ -152,16 +160,7 @@ async fn visit_dependency(
         if child.dependency_type != DependencyType::Required {
             continue;
         }
-        let child_res = Box::pin(visit_dependency(
-            client,
-            child,
-            existing_projects,
-            options,
-            depth + 1,
-            state,
-            cancel,
-        ))
-        .await;
+        let child_res = Box::pin(visit_dependency(ctx, child, depth + 1, state)).await;
         if let Err(err) = child_res {
             state.visiting.remove(version.project_id.trim());
             return Err(err);

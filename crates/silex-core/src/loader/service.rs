@@ -14,8 +14,8 @@ use crate::loader::providers::neoforge::{
     NeoForgeInstallEvent, NeoForgeInstallOptions, NeoForgeInstaller,
 };
 use crate::loader::providers::optifine::{
-    OptiFineInstallEvent, OptiFineInstallOptions, OptiFineInstaller, is_optifine_prerelease,
-    split_optifine_version,
+    OptiFineInstallEvent, OptiFineInstallOptions, OptiFineInstaller, OptiFineTarget,
+    is_optifine_prerelease, split_optifine_version,
 };
 use crate::net::{Downloader, DownloaderConfig, MirrorProvider};
 
@@ -312,7 +312,16 @@ impl LoaderService {
                 let cb = wrap_event_cb(progress, LoaderInstallEvent::OptiFine);
                 let r = self
                     .optifine
-                    .install(&mc_version, &optifine_type, &patch, &options, cancel, cb)
+                    .install(
+                        OptiFineTarget {
+                            mc_version: &mc_version,
+                            optifine_type: &optifine_type,
+                            patch: &patch,
+                        },
+                        &options,
+                        cancel,
+                        cb,
+                    )
                     .await?;
                 Ok(LoaderInstallOutcome {
                     kind: LoaderKind::OptiFine,

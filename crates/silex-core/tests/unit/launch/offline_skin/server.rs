@@ -15,7 +15,7 @@ async fn serves_metadata_profile_and_skin_texture() {
     assert!(server.is_ok());
     let Ok(server) = server else { return };
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::default();
 
     // 1. Metadata root
     let meta_resp = client.get(server.api_root()).send().await;

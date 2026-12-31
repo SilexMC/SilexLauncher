@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use super::backdrop::{draw_ground_shadow, draw_stage_spotlight};
 use super::camera::{RenderConfig, compute_camera_matrices};
 use super::framebuffer::FrameBuffer;
-use super::triangle::{LightRig, rasterize_triangle};
+use super::triangle::{LightRig, TrianglePass, rasterize_triangle};
 use crate::error::SkinError;
 use crate::model::{BoneId, PlayerModel, Pose, Triangle};
 use crate::texture::{CapeTexture, SkinTexture};
@@ -45,22 +45,18 @@ impl Renderer {
     /// 将玩家模型及可选披风按指定姿态与配置光栅化到 `fb` 中（支持双 Pass 半透明混合）。
     pub(crate) fn render_with_cape(
         &self,
-        model: &PlayerModel,
-        texture: &SkinTexture,
-        cape: Option<&CapeTexture>,
-        pose: &Pose,
-        config: &RenderConfig,
+        scene: &SkinScene<'_>,
         fb: &mut FrameBuffer,
     ) -> Result<(), SkinError> {
-        let need_backdrop = config.spotlight.is_some() || config.ground_shadow;
+        let need_backdrop = scene.config.spotlight.is_some() || scene.config.ground_shadow;
         fb.prepare(
-            config.width,
-            config.height,
-            config.ssaa,
+            scene.config.width,
+            scene.config.height,
+            scene.config.ssaa,
             need_backdrop,
             true,
         )?;
-        self.rasterize_scene(model, texture, cape, pose, config, fb);
+        self.rasterize_scene(scene, fb);
         fb.resolve_to_bgra(!need_backdrop);
         Ok(())
     }
@@ -102,28 +98,20 @@ impl Renderer {
             need_backdrop,
             false,
         )?;
-        self.rasterize_scene(
-            scene.model,
-            scene.texture,
-            scene.cape,
-            scene.pose,
-            scene.config,
-            fb,
-        );
+        self.rasterize_scene(scene, fb);
         fb.resolve_into_bgra(!need_backdrop, out_bgra);
         Ok(())
     }
 
     /// 执行场景背景层与双 Pass 三角形光栅化（不含最终解析）。
-    fn rasterize_scene(
-        &self,
-        model: &PlayerModel,
-        texture: &SkinTexture,
-        cape: Option<&CapeTexture>,
-        pose: &Pose,
-        config: &RenderConfig,
-        fb: &mut FrameBuffer,
-    ) {
+    fn rasterize_scene(&self, scene: &SkinScene<'_>, fb: &mut FrameBuffer) {
+        let SkinScene {
+            model,
+            texture,
+            cape,
+            pose,
+            config,
+        } = *scene;
         let (view, view_proj) =
             compute_camera_matrices(fb.width() as f32, fb.height() as f32, config);
 
@@ -161,9 +149,15 @@ impl Renderer {
                 root_rot * Mat4::from_translation(part.pivot) * pose.matrix_for(part.bone)
             };
             let mvp = view_proj * part_world;
+            let opaque_pass = TrianglePass {
+                mvp,
+                world: part_world,
+                lights,
+                translucent_pass: false,
+            };
 
             for tri in &part.opaque_tris {
-                rasterize_triangle(tri, mvp, part_world, lights, &skin_sampler, false, fb);
+                rasterize_triangle(tri, &opaque_pass, &skin_sampler, fb);
             }
 
             if !part.translucent_tris.is_empty() {
@@ -190,9 +184,15 @@ impl Renderer {
                 * pose.matrix_for(cape_part.bone);
             let cape_mvp = view_proj * cape_world;
             let cape_sampler = |u: f32, v: f32| cape_tex.sample_nearest(u, v);
+            let cape_pass = TrianglePass {
+                mvp: cape_mvp,
+                world: cape_world,
+                lights,
+                translucent_pass: false,
+            };
 
             for tri in &cape_part.opaque_tris {
-                rasterize_triangle(tri, cape_mvp, cape_world, lights, &cape_sampler, false, fb);
+                rasterize_triangle(tri, &cape_pass, &cape_sampler, fb);
             }
         }
 
@@ -200,15 +200,13 @@ impl Renderer {
         if !translucent_queue.is_empty() {
             translucent_queue.sort_unstable_by(|a, b| a.view_z.total_cmp(&b.view_z));
             for item in &translucent_queue {
-                rasterize_triangle(
-                    item.tri,
-                    item.mvp,
-                    item.world,
+                let pass = TrianglePass {
+                    mvp: item.mvp,
+                    world: item.world,
                     lights,
-                    &skin_sampler,
-                    true,
-                    fb,
-                );
+                    translucent_pass: true,
+                };
+                rasterize_triangle(item.tri, &pass, &skin_sampler, fb);
             }
         }
     }

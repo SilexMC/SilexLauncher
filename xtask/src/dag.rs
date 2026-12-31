@@ -179,62 +179,58 @@ fn matches_prefix(mod_path: &[String], prefix: &[&str]) -> bool {
         .all(|(i, expected)| mod_path.get(i).map(String::as_str) == Some(*expected))
 }
 
+struct CycleSearchState<'a> {
+    rule_name: &'a str,
+    adj: &'a BTreeMap<String, BTreeSet<String>>,
+    /// 0 = 未访问, 1 = 访问中, 2 = 已完成
+    color: BTreeMap<&'a str, u8>,
+    stack: Vec<String>,
+    reported: BTreeSet<String>,
+}
+
 fn detect_cycles(
     rule_name: &str,
     adj: &BTreeMap<String, BTreeSet<String>>,
     report: &mut CheckReport,
 ) {
-    // 0 = 未访问, 1 = 访问中, 2 = 已完成
-    let mut color: BTreeMap<&str, u8> = BTreeMap::new();
-    let mut stack: Vec<String> = Vec::new();
-    let mut reported: BTreeSet<String> = BTreeSet::new();
+    let mut state = CycleSearchState {
+        rule_name,
+        adj,
+        color: BTreeMap::new(),
+        stack: Vec::new(),
+        reported: BTreeSet::new(),
+    };
 
     for node in adj.keys() {
-        if color.get(node.as_str()).copied().unwrap_or(0) == 0 {
-            dfs_cycle(
-                rule_name,
-                node,
-                adj,
-                &mut color,
-                &mut stack,
-                &mut reported,
-                report,
-            );
+        if state.color.get(node.as_str()).copied().unwrap_or(0) == 0 {
+            dfs_cycle(node, &mut state, report);
         }
     }
 }
 
-fn dfs_cycle<'a>(
-    rule_name: &str,
-    node: &'a str,
-    adj: &'a BTreeMap<String, BTreeSet<String>>,
-    color: &mut BTreeMap<&'a str, u8>,
-    stack: &mut Vec<String>,
-    reported: &mut BTreeSet<String>,
-    report: &mut CheckReport,
-) {
-    color.insert(node, 1);
-    stack.push(node.to_owned());
+fn dfs_cycle<'a>(node: &'a str, state: &mut CycleSearchState<'a>, report: &mut CheckReport) {
+    state.color.insert(node, 1);
+    state.stack.push(node.to_owned());
 
-    if let Some(neighbors) = adj.get(node) {
+    if let Some(neighbors) = state.adj.get(node) {
         for next in neighbors {
-            match color.get(next.as_str()).copied().unwrap_or(0) {
+            match state.color.get(next.as_str()).copied().unwrap_or(0) {
                 1 => {
-                    if let Some(pos) = stack.iter().position(|n| n == next) {
-                        let mut cycle = stack[pos..].to_vec();
+                    if let Some(pos) = state.stack.iter().position(|n| n == next) {
+                        let mut cycle = state.stack[pos..].to_vec();
                         cycle.push(next.clone());
                         let sig = cycle.join(" -> ");
-                        if reported.insert(sig.clone()) {
-                            report.push(format!("[{rule_name}] 检测到循环依赖：{sig}"));
+                        if state.reported.insert(sig.clone()) {
+                            report.push(format!("[{}] 检测到循环依赖：{sig}", state.rule_name));
                         }
                     }
                 }
-                0 => dfs_cycle(rule_name, next, adj, color, stack, reported, report),
+                0 => dfs_cycle(next, state, report),
                 _ => {}
             }
         }
     }
 
-    stack.pop();
-    color.insert(node, 2);
+    state.stack.pop();
+    state.color.insert(node, 2);
 }

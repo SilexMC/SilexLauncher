@@ -19,7 +19,9 @@ use zip::ZipArchive;
 
 use crate::error::{CoreError, Result};
 use crate::loader::common::emit_event;
-use crate::loader::exec::{DEFAULT_JAVA_EXEC_TIMEOUT, run_monitored_java_with_timeout};
+use crate::loader::exec::{
+    DEFAULT_JAVA_EXEC_TIMEOUT, MonitoredJavaSpec, run_monitored_java_with_timeout,
+};
 use crate::loader::processor::archive::validate_output_path_within_roots;
 use crate::loader::processor::profile::{
     BuiltinDataVars, InstallProfile, ProcessorSpec, expand_processor_token, read_jar_main_class,
@@ -247,8 +249,16 @@ impl ProcessorRunner {
                 },
             );
 
-            run_single_processor(&profile, proc_idx, &data_map, &dirs, &ctx, timeout, &cancel)
-                .await?;
+            run_single_processor(SingleProcessorArgs {
+                profile: &profile,
+                proc_idx,
+                data_map: &data_map,
+                dirs: &dirs,
+                ctx: &ctx,
+                timeout,
+                cancel: &cancel,
+            })
+            .await?;
             verify_outputs_after_run(expected_outputs).await?;
 
             executed_steps += 1;
@@ -299,15 +309,26 @@ async fn resolve_data_map_blocking(
     .map_err(|err| CoreError::join_io(&dirs.installer_jar_path, &err))?
 }
 
-async fn run_single_processor(
-    profile: &Arc<InstallProfile>,
+struct SingleProcessorArgs<'a> {
+    profile: &'a Arc<InstallProfile>,
     proc_idx: usize,
-    data_map: &Arc<BTreeMap<String, String>>,
-    dirs: &Arc<RunnerDirs>,
-    ctx: &ProcessorRunContext<'_>,
+    data_map: &'a Arc<BTreeMap<String, String>>,
+    dirs: &'a Arc<RunnerDirs>,
+    ctx: &'a ProcessorRunContext<'a>,
     timeout: Duration,
-    cancel: &CancellationToken,
-) -> Result<()> {
+    cancel: &'a CancellationToken,
+}
+
+async fn run_single_processor(args: SingleProcessorArgs<'_>) -> Result<()> {
+    let SingleProcessorArgs {
+        profile,
+        proc_idx,
+        data_map,
+        dirs,
+        ctx,
+        timeout,
+        cancel,
+    } = args;
     let profile_arc = Arc::clone(profile);
     let data_arc = Arc::clone(data_map);
     let dirs_arc = Arc::clone(dirs);
@@ -321,15 +342,15 @@ async fn run_single_processor(
     .await
     .map_err(|err| CoreError::join_io(&dirs.libraries_dir, &err))??;
 
-    run_monitored_java_with_timeout(
-        ctx.java_executable,
-        &cmd_args,
-        &dirs.shared_dir,
-        &profile.processors[proc_idx].jar,
-        ctx.sanitizer,
+    run_monitored_java_with_timeout(MonitoredJavaSpec {
+        java_executable: ctx.java_executable,
+        args: &cmd_args,
+        working_dir: &dirs.shared_dir,
+        label: &profile.processors[proc_idx].jar,
+        sanitizer: ctx.sanitizer,
         cancel,
         timeout,
-    )
+    })
     .await
 }
 

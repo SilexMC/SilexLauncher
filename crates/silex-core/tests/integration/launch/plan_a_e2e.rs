@@ -12,7 +12,7 @@ use silex_core::instance::InstanceManager;
 use silex_core::java::{JavaArch, JavaInstallation};
 use silex_core::launch::{
     DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions, LogSanitizer,
-    build_launch_command, spawn_managed_instance_process,
+    ManagedInstanceTarget, build_launch_command, spawn_managed_instance_process,
 };
 use silex_core::minecraft::{
     InstallOptions, OsArch, OsName, RuleContext, VanillaInstaller, VersionMetadata,
@@ -283,15 +283,9 @@ async fn plan_a_install_launch_args_and_playtime_writeback_e2e() -> silex_core::
         authlib_injector: None,
     };
 
-    let launch_opts = LaunchOptions::for_instance(
-        &layout,
-        &record,
-        version_meta,
-        java,
-        auth,
-        rule_ctx,
-        "0.2.0-alpha",
-    )?;
+    let launch_opts =
+        LaunchOptions::for_instance(&layout, &record, version_meta, java, auth, rule_ctx)?
+            .with_launcher_version("0.2.0-alpha");
     let launch_cmd = build_launch_command(&launch_opts)?;
 
     assert_eq!(launch_cmd.working_dir(), record.instance_dir.as_path());
@@ -311,8 +305,10 @@ async fn plan_a_install_launch_args_and_playtime_writeback_e2e() -> silex_core::
         &cmd_args,
         launch_cmd.working_dir(),
         LogSanitizer::new(),
-        manager.clone(),
-        &record.manifest.id,
+        ManagedInstanceTarget {
+            manager: manager.clone(),
+            instance_id: record.manifest.id.clone(),
+        },
         DEFAULT_LOG_CHANNEL_CAPACITY,
     )?;
 

@@ -9,7 +9,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::net::downloader::attempt::download_with_fallback;
+use crate::net::downloader::attempt::{FallbackDownloadContext, download_with_fallback};
 use crate::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
 use crate::net::downloader::types::{DownloadOutcome, DownloadTask, DownloaderConfig};
 use crate::net::hash::verify_file;
@@ -92,13 +92,15 @@ impl Downloader {
         }
 
         download_with_fallback(
-            &self.client,
-            self.mirror.as_ref(),
-            &self.config,
+            FallbackDownloadContext {
+                client: &self.client,
+                mirror: self.mirror.as_ref(),
+                config: &self.config,
+                cancel,
+                progress: progress.as_ref(),
+            },
             task,
             &candidates,
-            cancel,
-            progress.as_ref(),
         )
         .await
     }

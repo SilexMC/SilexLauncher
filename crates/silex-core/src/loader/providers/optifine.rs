@@ -5,7 +5,7 @@ mod metadata;
 mod patcher;
 mod types;
 
-pub use installer::OptiFineInstaller;
+pub use installer::{OptiFineInstaller, OptiFineTarget};
 pub(crate) use types::is_optifine_prerelease;
 pub use types::{
     LAUNCHWRAPPER_LEGACY_COORD, OptiFineInstallEvent, OptiFineInstallMode, OptiFineInstallOptions,

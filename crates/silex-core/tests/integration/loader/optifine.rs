@@ -10,7 +10,7 @@ use silex_core::instance::{CreateInstanceRequest, InstanceManager, LoaderKind, L
 use silex_core::launch::build_launch_command;
 use silex_core::loader::{
     InstanceBinding, LAUNCHWRAPPER_LEGACY_COORD, OptiFineInstallMode, OptiFineInstallOptions,
-    OptiFineInstaller, parse_optifine_version_list, split_optifine_version,
+    OptiFineInstaller, OptiFineTarget, parse_optifine_version_list, split_optifine_version,
 };
 use silex_core::minecraft::{OsArch, OsName, RuleContext, resolve_version_metadata};
 use silex_core::net::{DownloaderConfig, build_http_client_for_proxy};
@@ -172,9 +172,11 @@ async fn install_optifine_standalone_with_embedded_launchwrapper() -> Result<()>
 
     let report = installer
         .install(
-            "1.20.1",
-            "HD_U",
-            "I7",
+            OptiFineTarget {
+                mc_version: "1.20.1",
+                optifine_type: "HD_U",
+                patch: "I7",
+            },
             &opts,
             CancellationToken::new(),
             None,
@@ -263,9 +265,11 @@ async fn install_optifine_standalone_downloads_legacy_launchwrapper() -> Result<
 
     let report = installer
         .install(
-            "1.12.2",
-            "HD_U",
-            "G5",
+            OptiFineTarget {
+                mc_version: "1.12.2",
+                optifine_type: "HD_U",
+                patch: "G5",
+            },
             &opts,
             CancellationToken::new(),
             None,
@@ -316,9 +320,11 @@ async fn install_optifine_forge_mod_preserves_forge_binding() -> Result<()> {
 
     let report = installer
         .install(
-            "1.20.1",
-            "HD_U",
-            "I7",
+            OptiFineTarget {
+                mc_version: "1.20.1",
+                optifine_type: "HD_U",
+                patch: "I7",
+            },
             &opts,
             CancellationToken::new(),
             None,

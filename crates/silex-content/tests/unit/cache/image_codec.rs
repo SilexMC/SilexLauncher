@@ -129,7 +129,7 @@ async fn image_cache_disk_storage_self_heal_and_eviction() {
         Arc::new(RemoteCache::open(db_path, images_dir.clone(), DEFAULT_MAX_CACHE_BYTES).unwrap());
     let image_cache = ImageCache::new(
         Arc::clone(&remote_cache),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ImageCache::default_url_resolver(),
     );
 
@@ -169,7 +169,7 @@ async fn image_cache_disk_storage_self_heal_and_eviction() {
 
     let failing_cache = ImageCache::new(
         Arc::clone(&remote_cache),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         Arc::new({
             let uri = server.uri();
             move |_| vec![format!("{uri}/missing-404.png")]
@@ -195,7 +195,7 @@ async fn image_cache_disk_storage_self_heal_and_eviction() {
         Arc::new(RemoteCache::open_in_memory(tiny_dir, cached_a2.size_bytes + 16).unwrap());
     let tiny_images = ImageCache::new(
         Arc::clone(&tiny_remote),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ImageCache::default_url_resolver(),
     );
 
@@ -310,7 +310,7 @@ fn remote_cache_v1_to_v2_migration_and_light_backdrop_backfill() {
 
     let image_cache = ImageCache::new(
         Arc::clone(&remote),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ImageCache::default_url_resolver(),
     );
     let hit = image_cache
@@ -438,7 +438,7 @@ fn oversized_legacy_cached_icon_self_heals_on_read() {
 
     let image_cache = ImageCache::new(
         Arc::clone(&remote),
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ImageCache::default_url_resolver(),
     );
 

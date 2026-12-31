@@ -20,7 +20,7 @@ use crate::infra::assets::{
     LOADER_FABRIC_PATH, LOADER_FORGE_PATH, LOADER_NEOFORGE_PATH, LOADER_OPTIFINE_PATH,
 };
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
-use crate::ui::widgets::motion::cascade_row_entrance;
+use crate::ui::widgets::motion::{CascadeMotion, cascade_row_entrance};
 
 const MAX_VISIBLE_LOADER_VERSIONS: usize = 60;
 
@@ -97,21 +97,41 @@ pub(super) fn render_drawer_body(
             .text_color(tokens.text_muted)
             .child(t!("downloads.loader_empty").to_string())
             .into_any_element(),
-        LoaderListSlot::Loaded(list) => {
-            render_loaded_versions(kind, list, selected, is_expanded, tokens, window, cx)
-        }
+        LoaderListSlot::Loaded(list) => render_loaded_versions(
+            LoadedVersionsProps {
+                kind,
+                list,
+                selected,
+                is_expanded,
+                tokens,
+            },
+            window,
+            cx,
+        ),
     }
 }
 
-fn render_loaded_versions(
+#[derive(Clone, Copy)]
+struct LoadedVersionsProps<'a> {
     kind: LoaderKind,
-    list: &[LoaderVersionSummary],
-    selected: Option<&str>,
+    list: &'a [LoaderVersionSummary],
+    selected: Option<&'a str>,
     is_expanded: bool,
     tokens: ThemeTokens,
+}
+
+fn render_loaded_versions(
+    props: LoadedVersionsProps<'_>,
     window: &mut Window,
     cx: &mut Context<DownloadsPage>,
 ) -> gpui_kit::AnyElement {
+    let LoadedVersionsProps {
+        kind,
+        list,
+        selected,
+        is_expanded,
+        tokens,
+    } = props;
     let reveal_key = (kind, list.len(), is_expanded);
     let mut scroll_col = div()
         .id(loader_scroll_id(kind))
@@ -140,20 +160,21 @@ fn render_loaded_versions(
             loader_row_prefix(kind),
             reveal_key,
             anim_idx,
-            24,
-            10.0,
+            CascadeMotion::new(24, 10.0),
             window,
             cx,
         );
         anim_idx += 1;
         scroll_col =
             scroll_col.child(div().opacity(opacity).mt(offset).child(render_version_item(
-                kind,
-                usize::MAX,
-                top_item,
-                format_featured_subtitle(top_item),
-                selected == Some(top_item.version.as_str()),
-                34.0,
+                VersionItemProps {
+                    kind,
+                    idx: usize::MAX,
+                    item: top_item,
+                    subtitle: format_featured_subtitle(top_item),
+                    is_selected: selected == Some(top_item.version.as_str()),
+                    icon_size: 34.0,
+                },
                 tokens,
             )));
     }
@@ -192,19 +213,20 @@ fn append_version_group(
             loader_row_prefix(ctx.kind),
             ctx.reveal_key,
             *anim_idx,
-            22,
-            8.0,
+            CascadeMotion::new(22, 8.0),
             window,
             cx,
         );
         *anim_idx += 1;
         col = col.child(div().opacity(opacity).mt(offset).child(render_version_item(
-            ctx.kind,
-            orig_idx,
-            item,
-            format_version_subtitle(item),
-            ctx.selected == Some(item.version.as_str()),
-            30.0,
+            VersionItemProps {
+                kind: ctx.kind,
+                idx: orig_idx,
+                item,
+                subtitle: format_version_subtitle(item),
+                is_selected: ctx.selected == Some(item.version.as_str()),
+                icon_size: 30.0,
+            },
             ctx.tokens,
         )));
     }
@@ -240,15 +262,27 @@ fn format_featured_subtitle(item: &LoaderVersionSummary) -> String {
     format!("{lead} | {kind_label}")
 }
 
-fn render_version_item(
+struct VersionItemProps<'a> {
     kind: LoaderKind,
     idx: usize,
-    item: &LoaderVersionSummary,
+    item: &'a LoaderVersionSummary,
     subtitle: String,
     is_selected: bool,
     icon_size: f32,
+}
+
+fn render_version_item(
+    props: VersionItemProps<'_>,
     tokens: ThemeTokens,
 ) -> impl IntoElement + use<> {
+    let VersionItemProps {
+        kind,
+        idx,
+        item,
+        subtitle,
+        is_selected,
+        icon_size,
+    } = props;
     let ver = item.version.clone();
 
     div()

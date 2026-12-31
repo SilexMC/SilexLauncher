@@ -1,6 +1,6 @@
 //! 可复用 CPU 帧缓冲与 4× RGSS MSAA / 1× BGRA 解析输出。
 
-use super::resolve::{resolve_backdrop_into_bgra, resolve_samples_into_bgra};
+use super::resolve::{ResolveParams, resolve_backdrop_into_bgra, resolve_samples_into_bgra};
 use crate::error::SkinError;
 
 /// 可复用的 CPU 帧缓冲（支持跨帧复用与纯前景零背景分配）。
@@ -130,12 +130,14 @@ impl FrameBuffer {
             .then_some(self.bg_premul.as_slice())
             .filter(|buf| buf.len() >= byte_len);
         resolve_samples_into_bgra(
-            self.out_w,
-            self.out_h,
-            self.msaa_4x,
-            &self.color_premul,
-            bg,
-            dilate_edges,
+            &ResolveParams {
+                out_w: self.out_w,
+                out_h: self.out_h,
+                msaa_4x: self.msaa_4x,
+                color_premul: &self.color_premul,
+                bg_premul: bg,
+                dilate_edges,
+            },
             out,
         );
     }
@@ -178,12 +180,14 @@ impl FrameBuffer {
             .then_some(self.bg_premul.as_slice())
             .filter(|buf| buf.len() >= byte_len);
         resolve_samples_into_bgra(
-            self.out_w,
-            self.out_h,
-            self.msaa_4x,
-            &self.color_premul,
-            bg,
-            dilate_edges,
+            &ResolveParams {
+                out_w: self.out_w,
+                out_h: self.out_h,
+                msaa_4x: self.msaa_4x,
+                color_premul: &self.color_premul,
+                bg_premul: bg,
+                dilate_edges,
+            },
             &mut self.output_bgra,
         );
     }
