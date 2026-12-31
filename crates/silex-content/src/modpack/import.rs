@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{ContentError, Result};
 use crate::modpack::archive::{extract_overrides, read_mrpack_index};
 use crate::modpack::download::{PackDownloadContext, download_pack_files};
-use crate::modpack::loader::install_game_and_loader;
+use crate::modpack::loader::{GameLoaderInstallRequest, install_game_and_loader};
 use crate::modpack::model::{MrpackImportOptions, MrpackImportReport};
 use crate::store::ResourceManager;
 
@@ -66,33 +66,48 @@ where
     if cancel.is_cancelled() {
         return Err(ContentError::Core(CoreError::Cancelled));
     }
-    let (index, deps) = read_mrpack_index(mrpack_path)?;
-
-    let inst_name = options
-        .instance_name
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| index.name.clone());
-    let mut create_req = CreateInstanceRequest::new(inst_name, deps.mc_version.clone())
-        .with_loader(deps.loader.clone());
-    create_req.custom_id = options.custom_id.clone();
-    let mut instance = resources.instances().create(create_req)?;
+    let mrpack_path_owned = mrpack_path.to_path_buf();
+    let resources_clone = resources.clone();
+    let opt_instance_name = options.instance_name.clone();
+    let opt_custom_id = options.custom_id.clone();
+    let (index, deps, mut instance) = tokio::task::spawn_blocking(move || {
+        let (index, deps) = read_mrpack_index(&mrpack_path_owned)?;
+        let inst_name = opt_instance_name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| index.name.clone());
+        let mut create_req = CreateInstanceRequest::new(inst_name, deps.mc_version.clone())
+            .with_loader(deps.loader.clone());
+        create_req.custom_id = opt_custom_id;
+        let instance = resources_clone.instances().create(create_req)?;
+        Ok::<_, ContentError>((index, deps, instance))
+    })
+    .await
+    .map_err(|err| ContentError::Modpack {
+        detail: format!("blocking mrpack index read task failed: {err}"),
+    })??;
 
     let (installed_game, installed_loader) = if options.install_game_and_loader {
         on_progress(MrpackImportProgress::InstallingGameAndLoader {
             mc_version: deps.mc_version.clone(),
         });
-        install_game_and_loader(
+        install_game_and_loader(GameLoaderInstallRequest {
             resources,
             http_client,
-            &instance.manifest.id,
-            &deps.mc_version,
-            &deps.loader,
+            instance_id: &instance.manifest.id,
+            mc_version: &deps.mc_version,
+            loader: &deps.loader,
             options,
-            &cancel,
-        )
+            cancel: &cancel,
+        })
         .await?;
-        instance = resources.instances().get(&instance.manifest.id)?;
+        let resources_clone = resources.clone();
+        let instance_id = instance.manifest.id.clone();
+        instance =
+            tokio::task::spawn_blocking(move || resources_clone.instances().get(&instance_id))
+                .await
+                .map_err(|err| ContentError::Modpack {
+                    detail: format!("blocking instance reload task failed: {err}"),
+                })??;
         (true, deps.loader.kind != LoaderKind::Vanilla)
     } else {
         (false, false)
@@ -113,15 +128,23 @@ where
     .await?;
 
     on_progress(MrpackImportProgress::ExtractingOverrides);
-    let extracted_override_files = extract_overrides(
-        mrpack_path,
-        &instance.instance_dir,
-        options.max_override_bytes,
-    )?;
-
-    // 将 overrides 中的本地模组/资源包/光影包自动纳管进全局仓库并硬链接去重
-    let _ = resources.sync_instance(&instance.manifest.id)?;
-    let final_instance = resources.instances().get(&instance.manifest.id)?;
+    let mrpack_path_owned = mrpack_path.to_path_buf();
+    let instance_dir = instance.instance_dir.clone();
+    let instance_id = instance.manifest.id.clone();
+    let max_override_bytes = options.max_override_bytes;
+    let resources_clone = resources.clone();
+    let (extracted_override_files, final_instance) = tokio::task::spawn_blocking(move || {
+        let extracted_override_files =
+            extract_overrides(&mrpack_path_owned, &instance_dir, max_override_bytes)?;
+        // 将 overrides 中的本地模组/资源包/光影包自动纳管进全局仓库并硬链接去重
+        let _ = resources_clone.sync_instance(&instance_id)?;
+        let final_instance = resources_clone.instances().get(&instance_id)?;
+        Ok::<_, ContentError>((extracted_override_files, final_instance))
+    })
+    .await
+    .map_err(|err| ContentError::Modpack {
+        detail: format!("blocking mrpack override extraction task failed: {err}"),
+    })??;
 
     Ok(MrpackImportReport {
         instance: final_instance,

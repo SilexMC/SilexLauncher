@@ -26,7 +26,15 @@ impl ModrinthInstaller {
         loader: Option<&str>,
         cancel: CancellationToken,
     ) -> Result<Vec<ResourceUpdateCandidate>> {
-        let views = self.resources.list_instance_resources(instance_id, kind)?;
+        let resources = self.resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        let views = tokio::task::spawn_blocking(move || {
+            resources.list_instance_resources(&instance_id_owned, kind)
+        })
+        .await
+        .map_err(|err| ContentError::InvalidMetadata {
+            detail: format!("blocking list instance resources task failed: {err}"),
+        })??;
         let mut candidates_input = Vec::new();
 
         for view in views {
@@ -127,27 +135,35 @@ impl ModrinthInstaller {
         };
         let new_rel = format!("{parent_dir}/{new_file_name}");
 
-        // 3. 安全解除旧硬链接并恢复旧 blob 的只读保护
-        let inst = self.resources.instances().get(instance_id)?;
-        let old_abs = inst.instance_dir.join(old_rel);
-        let old_blob_path = self
-            .resources
-            .blobs()
-            .get_path(&candidate.current_blob.hashes.sha256)?;
-        unlink_resource(&old_abs, old_blob_path.as_deref())?;
+        // 3. 安全解除旧硬链接、硬链接新 blob 并同步 SQLite 索引（在阻塞线程池执行）
+        let resources = self.resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        let old_rel_owned = old_rel.to_owned();
+        let old_blob_sha256 = candidate.current_blob.hashes.sha256.clone();
+        let new_blob_sha256 = new_blob.hashes.sha256.clone();
+        let new_reference = tokio::task::spawn_blocking(move || {
+            let inst = resources.instances().get(&instance_id_owned)?;
+            let old_abs = inst.instance_dir.join(&old_rel_owned);
+            let old_blob_path = resources.blobs().get_path(&old_blob_sha256)?;
+            unlink_resource(&old_abs, old_blob_path.as_deref())?;
 
-        // 4. 硬链接新 blob 至目标路径并同步索引（路径变更时移除旧引用行）
-        let new_reference = self.resources.link_blob_to_relative_path(
-            instance_id,
-            &new_blob.hashes.sha256,
-            &new_rel,
-            kind,
-        )?;
-        if new_rel != old_rel {
-            self.resources
-                .index()
-                .remove_instance_resource(instance_id, old_rel)?;
-        }
+            let new_reference = resources.link_blob_to_relative_path(
+                &instance_id_owned,
+                &new_blob_sha256,
+                &new_rel,
+                kind,
+            )?;
+            if new_rel != old_rel_owned {
+                resources
+                    .index()
+                    .remove_instance_resource(&instance_id_owned, &old_rel_owned)?;
+            }
+            Ok::<_, ContentError>(new_reference)
+        })
+        .await
+        .map_err(|err| ContentError::InvalidMetadata {
+            detail: format!("blocking apply update task failed: {err}"),
+        })??;
 
         Ok(UpdatedResourceItem {
             old_relative_path: old_rel.to_owned(),
@@ -276,7 +292,16 @@ impl ModrinthInstaller {
                 kind,
             };
             let item = self
-                .install_single_version(&req.version, &target, None, true, &cancel, &noop)
+                .install_single_version(
+                    &req.version,
+                    &target,
+                    super::SingleVersionInstallOptions {
+                        override_file_name: None,
+                        is_dependency: true,
+                    },
+                    &cancel,
+                    &noop,
+                )
                 .await?;
             installed.push(item);
         }

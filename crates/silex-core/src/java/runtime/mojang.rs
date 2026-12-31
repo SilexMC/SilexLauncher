@@ -10,9 +10,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
 use crate::java::model::JavaArch;
-#[cfg(unix)]
-use crate::java::runtime::archive::create_validated_symlink;
-use crate::java::runtime::archive::{validate_relative_path, validate_symlink_target};
 use crate::java::runtime::manager::{JavaInstallPhase, JavaInstallProgress, JavaProgressCallback};
 use crate::java::version::parse_java_major_version;
 use crate::net::downloader::{
@@ -21,6 +18,9 @@ use crate::net::downloader::{
 use crate::net::fetch::fetch_text_with_mirror;
 use crate::net::hash::ExpectedHash;
 use crate::net::mirror::{MirrorProvider, ResourceKind};
+#[cfg(unix)]
+use crate::sys::fs::create_validated_symlink;
+use crate::sys::fs::{validate_relative_path, validate_symlink_target};
 
 /// Mojang 官方 Java 运行时总索引地址（`piston-meta.mojang.com` 自动命中 BMCLAPI）。
 const MOJANG_JAVA_RUNTIME_ALL_URL: &str = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
@@ -257,17 +257,25 @@ pub(super) async fn download_mojang_runtime(
 
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        for exec_path in executables {
-            if let Ok(meta) = std::fs::metadata(&exec_path) {
-                let mut perms = meta.permissions();
-                perms.set_mode(perms.mode() | 0o111);
-                let _ = std::fs::set_permissions(&exec_path, perms);
+        let staging_dir = staging_dir.to_path_buf();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            use std::os::unix::fs::PermissionsExt;
+            for exec_path in executables {
+                if let Ok(meta) = std::fs::metadata(&exec_path) {
+                    let mut perms = meta.permissions();
+                    perms.set_mode(perms.mode() | 0o111);
+                    let _ = std::fs::set_permissions(&exec_path, perms);
+                }
             }
-        }
-        for (link_rel, target) in symlinks {
-            create_validated_symlink(staging_dir, &link_rel, &target)?;
-        }
+            for (link_rel, target) in symlinks {
+                create_validated_symlink(&staging_dir, &link_rel, &target)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|err| CoreError::InvalidConfig {
+            detail: format!("failed to finalize Mojang runtime files: {err}"),
+        })??;
     }
     #[cfg(not(unix))]
     let _ = (executables, symlinks);

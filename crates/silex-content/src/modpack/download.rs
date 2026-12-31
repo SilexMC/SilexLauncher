@@ -160,48 +160,80 @@ async fn process_single_pack_file(
 
     if let Some(kind) = managed_kind
         && !sha512.is_empty()
-        && let Some(existing) = resources.index().get_blob_by_sha512(&sha512)?
-        && resources.blobs().contains(&existing.hashes.sha256)?
     {
-        resources.link_blob_to_relative_path(
-            instance_id,
-            &existing.hashes.sha256,
-            &rel_path,
-            kind,
-        )?;
-        return Ok(true);
+        let resources_clone = resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        let rel_path_owned = rel_path.clone();
+        let sha512_query = sha512.clone();
+        let linked_existing = tokio::task::spawn_blocking(move || -> Result<bool> {
+            if let Some(existing) = resources_clone.index().get_blob_by_sha512(&sha512_query)?
+                && resources_clone.blobs().contains(&existing.hashes.sha256)?
+            {
+                resources_clone.link_blob_to_relative_path(
+                    &instance_id_owned,
+                    &existing.hashes.sha256,
+                    &rel_path_owned,
+                    kind,
+                )?;
+                return Ok(true);
+            }
+            Ok(false)
+        })
+        .await
+        .map_err(|err| ContentError::Modpack {
+            detail: format!("blocking dedup link task failed: {err}"),
+        })??;
+        if linked_existing {
+            return Ok(true);
+        }
     }
 
     let temp_dir = resources.blobs().blobs_dir().join(TEMP_SUBDIR);
-    let temp_path = download_with_url_fallback(
-        client,
-        &item.downloads,
-        &temp_dir,
-        &sha512,
-        &sha1,
-        item.file_size,
-        cancel,
-    )
-    .await?;
+    let expected = ExpectedDownload {
+        sha512: (!sha512.is_empty()).then_some(sha512.as_str()),
+        sha1: (!sha1.is_empty()).then_some(sha1.as_str()),
+        size: (item.file_size > 0).then_some(item.file_size),
+    };
+    let temp_path =
+        download_with_url_fallback(client, &item.downloads, &temp_dir, expected, cancel).await?;
 
     if let Some(kind) = managed_kind {
-        let stored_res = resources.blobs().put_file(&temp_path);
-        let _ = remove_file_forcing_writable(&temp_path);
-        let stored = stored_res?;
-        resources.register_stored_blob(&stored, Path::new(&rel_path), Some(kind), None)?;
-        resources.link_blob_to_relative_path(
-            instance_id,
-            &stored.hashes.sha256,
-            &rel_path,
-            kind,
-        )?;
-        Ok(stored.deduplicated)
+        let resources_clone = resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        tokio::task::spawn_blocking(move || -> Result<bool> {
+            let stored_res = resources_clone.blobs().put_file(&temp_path);
+            let _ = remove_file_forcing_writable(&temp_path);
+            let stored = stored_res?;
+            resources_clone.register_stored_blob(
+                &stored,
+                Path::new(&rel_path),
+                Some(kind),
+                None,
+            )?;
+            resources_clone.link_blob_to_relative_path(
+                &instance_id_owned,
+                &stored.hashes.sha256,
+                &rel_path,
+                kind,
+            )?;
+            Ok(stored.deduplicated)
+        })
+        .await
+        .map_err(|err| ContentError::Modpack {
+            detail: format!("blocking blob ingest task failed: {err}"),
+        })?
     } else {
         let dest_path = instance_dir.join(&rel_path);
-        let copy_res = copy_to_exclusive_file(&temp_path, &dest_path);
-        let _ = remove_file_forcing_writable(&temp_path);
-        copy_res?;
-        Ok(false)
+        tokio::task::spawn_blocking(move || -> Result<bool> {
+            let copy_res = copy_to_exclusive_file(&temp_path, &dest_path);
+            let _ = remove_file_forcing_writable(&temp_path);
+            copy_res?;
+            Ok(false)
+        })
+        .await
+        .map_err(|err| ContentError::Modpack {
+            detail: format!("blocking exclusive file copy task failed: {err}"),
+        })?
     }
 }
 
@@ -210,9 +242,7 @@ async fn download_with_url_fallback(
     client: &reqwest::Client,
     urls: &[String],
     temp_dir: &Path,
-    sha512: &str,
-    sha1: &str,
-    file_size: u64,
+    expected: ExpectedDownload<'_>,
     cancel: &CancellationToken,
 ) -> Result<PathBuf> {
     if urls.is_empty() {
@@ -220,11 +250,6 @@ async fn download_with_url_fallback(
             detail: "mrpack file entry has no download urls".to_owned(),
         });
     }
-    let expected = ExpectedDownload {
-        sha512: (!sha512.is_empty()).then_some(sha512),
-        sha1: (!sha1.is_empty()).then_some(sha1),
-        size: (file_size > 0).then_some(file_size),
-    };
     let mut last_err: Option<ContentError> = None;
     for url in urls {
         match download_url_to_temp_verified(client, url, temp_dir, expected, cancel).await {

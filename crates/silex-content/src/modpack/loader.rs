@@ -17,16 +17,28 @@ use crate::error::{ContentError, Result};
 use crate::modpack::model::MrpackImportOptions;
 use crate::store::ResourceManager;
 
+/// 原版游戏与 Mod Loader 安装请求参数。
+pub(super) struct GameLoaderInstallRequest<'a> {
+    pub resources: &'a ResourceManager,
+    pub http_client: &'a reqwest::Client,
+    pub instance_id: &'a str,
+    pub mc_version: &'a str,
+    pub loader: &'a LoaderSpec,
+    pub options: &'a MrpackImportOptions,
+    pub cancel: &'a CancellationToken,
+}
+
 /// 通过 `silex-core` 安装对应原版游戏与 Mod Loader 并绑定目标实例。
-pub(super) async fn install_game_and_loader(
-    resources: &ResourceManager,
-    http_client: &reqwest::Client,
-    instance_id: &str,
-    mc_version: &str,
-    loader: &LoaderSpec,
-    options: &MrpackImportOptions,
-    cancel: &CancellationToken,
-) -> Result<()> {
+pub(super) async fn install_game_and_loader(req: GameLoaderInstallRequest<'_>) -> Result<()> {
+    let GameLoaderInstallRequest {
+        resources,
+        http_client,
+        instance_id,
+        mc_version,
+        loader,
+        options,
+        cancel,
+    } = req;
     let layout = resources.layout();
     let mirror: Arc<dyn MirrorProvider> = options.mirror.as_ref().map_or_else(
         || Arc::new(DefaultMirrorProvider::new(MirrorPolicy::default())) as Arc<dyn MirrorProvider>,
@@ -78,8 +90,12 @@ pub(super) async fn install_game_and_loader(
                 .with_instance_binding(binding),
         },
         LoaderKind::NeoForge => {
-            let java_exe =
-                resolve_java_for_loader(options.java_executable.as_deref(), layout, mc_version)?;
+            let java_exe = resolve_java_for_loader_async(
+                options.java_executable.as_deref(),
+                layout,
+                mc_version,
+            )
+            .await?;
             LoaderInstallRequest::NeoForge {
                 mc_version: mc_version.to_owned(),
                 loader_version: loader_version.to_owned(),
@@ -88,8 +104,12 @@ pub(super) async fn install_game_and_loader(
             }
         }
         LoaderKind::Forge => {
-            let java_exe =
-                resolve_java_for_loader(options.java_executable.as_deref(), layout, mc_version)?;
+            let java_exe = resolve_java_for_loader_async(
+                options.java_executable.as_deref(),
+                layout,
+                mc_version,
+            )
+            .await?;
             LoaderInstallRequest::Forge {
                 mc_version: mc_version.to_owned(),
                 loader_version: loader_version.to_owned(),
@@ -108,7 +128,7 @@ pub(super) async fn install_game_and_loader(
     Ok(())
 }
 
-fn resolve_java_for_loader(
+async fn resolve_java_for_loader_async(
     explicit: Option<&Path>,
     layout: &silex_core::config::StorageLayout,
     mc_version: &str,
@@ -116,6 +136,19 @@ fn resolve_java_for_loader(
     if let Some(path) = explicit {
         return Ok(path.to_path_buf());
     }
+    let layout = layout.clone();
+    let mc_version = mc_version.to_owned();
+    tokio::task::spawn_blocking(move || resolve_java_for_loader(&layout, &mc_version))
+        .await
+        .map_err(|err| ContentError::Modpack {
+            detail: format!("blocking java resolution task failed: {err}"),
+        })?
+}
+
+fn resolve_java_for_loader(
+    layout: &silex_core::config::StorageLayout,
+    mc_version: &str,
+) -> Result<PathBuf> {
     let meta_path = layout
         .shared_versions_dir()
         .join(mc_version)

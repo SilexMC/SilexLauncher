@@ -24,6 +24,12 @@ pub use types::{
     UpdateDependencyRequirement, UpdatedResourceItem,
 };
 
+/// 单版本安装的附加选项。
+pub(super) struct SingleVersionInstallOptions<'a> {
+    pub override_file_name: Option<&'a str>,
+    pub is_dependency: bool,
+}
+
 /// Modrinth 资源安装与更新编排器。
 #[derive(Debug, Clone)]
 pub struct ModrinthInstaller {
@@ -110,7 +116,16 @@ impl ModrinthInstaller {
         let mut installed_deps = Vec::with_capacity(plan.dependencies.len());
         for dep_ver in &plan.dependencies {
             let item = self
-                .install_single_version(dep_ver, target, None, true, &cancel, &on_progress)
+                .install_single_version(
+                    dep_ver,
+                    target,
+                    SingleVersionInstallOptions {
+                        override_file_name: None,
+                        is_dependency: true,
+                    },
+                    &cancel,
+                    &on_progress,
+                )
                 .await?;
             installed_deps.push(item);
         }
@@ -119,8 +134,10 @@ impl ModrinthInstaller {
             .install_single_version(
                 version,
                 target,
-                Some(root_target_name),
-                false,
+                SingleVersionInstallOptions {
+                    override_file_name: Some(root_target_name),
+                    is_dependency: false,
+                },
                 &cancel,
                 &on_progress,
             )
@@ -137,14 +154,17 @@ impl ModrinthInstaller {
         &self,
         version: &ProjectVersion,
         target: &InstallTarget,
-        override_file_name: Option<&str>,
-        is_dependency: bool,
+        opts: SingleVersionInstallOptions<'_>,
         cancel: &CancellationToken,
         on_progress: &F,
     ) -> Result<InstalledModrinthItem>
     where
         F: Fn(ModrinthInstallProgress) + Send + Sync,
     {
+        let SingleVersionInstallOptions {
+            override_file_name,
+            is_dependency,
+        } = opts;
         let file = version
             .primary_file()
             .ok_or_else(|| ContentError::InvalidMetadata {
@@ -180,12 +200,17 @@ impl ModrinthInstaller {
             )
             .await?;
 
-        let reference = self.resources.link_blob_to_relative_path(
-            target.instance_id(),
-            &indexed.hashes.sha256,
-            &rel_path,
-            target.resource_kind(),
-        )?;
+        let resources = self.resources.clone();
+        let instance_id = target.instance_id().to_owned();
+        let blob_sha256 = indexed.hashes.sha256.clone();
+        let kind = target.resource_kind();
+        let reference = tokio::task::spawn_blocking(move || {
+            resources.link_blob_to_relative_path(&instance_id, &blob_sha256, &rel_path, kind)
+        })
+        .await
+        .map_err(|err| ContentError::InvalidMetadata {
+            detail: format!("blocking link blob task failed: {err}"),
+        })??;
 
         let bytes = if file.size > 0 {
             file.size
@@ -236,9 +261,15 @@ impl ModrinthInstaller {
         lookup_existing_hashes_online: bool,
         cancel: &CancellationToken,
     ) -> Result<HashSet<String>> {
-        let views = self
-            .resources
-            .list_instance_resources(instance_id, kind_filter)?;
+        let resources = self.resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        let views = tokio::task::spawn_blocking(move || {
+            resources.list_instance_resources(&instance_id_owned, kind_filter)
+        })
+        .await
+        .map_err(|err| ContentError::InvalidMetadata {
+            detail: format!("blocking list instance resources task failed: {err}"),
+        })??;
         let mut projects = HashSet::new();
         let mut hash_to_sha256 = HashMap::new();
 
@@ -262,17 +293,27 @@ impl ModrinthInstaller {
                 .client
                 .get_versions_by_hashes_ref(&unknown_hashes, HashAlgorithmKind::Sha512, cancel)
                 .await?;
+            let mut cache_updates = Vec::new();
             for (sha512, ver) in found {
                 if !ver.project_id.is_empty() {
                     if let Some(sha256) = hash_to_sha256.get(&sha512) {
-                        let _ = self.resources.index().update_modrinth_cache(
-                            sha256,
-                            Some(&ver.project_id),
-                            Some(&ver.id),
-                        );
+                        cache_updates.push((sha256.clone(), ver.project_id.clone(), ver.id));
                     }
                     projects.insert(ver.project_id);
                 }
+            }
+            if !cache_updates.is_empty() {
+                let resources = self.resources.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    for (sha256, pid, vid) in cache_updates {
+                        let _ = resources.index().update_modrinth_cache(
+                            &sha256,
+                            Some(&pid),
+                            Some(&vid),
+                        );
+                    }
+                })
+                .await;
             }
         }
 

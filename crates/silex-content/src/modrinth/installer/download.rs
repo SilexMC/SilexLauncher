@@ -1,12 +1,12 @@
 //! 流式远程文件下载与 SHA-512 / SHA-1 / 字节大小联合校验辅助模块。
 
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use sha1::{Digest as _, Sha1};
 use sha2::Sha512;
 use silex_core::CoreError;
+use tokio::io::AsyncWriteExt as _;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -43,27 +43,37 @@ impl ModrinthInstaller {
         let expected_sha512 = file.hashes.sha512.trim().to_ascii_lowercase();
         let expected_sha1 = file.hashes.sha1.trim().to_ascii_lowercase();
 
-        if !expected_sha512.is_empty()
-            && let Some(existing) = self
-                .resources
-                .index()
-                .get_blob_by_sha512(&expected_sha512)?
-            && self.resources.blobs().contains(&existing.hashes.sha256)?
-        {
-            if let Some((pid, vid)) = modrinth {
-                self.resources.index().update_modrinth_cache(
-                    &existing.hashes.sha256,
-                    Some(pid),
-                    Some(vid),
-                )?;
-                let refreshed = self
-                    .resources
-                    .index()
-                    .get_blob_by_sha256(&existing.hashes.sha256)?
-                    .unwrap_or(existing);
-                return Ok((refreshed, true));
+        if !expected_sha512.is_empty() {
+            let resources = self.resources.clone();
+            let sha512_query = expected_sha512.clone();
+            let modrinth_owned = modrinth.map(|(pid, vid)| (pid.to_owned(), vid.to_owned()));
+            let existing = tokio::task::spawn_blocking(move || -> Result<Option<IndexedBlob>> {
+                if let Some(existing) = resources.index().get_blob_by_sha512(&sha512_query)?
+                    && resources.blobs().contains(&existing.hashes.sha256)?
+                {
+                    if let Some((pid, vid)) = modrinth_owned {
+                        resources.index().update_modrinth_cache(
+                            &existing.hashes.sha256,
+                            Some(&pid),
+                            Some(&vid),
+                        )?;
+                        let refreshed = resources
+                            .index()
+                            .get_blob_by_sha256(&existing.hashes.sha256)?
+                            .unwrap_or(existing);
+                        return Ok(Some(refreshed));
+                    }
+                    return Ok(Some(existing));
+                }
+                Ok(None)
+            })
+            .await
+            .map_err(|err| ContentError::InvalidMetadata {
+                detail: format!("blocking blob lookup task failed: {err}"),
+            })??;
+            if let Some(indexed) = existing {
+                return Ok((indexed, true));
             }
-            return Ok((existing, true));
         }
 
         let temp_dir = self.resources.blobs().blobs_dir().join(TEMP_SUBDIR);
@@ -124,17 +134,29 @@ impl ModrinthInstaller {
             }
         };
 
-        let stored_res = self.resources.blobs().put_file(&temp_path);
-        let _ = remove_file_forcing_writable(&temp_path);
-        let stored = stored_res?;
+        let resources = self.resources.clone();
+        let file_name = file.filename.clone();
+        let modrinth_owned = modrinth.map(|(pid, vid)| (pid.to_owned(), vid.to_owned()));
+        tokio::task::spawn_blocking(move || -> Result<(IndexedBlob, bool)> {
+            let stored_res = resources.blobs().put_file(&temp_path);
+            let _ = remove_file_forcing_writable(&temp_path);
+            let stored = stored_res?;
 
-        let indexed = self.resources.register_stored_blob(
-            &stored,
-            Path::new(&file.filename),
-            Some(hint_kind),
-            modrinth,
-        )?;
-        Ok((indexed, stored.deduplicated))
+            let modrinth_ref = modrinth_owned
+                .as_ref()
+                .map(|(pid, vid)| (pid.as_str(), vid.as_str()));
+            let indexed = resources.register_stored_blob(
+                &stored,
+                Path::new(&file_name),
+                Some(hint_kind),
+                modrinth_ref,
+            )?;
+            Ok((indexed, stored.deduplicated))
+        })
+        .await
+        .map_err(|err| ContentError::InvalidMetadata {
+            detail: format!("blocking blob registration task failed: {err}"),
+        })?
     }
 }
 
@@ -189,10 +211,12 @@ pub(crate) async fn download_url_to_temp_verified_with_progress(
         });
     }
 
-    std::fs::create_dir_all(temp_dir).map_err(|source| ContentError::Io {
-        path: temp_dir.to_path_buf(),
-        source,
-    })?;
+    tokio::fs::create_dir_all(temp_dir)
+        .await
+        .map_err(|source| ContentError::Io {
+            path: temp_dir.to_path_buf(),
+            source,
+        })?;
     let temp_path = temp_dir.join(format!("{}.part", Uuid::new_v4()));
 
     let outcome = stream_and_verify(
@@ -205,7 +229,9 @@ pub(crate) async fn download_url_to_temp_verified_with_progress(
     )
     .await;
     if outcome.is_err() {
-        let _ = remove_file_forcing_writable(&temp_path);
+        let cleanup_path = temp_path.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || remove_file_forcing_writable(&cleanup_path)).await;
     }
     outcome.map(|()| temp_path)
 }
@@ -237,10 +263,12 @@ async fn stream_and_verify(
     }
 
     let total_size = expected.size.or_else(|| response.content_length());
-    let mut out = std::fs::File::create(temp_path).map_err(|source| ContentError::Io {
-        path: temp_path.to_path_buf(),
-        source,
-    })?;
+    let mut out = tokio::fs::File::create(temp_path)
+        .await
+        .map_err(|source| ContentError::Io {
+            path: temp_path.to_path_buf(),
+            source,
+        })?;
     let mut sha1 = Sha1::new();
     let mut sha512 = Sha512::new();
     let mut written = 0u64;
@@ -258,10 +286,12 @@ async fn stream_and_verify(
         let Some(bytes) = chunk else {
             break;
         };
-        out.write_all(&bytes).map_err(|source| ContentError::Io {
-            path: temp_path.to_path_buf(),
-            source,
-        })?;
+        out.write_all(&bytes)
+            .await
+            .map_err(|source| ContentError::Io {
+                path: temp_path.to_path_buf(),
+                source,
+            })?;
         sha1.update(&bytes);
         sha512.update(&bytes);
         written = written.saturating_add(bytes.len() as u64);
@@ -269,11 +299,11 @@ async fn stream_and_verify(
             cb(written, total_size);
         }
     }
-    out.flush().map_err(|source| ContentError::Io {
+    out.flush().await.map_err(|source| ContentError::Io {
         path: temp_path.to_path_buf(),
         source,
     })?;
-    out.sync_all().map_err(|source| ContentError::Io {
+    out.sync_all().await.map_err(|source| ContentError::Io {
         path: temp_path.to_path_buf(),
         source,
     })?;
