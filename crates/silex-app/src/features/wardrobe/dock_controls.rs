@@ -1,4 +1,4 @@
-//! 3D 皮肤衣柜底部控制坞各子胶囊组件（披风选择浮层、左侧模型/披风/抗锯齿、居中名称、右侧操作）。
+//! 3D 皮肤衣柜底部控制坞各子胶囊组件（左侧外观/抗锯齿、居中名称、右侧操作）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -11,96 +11,21 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use silex_core::skin::SavedSkin;
-use silex_skin::SkinVariant;
 
 use super::WardrobePage;
 use super::dock;
 use crate::ui::skin_viewport::SkinViewport;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 
-/// 渲染正版多披风选择浮层。
-pub(super) fn render_cape_popover(
-    page: &WardrobePage,
-    cx: &mut Context<WardrobePage>,
-) -> AnyElement {
-    let tokens = SilexTheme::tokens(cx);
-    let mut buttons = Vec::with_capacity(page.account_sync.remote_capes.len() + 1);
-    let none_selected = page.account_sync.active_cape_id.is_none();
-
-    buttons.push(
-        Button::new("wardrobe-cape-none")
-            .xsmall()
-            .when(none_selected, ButtonVariants::primary)
-            .when(!none_selected, ButtonVariants::ghost)
-            .label(t!("wardrobe.cape_none").to_string())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.account_sync.cape_popover_open = false;
-                this.select_microsoft_cape(None, None, cx);
-            })),
-    );
-
-    for (idx, cape) in page.account_sync.remote_capes.iter().enumerate() {
-        let is_active =
-            cape.id.is_some() && cape.id.as_deref() == page.account_sync.active_cape_id.as_deref();
-        let label = if cape.alias.trim().is_empty() {
-            t!("wardrobe.cape_label").to_string()
-        } else {
-            cape.alias.clone()
-        };
-        buttons.push(
-            Button::new(("wardrobe-remote-cape", idx))
-                .xsmall()
-                .when(is_active, ButtonVariants::primary)
-                .when(!is_active, ButtonVariants::ghost)
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.account_sync.cape_popover_open = false;
-                    if let Some(selected) = this.account_sync.remote_capes.get(idx) {
-                        let cape_id = selected.id.clone();
-                        let cape_url = selected.url.clone();
-                        this.select_microsoft_cape(cape_id, Some(cape_url), cx);
-                    }
-                })),
-        );
-    }
-
-    div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .justify_start()
-        .child(
-            div()
-                .px(px(10.0))
-                .py(px(6.0))
-                .rounded(LayoutTokens::radius_pill())
-                .bg(tokens.surface_card_elevated)
-                .border_1()
-                .border_color(tokens.border_card)
-                .shadow(tokens.shadow_popover())
-                .flex()
-                .flex_row()
-                .items_center()
-                .flex_wrap()
-                .gap(px(6.0))
-                .children(buttons),
-        )
-        .into_any_element()
-}
-
-/// 渲染左下角胶囊（Classic / Slim 切换、披风开关/浮层、4x MSAA 抗锯齿开关）。
+/// 渲染左下角胶囊（外观工作台开关 + 4x MSAA 抗锯齿开关）。
 pub(super) fn render_left_controls(
     page: &WardrobePage,
-    has_remote_capes: bool,
     cx: &mut Context<WardrobePage>,
 ) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
-    let variant = page.viewport.read(cx).variant();
-    let cape_enabled = page.viewport.read(cx).cape_enabled();
     let msaa_enabled = page.viewport.read(cx).msaa_enabled();
     let has_skin = page.library.selected_id.is_some();
-    let is_classic = variant == SkinVariant::Classic && has_skin;
-    let is_slim = variant == SkinVariant::Slim && has_skin;
+    let appearance_active = (page.armor.panel_open || page.armor.has_any_equipped()) && has_skin;
 
     let capsule = div()
         .px(px(10.0))
@@ -114,57 +39,17 @@ pub(super) fn render_left_controls(
         .items_center()
         .gap(px(6.0))
         .child(
-            Button::new("wardrobe-variant-classic")
+            Button::new("wardrobe-toggle-appearance")
                 .xsmall()
                 .disabled(!has_skin)
-                .when(is_classic, ButtonVariants::primary)
-                .when(!is_classic, ButtonVariants::ghost)
-                .label(t!("wardrobe.variant_classic_short").to_string())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_active_variant(SkinVariant::Classic, cx);
+                .when(appearance_active, ButtonVariants::primary)
+                .when(!appearance_active, ButtonVariants::ghost)
+                .icon(IconName::Sparkles)
+                .label(t!("wardrobe.appearance_label").to_string())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_armor_panel(window, cx);
                 })),
         )
-        .child(
-            Button::new("wardrobe-variant-slim")
-                .xsmall()
-                .disabled(!has_skin)
-                .when(is_slim, ButtonVariants::primary)
-                .when(!is_slim, ButtonVariants::ghost)
-                .label(t!("wardrobe.variant_slim_short").to_string())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_active_variant(SkinVariant::Slim, cx);
-                })),
-        )
-        .child(render_divider(tokens.border_subtle))
-        .child(if has_remote_capes {
-            let popover_open = page.account_sync.cape_popover_open;
-            Button::new("wardrobe-toggle-cape")
-                .xsmall()
-                .when(cape_enabled || popover_open, ButtonVariants::primary)
-                .when(!cape_enabled && !popover_open, ButtonVariants::ghost)
-                .icon(if popover_open {
-                    IconName::ChevronUp
-                } else {
-                    IconName::ChevronDown
-                })
-                .label(t!("wardrobe.cape_label").to_string())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.account_sync.cape_popover_open = !this.account_sync.cape_popover_open;
-                    cx.notify();
-                }))
-        } else {
-            Button::new("wardrobe-toggle-cape")
-                .xsmall()
-                .disabled(!has_skin)
-                .when(cape_enabled && has_skin, ButtonVariants::primary)
-                .when(!cape_enabled || !has_skin, ButtonVariants::ghost)
-                .label(t!("wardrobe.cape_label").to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.viewport.update(cx, |vp, cx| {
-                        vp.set_cape_enabled(!cape_enabled, cx);
-                    });
-                }))
-        })
         .child(render_divider(tokens.border_subtle))
         .child(
             Button::new("wardrobe-toggle-aa")

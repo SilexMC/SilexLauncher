@@ -1,7 +1,8 @@
 //! 3D 皮肤衣柜中央影棚舞台视图（弹性景深轮播队列 + C 位实时 3D 视口 + 触感翻页按钮）。
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use gpui_kit::base::{Spring, spring};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -9,6 +10,7 @@ use gpui_kit::{
 };
 
 use super::WardrobePage;
+use super::armor_panel;
 use super::cards::{self, SlotDepth};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion;
@@ -25,6 +27,28 @@ impl WardrobePage {
         let can_prev = active_idx.is_some_and(|idx| idx > 0);
         let can_next = active_idx.is_some_and(|idx| idx + 1 < total);
 
+        // 盔甲聚焦模式统一弹簧进度（0.0 常规轮播 -> 1.0 聚焦试穿，驱动配角退场、主角右移与推镜、工作台滑入）
+        let focus_t = spring(
+            "wardrobe-armor-focus",
+            if self.armor.panel_open {
+                1.0_f32
+            } else {
+                0.0_f32
+            },
+            Spring::new(Duration::from_millis(320)).with_damping(0.88),
+            window,
+            cx,
+        )
+        .clamp(0.0, 1.0);
+        self.viewport
+            .update(cx, |vp, cx| vp.set_focus_zoom(focus_t, cx));
+
+        let viewport_w = f32::from(window.viewport_size().width);
+        let panel_w = (viewport_w * 0.28).clamp(296.0, 328.0);
+        let side_opacity = (1.0 - focus_t * 2.0).clamp(0.0, 1.0);
+        let side_interactive = focus_t <= 0.35;
+        let side_push = px(36.0 * focus_t);
+
         // 切换皮肤时的方向性弹簧位移（向右翻从右侧滑入，向左翻从左侧滑入）
         let (slide_progress, slide_offset) =
             if self.carousel.slide_epoch > 0 && self.carousel.slide_dir != 0 {
@@ -39,18 +63,36 @@ impl WardrobePage {
                 (1.0_f32, px(0.0))
             };
         let hero_lift = px(10.0 * (1.0 - slide_progress));
+        // 在对称 flex justify_center 行内，对中心主角施加 ml(panel_w * focus_t)
+        // 可令主角几何中心向右精确平移 panel_w * 0.5 * focus_t，严格居中于右侧剩余区域。
+        let hero_shift_x = px(panel_w * focus_t) + slide_offset;
 
         // 仅在宽屏（>= 1220px）下完整展示远侧 ±2 槽位，避免常规窗口下远侧角色被边缘裁切、半露不露
-        let show_far_slots = f32::from(window.viewport_size().width) >= 1220.0;
+        let show_far_slots = viewport_w >= 1220.0;
         let left_far = show_far_slots.then(|| {
-            self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx)
+            if side_interactive {
+                self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx)
+            } else {
+                cards::render_empty_spacer(SlotDepth::Far)
+            }
         });
-        let left_near =
-            self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx);
-        let right_near =
-            self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx);
-        let right_far = show_far_slots
-            .then(|| self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx));
+        let left_near = if side_interactive {
+            self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx)
+        } else {
+            cards::render_empty_spacer(SlotDepth::Near)
+        };
+        let right_near = if side_interactive {
+            self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx)
+        } else {
+            cards::render_empty_spacer(SlotDepth::Near)
+        };
+        let right_far = show_far_slots.then(|| {
+            if side_interactive {
+                self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx)
+            } else {
+                cards::render_empty_spacer(SlotDepth::Far)
+            }
+        });
 
         let active_skin = active_idx.and_then(|i| self.library.skins.get(i));
 
@@ -76,14 +118,25 @@ impl WardrobePage {
                     .items_center()
                     .justify_center()
                     .gap(px(14.0))
-                    .when_some(left_far, |row, slot| {
-                        row.child(div().ml(slide_offset).child(slot))
-                    })
-                    .child(div().ml(slide_offset).child(left_near))
-                    .child(self.render_nav_arrow(-1, can_prev, cx))
+                    // 左侧配角与左翻页箭头（对称外扩退场，聚焦时禁用点击）
                     .child(
                         div()
-                            .ml(slide_offset)
+                            .mr(side_push)
+                            .opacity(side_opacity)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(14.0))
+                            .when_some(left_far, |row, slot| {
+                                row.child(div().ml(slide_offset).child(slot))
+                            })
+                            .child(div().ml(slide_offset).child(left_near))
+                            .child(self.render_nav_arrow(-1, can_prev && side_interactive, cx)),
+                    )
+                    // C 位实时 3D 主角（聚焦时平滑右移至右侧空域绝对中心并推镜拉近）
+                    .child(
+                        div()
+                            .ml(hero_shift_x)
                             .mt(hero_lift)
                             .h_full()
                             .flex()
@@ -91,12 +144,28 @@ impl WardrobePage {
                             .justify_center()
                             .child(self.render_hero_center_slot(active_skin, cx)),
                     )
-                    .child(self.render_nav_arrow(1, can_next, cx))
-                    .child(div().ml(slide_offset).child(right_near))
-                    .when_some(right_far, |row, slot| {
-                        row.child(div().ml(slide_offset).child(slot))
-                    }),
+                    // 右侧配角与右翻页箭头（与左侧严格等宽对称）
+                    .child(
+                        div()
+                            .ml(side_push)
+                            .opacity(side_opacity)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(14.0))
+                            .child(self.render_nav_arrow(1, can_next && side_interactive, cx))
+                            .child(div().ml(slide_offset).child(right_near))
+                            .when_some(right_far, |row, slot| {
+                                row.child(div().ml(slide_offset).child(slot))
+                            }),
+                    ),
             )
+            // 左侧盔甲与纹饰工作台同步滑入层
+            .when(focus_t > 0.01, |stage| {
+                stage.child(armor_panel::render_armor_workbench_panel(
+                    self, panel_w, focus_t, window, cx,
+                ))
+            })
     }
 
     /// 渲染中央绝对主角槽位（大尺寸实时 3D 视口，长按快翻过程中同样保持高清实时渲染）。

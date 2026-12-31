@@ -12,8 +12,10 @@ use crate::ui::theme::SilexThemeMode;
 
 /// 待机动画节流间隔（在高刷 120Hz/144Hz 屏上稳定锁定在 ~60fps，在 60Hz 屏上每 VSync 帧稳定出帧）。
 const IDLE_MIN_FRAME_INTERVAL: Duration = Duration::from_millis(14);
-/// 舞台 C 位实时 3D 相机距离（相较缩略图更近，使中心主角更具视觉主导感并留出脚底聚光缓冲）。
-const HERO_CAMERA_DISTANCE: f32 = 3.84;
+/// 常规展示时的 3D 相机距离（聚焦试穿时平滑拉近 0.45 至 3.90）。
+const BASE_CAMERA_DISTANCE: f32 = 4.35;
+/// 聚焦推镜时的相机拉近幅度。
+const FOCUS_ZOOM_CAMERA_DELTA: f32 = 0.45;
 
 impl SkinViewport {
     /// 按需重建独立缓存的聚光灯与脚底阴影层（与前景角色完全解耦，杜绝 GPU 双线性采样白边）。
@@ -25,7 +27,7 @@ impl SkinViewport {
 
         let mut bg_cfg = RenderConfig::new(out_w, out_h);
         bg_cfg.ssaa = false;
-        bg_cfg.camera_distance = HERO_CAMERA_DISTANCE;
+        bg_cfg.camera_distance = BASE_CAMERA_DISTANCE;
         bg_cfg.camera_target_y = -0.08;
         bg_cfg.ground_shadow = true;
         bg_cfg.spotlight = Some(match theme_mode {
@@ -122,7 +124,8 @@ impl SkinViewport {
         let mut cfg = RenderConfig::new(out_w, out_h);
         cfg.ssaa = self.render.msaa_enabled && !self.orbit.is_dragging;
         cfg.yaw_rad = self.orbit.yaw_rad;
-        cfg.camera_distance = HERO_CAMERA_DISTANCE;
+        cfg.camera_distance =
+            BASE_CAMERA_DISTANCE - FOCUS_ZOOM_CAMERA_DELTA * self.orbit.focus_zoom;
         cfg.camera_target_y = -0.08;
         cfg.ground_shadow = false;
         cfg.spotlight = None;
@@ -132,6 +135,9 @@ impl SkinViewport {
         } else {
             None
         };
+        let has_armor = self.assets.armor.has_any();
+        let armor_slots = self.assets.armor.slots.clone();
+        let glint_phase = self.assets.armor.glint_phase;
         let pose = self.assets.current_pose;
         let renderer = self.render.renderer;
         let job_gen = self.render.generation;
@@ -149,11 +155,39 @@ impl SkinViewport {
                         .saturating_mul(cfg.height as usize)
                         .saturating_mul(4);
                     let mut out_bgra = Vec::with_capacity(out_len);
+                    let armor_overlay = has_armor.then(|| silex_skin::ArmorOverlay {
+                        helmet: armor_slots[0]
+                            .as_ref()
+                            .map(|slot| silex_skin::ArmorSlotRender {
+                                texture: &slot.texture,
+                                enchanted: slot.enchanted,
+                            }),
+                        chestplate: armor_slots[1].as_ref().map(|slot| {
+                            silex_skin::ArmorSlotRender {
+                                texture: &slot.texture,
+                                enchanted: slot.enchanted,
+                            }
+                        }),
+                        leggings: armor_slots[2]
+                            .as_ref()
+                            .map(|slot| silex_skin::ArmorSlotRender {
+                                texture: &slot.texture,
+                                enchanted: slot.enchanted,
+                            }),
+                        boots: armor_slots[3]
+                            .as_ref()
+                            .map(|slot| silex_skin::ArmorSlotRender {
+                                texture: &slot.texture,
+                                enchanted: slot.enchanted,
+                            }),
+                        glint_phase,
+                    });
                     let render_res = renderer.render_with_cape_into_bgra(
                         &silex_skin::SkinScene {
                             model: &model,
                             texture: &texture,
                             cape: active_cape.as_deref(),
+                            armor: armor_overlay.as_ref(),
                             pose: &pose,
                             config: &cfg,
                         },

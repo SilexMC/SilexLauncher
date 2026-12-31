@@ -10,11 +10,12 @@ mod raster_task;
 mod render;
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{Context, RenderImage, Subscription, Window};
 use silex_skin::{
-    AnimPlayer, CapeTexture, FrameBuffer, PlayerModel, Pose, Renderer, SkinTexture, SkinVariant,
+    AnimPlayer, ArmorTexture, CapeTexture, FrameBuffer, PlayerModel, Pose, Renderer, SkinTexture,
+    SkinVariant,
 };
 
 use crate::ui::theme::SilexThemeMode;
@@ -25,6 +26,8 @@ pub(super) const DRAG_RAD_PER_PX: f32 = 0.012;
 const INERTIA_DAMPING: f32 = 8.0;
 /// 低于该角速度（弧度/秒）时停止惯性滑行。
 pub(super) const INERTIA_STOP_EPS: f32 = 0.04;
+/// 附魔流光动画解耦更新间隔（约 24fps，避免高刷屏与交互旋转时高频推进相位）。
+const GLINT_STEP_INTERVAL: Duration = Duration::from_millis(42);
 /// 默认角色初始展示旋转角（轻微侧身展示立体外层与厚度）。
 pub(crate) const DEFAULT_YAW_RAD: f32 = -0.38;
 /// 视口逻辑显示尺寸（宽度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
@@ -32,13 +35,41 @@ pub(super) const VIEWPORT_LOGICAL_W: u32 = 420;
 /// 视口逻辑显示尺寸（高度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
 pub(super) const VIEWPORT_LOGICAL_H: u32 = 540;
 
-/// 3D 视口当前持有的皮肤/披风资产与骨骼动画状态。
+/// 3D 视口单个盔甲槽位已合成的纹理与附魔流光开关。
+#[derive(Clone)]
+pub(crate) struct ViewportArmorSlot {
+    pub(crate) texture: Arc<ArmorTexture>,
+    pub(crate) enchanted: bool,
+}
+
+/// 3D 视口 4 个盔甲槽位与附魔紫光流动相位状态。
+#[derive(Default)]
+pub(crate) struct ViewportArmorState {
+    pub(crate) slots: [Option<ViewportArmorSlot>; 4],
+    pub(crate) glint_phase: f32,
+    pub(crate) last_glint_at: Option<Instant>,
+}
+
+impl ViewportArmorState {
+    /// 是否存在任一启用附魔流光的盔甲槽位。
+    pub(super) fn has_enchanted(&self) -> bool {
+        self.slots.iter().flatten().any(|slot| slot.enchanted)
+    }
+
+    /// 是否穿戴了任一盔甲槽位。
+    pub(super) fn has_any(&self) -> bool {
+        self.slots.iter().any(Option::is_some)
+    }
+}
+
+/// 3D 视口当前持有的皮肤/披风/盔甲资产与骨骼动画状态。
 pub(super) struct SkinAssets {
     pub(super) model: Option<Arc<PlayerModel>>,
     pub(super) texture: Option<Arc<SkinTexture>>,
     pub(super) preferred_variant: SkinVariant,
     pub(super) cape: Option<Arc<CapeTexture>>,
     pub(super) cape_enabled: bool,
+    pub(super) armor: ViewportArmorState,
     pub(super) anim: AnimPlayer,
     pub(super) current_pose: Pose,
 }
@@ -51,6 +82,7 @@ impl Default for SkinAssets {
             preferred_variant: SkinVariant::Classic,
             cape: None,
             cape_enabled: true,
+            armor: ViewportArmorState::default(),
             anim: AnimPlayer::default(),
             current_pose: Pose::identity(),
         }
@@ -96,10 +128,11 @@ impl Default for RenderState {
     }
 }
 
-/// 视角拖拽旋转与惯性滑行交互状态。
+/// 视角拖拽旋转、聚焦推镜与惯性滑行交互状态。
 pub(super) struct OrbitState {
     pub(super) yaw_rad: f32,
     pub(super) yaw_velocity: f32,
+    pub(super) focus_zoom: f32,
     pub(super) is_dragging: bool,
     pub(super) drag_moved_px: f32,
     pub(super) last_drag_x: f32,
@@ -112,6 +145,7 @@ impl Default for OrbitState {
         Self {
             yaw_rad: DEFAULT_YAW_RAD,
             yaw_velocity: 0.0,
+            focus_zoom: 0.0,
             is_dragging: false,
             drag_moved_px: 0.0,
             last_drag_x: 0.0,
@@ -235,6 +269,27 @@ impl SkinViewport {
         }
     }
 
+    /// 更新当前 4 个盔甲槽位的合成纹理与附魔流光状态。
+    pub(crate) fn set_armor_slots(
+        &mut self,
+        slots: [Option<ViewportArmorSlot>; 4],
+        cx: &mut Context<Self>,
+    ) {
+        self.assets.armor.slots = slots;
+        self.render.dirty = true;
+        cx.notify();
+    }
+
+    /// 设置聚焦推镜进度（`0.0` 常规视角，`1.0` 聚焦拉近视角）。
+    pub(crate) fn set_focus_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        let clamped = zoom.clamp(0.0, 1.0);
+        if (self.orbit.focus_zoom - clamped).abs() > 0.002 {
+            self.orbit.focus_zoom = clamped;
+            self.render.dirty = true;
+            cx.notify();
+        }
+    }
+
     /// 复位旋转视角至默认角度并清空惯性。
     pub(crate) fn reset_view(&mut self, cx: &mut Context<Self>) {
         self.orbit.yaw_rad = DEFAULT_YAW_RAD;
@@ -308,6 +363,29 @@ impl SkinViewport {
             if self.orbit.yaw_velocity.abs() <= INERTIA_STOP_EPS {
                 self.orbit.yaw_velocity = 0.0;
             }
+        }
+
+        let is_rotating =
+            self.orbit.is_dragging || self.orbit.yaw_velocity.abs() > INERTIA_STOP_EPS;
+        if !is_rotating && self.assets.armor.has_enchanted() {
+            // 流光帧率与渲染/旋转帧率解耦：旋转期间冻结相位，静止时按固定低频节拍平滑推进。
+            match self.assets.armor.last_glint_at {
+                None => {
+                    self.assets.armor.last_glint_at = Some(now);
+                }
+                Some(prev) => {
+                    let elapsed = now.saturating_duration_since(prev);
+                    if elapsed >= GLINT_STEP_INTERVAL {
+                        let glint_dt = elapsed.as_secs_f32().clamp(0.0, 0.25);
+                        self.assets.armor.glint_phase =
+                            (self.assets.armor.glint_phase + glint_dt) % 100.0;
+                        self.assets.armor.last_glint_at = Some(now);
+                    }
+                }
+            }
+        } else if is_rotating {
+            // 旋转结束后从当前时刻重新计时，避免松手瞬间出现相位跳变。
+            self.assets.armor.last_glint_at = Some(now);
         }
 
         self.assets.current_pose = self.assets.anim.advance(dt);

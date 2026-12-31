@@ -6,6 +6,10 @@
 //! - 导航与动感反馈：点按/长按 `<` / `>` 带物理按压回弹与两段加速快翻，切换时触发弹簧位移与 3D 角色摆动入场；
 //! - 底部控制区：左右散落极简胶囊，居中皮肤名称支持双击原地重命名。
 
+mod armor;
+mod armor_grid;
+mod armor_panel;
+mod armor_trim_grid;
 mod cards;
 mod dock;
 mod dock_controls;
@@ -22,12 +26,15 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext, Context, Entity, ExternalPaths, InteractiveElement, IntoElement, ParentElement,
-    Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task, Window, div, px,
+    AppContext, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task,
+    Window, div, px,
 };
 use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache, SkinStore};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
+
+use self::armor::WardrobeArmorState;
 
 use crate::app::AppState;
 use crate::ui::skin_viewport::SkinViewport;
@@ -71,8 +78,6 @@ struct WardrobeAccountSyncState {
     applied_variant: Option<SkinModelVariant>,
     /// 当前活跃账号所属认证服务器是否支持通过 API 上传皮肤（`None` 表示尚未探测完成）。
     remote_upload_supported: Option<bool>,
-    /// 正版多披风选择浮层是否展开。
-    cape_popover_open: bool,
     /// 账号同步代际编号（切号或发起新同步时递增，防止过期异步响应回写覆盖新账号状态）。
     sync_epoch: u64,
     /// 在途的远端皮肤/披风同步任务句柄（新任务覆盖或切号时自动取消旧任务）。
@@ -116,6 +121,8 @@ pub(crate) struct WardrobePage {
     account_sync: WardrobeAccountSyncState,
     carousel: WardrobeCarouselState,
     rename: WardrobeRenameState,
+    armor: WardrobeArmorState,
+    focus_handle: FocusHandle,
 }
 
 impl WardrobePage {
@@ -166,6 +173,8 @@ impl WardrobePage {
                 target_skin_id: None,
                 _subscription: rename_sub,
             },
+            armor: WardrobeArmorState::default(),
+            focus_handle: cx.focus_handle().tab_stop(false),
         };
 
         let active_account_skin = cx
@@ -178,12 +187,14 @@ impl WardrobePage {
         if let Some(tex) = active_account_skin {
             page.viewport
                 .update(cx, |vp, cx| vp.set_skin(tex, None, cx));
+            page.load_armor_for_selected_skin(cx);
         } else if let Some(first_id) = selected_id {
             page.apply_skin_to_viewport(first_id, cx);
         }
         page.schedule_missing_previews(cx);
         page.cleanup_orphaned_previews_in_background(cx);
         page.sync_if_account_changed(cx);
+        page.ensure_armor_catalog_loaded(false, cx);
         page
     }
 
@@ -191,7 +202,14 @@ impl WardrobePage {
     pub(crate) fn release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_nav_hold(cx);
         self.rename.target_skin_id = None;
-        self.account_sync.cape_popover_open = false;
+        self.armor.panel_open = false;
+        self.armor.load_task = None;
+        if matches!(
+            self.armor.catalog_state,
+            armor::ArmorCatalogLoadState::Loading
+        ) {
+            self.armor.catalog_state = armor::ArmorCatalogLoadState::Idle;
+        }
         self.viewport.update(cx, |vp, cx| vp.release(window, cx));
     }
 
@@ -201,7 +219,10 @@ impl WardrobePage {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.library.skins.len() <= 1 || self.rename.target_skin_id.is_some() {
+        if self.armor.panel_open
+            || self.library.skins.len() <= 1
+            || self.rename.target_skin_id.is_some()
+        {
             return;
         }
         if self
@@ -244,6 +265,7 @@ impl Render for WardrobePage {
 
         div()
             .id("wardrobe-stage-dropzone")
+            .track_focus(&self.focus_handle)
             .size_full()
             .px(px(24.0))
             .pt(px(14.0))
@@ -252,6 +274,12 @@ impl Render for WardrobePage {
             .flex_col()
             .justify_between()
             .overflow_hidden()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if event.keystroke.key == "escape" && this.armor.panel_open {
+                    this.close_armor_panel(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_scroll(cx.listener(Self::handle_scroll_wheel))
             .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
                 this.import_external_paths(external.paths(), cx);

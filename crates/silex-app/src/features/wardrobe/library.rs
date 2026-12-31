@@ -36,7 +36,9 @@ impl WardrobePage {
                 if self.library.selected_id == Some(skin_id) {
                     if self.library.skins.is_empty() {
                         self.library.selected_id = None;
+                        self.armor.panel_open = false;
                         self.viewport.update(cx, SkinViewport::clear_skin);
+                        self.load_armor_for_selected_skin(cx);
                     } else {
                         let next_idx = old_idx.min(self.library.skins.len() - 1);
                         let next_id = self.library.skins[next_idx].id;
@@ -142,14 +144,13 @@ impl WardrobePage {
             return;
         }
 
-        let default_variant = SkinModelVariant::from(self.viewport.read(cx).variant());
         let mut imported_count = 0_usize;
         let mut dedup_count = 0_usize;
         let mut failed_count = 0_usize;
         let mut first_target_id: Option<Uuid> = None;
 
         for path in png_paths {
-            match store.import_png_file(path, default_variant) {
+            match store.import_png_file_auto(path) {
                 Ok(outcome) => {
                     if first_target_id.is_none() {
                         first_target_id = Some(outcome.skin.id);
@@ -222,6 +223,7 @@ impl WardrobePage {
                 self.viewport.update(cx, SkinViewport::clear_skin);
             }
         }
+        self.load_armor_for_selected_skin(cx);
     }
 
     /// 扫描皮肤列表：已命中磁盘 `.webp` 缓存的立即挂载，未命中的通过限流后台队列异步生成。

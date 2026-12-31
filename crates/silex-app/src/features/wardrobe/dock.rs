@@ -1,6 +1,5 @@
 //! 3D 皮肤衣柜底部控制坞主容器及活跃账号摘要读取工具。
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, IntoElement, ParentElement, Styled, Window, div, px};
 use silex_core::auth::{AccountKind, AccountSummary};
 use silex_core::skin::SkinModelVariant;
@@ -61,7 +60,7 @@ impl WardrobePage {
         }
     }
 
-    /// 渲染底部左右分散的极简控制区（左下角模型与披风/抗锯齿、居中双击改名、右下角应用/同步/复位/删除）。
+    /// 渲染底部左右分散的极简控制区（左下角外观与抗锯齿、居中双击改名、右下角应用/同步/复位/删除）。
     pub(super) fn render_bottom_dock(
         &self,
         window: &mut Window,
@@ -82,42 +81,24 @@ impl WardrobePage {
             (1.0_f32, px(0.0))
         };
 
-        let is_microsoft = active_account_summary(cx)
-            .is_some_and(|acc| matches!(acc.kind, AccountKind::Microsoft));
-        let has_remote_capes = is_microsoft && !self.account_sync.remote_capes.is_empty();
-        let cape_popover = (self.account_sync.cape_popover_open && has_remote_capes)
-            .then(|| dock_controls::render_cape_popover(self, cx));
-
         div()
             .w_full()
             .flex_shrink_0()
             .pt(px(6.0))
             .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .when_some(cape_popover, ParentElement::child)
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(12.0))
-                    // 左下角：等权 flex_1 外层左对齐，确保中间皮肤名称严格几何居中
-                    .child(dock_controls::render_left_controls(
-                        self,
-                        has_remote_capes,
-                        cx,
-                    ))
-                    // 底部几何居中：纯皮肤名（双击无边框极简下划线原地编辑）
-                    .child(dock_controls::render_center_name(
-                        self,
-                        active_skin,
-                        name_offset,
-                        cx,
-                    ))
-                    // 右下角：等权 flex_1 外层右对齐，确保与左下角胶囊对称且中间名称严格几何居中
-                    .child(dock_controls::render_right_controls(self, cx)),
-            )
+            .flex_row()
+            .items_center()
+            .gap(px(12.0))
+            // 左下角：等权 flex_1 外层左对齐，确保中间皮肤名称严格几何居中
+            .child(dock_controls::render_left_controls(self, cx))
+            // 底部几何居中：纯皮肤名（双击无边框极简下划线原地编辑）
+            .child(dock_controls::render_center_name(
+                self,
+                active_skin,
+                name_offset,
+                cx,
+            ))
+            // 右下角：等权 flex_1 外层右对齐，确保与左下角胶囊对称且中间名称严格几何居中
+            .child(dock_controls::render_right_controls(self, cx))
     }
 }
