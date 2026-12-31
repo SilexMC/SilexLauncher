@@ -54,7 +54,7 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 | `src/minecraft.rs` + `src/minecraft/{manifest,assets,deps,rules,version,installer}.rs` + `deps/{maven,libraries,natives}.rs` + `rules/{eval,pattern}.rs` + `version/{model,inherit,language,quick_play}.rs` + `installer/{runner,plan,types}.rs` | Layer 2 原版核心：清单与缓存、`<version>.json` 模型与 `inheritsFrom` 继承链、QuickPlay 判定、规则引擎、Maven/依赖库/natives 防 Zip Slip 解压、资源索引去重与纯共享库 `VanillaInstaller::install_shared` |
 | `src/instance.rs` + `src/instance/{model,manifest,manager,scanner,id_alloc,lock,install,world}.rs` + `world/{parser,cursor,model,nbt,utf8}.rs` | Layer 3 实例层（单向依赖 `minecraft`）：方案 A `instance.toml` 清单、稳定 ID 分配、并发锁、`InstanceManager` CRUD、原版安装并创建实例的组合编排（`install.rs`），以及单人存档 GZip/NBT 安全解析 |
 | `src/loader.rs` + `src/loader/{service,common,exec,processor,providers}.rs` + `processor/{runner,archive,profile}.rs` + `providers/{fabric,forge,neoforge,optifine}.rs` | Layer 3 Mod Loader 层：Fabric / Forge / NeoForge / OptiFine 四大加载器安装器、共享受控子进程托管（`exec.rs`，复用 `sys::{encoding,sanitizer}`）与统一 `LoaderService` 门面 |
-| `src/launch.rs` + `src/launch/{args,authlib,runner,offline_skin}.rs` + `args/{builder,template}.rs` + `authlib/{injector,cache}.rs` + `runner/{process,stream}.rs` + `offline_skin/{server,protocol}.rs` | Layer 4 启动编排层：新旧版模板参数引擎与 QuickPlay、`authlib-injector` 自动下载与注入、离线模式本地回环 Yggdrasil 皮肤服务与子进程托管/强杀 |
+| `src/launch.rs` + `src/launch/{args,authlib,prepare,runner,offline_skin}.rs` + `args/{builder,template}.rs` + `authlib/{injector,cache}.rs` + `runner/{process,stream}.rs` + `offline_skin/{server,protocol}.rs` | Layer 4 启动编排层：启动前环境准备（Java 探测解析、游戏语言写入、预启动命令与 Windows GPU 偏好）、新旧版模板参数引擎与 QuickPlay、`authlib-injector` 自动下载与注入、离线模式本地回环 Yggdrasil 皮肤服务与子进程托管/强杀 |
 | `src/updater.rs` + `src/updater/{version,github,apply,replace,fallback,html_parse}.rs` | 独立自更新域：语义化版本比较、GitHub Release 查询、SHA-256 校验、跨平台二进制原子替换与 Web/Atom 回退解析 |
 | `tests/integration.rs` + `tests/integration/{auth,config,instance,java,launch,loader,minecraft,net}.rs` | 单入口集成测试二进制（共 184 个集成测试，无 `mod.rs`、无孤儿文件） |
 | `tests/unit/` | 1:1 镜像 `src/` 的白盒单元测试目录（共 45 passed + 1 ignored，通过生产文件单行 `#[cfg(test)] #[path = "..."] mod tests;` 挂载） |
@@ -91,7 +91,7 @@ Layer 0 (零依赖原语)    sys (fs / id / memory / encoding / sanitizer)
 
 ### `crates/silex-app`
 
-采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）、业务垂直切片（Feature-Sliced）与 Rust 2024 `foo.rs + foo/` 风格（全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试，5 层与 8 切片 DAG 由 `just arch-check` 强制守护）：
+采用严格 5 层单向无环 DAG（`shell` -> `features` -> `app` -> `ui` -> `infra`）、业务垂直切片（Feature-Sliced）与 Rust 2024 `foo.rs + foo/` 风格（全 crate `src/` 与 `tests/` 零 `mod.rs`、零内联测试，5 层、8 切片 DAG 与禁连依赖 `rusqlite` / `mc-authkit` / `winreg` 由 `just arch-check` 强制守护）：
 
 | 模块路径 | 当前职责与边界 |
 | --- | --- |

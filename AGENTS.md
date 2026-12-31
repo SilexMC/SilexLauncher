@@ -18,7 +18,7 @@
 - `crates/silex-core`：纯 Rust 核心引擎（系统原语、下载/镜像、Java、配置/路径、账号编排、皮肤缓存、清单/Loader/实例、注入启动、脱敏、自更新）。禁 `gpui*`、`rusqlite`、`silex-content`、`silex-app`。
 - `crates/silex-content`：纯 Rust 内容生态（CAS 硬链接资源库、SQLite 索引、Modrinth、mcmod、`.mrpack`）。仅单向依赖 `silex-core`，禁 `gpui*`、`silex-app`。
 - `crates/silex-skin`：纯 Rust 3D 皮肤软光栅渲染引擎。零工作区依赖，禁 `gpui*` / `tokio*` / `reqwest` / `rusqlite`。
-- `crates/silex-app`：GPUI 桌面宿主（仅经 `gpui-kit` 消费 GPUI，含 `TokioRuntime` 桥接）。禁直连 `rusqlite`、`mc-authkit`。
+- `crates/silex-app`：GPUI 桌面宿主（仅经 `gpui-kit` 消费 GPUI，含 `TokioRuntime` 桥接）。禁直连 `rusqlite`、`mc-authkit`、`winreg`。
 - `xtask`：基于 `syn` AST 的静态架构门禁工具（`publish = false`）。
 
 ### 写前 3 查（避免返工）

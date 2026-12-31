@@ -85,7 +85,6 @@ pub mod test_support {
             pub use crate::features::session::logs_store::{
                 LogFilter, LogRingBuffer, MAX_LOG_LINES,
             };
-            pub use crate::features::session::prepare_runtime::apply_game_language;
         }
 
         /// 设置切片测试导出。

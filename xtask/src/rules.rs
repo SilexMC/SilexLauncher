@@ -43,7 +43,7 @@ pub(crate) const CRATE_DEP_BANS: &[CrateDepBan] = &[
     },
     CrateDepBan {
         crate_name: "silex-app",
-        forbidden_deps: &["rusqlite", "mc-authkit"],
+        forbidden_deps: &["rusqlite", "mc-authkit", "winreg"],
     },
 ];
 

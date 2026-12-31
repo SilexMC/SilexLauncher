@@ -10,8 +10,9 @@ use silex_core::config::{
 use silex_core::instance::{InstanceManager, InstanceRecord};
 use silex_core::launch::{
     AuthlibInjectorSpec, DEFAULT_LOG_CHANNEL_CAPACITY, LaunchAuthContext, LaunchOptions,
-    OfflineSkinProfile, OfflineSkinServer, SpawnedGameProcess, build_launch_command,
-    ensure_authlib_injector_jar, spawn_instance_process,
+    OfflineSkinProfile, OfflineSkinServer, SpawnedGameProcess, apply_game_language,
+    apply_prefer_java_exe, apply_windows_gpu_preference, build_launch_command,
+    ensure_authlib_injector_jar, resolve_java, run_pre_launch_command, spawn_instance_process,
 };
 use silex_core::minecraft::{
     NativesExtractOptions, RuleContext, format_minecraft_lang_code, prepare_natives_to_dir,
@@ -23,11 +24,6 @@ use silex_core::net::{
 use silex_core::skin::SkinStore;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-
-use super::prepare_runtime::{
-    apply_game_language, apply_prefer_java_exe, apply_windows_gpu_preference, resolve_java,
-    run_pre_launch_command,
-};
 
 use std::sync::Arc;
 

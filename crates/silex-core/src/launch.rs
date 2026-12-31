@@ -3,6 +3,7 @@
 mod args;
 mod authlib;
 mod offline_skin;
+mod prepare;
 mod runner;
 
 // 保留给 `silex-app/tests/integration/features/session.rs` 使用。
@@ -18,6 +19,10 @@ pub use authlib::{
     fetch_latest_artifact_from_url_with_cancel, fetch_latest_artifact_with_cancel,
 };
 pub use offline_skin::{OfflineSkinProfile, OfflineSkinServer};
+pub use prepare::{
+    apply_game_language, apply_prefer_java_exe, apply_windows_gpu_preference, resolve_java,
+    run_pre_launch_command,
+};
 pub use runner::{
     DEFAULT_LOG_CHANNEL_CAPACITY, GameLogEvent, GameLogLevel, LOG_DRAIN_TIMEOUT, LogStream,
     MAX_LOG_LINE_BYTES, ManagedInstanceTarget, ProcessExitStatus, ProcessHandle,
