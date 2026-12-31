@@ -7015,7 +7015,7 @@ dependencies = [
 
 [[package]]
 name = "silex-app"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "dhat",
  "gpui-kit",
@@ -7038,7 +7038,7 @@ dependencies = [
 
 [[package]]
 name = "silex-content"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "flate2",
  "image",
@@ -7062,7 +7062,7 @@ dependencies = [
 
 [[package]]
 name = "silex-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "directories",
  "encoding_rs",
@@ -7092,7 +7092,7 @@ dependencies = [
 
 [[package]]
 name = "silex-skin"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "glam",
  "image",

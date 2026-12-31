@@ -5,6 +5,37 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.7.0] - 2026-12-31
+
+### 新增功能
+
+- **app**: 实现衣柜左侧外观工作台、盔甲纹饰试穿与皮肤变体自动探测 ([8191c01](https://github.com/SilexMC/SilexLauncher/commit/8191c01696128e946856d63667e271a496252d73))
+- **ui**: 按主显示器逻辑工作区自适应窗口尺寸 ([1300cfb](https://github.com/SilexMC/SilexLauncher/commit/1300cfbde6918e6d2a515f10f708a41a37fb98be))
+- **app**: Windows 主窗口关闭默认收纳至系统托盘 ([20160fd](https://github.com/SilexMC/SilexLauncher/commit/20160fd1b674b7311061615965b4c6ff41adcd83))
+
+### 问题修复
+
+- **wardrobe**: 补齐正版令牌自动续期并同步换肤后账号头像与皮肤地址 ([781dcb1](https://github.com/SilexMC/SilexLauncher/commit/781dcb155c4b5b9a4ee235449f5289a0b74d3241))
+- **app**: 修复关闭按钮重入借用窗口导致无法收纳至托盘的问题 ([15d46b4](https://github.com/SilexMC/SilexLauncher/commit/15d46b4b538f664d95ba7cf1c9663e2d6b89600f))
+- **app**: 修复后台维护与堆回收任务被 AbortOnDrop 立即取消的缺陷 ([3e7026d](https://github.com/SilexMC/SilexLauncher/commit/3e7026d7b340ffaefb3b87c3715f314b3e04a76a))
+- **core**: 清理关键副作用路径的静默吞错并补齐日志或错误传播 ([8a0e601](https://github.com/SilexMC/SilexLauncher/commit/8a0e6019536d77ab2871e36728afbe6f561fb1f8))
+- **app**: 修复衣柜账号同步竞态并补齐后台任务错误日志 ([2e893b3](https://github.com/SilexMC/SilexLauncher/commit/2e893b35e1018549b05e16a08688e45ea756f510))
+
+### 重构优化
+
+- **app**: 拆分衣柜盔甲网格与状态编排模块 ([9e82676](https://github.com/SilexMC/SilexLauncher/commit/9e82676192c22d835896ab110f16f3785c438240))
+- **launch**: 将启动前环境准备下沉至 silex-core 并禁止 silex-app 依赖 winreg ([94e768a](https://github.com/SilexMC/SilexLauncher/commit/94e768abf9b864fe52e564683c419489ad9734c7))
+- **core**: 强化 CoreError 强类型变体并消除字符串前缀协议 ([1cbe18b](https://github.com/SilexMC/SilexLauncher/commit/1cbe18b96272829e14eb106763233bf57af87f10))
+- **app**: 收敛账号认证状态机、拆分 3D 视口结构并清理薄重导出壳 ([705c687](https://github.com/SilexMC/SilexLauncher/commit/705c6878655a2c6e7a172203e99a20da1a67b725))
+
+### 测试相关
+
+- **app**: 接入 gpui-kit test-support 并补充核心实体无头单测 ([0cd4857](https://github.com/SilexMC/SilexLauncher/commit/0cd485790c296092f618e767b5481aed441681df))
+
+### 杂项维护
+
+- **lint**: 新增 Clippy 防腐化围栏并收敛存量告警 ([9610e7e](https://github.com/SilexMC/SilexLauncher/commit/9610e7e88145daf5e70573a8a61b573a4b2f5ee1))
+- **lint**: 收紧 Clippy 6 参数与裸请求禁令并补齐 xtask expect 门禁 ([4f8789b](https://github.com/SilexMC/SilexLauncher/commit/4f8789b99be63acdd2a75266d2a87feb05a96dc7))
 ## [1.6.0] - 2026-12-30
 
 ### 性能优化
