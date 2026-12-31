@@ -105,5 +105,5 @@ fn create_validated_symlink_rejects_symlink_ancestor() {
     let err = create_validated_symlink(&root, Path::new("link_dir/child"), "target").unwrap_err();
     assert!(err.to_string().contains("symlink ancestor"));
 
-    let _ = std::fs::remove_dir_all(&root);
+    drop(std::fs::remove_dir_all(&root));
 }

@@ -345,7 +345,7 @@ pub fn create_validated_symlink(dest_dir: &Path, link_rel: &Path, raw_target: &s
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(|source| CoreError::io(parent, source))?;
     }
-    let _ = fs::remove_file(&out_path);
+    drop(fs::remove_file(&out_path));
     std::os::unix::fs::symlink(raw_target, &out_path)
         .map_err(|source| CoreError::io(&out_path, source))
 }
