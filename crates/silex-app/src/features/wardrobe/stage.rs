@@ -31,9 +31,7 @@ impl WardrobePage {
                 motion::keyed_entrance(
                     "wardrobe-carousel-slide",
                     self.carousel.slide_epoch,
-                    0,
-                    56.0 * (self.carousel.slide_dir as f32),
-                    240,
+                    motion::EntranceMotion::new(56.0 * (self.carousel.slide_dir as f32), 240),
                     window,
                     cx,
                 )

@@ -129,16 +129,29 @@ pub(super) fn spawn_sync_account_task(
     })
 }
 
+/// 上传皮肤到在线账号的任务参数包。
+pub(super) struct UploadSkinTaskParams {
+    pub(super) account: AccountSummary,
+    pub(super) skin: SavedSkin,
+    pub(super) variant: SkinModelVariant,
+    pub(super) store: SkinStore,
+    pub(super) http_client: reqwest::Client,
+    pub(super) account_service: Option<Arc<Mutex<AccountService>>>,
+}
+
 /// 派发上传皮肤到正版/外置账号的后台任务。
 pub(super) fn spawn_upload_skin_task(
-    account: AccountSummary,
-    skin: SavedSkin,
-    variant: SkinModelVariant,
-    store: SkinStore,
-    http_client: reqwest::Client,
-    account_service: Option<Arc<Mutex<AccountService>>>,
+    params: UploadSkinTaskParams,
     cx: &mut Context<WardrobePage>,
 ) -> SpawnTask<()> {
+    let UploadSkinTaskParams {
+        account,
+        skin,
+        variant,
+        store,
+        http_client,
+        account_service,
+    } = params;
     let record_id = account.record_id;
     let kind = account.kind;
     let profile_uuid = account.profile_uuid;

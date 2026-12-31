@@ -8,17 +8,29 @@ use uuid::Uuid;
 
 use super::WardrobePage;
 use super::dock::active_account_summary;
-use super::sync_tasks::{self, resolve_online_account};
+use super::sync_tasks::{self, UploadSkinTaskParams, resolve_online_account};
 use crate::app::{AppState, ToastKind};
 use crate::features::accounts::{actions as account_actions, skin_cache};
 
 impl WardrobePage {
+    /// 判断异步回写任务是否仍与当前活跃账号及代际一致。
+    fn is_sync_request_current(&self, req_account_id: Uuid, req_epoch: u64) -> bool {
+        self.account_sync.sync_epoch == req_epoch
+            && self.account_sync.synced_account_id == Some(req_account_id)
+    }
+
     /// 当检测到当前活跃账号发生变化时，自动静默同步一次远端皮肤与披风，或恢复离线账号已绑定的本地皮肤。
     pub(super) fn sync_if_account_changed(&mut self, cx: &mut Context<Self>) {
         let current_id = active_account_summary(cx).map(|a| a.record_id);
         if self.account_sync.synced_account_id == current_id {
             return;
         }
+        self.account_sync.sync_epoch = self.account_sync.sync_epoch.wrapping_add(1);
+        self.account_sync.sync_task = None;
+        self.account_sync.upload_task = None;
+        self.account_sync.cape_task = None;
+        self.account_sync.syncing = false;
+        self.account_sync.uploading = false;
         self.account_sync.synced_account_id = current_id;
         self.account_sync.applied_skin_id = None;
         self.account_sync.applied_variant = None;
@@ -66,6 +78,10 @@ impl WardrobePage {
             return;
         };
 
+        let req_account_id = ctx.account.record_id;
+        let req_epoch = self.account_sync.sync_epoch.wrapping_add(1);
+        self.account_sync.sync_epoch = req_epoch;
+        self.account_sync.synced_account_id = Some(req_account_id);
         self.account_sync.syncing = true;
         cx.notify();
 
@@ -81,10 +97,14 @@ impl WardrobePage {
             return;
         };
 
-        cx.spawn(async move |this, cx| {
+        let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
             let _ = this.update(cx, |page, cx| {
+                if !page.is_sync_request_current(req_account_id, req_epoch) {
+                    return;
+                }
                 page.account_sync.syncing = false;
+                page.account_sync.sync_task = None;
                 match result {
                     Ok(Ok(outcome)) => {
                         if let Some(list) = outcome.reloaded_skins {
@@ -127,12 +147,18 @@ impl WardrobePage {
                             );
                         }
                     }
-                    Err(_) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            %err,
+                            account_id = %req_account_id,
+                            "wardrobe account sync background task aborted or cancelled"
+                        );
+                    }
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.account_sync.sync_task = Some(ui_task);
     }
 
     /// 将当前衣柜正在预览的皮肤（含 Classic/Slim 变体）一键应用到当前活跃账号。
@@ -168,17 +194,20 @@ impl WardrobePage {
             return;
         };
 
+        let record_id = ctx.account.record_id;
+        let req_epoch = self.account_sync.sync_epoch;
         self.account_sync.uploading = true;
         cx.notify();
 
-        let record_id = ctx.account.record_id;
         let Some(bg_task) = sync_tasks::spawn_upload_skin_task(
-            ctx.account,
-            skin,
-            variant,
-            store,
-            ctx.http_client,
-            ctx.account_service,
+            UploadSkinTaskParams {
+                account: ctx.account,
+                skin,
+                variant,
+                store,
+                http_client: ctx.http_client,
+                account_service: ctx.account_service,
+            },
             cx,
         ) else {
             self.account_sync.uploading = false;
@@ -186,10 +215,14 @@ impl WardrobePage {
             return;
         };
 
-        cx.spawn(async move |this, cx| {
+        let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
             let _ = this.update(cx, |page, cx| {
+                if !page.is_sync_request_current(record_id, req_epoch) {
+                    return;
+                }
                 page.account_sync.uploading = false;
+                page.account_sync.upload_task = None;
                 match result {
                     Ok(Ok(())) => {
                         page.account_sync.applied_skin_id = Some(selected_id);
@@ -217,12 +250,18 @@ impl WardrobePage {
                             format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
                         );
                     }
-                    Err(_) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            %err,
+                            account_id = %record_id,
+                            "wardrobe online skin upload background task aborted or cancelled"
+                        );
+                    }
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.account_sync.upload_task = Some(ui_task);
     }
 
     /// 将当前选中的本地皮肤绑定到离线账号，并持久化至账号索引与刷新头像缓存。
@@ -237,6 +276,7 @@ impl WardrobePage {
             return;
         };
         let record_id = account.record_id;
+        let req_epoch = self.account_sync.sync_epoch;
         self.account_sync.uploading = true;
         cx.notify();
 
@@ -252,10 +292,14 @@ impl WardrobePage {
             return;
         };
 
-        cx.spawn(async move |this, cx| {
+        let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
             let _ = this.update(cx, |page, cx| {
+                if !page.is_sync_request_current(record_id, req_epoch) {
+                    return;
+                }
                 page.account_sync.uploading = false;
+                page.account_sync.upload_task = None;
                 match result {
                     Ok(Ok((list, active, mode))) => {
                         accounts_entity.update(cx, |state, cx| {
@@ -278,12 +322,18 @@ impl WardrobePage {
                             format!("{}: {err}", t!("wardrobe.toast_apply_failed")),
                         );
                     }
-                    Err(_) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            %err,
+                            account_id = %record_id,
+                            "wardrobe offline skin bind background task aborted or cancelled"
+                        );
+                    }
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.account_sync.upload_task = Some(ui_task);
     }
 
     /// 当被删除的本地皮肤正好是当前离线账号已绑定的皮肤时，清除离线账号绑定并刷新头像缓存。
@@ -308,14 +358,28 @@ impl WardrobePage {
             return;
         };
 
-        cx.spawn(async move |_, cx| {
-            if let Ok(Ok((list, active, mode))) = bg_task.await {
+        cx.spawn(async move |_, cx| match bg_task.await {
+            Ok(Ok((list, active, mode))) => {
                 cx.update(|cx| {
                     accounts_entity.update(cx, |state, cx| {
                         state.apply_snapshot(list, active, mode, cx);
                     });
                     skin_cache::invalidate_account_skin(cx, record_id);
                 });
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(
+                    %err,
+                    account_id = %record_id,
+                    "failed to clear deleted offline skin binding"
+                );
+            }
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    account_id = %record_id,
+                    "clear offline skin binding background task aborted or cancelled"
+                );
             }
         })
         .detach();
@@ -334,10 +398,12 @@ impl WardrobePage {
         if !matches!(ctx.account.kind, AccountKind::Microsoft) {
             return;
         }
+        let req_account_id = ctx.account.record_id;
+        let req_epoch = self.account_sync.sync_epoch;
         let next_cape_id = cape_id.clone();
 
         let Some(bg_task) = sync_tasks::spawn_select_cape_task(
-            ctx.account.record_id,
+            req_account_id,
             cape_id,
             cape_url,
             ctx.http_client,
@@ -347,9 +413,13 @@ impl WardrobePage {
             return;
         };
 
-        cx.spawn(async move |this, cx| {
+        let ui_task = cx.spawn(async move |this, cx| {
             let result = bg_task.await;
             let _ = this.update(cx, |page, cx| {
+                if !page.is_sync_request_current(req_account_id, req_epoch) {
+                    return;
+                }
+                page.account_sync.cape_task = None;
                 match result {
                     Ok(Ok(cape_tex)) => {
                         page.account_sync.active_cape_id = next_cape_id;
@@ -376,11 +446,17 @@ impl WardrobePage {
                             format!("{}: {err}", t!("wardrobe.toast_cape_failed")),
                         );
                     }
-                    Err(_) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            %err,
+                            account_id = %req_account_id,
+                            "wardrobe cape selection background task aborted or cancelled"
+                        );
+                    }
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.account_sync.cape_task = Some(ui_task);
     }
 }

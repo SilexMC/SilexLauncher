@@ -15,8 +15,15 @@ pub(crate) fn build_shared_http_client(config: &AppConfig) -> reqwest::Client {
                 %err,
                 "failed to build configured HTTP client, falling back to default"
             );
-            build_http_client(&HttpClientOptions::default())
-                .unwrap_or_else(|_| reqwest::Client::new())
+            build_http_client(&HttpClientOptions::default()).unwrap_or_else(|fallback_err| {
+                tracing::error!(
+                    %fallback_err,
+                    "failed to build default HTTP client, falling back to bare reqwest builder"
+                );
+                reqwest::Client::builder()
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::default())
+            })
         }
     }
 }

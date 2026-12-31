@@ -23,7 +23,7 @@ use std::time::Instant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext, Context, Entity, ExternalPaths, InteractiveElement, IntoElement, ParentElement,
-    Render, ScrollDelta, ScrollEvent, Styled, Subscription, Window, div, px,
+    Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task, Window, div, px,
 };
 use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache, SkinStore};
 use tokio::sync::Semaphore;
@@ -73,6 +73,14 @@ struct WardrobeAccountSyncState {
     remote_upload_supported: Option<bool>,
     /// 正版多披风选择浮层是否展开。
     cape_popover_open: bool,
+    /// 账号同步代际编号（切号或发起新同步时递增，防止过期异步响应回写覆盖新账号状态）。
+    sync_epoch: u64,
+    /// 在途的远端皮肤/披风同步任务句柄（新任务覆盖或切号时自动取消旧任务）。
+    sync_task: Option<Task<()>>,
+    /// 在途的皮肤上传/离线绑定任务句柄（新任务覆盖或切号时自动取消旧任务）。
+    upload_task: Option<Task<()>>,
+    /// 在途的正版披风切换任务句柄（新任务覆盖或切号时自动取消旧任务）。
+    cape_task: Option<Task<()>>,
 }
 
 /// 舞台轮播导航、长按快翻与弹簧动效防抖态。

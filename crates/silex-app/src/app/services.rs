@@ -122,13 +122,19 @@ pub fn project_cache_key(project_id: &str) -> String {
 
 /// 在系统文件管理器中打开指定目录（若目录尚不存在则先自动创建，避免 Windows Explorer 回退到「文档」）。
 pub(crate) fn open_folder(path: &Path) {
-    if !path.exists() {
-        let _ = std::fs::create_dir_all(path);
+    if !path.exists()
+        && let Err(err) = std::fs::create_dir_all(path)
+    {
+        tracing::warn!(%err, path = %path.display(), "failed to create directory before opening folder");
     }
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    let spawn_res = std::process::Command::new("explorer").arg(path).spawn();
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(path).spawn();
+    let spawn_res = std::process::Command::new("open").arg(path).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let spawn_res = std::process::Command::new("xdg-open").arg(path).spawn();
+
+    if let Err(err) = spawn_res {
+        tracing::warn!(%err, path = %path.display(), "failed to launch system file manager");
+    }
 }
