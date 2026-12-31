@@ -274,3 +274,7 @@ pub(crate) fn open_project_detail(cx: &mut App, project_id: String) {
     };
     open_from_l2_and_network(cx, services, project_id, l1_proj_val);
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/features/community/detail_store.rs"]
+mod tests;

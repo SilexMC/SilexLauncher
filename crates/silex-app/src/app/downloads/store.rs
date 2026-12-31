@@ -284,3 +284,7 @@ impl DownloadStoreState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/app/downloads/store.rs"]
+mod tests;

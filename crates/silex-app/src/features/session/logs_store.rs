@@ -371,3 +371,7 @@ pub(crate) fn export_sanitized_logs_to_path(cx: &mut App, target_path: PathBuf) 
     })
     .detach();
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/session/logs_store.rs"]
+mod tests;

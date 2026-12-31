@@ -396,3 +396,7 @@ impl InstanceStoreState {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/features/instances/store.rs"]
+mod tests;

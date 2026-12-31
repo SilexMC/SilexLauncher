@@ -300,3 +300,7 @@ impl AccountStoreState {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/accounts/store.rs"]
+mod tests;
