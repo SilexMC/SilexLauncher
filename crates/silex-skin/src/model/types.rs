@@ -5,16 +5,6 @@ use glam::{Mat4, Vec2, Vec3};
 /// 1 Minecraft 像素对应的世界单位长度（32px = 2.0 单位）。
 pub(super) const PX: f32 = 1.0 / 16.0;
 
-/// 玩家手臂模型变体。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SkinVariant {
-    /// 经典宽臂模型（手臂宽 4 像素，如 Steve）。
-    #[default]
-    Classic,
-    /// 纤细手臂模型（手臂宽 3 像素，如 Alex）。
-    Slim,
-}
-
 /// 玩家骨骼部件标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum BoneId {

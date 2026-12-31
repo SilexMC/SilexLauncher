@@ -3,14 +3,18 @@
 use glam::Vec3;
 
 use super::geometry::{McBoxSpec, build_cape_part, push_mc_box};
-use super::types::{BoneId, PX, PartMesh, SkinVariant};
+use super::types::{BoneId, PX, PartMesh};
 use super::voxel::{VoxelLayerSpec, append_voxel_outer_layer, region_has_translucent};
-use crate::texture::{STANDARD_CAPE_HEIGHT, STANDARD_CAPE_WIDTH, STANDARD_SKIN_SIZE, SkinTexture};
+use crate::texture::{
+    ArmorSlot, STANDARD_ARMOR_HEIGHT, STANDARD_ARMOR_WIDTH, STANDARD_CAPE_HEIGHT,
+    STANDARD_CAPE_WIDTH, STANDARD_SKIN_SIZE, SkinTexture, SkinVariant,
+};
 
 const TEX_SIZE: f32 = STANDARD_SKIN_SIZE as f32;
 const CAPE_TEX_SIZE: (f32, f32) = (STANDARD_CAPE_WIDTH as f32, STANDARD_CAPE_HEIGHT as f32);
+const ARMOR_TEX_SIZE: (f32, f32) = (STANDARD_ARMOR_WIDTH as f32, STANDARD_ARMOR_HEIGHT as f32);
 
-/// 完整的 Minecraft 玩家 3D 模型网格集合（含独立披风网格）。
+/// 完整的 Minecraft 玩家 3D 模型网格集合（含独立披风与 4 槽位盔甲网格）。
 #[derive(Debug, Clone)]
 pub struct PlayerModel {
     variant: SkinVariant,
@@ -18,6 +22,7 @@ pub struct PlayerModel {
     used_voxel_outer: bool,
     parts: Vec<PartMesh>,
     cape_part: PartMesh,
+    armor_parts: [Vec<PartMesh>; 4],
 }
 
 impl PlayerModel {
@@ -58,6 +63,7 @@ impl PlayerModel {
                     dims: dims_f,
                     tex_size: (TEX_SIZE, TEX_SIZE),
                     is_overlay: false,
+                    mirror_x: false,
                 },
             );
 
@@ -87,6 +93,7 @@ impl PlayerModel {
                         dims: dims_f,
                         tex_size: (TEX_SIZE, TEX_SIZE),
                         is_overlay: true,
+                        mirror_x: false,
                     },
                 );
             }
@@ -163,12 +170,15 @@ impl PlayerModel {
             ),
         ];
 
+        let armor_parts = build_armor_parts(variant);
+
         Self {
             variant,
             #[cfg(test)]
             used_voxel_outer: use_voxel,
             parts,
             cape_part: build_cape_part(CAPE_TEX_SIZE),
+            armor_parts,
         }
     }
 
@@ -196,4 +206,175 @@ impl PlayerModel {
     pub(crate) fn cape_part(&self) -> &PartMesh {
         &self.cape_part
     }
+
+    /// 指定盔甲槽位对应的骨骼部件网格列表。
+    #[must_use]
+    pub(crate) fn armor_parts(&self, slot: ArmorSlot) -> &[PartMesh] {
+        &self.armor_parts[slot.index()]
+    }
+}
+
+/// 单个盔甲子部件的几何构建规格。
+struct ArmorBoxParams {
+    bone: BoneId,
+    pivot: Vec3,
+    base_min: Vec3,
+    base_max: Vec3,
+    dims: (f32, f32, f32),
+    uv_origin: (f32, f32),
+    inflate_px: f32,
+    mirror_x: bool,
+}
+
+/// 构建单个盔甲骨骼部件（`is_overlay: true` 以走 Alpha Cutout 镂空透明区域）。
+fn build_armor_box(params: &ArmorBoxParams) -> PartMesh {
+    let infl = Vec3::splat(params.inflate_px * PX);
+    let mut opaque_tris = Vec::with_capacity(12);
+    push_mc_box(
+        &mut opaque_tris,
+        &McBoxSpec {
+            min: params.base_min - infl,
+            max: params.base_max + infl,
+            uv_origin: params.uv_origin,
+            dims: params.dims,
+            tex_size: ARMOR_TEX_SIZE,
+            is_overlay: true,
+            mirror_x: params.mirror_x,
+        },
+    );
+    PartMesh {
+        bone: params.bone,
+        pivot: params.pivot,
+        opaque_tris,
+        translucent_tris: Vec::new(),
+    }
+}
+
+/// 预构建 4 个盔甲槽位的静态骨骼网格（按 `ArmorSlot::index()` 顺序存放）。
+///
+/// 保持 Minecraft 原版各方向等比膨胀比例（不压扁单侧），同时通过护肩略厚于胸甲（`+0.30px`）
+/// 与左右腿微小层级差（`0.04px`），彻底消除待机摆动与旋转时的穿模闪烁。
+fn build_armor_parts(variant: SkinVariant) -> [Vec<PartMesh>; 4] {
+    let armor_arm_x = match variant {
+        SkinVariant::Classic => 6.0 * PX,
+        SkinVariant::Slim => 5.75 * PX,
+    };
+    let head_pivot = Vec3::new(0.0, 12.0 * PX, 0.0);
+    let body_pivot = Vec3::new(0.0, -4.0 * PX, 0.0);
+    let right_arm_pivot = Vec3::new(-armor_arm_x, 10.0 * PX, 0.0);
+    let left_arm_pivot = Vec3::new(armor_arm_x, 10.0 * PX, 0.0);
+    let right_leg_pivot = Vec3::new(-2.0 * PX, -4.0 * PX, 0.0);
+    let left_leg_pivot = Vec3::new(2.0 * PX, -4.0 * PX, 0.0);
+
+    let head_min = Vec3::new(-4.0 * PX, 0.0, -4.0 * PX);
+    let head_max = Vec3::new(4.0 * PX, 8.0 * PX, 4.0 * PX);
+    let body_min = Vec3::new(-4.0 * PX, 0.0, -2.0 * PX);
+    let body_max = Vec3::new(4.0 * PX, 12.0 * PX, 2.0 * PX);
+    // 盔甲双臂按原版 Classic 4px 宽等比构建，避免贴图横向压扁
+    let arm_min = Vec3::new(-2.0 * PX, -10.0 * PX, -2.0 * PX);
+    let arm_max = Vec3::new(2.0 * PX, 2.0 * PX, 2.0 * PX);
+    let leg_min = Vec3::new(-2.0 * PX, -12.0 * PX, -2.0 * PX);
+    let leg_max = Vec3::new(2.0 * PX, 0.0, 2.0 * PX);
+
+    let helmet = vec![build_armor_box(&ArmorBoxParams {
+        bone: BoneId::Head,
+        pivot: head_pivot,
+        base_min: head_min,
+        base_max: head_max,
+        dims: (8.0, 8.0, 8.0),
+        uv_origin: (0.0, 0.0),
+        inflate_px: 1.0,
+        mirror_x: false,
+    })];
+
+    let chestplate = vec![
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::Body,
+            pivot: body_pivot,
+            base_min: body_min,
+            base_max: body_max,
+            dims: (8.0, 12.0, 4.0),
+            uv_origin: (16.0, 16.0),
+            inflate_px: 0.85,
+            mirror_x: false,
+        }),
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::RightArm,
+            pivot: right_arm_pivot,
+            base_min: arm_min,
+            base_max: arm_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (40.0, 16.0),
+            inflate_px: 1.15,
+            mirror_x: false,
+        }),
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::LeftArm,
+            pivot: left_arm_pivot,
+            base_min: arm_min,
+            base_max: arm_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (40.0, 16.0),
+            inflate_px: 1.15,
+            mirror_x: true,
+        }),
+    ];
+
+    let leggings = vec![
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::Body,
+            pivot: body_pivot,
+            base_min: body_min,
+            base_max: body_max,
+            dims: (8.0, 12.0, 4.0),
+            uv_origin: (16.0, 16.0),
+            inflate_px: 0.68,
+            mirror_x: false,
+        }),
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::RightLeg,
+            pivot: right_leg_pivot,
+            base_min: leg_min,
+            base_max: leg_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (0.0, 16.0),
+            inflate_px: 0.42,
+            mirror_x: false,
+        }),
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::LeftLeg,
+            pivot: left_leg_pivot,
+            base_min: leg_min,
+            base_max: leg_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (0.0, 16.0),
+            inflate_px: 0.38,
+            mirror_x: true,
+        }),
+    ];
+
+    let boots = vec![
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::RightLeg,
+            pivot: right_leg_pivot,
+            base_min: leg_min,
+            base_max: leg_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (0.0, 16.0),
+            inflate_px: 1.00,
+            mirror_x: false,
+        }),
+        build_armor_box(&ArmorBoxParams {
+            bone: BoneId::LeftLeg,
+            pivot: left_leg_pivot,
+            base_min: leg_min,
+            base_max: leg_max,
+            dims: (4.0, 12.0, 4.0),
+            uv_origin: (0.0, 16.0),
+            inflate_px: 0.96,
+            mirror_x: true,
+        }),
+    ];
+
+    [helmet, chestplate, leggings, boots]
 }

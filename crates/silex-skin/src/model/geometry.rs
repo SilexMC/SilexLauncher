@@ -167,6 +167,7 @@ pub(super) fn build_cape_part(tex_size: (f32, f32)) -> PartMesh {
                 rect,
                 tex_size,
                 is_overlay: false,
+                flip_u: false,
             },
         );
     }
@@ -193,8 +194,10 @@ pub(super) struct McBoxSpec {
     pub dims: (f32, f32, f32),
     /// 目标纹理总宽高 `(tex_w, tex_h)`。
     pub tex_size: (f32, f32),
-    /// 是否属于皮肤外层（Overlay）。
+    /// 是否属于皮肤外层或盔甲叠加层（启用 Alpha Cutout）。
     pub is_overlay: bool,
+    /// 是否沿 X 轴水平镜像 UV（用于共享右侧贴图的左臂、左腿盔甲）。
+    pub mirror_x: bool,
 }
 
 /// 单个纹理矩形盒面的构建参数。
@@ -206,17 +209,23 @@ struct UvQuadSpec {
     rect: (f32, f32, f32, f32),
     tex_size: (f32, f32),
     is_overlay: bool,
+    flip_u: bool,
 }
 
 /// 将标准 Mojang 展开布局的长方体写入三角形列表（所有面均严格 CCW 朝外）。
 pub(super) fn push_mc_box(out: &mut Vec<Triangle>, spec: &McBoxSpec) {
     let (u0, v0) = spec.uv_origin;
     let (w, h, d) = spec.dims;
+    let (right_rect, left_rect) = if spec.mirror_x {
+        ((u0 + d + w, v0 + d, d, h), (u0, v0 + d, d, h))
+    } else {
+        ((u0, v0 + d, d, h), (u0 + d + w, v0 + d, d, h))
+    };
     let faces = [
         (BoxFace::Front, (u0 + d, v0 + d, w, h)),
         (BoxFace::Back, (u0 + d + w + d, v0 + d, w, h)),
-        (BoxFace::Right, (u0, v0 + d, d, h)),
-        (BoxFace::Left, (u0 + d + w, v0 + d, d, h)),
+        (BoxFace::Right, right_rect),
+        (BoxFace::Left, left_rect),
         (BoxFace::Top, (u0 + d, v0, w, d)),
         (BoxFace::Bottom, (u0 + d + w, v0, w, d)),
     ];
@@ -230,6 +239,7 @@ pub(super) fn push_mc_box(out: &mut Vec<Triangle>, spec: &McBoxSpec) {
                 rect,
                 tex_size: spec.tex_size,
                 is_overlay: spec.is_overlay,
+                flip_u: spec.mirror_x,
             },
         );
     }
@@ -243,11 +253,12 @@ fn push_uv_quad(out: &mut Vec<Triangle>, spec: &UvQuadSpec) {
     let va = ry / tex_h;
     let ub = (rx + rw) / tex_w;
     let vb = (ry + rh) / tex_h;
+    let (u_left, u_right) = if spec.flip_u { (ub, ua) } else { (ua, ub) };
     let uvs = [
-        Vec2::new(ua, vb),
-        Vec2::new(ub, vb),
-        Vec2::new(ub, va),
-        Vec2::new(ua, va),
+        Vec2::new(u_left, vb),
+        Vec2::new(u_right, vb),
+        Vec2::new(u_right, va),
+        Vec2::new(u_left, va),
     ];
     push_box_face(out, spec.face, spec.min, spec.max, uvs, spec.is_overlay);
 }

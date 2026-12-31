@@ -9,9 +9,9 @@ use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 
 use crate::error::SkinError;
-use crate::model::{PlayerModel, Pose, SkinVariant};
+use crate::model::{PlayerModel, Pose};
 use crate::raster::{FrameBuffer, RenderConfig, Renderer, SkinScene};
-use crate::texture::{CapeTexture, SkinTexture};
+use crate::texture::{CapeTexture, SkinTexture, SkinVariant};
 
 /// 快照渲染管线版本号。
 ///
@@ -84,6 +84,7 @@ fn render_skin_snapshot_rgba(
             model: &model,
             texture,
             cape,
+            armor: None,
             pose: &pose,
             config: &render_cfg,
         },

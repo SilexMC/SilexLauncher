@@ -1,4 +1,12 @@
-//! Minecraft 皮肤纹理加载、旧版 64×32 兼容规范化与最近邻采样。
+//! Minecraft 皮肤、披风与盔甲纹理加载、规范化与最近邻采样。
+
+mod armor;
+
+pub use armor::{
+    ArmorComposeInput, ArmorSlot, ArmorTexture, DEFAULT_LEATHER_COLOR, compose_armor_texture,
+    compose_tinted_icon_png, upscale_pixel_icon_png,
+};
+pub(crate) use armor::{STANDARD_ARMOR_HEIGHT, STANDARD_ARMOR_WIDTH};
 
 use crate::error::SkinError;
 
@@ -8,6 +16,16 @@ pub(crate) const STANDARD_SKIN_SIZE: u32 = 64;
 pub(crate) const STANDARD_CAPE_WIDTH: u32 = 64;
 /// 标准 Minecraft 披风纹理高度（64×32）。
 pub(crate) const STANDARD_CAPE_HEIGHT: u32 = 32;
+
+/// 玩家手臂模型变体。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SkinVariant {
+    /// 经典宽臂模型（手臂宽 4 像素，如 Steve）。
+    #[default]
+    Classic,
+    /// 纤细手臂模型（手臂宽 3 像素，如 Alex）。
+    Slim,
+}
 
 /// 规范化后的 Minecraft 皮肤 RGBA 纹理。
 ///
@@ -19,6 +37,7 @@ pub struct SkinTexture {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
+    is_legacy_64x32: bool,
 }
 
 impl SkinTexture {
@@ -62,7 +81,58 @@ impl SkinTexture {
             width,
             height,
             pixels,
+            is_legacy_64x32: false,
         })
+    }
+
+    /// 基于标准 Minecraft 皮肤手臂 UV 布局自动探测模型变体（Classic 4px 或 Slim 3px）。
+    ///
+    /// 规则：
+    /// - 旧版 `64×32` 皮肤无 Slim 变体，直接返回 `SkinVariant::Classic`；
+    /// - `64×64` 及高清等比皮肤：检查 Classic 4px 手臂独占 UV 区域
+    ///   （右臂内层 `(54..56, 20..32)`、左臂内层 `(46..48, 52..64)`、
+    ///   右臂顶底面 `(50..52, 16..20)`、左臂顶底面 `(42..44, 48..52)`，按 `width / 64` 缩放）。
+    ///   若手臂有效主体区域存在非透明像素，且上述 Classic 独占区全部透明（`alpha == 0`），
+    ///   则判定为 `SkinVariant::Slim`，否则返回 `SkinVariant::Classic`。
+    #[must_use]
+    pub fn detect_variant(&self) -> SkinVariant {
+        if self.is_legacy_64x32 || self.height < self.width {
+            return SkinVariant::Classic;
+        }
+        let scale = self.width / STANDARD_SKIN_SIZE;
+        if scale == 0 {
+            return SkinVariant::Classic;
+        }
+
+        // 先确认手臂有效主体区域存在非透明像素，避免全透明空图误判为 Slim
+        let has_arm_body = self.region_has_visible_pixel(44, 47, 20, 32, scale)
+            || self.region_has_visible_pixel(36, 39, 52, 64, scale);
+        if !has_arm_body {
+            return SkinVariant::Classic;
+        }
+
+        // 检查 Classic 4px 手臂独占 UV 区域是否存在任意非透明像素
+        let has_classic_only_pixels = self.region_has_visible_pixel(54, 56, 20, 32, scale)
+            || self.region_has_visible_pixel(46, 48, 52, 64, scale)
+            || self.region_has_visible_pixel(50, 52, 16, 20, scale)
+            || self.region_has_visible_pixel(42, 44, 48, 52, scale);
+
+        if has_classic_only_pixels {
+            SkinVariant::Classic
+        } else {
+            SkinVariant::Slim
+        }
+    }
+
+    fn region_has_visible_pixel(&self, x0: u32, x1: u32, y0: u32, y1: u32, scale: u32) -> bool {
+        for y in (y0 * scale)..(y1 * scale) {
+            for x in (x0 * scale)..(x1 * scale) {
+                if self.pixel(x, y)[3] > 0 {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// 纹理宽度（像素）。
@@ -211,6 +281,7 @@ fn upgrade_legacy_64x32(src: &[u8]) -> SkinTexture {
         width: STANDARD_SKIN_SIZE,
         height: STANDARD_SKIN_SIZE,
         pixels: dst,
+        is_legacy_64x32: true,
     }
 }
 

@@ -13,8 +13,8 @@ mod types;
 mod voxel;
 
 pub use player::PlayerModel;
+pub use types::Pose;
 pub(crate) use types::{BoneId, Triangle};
-pub use types::{Pose, SkinVariant};
 
 #[cfg(test)]
 #[path = "../tests/unit/model.rs"]

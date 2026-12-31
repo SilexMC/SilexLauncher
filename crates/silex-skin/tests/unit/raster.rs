@@ -1,10 +1,11 @@
 //! 软光栅化前景色、披风、背景层与直出 BGRA 一致性单元测试。
 
-use super::{FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
+use super::{ArmorOverlay, ArmorSlotRender, FrameBuffer, RenderConfig, Renderer, SpotlightConfig};
 use crate::anim::AnimPlayer;
 use crate::error::SkinError;
-use crate::model::{PlayerModel, SkinVariant};
+use crate::model::PlayerModel;
 use crate::test_fixtures::{test_cape, test_skin};
+use crate::texture::{ArmorTexture, SkinVariant};
 
 #[test]
 fn renders_voxel_skin_with_cape_and_animation() -> Result<(), SkinError> {
@@ -26,6 +27,7 @@ fn renders_voxel_skin_with_cape_and_animation() -> Result<(), SkinError> {
                 model: &model,
                 texture: &skin,
                 cape: Some(&cape),
+                armor: None,
                 pose: &pose,
                 config: &cfg,
             },
@@ -84,6 +86,7 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
                 model: &model,
                 texture: &skin,
                 cape: Some(&cape),
+                armor: None,
                 pose: &pose,
                 config: &cfg,
             };
@@ -117,6 +120,7 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
             model: &model,
             texture: &skin,
             cape: None,
+            armor: None,
             pose: &pose,
             config: &pure_cfg,
         },
@@ -125,6 +129,174 @@ fn pure_foreground_skips_backdrop_allocation_and_matches_direct_bgra_resolve()
     )?;
     assert_eq!(fb_direct.backdrop_buffer_capacity(), 0);
     assert_eq!(fb_direct.output_buffer_capacity(), 0);
+
+    Ok(())
+}
+
+fn solid_armor_texture(color: [u8; 4]) -> Result<ArmorTexture, SkinError> {
+    let mut raw = vec![0_u8; 64 * 32 * 4];
+    for px in raw.as_chunks_mut::<4>().0 {
+        px.copy_from_slice(&color);
+    }
+    // 头盔正面中央留出透明开孔（测试 Alpha Cutout 不遮挡面部皮肤）
+    for y in 10..14 {
+        for x in 10..14 {
+            let idx = (y * 64 + x) * 4;
+            raw[idx..idx + 4].copy_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+    ArmorTexture::from_rgba(64, 32, raw)
+}
+
+#[test]
+fn renders_armor_and_enchanted_glint_with_expected_pixel_diffs() -> Result<(), SkinError> {
+    let renderer = Renderer::new();
+    let skin = test_skin(false)?;
+    let model = PlayerModel::build_for_texture(SkinVariant::Classic, &skin);
+    let pose = crate::Pose::identity();
+    let mut cfg = RenderConfig::new(128, 176);
+    cfg.yaw_rad = -0.35;
+    cfg.ground_shadow = false;
+    cfg.spotlight = None;
+
+    let layer1 = solid_armor_texture([64, 180, 210, 255])?;
+    let layer2 = solid_armor_texture([48, 148, 184, 255])?;
+
+    let mut fb = FrameBuffer::new();
+    let mut base_bgra = Vec::new();
+    renderer.render_with_cape_into_bgra(
+        &crate::SkinScene {
+            model: &model,
+            texture: &skin,
+            cape: None,
+            armor: None,
+            pose: &pose,
+            config: &cfg,
+        },
+        &mut fb,
+        &mut base_bgra,
+    )?;
+
+    let plain_overlay = ArmorOverlay {
+        helmet: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: false,
+        }),
+        chestplate: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: false,
+        }),
+        leggings: Some(ArmorSlotRender {
+            texture: &layer2,
+            enchanted: false,
+        }),
+        boots: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: false,
+        }),
+        glint_phase: 0.0,
+    };
+
+    let mut armor_bgra = Vec::new();
+    renderer.render_with_cape_into_bgra(
+        &crate::SkinScene {
+            model: &model,
+            texture: &skin,
+            cape: None,
+            armor: Some(&plain_overlay),
+            pose: &pose,
+            config: &cfg,
+        },
+        &mut fb,
+        &mut armor_bgra,
+    )?;
+
+    let diff_vs_bare = base_bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(armor_bgra.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        diff_vs_bare > 1_000,
+        "equipped armor should visibly change rendered pixels (diff={diff_vs_bare})"
+    );
+
+    let enchanted_overlay_a = ArmorOverlay {
+        helmet: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: true,
+        }),
+        chestplate: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: true,
+        }),
+        leggings: Some(ArmorSlotRender {
+            texture: &layer2,
+            enchanted: true,
+        }),
+        boots: Some(ArmorSlotRender {
+            texture: &layer1,
+            enchanted: true,
+        }),
+        glint_phase: 0.25,
+    };
+    let enchanted_overlay_b = ArmorOverlay {
+        glint_phase: 2.1,
+        ..enchanted_overlay_a
+    };
+
+    let mut glint_a_bgra = Vec::new();
+    let mut glint_b_bgra = Vec::new();
+    renderer.render_with_cape_into_bgra(
+        &crate::SkinScene {
+            model: &model,
+            texture: &skin,
+            cape: None,
+            armor: Some(&enchanted_overlay_a),
+            pose: &pose,
+            config: &cfg,
+        },
+        &mut fb,
+        &mut glint_a_bgra,
+    )?;
+    renderer.render_with_cape_into_bgra(
+        &crate::SkinScene {
+            model: &model,
+            texture: &skin,
+            cape: None,
+            armor: Some(&enchanted_overlay_b),
+            pose: &pose,
+            config: &cfg,
+        },
+        &mut fb,
+        &mut glint_b_bgra,
+    )?;
+
+    let diff_glint_vs_plain = armor_bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(glint_a_bgra.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        diff_glint_vs_plain > 1_000,
+        "enchanted glint should visibly tint armor pixels (diff={diff_glint_vs_plain})"
+    );
+
+    let diff_phase = glint_a_bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(glint_b_bgra.as_chunks::<4>().0.iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        diff_phase > 500,
+        "advancing glint_phase should animate shimmer across armor (diff={diff_phase})"
+    );
 
     Ok(())
 }

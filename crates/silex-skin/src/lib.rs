@@ -18,10 +18,15 @@ mod texture;
 
 pub use anim::AnimPlayer;
 pub use error::SkinError;
-pub use model::{PlayerModel, Pose, SkinVariant};
-pub use raster::{FrameBuffer, RenderConfig, Renderer, SkinScene, SpotlightConfig};
+pub use model::{PlayerModel, Pose};
+pub use raster::{
+    ArmorOverlay, ArmorSlotRender, FrameBuffer, RenderConfig, Renderer, SkinScene, SpotlightConfig,
+};
 pub use snapshot::{SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_webp};
-pub use texture::{CapeTexture, SkinTexture};
+pub use texture::{
+    ArmorComposeInput, ArmorSlot, ArmorTexture, CapeTexture, DEFAULT_LEATHER_COLOR, SkinTexture,
+    SkinVariant, compose_armor_texture, compose_tinted_icon_png, upscale_pixel_icon_png,
+};
 
 #[cfg(test)]
 #[path = "../tests/unit/fixtures.rs"]

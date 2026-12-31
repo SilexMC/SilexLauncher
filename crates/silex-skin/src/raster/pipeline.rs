@@ -8,7 +8,7 @@ use super::framebuffer::FrameBuffer;
 use super::triangle::{LightRig, TrianglePass, rasterize_triangle};
 use crate::error::SkinError;
 use crate::model::{BoneId, PlayerModel, Pose, Triangle};
-use crate::texture::{CapeTexture, SkinTexture};
+use crate::texture::{ArmorSlot, ArmorTexture, CapeTexture, SkinTexture};
 
 /// CPU 软光栅化渲染器（无状态、可并发调用）。
 #[derive(Debug, Default, Clone, Copy)]
@@ -62,6 +62,44 @@ impl Renderer {
     }
 }
 
+/// 单个盔甲槽位的渲染参数。
+#[derive(Debug, Clone, Copy)]
+pub struct ArmorSlotRender<'a> {
+    /// 合成后的 `64×32`（或高清 `2:1`）盔甲纹理。
+    pub texture: &'a ArmorTexture,
+    /// 是否启用附魔紫光流光效果。
+    pub enchanted: bool,
+}
+
+/// 角色 4 槽位盔甲叠加层与附魔流光动画相位。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ArmorOverlay<'a> {
+    /// 头盔槽位（Layer 1）。
+    pub helmet: Option<ArmorSlotRender<'a>>,
+    /// 胸甲槽位（Layer 1）。
+    pub chestplate: Option<ArmorSlotRender<'a>>,
+    /// 护腿槽位（Layer 2）。
+    pub leggings: Option<ArmorSlotRender<'a>>,
+    /// 靴子槽位（Layer 1）。
+    pub boots: Option<ArmorSlotRender<'a>>,
+    /// 附魔紫光流光滚动相位。
+    pub glint_phase: f32,
+}
+
+impl<'a> ArmorOverlay<'a> {
+    /// 读取指定盔甲槽位的渲染配置。
+    #[must_use]
+    #[inline]
+    fn slot(&self, slot: ArmorSlot) -> Option<ArmorSlotRender<'a>> {
+        match slot {
+            ArmorSlot::Helmet => self.helmet,
+            ArmorSlot::Chestplate => self.chestplate,
+            ArmorSlot::Leggings => self.leggings,
+            ArmorSlot::Boots => self.boots,
+        }
+    }
+}
+
 /// 单帧 3D 皮肤软光栅渲染场景输入。
 #[derive(Clone, Copy)]
 pub struct SkinScene<'a> {
@@ -71,6 +109,8 @@ pub struct SkinScene<'a> {
     pub texture: &'a SkinTexture,
     /// 可选披风贴图。
     pub cape: Option<&'a CapeTexture>,
+    /// 可选 3D 盔甲叠加层与附魔流光配置。
+    pub armor: Option<&'a ArmorOverlay<'a>>,
     /// 当前骨骼姿态。
     pub pose: &'a Pose,
     /// 相机与光影配置。
@@ -109,6 +149,7 @@ impl Renderer {
             model,
             texture,
             cape,
+            armor,
             pose,
             config,
         } = *scene;
@@ -141,13 +182,7 @@ impl Renderer {
             root_rot * Mat4::from_translation(body_pivot) * pose.matrix_for(BoneId::Body);
 
         for part in model.parts() {
-            let part_world = if part.bone == BoneId::Body {
-                body_world
-            } else if part.bone.is_child_of_body() {
-                body_world * Mat4::from_translation(part.pivot) * pose.matrix_for(part.bone)
-            } else {
-                root_rot * Mat4::from_translation(part.pivot) * pose.matrix_for(part.bone)
-            };
+            let part_world = compute_part_world(part.bone, part.pivot, root_rot, body_world, pose);
             let mvp = view_proj * part_world;
             let opaque_pass = TrianglePass {
                 mvp,
@@ -196,6 +231,35 @@ impl Renderer {
             }
         }
 
+        // 可选 3D 盔甲叠加层（Pass 1 Alpha Cutout，透明开孔区域完全镂空不遮挡皮肤）
+        if let Some(overlay) = armor {
+            for slot in ArmorSlot::ALL {
+                let Some(slot_render) = overlay.slot(slot) else {
+                    continue;
+                };
+                let armor_sampler = |u: f32, v: f32| {
+                    let mut texel = slot_render.texture.sample_nearest(u, v);
+                    if slot_render.enchanted && texel[3] > 0 {
+                        apply_enchant_glint(&mut texel, u, v, overlay.glint_phase);
+                    }
+                    texel
+                };
+                for part in model.armor_parts(slot) {
+                    let part_world =
+                        compute_part_world(part.bone, part.pivot, root_rot, body_world, pose);
+                    let armor_pass = TrianglePass {
+                        mvp: view_proj * part_world,
+                        world: part_world,
+                        lights,
+                        translucent_pass: false,
+                    };
+                    for tri in &part.opaque_tris {
+                        rasterize_triangle(tri, &armor_pass, &armor_sampler, fb);
+                    }
+                }
+            }
+        }
+
         // 3. Pass 2：半透明三角形按视图深度从远到近排序，深度测试但不写 Z-Buffer + 预乘 Source-Over 混合
         if !translucent_queue.is_empty() {
             translucent_queue.sort_unstable_by(|a, b| a.view_z.total_cmp(&b.view_z));
@@ -210,6 +274,40 @@ impl Renderer {
             }
         }
     }
+}
+
+/// 按骨骼父子层级计算单个部件的世界变换矩阵。
+#[inline]
+fn compute_part_world(
+    bone: BoneId,
+    pivot: Vec3,
+    root_rot: Mat4,
+    body_world: Mat4,
+    pose: &Pose,
+) -> Mat4 {
+    if bone == BoneId::Body {
+        body_world
+    } else if bone.is_child_of_body() {
+        body_world * Mat4::from_translation(pivot) * pose.matrix_for(bone)
+    } else {
+        root_rot * Mat4::from_translation(pivot) * pose.matrix_for(bone)
+    }
+}
+
+/// 对附魔盔甲非透明像素叠加克制的斜向滚动双频紫光流光（主色 `[178, 92, 255]`）。
+#[inline]
+fn apply_enchant_glint(texel: &mut [u8; 4], u: f32, v: f32, phase: f32) {
+    // 盔甲贴图宽高比为 2:1，对 u 乘以 2 使斜纹在像素空间保持约 45 度倾角
+    let u2 = u * 2.0;
+    let w1 = (u2 * 7.0 + v * 5.0 - phase * 1.4).sin() * 0.5 + 0.5;
+    let w2 = (u2 * 11.0 - v * 8.0 + phase * 0.95).sin() * 0.5 + 0.5;
+    let wave = w1 * w1 * 0.65 + w2 * w2 * 0.35;
+    // 克制叠加系数，既呈现流动紫光又保留底图与纹饰细节
+    let strength = 0.08 + 0.26 * wave;
+
+    texel[0] = (f32::from(texel[0]) + 178.0 * strength).min(255.0) as u8;
+    texel[1] = (f32::from(texel[1]) + 92.0 * strength).min(255.0) as u8;
+    texel[2] = (f32::from(texel[2]) + 255.0 * strength).min(255.0) as u8;
 }
 
 struct TranslucentDraw<'a> {
