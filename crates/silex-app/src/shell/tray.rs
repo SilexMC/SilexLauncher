@@ -173,11 +173,19 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
                     state._listener = Some(task);
                 });
 
-                for window in cx.windows() {
-                    drop(window.update(cx, |_, window, _| {
-                        window.remove_window();
-                    }));
-                }
+                // 推迟到当前事件循环帧末尾再销毁窗口，防止调用方正持有窗口可变借用导致重入失败。
+                cx.defer(|cx| {
+                    if !is_in_tray(cx) {
+                        return;
+                    }
+                    for window in cx.windows() {
+                        if let Err(err) = window.update(cx, |_, window, _| {
+                            window.remove_window();
+                        }) {
+                            tracing::warn!(%err, "failed to remove window when hiding to tray");
+                        }
+                    }
+                });
 
                 // 在窗口与页面实体完成析构后，主动归还空闲堆页以压低常驻内存。
                 crate::infra::runtime::TokioRuntime::spawn_detached(cx, async {
@@ -192,11 +200,15 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
         }
     }
 
-    for window in cx.windows() {
-        drop(window.update(cx, |_, window, _| {
-            window.minimize_window();
-        }));
-    }
+    cx.defer(|cx| {
+        for window in cx.windows() {
+            if let Err(err) = window.update(cx, |_, window, _| {
+                window.minimize_window();
+            }) {
+                tracing::warn!(%err, "failed to minimize window in tray fallback");
+            }
+        }
+    });
 }
 
 /// 从系统托盘恢复并重建主窗口（若已有窗口则直接激活）。
