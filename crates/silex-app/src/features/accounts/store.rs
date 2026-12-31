@@ -41,6 +41,64 @@ pub(crate) struct DeviceCodeState {
     pub(crate) step_label: String,
 }
 
+/// 账号认证异步流程状态机。
+#[derive(Debug, Clone, Default)]
+pub(crate) enum AuthFlowState {
+    /// 空闲态，无进行中的认证流。
+    #[default]
+    Idle,
+    /// 正在执行常规异步登录、刷新或角色提交。
+    Busy,
+    /// 微软 Device Code 登录引导态（等待用户浏览器输入设备码）。
+    DeviceCode(DeviceCodeState),
+    /// 微软 PKCE 本地回环登录等待态（持有授权链接）。
+    PkceWaiting(String),
+    /// Yggdrasil 多角色待选中间态（等待用户点选角色）。
+    PendingYggdrasil(PendingYggdrasilSelection),
+}
+
+impl AuthFlowState {
+    /// 是否正处于阻塞型异步登录或刷新过程中（多角色待选态允许用户点击角色列表，不视为忙碌）。
+    pub(crate) fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Busy | Self::DeviceCode(_) | Self::PkceWaiting(_)
+        )
+    }
+
+    /// 获取微软 Device Code 引导状态（若当前处于该阶段）。
+    pub(crate) fn device_code(&self) -> Option<&DeviceCodeState> {
+        match self {
+            Self::DeviceCode(dc) => Some(dc),
+            _ => None,
+        }
+    }
+
+    /// 获取微软 Device Code 引导状态可变引用（用于原地更新阶段文案）。
+    pub(crate) fn device_code_mut(&mut self) -> Option<&mut DeviceCodeState> {
+        match self {
+            Self::DeviceCode(dc) => Some(dc),
+            _ => None,
+        }
+    }
+
+    /// 获取微软 PKCE 授权链接（若当前处于本地回环等待态）。
+    pub(crate) fn pkce_authorize_url(&self) -> Option<&str> {
+        match self {
+            Self::PkceWaiting(url) => Some(url.as_str()),
+            _ => None,
+        }
+    }
+
+    /// 获取 Yggdrasil 多角色待选上下文（若当前处于选角态）。
+    pub(crate) fn pending_yggdrasil(&self) -> Option<&PendingYggdrasilSelection> {
+        match self {
+            Self::PendingYggdrasil(pending) => Some(pending),
+            _ => None,
+        }
+    }
+}
+
 /// 账号管理状态实体。
 pub(crate) struct AccountStoreState {
     /// 已保存的非敏感账号摘要列表。
@@ -49,8 +107,6 @@ pub(crate) struct AccountStoreState {
     pub(crate) active_account_id: Option<Uuid>,
     /// 当前凭据库运行模式（原生 OS Keyring 或内存降级会话）。
     pub(crate) vault_mode: VaultMode,
-    /// 是否因 OS Keyring 不可用处于内存会话提示状态。
-    pub(crate) keyring_unavailable: bool,
     /// 顶栏账号浮层是否展开。
     pub(crate) menu_open: bool,
     /// 顶栏账号浮层当前子视图。
@@ -59,16 +115,10 @@ pub(crate) struct AccountStoreState {
     pub(crate) add_modal_open: bool,
     /// 添加账号弹窗当前选中的登录方式标签。
     pub(crate) add_tab: AddAccountTab,
-    /// 是否正在执行异步登录或刷新操作。
-    pub(crate) busy: bool,
+    /// 当前认证异步流程状态机。
+    pub(crate) auth_flow: AuthFlowState,
     /// 最近一次账号操作错误摘要（本地化友好文案）。
     pub(crate) last_error: Option<String>,
-    /// 微软 Device Code 实时引导状态。
-    pub(crate) device_code: Option<DeviceCodeState>,
-    /// 微软 PKCE 本地回环等待中的授权链接。
-    pub(crate) pkce_authorize_url: Option<String>,
-    /// Yggdrasil 多角色待选中间态。
-    pub(crate) pending_yggdrasil: Option<PendingYggdrasilSelection>,
     /// 已裁剪的账号头像 `RenderImage` 缓存（按 `record_id` 索引）。
     pub(crate) skin_avatars: HashMap<Uuid, Arc<RenderImage>>,
     /// 已解码的账号原始皮肤纹理缓存（供 3D 衣柜直接复用）。
@@ -87,22 +137,28 @@ impl AccountStoreState {
             accounts: Vec::new(),
             active_account_id: None,
             vault_mode: VaultMode::Persistent,
-            keyring_unavailable: false,
             menu_open: false,
             menu_view: AccountMenuView::Main,
             add_modal_open: false,
             add_tab: AddAccountTab::Microsoft,
-            busy: false,
+            auth_flow: AuthFlowState::Idle,
             last_error: None,
-            device_code: None,
-            pkce_authorize_url: None,
-            pending_yggdrasil: None,
             skin_avatars: HashMap::new(),
             skin_textures: HashMap::new(),
             skin_in_flight: HashSet::new(),
             skin_failed: HashSet::new(),
             auth_task: None,
         }
+    }
+
+    /// 是否因 OS Keyring 不可用处于内存会话提示状态。
+    pub(crate) fn is_keyring_unavailable(&self) -> bool {
+        matches!(self.vault_mode, VaultMode::InMemorySession)
+    }
+
+    /// 当前是否正在执行异步登录或刷新操作。
+    pub(crate) fn is_busy(&self) -> bool {
+        self.auth_flow.is_busy()
     }
 
     /// 获取指定账号已缓存的头部像素头像。
@@ -140,7 +196,6 @@ impl AccountStoreState {
         self.accounts = accounts;
         self.active_account_id = active_account_id;
         self.vault_mode = vault_mode;
-        self.keyring_unavailable = matches!(vault_mode, VaultMode::InMemorySession);
         cx.notify();
     }
 
@@ -177,7 +232,9 @@ impl AccountStoreState {
         self.add_tab = tab;
         self.add_modal_open = true;
         self.last_error = None;
-        self.pending_yggdrasil = None;
+        if matches!(self.auth_flow, AuthFlowState::PendingYggdrasil(_)) {
+            self.auth_flow = AuthFlowState::Idle;
+        }
         cx.notify();
     }
 
@@ -204,7 +261,7 @@ impl AccountStoreState {
     /// 绑定当前正在进行的异步认证任务（新任务覆盖时自动取消旧任务）。
     pub(crate) fn bind_auth_task(&mut self, task: Task<()>, cx: &mut Context<Self>) {
         self.auth_task = Some(task);
-        self.busy = true;
+        self.auth_flow = AuthFlowState::Busy;
         self.last_error = None;
         cx.notify();
     }
@@ -212,20 +269,14 @@ impl AccountStoreState {
     /// 取消当前进行中的登录流并重置临时状态。
     pub(crate) fn cancel_auth_flow(&mut self, cx: &mut Context<Self>) {
         self.auth_task = None;
-        self.busy = false;
-        self.device_code = None;
-        self.pkce_authorize_url = None;
-        self.pending_yggdrasil = None;
+        self.auth_flow = AuthFlowState::Idle;
         cx.notify();
     }
 
     /// 标记认证流完成或结束。
     pub(crate) fn finish_auth_flow(&mut self, close_modal: bool, cx: &mut Context<Self>) {
         self.auth_task = None;
-        self.busy = false;
-        self.device_code = None;
-        self.pkce_authorize_url = None;
-        self.pending_yggdrasil = None;
+        self.auth_flow = AuthFlowState::Idle;
         if close_modal {
             self.add_modal_open = false;
             self.last_error = None;
@@ -241,12 +292,10 @@ impl AccountStoreState {
         cx: &mut Context<Self>,
     ) {
         self.auth_task = None;
-        self.busy = false;
-        self.device_code = None;
-        self.pkce_authorize_url = None;
+        self.auth_flow = AuthFlowState::Idle;
         self.last_error = Some(error);
         if keyring_unavailable {
-            self.keyring_unavailable = true;
+            self.vault_mode = VaultMode::InMemorySession;
         }
         cx.notify();
     }

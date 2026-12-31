@@ -19,7 +19,7 @@ impl SkinViewport {
     /// 按需重建独立缓存的聚光灯与脚底阴影层（与前景角色完全解耦，杜绝 GPU 双线性采样白边）。
     fn rebuild_backdrop_if_needed(&mut self, out_w: u32, out_h: u32, theme_mode: SilexThemeMode) {
         let desired_backdrop_key = (out_w, out_h, theme_mode);
-        if self.backdrop_key == Some(desired_backdrop_key) {
+        if self.render.backdrop_key == Some(desired_backdrop_key) {
             return;
         }
 
@@ -40,16 +40,17 @@ impl SkinViewport {
         let mut bgra_buf = Vec::with_capacity(byte_len);
 
         if self
+            .render
             .renderer
             .render_backdrop_into_bgra(&bg_cfg, &mut bg_fb, &mut bgra_buf)
             .is_ok()
             && let Some(bgra) = RgbaImage::from_raw(bg_fb.width(), bg_fb.height(), bgra_buf)
         {
             let next_bg = Arc::new(RenderImage::new(vec![Frame::new(bgra)]));
-            if let Some(prev_bg) = self.backdrop_frame.replace(next_bg) {
-                self.stale_frames.push(prev_bg);
+            if let Some(prev_bg) = self.render.backdrop_frame.replace(next_bg) {
+                self.render.stale_frames.push(prev_bg);
             }
-            self.backdrop_key = Some(desired_backdrop_key);
+            self.render.backdrop_key = Some(desired_backdrop_key);
         }
     }
 
@@ -62,8 +63,8 @@ impl SkinViewport {
     ) {
         self.flush_stale_frames(window);
 
-        if self.model.is_none() || self.texture.is_none() {
-            if let Some(old_img) = self.current_frame.take()
+        if self.assets.model.is_none() || self.assets.texture.is_none() {
+            if let Some(old_img) = self.render.current_frame.take()
                 && let Err(err) = window.drop_image(old_img)
             {
                 tracing::warn!(%err, "failed to drop empty SkinViewport RenderImage");
@@ -73,7 +74,7 @@ impl SkinViewport {
 
         // 窗口失焦时严格停帧（0% CPU）
         if !window.is_window_active() {
-            if self.current_frame.is_some() {
+            if self.render.current_frame.is_some() {
                 return;
             }
         } else {
@@ -82,26 +83,28 @@ impl SkinViewport {
         }
 
         // 上一帧后台任务尚未完成时直接跳过（天然背压，绝不堆积渲染队列）
-        if self.render_in_flight {
+        if self.render.render_in_flight {
             return;
         }
 
-        let is_fast_motion = self.is_dragging || self.yaw_velocity.abs() > INERTIA_STOP_EPS;
+        let is_fast_motion =
+            self.orbit.is_dragging || self.orbit.yaw_velocity.abs() > INERTIA_STOP_EPS;
         let ready_for_next_frame = is_fast_motion
-            || self.dirty
+            || self.render.dirty
             || self
+                .render
                 .last_submit_at
                 .is_none_or(|t| t.elapsed() >= IDLE_MIN_FRAME_INTERVAL);
 
-        if !ready_for_next_frame && self.current_frame.is_some() {
+        if !ready_for_next_frame && self.render.current_frame.is_some() {
             return;
         }
 
         self.step_clock();
 
         let (Some(model), Some(texture)) = (
-            self.model.as_ref().map(Arc::clone),
-            self.texture.as_ref().map(Arc::clone),
+            self.assets.model.as_ref().map(Arc::clone),
+            self.assets.texture.as_ref().map(Arc::clone),
         ) else {
             return;
         };
@@ -117,26 +120,26 @@ impl SkinViewport {
 
         // 2. 纯前景角色配置（背景层独立叠加，且跳过背景缓冲分配与整帧 BGRA 拷贝）
         let mut cfg = RenderConfig::new(out_w, out_h);
-        cfg.ssaa = self.msaa_enabled && !self.is_dragging;
-        cfg.yaw_rad = self.yaw_rad;
+        cfg.ssaa = self.render.msaa_enabled && !self.orbit.is_dragging;
+        cfg.yaw_rad = self.orbit.yaw_rad;
         cfg.camera_distance = HERO_CAMERA_DISTANCE;
         cfg.camera_target_y = -0.08;
         cfg.ground_shadow = false;
         cfg.spotlight = None;
 
-        let active_cape = if self.cape_enabled {
-            self.cape.as_ref().map(Arc::clone)
+        let active_cape = if self.assets.cape_enabled {
+            self.assets.cape.as_ref().map(Arc::clone)
         } else {
             None
         };
-        let pose = self.current_pose;
-        let renderer = self.renderer;
-        let job_gen = self.generation;
-        let mut fb = self.fb.take().unwrap_or_default();
+        let pose = self.assets.current_pose;
+        let renderer = self.render.renderer;
+        let job_gen = self.render.generation;
+        let mut fb = self.render.fb.take().unwrap_or_default();
 
-        self.render_in_flight = true;
-        self.last_submit_at = Some(Instant::now());
-        self.dirty = false;
+        self.render.render_in_flight = true;
+        self.render.last_submit_at = Some(Instant::now());
+        self.render.dirty = false;
 
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -170,13 +173,13 @@ impl SkinViewport {
                 .await;
 
             let _ = this.update(cx, |vp, cx| {
-                vp.render_in_flight = false;
+                vp.render.render_in_flight = false;
                 let (returned_fb, next_image) = result;
-                if vp.generation == job_gen {
-                    vp.fb = Some(returned_fb);
+                if vp.render.generation == job_gen {
+                    vp.render.fb = Some(returned_fb);
                     if let Some(img) = next_image {
-                        if let Some(prev_img) = vp.current_frame.replace(img) {
-                            vp.stale_frames.push(prev_img);
+                        if let Some(prev_img) = vp.render.current_frame.replace(img) {
+                            vp.render.stale_frames.push(prev_img);
                         }
                         cx.notify();
                     }

@@ -16,7 +16,7 @@ use crate::features::instances::core::{
 };
 use crate::features::session::{focus_log_window_or_toast, start_launch};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
-use crate::ui::widgets::motion::keyed_entrance;
+use crate::ui::widgets::motion::{EntranceMotion, keyed_entrance};
 use crate::ui::widgets::{StatusBadge, Tone};
 
 /// 渲染左侧 62% 纯净启动舞台大卡。
@@ -55,14 +55,17 @@ pub(crate) fn render_hero_stage(window: &mut Window, cx: &mut App) -> impl IntoE
             .child(render_empty_install_dock(tokens));
     };
 
-    let (center_opacity, center_offset_y) =
-        keyed_entrance("home-hero-instance", active_id, 0, 8.0, 220, window, cx);
+    let (center_opacity, center_offset_y) = keyed_entrance(
+        "home-hero-instance",
+        active_id,
+        EntranceMotion::new(8.0, 220),
+        window,
+        cx,
+    );
     let (dock_opacity, dock_offset_y) = keyed_entrance(
         "home-hero-launch-phase",
         launch_phase,
-        0,
-        4.0,
-        180,
+        EntranceMotion::new(4.0, 180),
         window,
         cx,
     );

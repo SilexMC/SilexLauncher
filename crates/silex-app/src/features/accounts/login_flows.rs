@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::actions::{account_handles, finish_login_result, open_url, snapshot_from_service};
-use super::{AccountStoreGlobal, AccountStoreState, DeviceCodeState};
+use super::{AccountStoreGlobal, AccountStoreState, AuthFlowState, DeviceCodeState};
 use crate::app::AppState;
 use crate::infra::config::resolve_microsoft_client_id;
 use crate::infra::runtime::TokioRuntime;
@@ -65,9 +65,11 @@ pub(crate) fn start_microsoft_device_code(cx: &mut App) {
                     while let Some(ev) = ui_rx.recv().await {
                         let _ = pump_weak.update(cx, |s, cx| {
                             match ev {
-                                DeviceCodeUiEvent::Prompt(dc) => s.device_code = Some(dc),
+                                DeviceCodeUiEvent::Prompt(dc) => {
+                                    s.auth_flow = AuthFlowState::DeviceCode(dc);
+                                }
                                 DeviceCodeUiEvent::Step(label) => {
-                                    if let Some(dc) = s.device_code.as_mut() {
+                                    if let Some(dc) = s.auth_flow.device_code_mut() {
                                         dc.step_label = label;
                                     }
                                 }
@@ -126,7 +128,7 @@ pub(crate) fn start_microsoft_pkce(cx: &mut App) {
                     while let Some(url) = url_rx.recv().await {
                         let _ = pump_weak.update(cx, |s, cx| {
                             open_url(cx, &url);
-                            s.pkce_authorize_url = Some(url);
+                            s.auth_flow = AuthFlowState::PkceWaiting(url);
                             cx.notify();
                         });
                     }
@@ -181,8 +183,7 @@ pub(crate) fn start_yggdrasil_login(
                 Ok(Ok(Ok(done))) => finish_login_result(Ok(Ok(done)), &weak, cx),
                 Ok(Ok(Err(pending))) => {
                     let _ = weak.update(cx, |s, cx| {
-                        s.busy = false;
-                        s.pending_yggdrasil = Some(pending);
+                        s.auth_flow = AuthFlowState::PendingYggdrasil(pending);
                         cx.notify();
                     });
                 }
@@ -199,7 +200,7 @@ pub(crate) fn select_yggdrasil_profile(cx: &mut App, profile_id: Uuid) {
     let Some((accounts, service)) = account_handles(cx) else {
         return;
     };
-    let Some(pending) = accounts.read(cx).pending_yggdrasil.clone() else {
+    let Some(pending) = accounts.read(cx).auth_flow.pending_yggdrasil().cloned() else {
         return;
     };
     let http_opts = HttpClientOptions::from_app_config(&cx.global::<AppState>().config);

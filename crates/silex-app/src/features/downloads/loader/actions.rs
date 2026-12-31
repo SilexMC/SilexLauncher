@@ -153,16 +153,27 @@ pub(crate) fn fetch_loader_versions(cx: &mut App, mc_version: String, kind: Load
     .detach();
 }
 
+struct SettleInstallParams<'a> {
+    downloads: &'a gpui_kit::Entity<super::super::DownloadStoreState>,
+    versions: &'a gpui_kit::Entity<crate::features::instances::core::InstanceStoreState>,
+    layout: silex_core::config::StorageLayout,
+    task_id: &'a str,
+    final_name: &'a str,
+}
+
 /// 结算联合安装任务的最终结果，更新下载队列、刷新实例列表并弹出对应 Toast。
 fn settle_combined_install(
     cx: &mut App,
-    downloads: &gpui_kit::Entity<super::super::DownloadStoreState>,
-    versions: &gpui_kit::Entity<crate::features::instances::core::InstanceStoreState>,
-    layout: silex_core::config::StorageLayout,
-    task_id: &str,
-    final_name: &str,
+    params: SettleInstallParams<'_>,
     outcome: Result<silex_core::Result<String>, tokio::task::JoinError>,
 ) {
+    let SettleInstallParams {
+        downloads,
+        versions,
+        layout,
+        task_id,
+        final_name,
+    } = params;
     match outcome {
         Ok(Ok(instance_id)) => {
             downloads.update(cx, |s, cx| s.complete_task(task_id, cx));
@@ -300,11 +311,13 @@ pub(crate) fn start_combined_install(
         cx.update(|cx| {
             settle_combined_install(
                 cx,
-                &downloads,
-                &versions,
-                layout_for_refresh,
-                &task_id,
-                &final_name,
+                SettleInstallParams {
+                    downloads: &downloads,
+                    versions: &versions,
+                    layout: layout_for_refresh,
+                    task_id: &task_id,
+                    final_name: &final_name,
+                },
                 outcome,
             );
         });

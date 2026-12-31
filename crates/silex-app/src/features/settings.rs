@@ -34,7 +34,7 @@ use crate::app::AppState;
 use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::infra::i18n::AppLocale;
 use crate::ui::theme::LayoutTokens;
-use crate::ui::widgets::motion::keyed_entrance;
+use crate::ui::widgets::motion::{EntranceMotion, keyed_entrance};
 use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
 pub(crate) use crate::app::SettingsSection;
@@ -228,9 +228,7 @@ impl Render for SettingsPage {
         let (sec_opacity, sec_offset_y) = keyed_entrance(
             "settings-section-transition",
             self.section,
-            0,
-            6.0,
-            190,
+            EntranceMotion::new(6.0, 190),
             window,
             cx,
         );

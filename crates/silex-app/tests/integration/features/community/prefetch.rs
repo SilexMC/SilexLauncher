@@ -406,7 +406,7 @@ async fn hover_prefetch_stays_in_hot_slot_without_sqlite_write_until_clicked_and
 
     // 1. 悬停阶段：persist_to_disk = false，仅写入短期内存热槽，严禁写盘 SQLite
     let hovered = fetch_project_bundle(ProjectBundleRequest {
-        http_client: reqwest::Client::new(),
+        http_client: reqwest::Client::default(),
         mirror,
         remote_cache: remote_cache.clone(),
         project_id: "sodium".to_owned(),

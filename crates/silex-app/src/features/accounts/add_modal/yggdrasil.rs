@@ -22,8 +22,8 @@ impl AddAccountModal {
         let tokens = SilexTheme::tokens(cx);
         if let Some(profiles) = AccountStoreGlobal::entity(cx)
             .read(cx)
-            .pending_yggdrasil
-            .as_ref()
+            .auth_flow
+            .pending_yggdrasil()
             .map(|selection| {
                 selection
                     .available_profiles()

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::ImageFormat;
 use silex_app::test_support::features::instances::{
-    ResourceFilterKind, ResourcesStoreState, build_export_filename, count_by_filter,
-    detect_image_format, format_authors_summary, format_last_played_relative,
+    InstanceConfigFormInput, ResourceFilterKind, ResourcesStoreState, build_export_filename,
+    count_by_filter, detect_image_format, format_authors_summary, format_last_played_relative,
     format_play_time_minutes, format_unix_date_utc, infer_dir_display_name, infer_import_kind,
     loader_badge_label, parse_instance_config_form, resolve_instance_icon_path,
     resource_display_name, resource_file_name, reusable_global_blobs, suggest_blob_filename,
@@ -72,15 +72,15 @@ fn sample_view(rel: &str, kind: ResourceKind, blob: Option<IndexedBlob>) -> Inst
 
 #[test]
 fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(), String> {
-    let cfg = parse_instance_config_form(
-        InstanceIsolationOverride::ForceIsolated,
-        Some(PathBuf::from("C:\\Java\\bin\\java.exe")),
-        "1024",
-        "4096",
-        "1280",
-        "720",
-        " -XX:+UseG1GC   -Dfile.encoding=UTF-8 ",
-    )?;
+    let cfg = parse_instance_config_form(InstanceConfigFormInput {
+        isolation: InstanceIsolationOverride::ForceIsolated,
+        java_path: Some(PathBuf::from("C:\\Java\\bin\\java.exe")),
+        min_mem_raw: "1024",
+        max_mem_raw: "4096",
+        win_w_raw: "1280",
+        win_h_raw: "720",
+        jvm_args_raw: " -XX:+UseG1GC   -Dfile.encoding=UTF-8 ",
+    })?;
     assert_eq!(cfg.isolation, InstanceIsolationOverride::ForceIsolated);
     assert_eq!(cfg.min_memory_mb, Some(1024));
     assert_eq!(cfg.max_memory_mb, Some(4096));
@@ -94,26 +94,26 @@ fn parse_instance_config_form_validates_bounds_and_splits_jvm_args() -> Result<(
         ]
     );
 
-    let bad_range = parse_instance_config_form(
-        InstanceIsolationOverride::Inherit,
-        None,
-        "4096",
-        "1024",
-        "",
-        "",
-        "",
-    );
+    let bad_range = parse_instance_config_form(InstanceConfigFormInput {
+        isolation: InstanceIsolationOverride::Inherit,
+        java_path: None,
+        min_mem_raw: "4096",
+        max_mem_raw: "1024",
+        win_w_raw: "",
+        win_h_raw: "",
+        jvm_args_raw: "",
+    });
     assert!(bad_range.is_err());
 
-    let bad_zero = parse_instance_config_form(
-        InstanceIsolationOverride::Inherit,
-        None,
-        "0",
-        "",
-        "",
-        "",
-        "",
-    );
+    let bad_zero = parse_instance_config_form(InstanceConfigFormInput {
+        isolation: InstanceIsolationOverride::Inherit,
+        java_path: None,
+        min_mem_raw: "0",
+        max_mem_raw: "",
+        win_w_raw: "",
+        win_h_raw: "",
+        jvm_args_raw: "",
+    });
     assert!(bad_zero.is_err());
     Ok(())
 }

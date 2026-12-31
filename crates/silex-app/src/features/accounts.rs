@@ -12,7 +12,9 @@ use gpui_kit::{App, AppContext, Entity, Global};
 
 pub(crate) use add_modal::AddAccountModal;
 pub(crate) use popover::render_account_popover;
-pub(crate) use store::{AccountMenuView, AccountStoreState, AddAccountTab, DeviceCodeState};
+pub(crate) use store::{
+    AccountMenuView, AccountStoreState, AddAccountTab, AuthFlowState, DeviceCodeState,
+};
 
 /// 注册在 GPUI `Global` 中的账号管理状态实体句柄。
 pub(crate) struct AccountStoreGlobal {

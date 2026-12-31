@@ -299,7 +299,7 @@ async fn offline_fetch_project_bundle_falls_back_to_stale_cache_without_error()
 
     // 1. Stale 槽位在远端失败时自动回退至本地陈旧数据（Stale-If-Error）
     let stale_res = fetch_project_bundle(ProjectBundleRequest {
-        http_client: reqwest::Client::new(),
+        http_client: reqwest::Client::default(),
         mirror: Arc::clone(&mirror),
         remote_cache: remote_cache.clone(),
         project_id: "sodium".to_owned(),
@@ -327,7 +327,7 @@ async fn offline_fetch_project_bundle_falls_back_to_stale_cache_without_error()
 
     // 2. Miss 槽位在远端失败时从 SQLite 兜底读取本地已有缓存（Stale-If-Error）
     let miss_fallback_res = fetch_project_bundle(ProjectBundleRequest {
-        http_client: reqwest::Client::new(),
+        http_client: reqwest::Client::default(),
         mirror,
         remote_cache,
         project_id: "sodium".to_owned(),

@@ -32,16 +32,34 @@ pub(super) const VIEWPORT_LOGICAL_W: u32 = 420;
 /// 视口逻辑显示尺寸（高度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
 pub(super) const VIEWPORT_LOGICAL_H: u32 = 540;
 
-/// 单一实时 3D 皮肤预览视口实体（后台异步光栅化，主线程零阻塞）。
-pub(crate) struct SkinViewport {
-    pub(super) renderer: Renderer,
+/// 3D 视口当前持有的皮肤/披风资产与骨骼动画状态。
+pub(super) struct SkinAssets {
     pub(super) model: Option<Arc<PlayerModel>>,
     pub(super) texture: Option<Arc<SkinTexture>>,
-    preferred_variant: SkinVariant,
+    pub(super) preferred_variant: SkinVariant,
     pub(super) cape: Option<Arc<CapeTexture>>,
     pub(super) cape_enabled: bool,
     pub(super) anim: AnimPlayer,
     pub(super) current_pose: Pose,
+}
+
+impl Default for SkinAssets {
+    fn default() -> Self {
+        Self {
+            model: None,
+            texture: None,
+            preferred_variant: SkinVariant::Classic,
+            cape: None,
+            cape_enabled: true,
+            anim: AnimPlayer::default(),
+            current_pose: Pose::identity(),
+        }
+    }
+}
+
+/// 软光栅渲染器、帧缓冲、GPU 纹理缓存与背压/代际控制状态。
+pub(super) struct RenderState {
+    pub(super) renderer: Renderer,
     /// 可复用 CPU 帧缓冲（提交后台任务时移入工作线程，完成后归还，零锁竞争、零每帧重分配）。
     pub(super) fb: Option<FrameBuffer>,
     /// 独立缓存的舞台聚光灯与脚底阴影层（仅在尺寸或明暗主题变更时重建，彻底杜绝黑边白线并省去每帧重绘）。
@@ -54,17 +72,60 @@ pub(crate) struct SkinViewport {
     pub(super) render_in_flight: bool,
     /// 视口代际编号（`clear_skin` / `release` 时递增，自动丢弃过期后台帧）。
     pub(super) generation: u64,
-    pub(super) yaw_rad: f32,
-    pub(super) yaw_velocity: f32,
     /// 是否开启 4× RGSS MSAA 抗锯齿（默认开启）。
     pub(super) msaa_enabled: bool,
+    pub(super) last_submit_at: Option<Instant>,
+    pub(super) dirty: bool,
+}
+
+impl Default for RenderState {
+    fn default() -> Self {
+        Self {
+            renderer: Renderer::new(),
+            fb: Some(FrameBuffer::new()),
+            backdrop_frame: None,
+            backdrop_key: None,
+            current_frame: None,
+            stale_frames: Vec::new(),
+            render_in_flight: false,
+            generation: 0,
+            msaa_enabled: true,
+            last_submit_at: None,
+            dirty: true,
+        }
+    }
+}
+
+/// 视角拖拽旋转与惯性滑行交互状态。
+pub(super) struct OrbitState {
+    pub(super) yaw_rad: f32,
+    pub(super) yaw_velocity: f32,
     pub(super) is_dragging: bool,
     pub(super) drag_moved_px: f32,
     pub(super) last_drag_x: f32,
     pub(super) last_drag_at: Option<Instant>,
-    last_tick_at: Instant,
-    pub(super) last_submit_at: Option<Instant>,
-    pub(super) dirty: bool,
+    pub(super) last_tick_at: Instant,
+}
+
+impl Default for OrbitState {
+    fn default() -> Self {
+        Self {
+            yaw_rad: DEFAULT_YAW_RAD,
+            yaw_velocity: 0.0,
+            is_dragging: false,
+            drag_moved_px: 0.0,
+            last_drag_x: 0.0,
+            last_drag_at: None,
+            last_tick_at: Instant::now(),
+        }
+    }
+}
+
+/// 单一实时 3D 皮肤预览视口实体（后台异步光栅化，主线程零阻塞）。
+pub(crate) struct SkinViewport {
+    pub(super) assets: SkinAssets,
+    pub(super) render: RenderState,
+    pub(super) orbit: OrbitState,
     _activation_sub: Subscription,
 }
 
@@ -73,77 +134,60 @@ impl SkinViewport {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
-                this.is_dragging = false;
-                this.yaw_velocity = 0.0;
+                this.orbit.is_dragging = false;
+                this.orbit.yaw_velocity = 0.0;
             } else {
-                this.last_tick_at = Instant::now();
-                this.dirty = true;
+                this.orbit.last_tick_at = Instant::now();
+                this.render.dirty = true;
                 cx.notify();
             }
         });
 
         Self {
-            renderer: Renderer::new(),
-            model: None,
-            texture: None,
-            preferred_variant: SkinVariant::Classic,
-            cape: None,
-            cape_enabled: true,
-            anim: AnimPlayer::default(),
-            current_pose: Pose::identity(),
-            fb: Some(FrameBuffer::new()),
-            backdrop_frame: None,
-            backdrop_key: None,
-            current_frame: None,
-            stale_frames: Vec::new(),
-            render_in_flight: false,
-            generation: 0,
-            yaw_rad: DEFAULT_YAW_RAD,
-            yaw_velocity: 0.0,
-            msaa_enabled: true,
-            is_dragging: false,
-            drag_moved_px: 0.0,
-            last_drag_x: 0.0,
-            last_drag_at: None,
-            last_tick_at: Instant::now(),
-            last_submit_at: None,
-            dirty: true,
+            assets: SkinAssets::default(),
+            render: RenderState::default(),
+            orbit: OrbitState::default(),
             _activation_sub: activation_sub,
         }
     }
 
     /// 当前模型变体（Classic / Slim）。
     pub(crate) fn variant(&self) -> SkinVariant {
-        self.model
+        self.assets
+            .model
             .as_deref()
-            .map_or(self.preferred_variant, PlayerModel::variant)
+            .map_or(self.assets.preferred_variant, PlayerModel::variant)
     }
 
     /// 是否开启 4× RGSS MSAA 抗锯齿。
     pub(crate) fn msaa_enabled(&self) -> bool {
-        self.msaa_enabled
+        self.render.msaa_enabled
     }
 
     /// 切换 4× RGSS MSAA 抗锯齿开关并标记重绘。
     pub(crate) fn toggle_msaa(&mut self, cx: &mut Context<Self>) {
-        self.msaa_enabled = !self.msaa_enabled;
-        self.dirty = true;
+        self.render.msaa_enabled = !self.render.msaa_enabled;
+        self.render.dirty = true;
         cx.notify();
     }
 
     /// 是否启用披风显示。
     pub(crate) fn cape_enabled(&self) -> bool {
-        self.cape_enabled
+        self.assets.cape_enabled
     }
 
     /// 切换 Classic / Slim 模型变体并在已加载皮肤时重建局部静态网格。
     pub(crate) fn set_variant(&mut self, variant: SkinVariant, cx: &mut Context<Self>) {
-        self.preferred_variant = variant;
-        if let Some(tex) = self.texture.as_deref()
-            && self.model.as_deref().is_none_or(|m| m.variant() != variant)
+        self.assets.preferred_variant = variant;
+        if let Some(tex) = self.assets.texture.as_deref()
+            && self
+                .assets
+                .model
+                .as_deref()
+                .is_none_or(|m| m.variant() != variant)
         {
-            self.model = Some(Arc::new(PlayerModel::build_for_texture(variant, tex)));
-            self.dirty = true;
+            self.assets.model = Some(Arc::new(PlayerModel::build_for_texture(variant, tex)));
+            self.render.dirty = true;
             cx.notify();
         }
     }
@@ -156,46 +200,46 @@ impl SkinViewport {
         cx: &mut Context<Self>,
     ) {
         let next_variant = variant.unwrap_or_else(|| self.variant());
-        self.preferred_variant = next_variant;
-        self.model = Some(Arc::new(PlayerModel::build_for_texture(
+        self.assets.preferred_variant = next_variant;
+        self.assets.model = Some(Arc::new(PlayerModel::build_for_texture(
             next_variant,
             &texture,
         )));
-        self.texture = Some(Arc::new(texture));
-        self.dirty = true;
+        self.assets.texture = Some(Arc::new(texture));
+        self.render.dirty = true;
         cx.notify();
     }
 
     /// 清空当前展示的皮肤与模型。
     pub(crate) fn clear_skin(&mut self, cx: &mut Context<Self>) {
-        self.generation = self.generation.wrapping_add(1);
-        self.model = None;
-        self.texture = None;
-        self.dirty = true;
+        self.render.generation = self.render.generation.wrapping_add(1);
+        self.assets.model = None;
+        self.assets.texture = None;
+        self.render.dirty = true;
         cx.notify();
     }
 
     /// 替换当前披风纹理（传入 `None` 可清除披风）。
     pub(crate) fn set_cape(&mut self, cape: Option<CapeTexture>, cx: &mut Context<Self>) {
-        self.cape = cape.map(Arc::new);
-        self.dirty = true;
+        self.assets.cape = cape.map(Arc::new);
+        self.render.dirty = true;
         cx.notify();
     }
 
     /// 开关披风显示并标记重绘。
     pub(crate) fn set_cape_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.cape_enabled != enabled {
-            self.cape_enabled = enabled;
-            self.dirty = true;
+        if self.assets.cape_enabled != enabled {
+            self.assets.cape_enabled = enabled;
+            self.render.dirty = true;
             cx.notify();
         }
     }
 
     /// 复位旋转视角至默认角度并清空惯性。
     pub(crate) fn reset_view(&mut self, cx: &mut Context<Self>) {
-        self.yaw_rad = DEFAULT_YAW_RAD;
-        self.yaw_velocity = 0.0;
-        self.dirty = true;
+        self.orbit.yaw_rad = DEFAULT_YAW_RAD;
+        self.orbit.yaw_velocity = 0.0;
+        self.render.dirty = true;
         cx.notify();
     }
 
@@ -206,16 +250,16 @@ impl SkinViewport {
         }
         let sign = if dir > 0 { 1.0_f32 } else { -1.0_f32 };
         let offset = 0.28_f32 * sign;
-        self.yaw_rad = DEFAULT_YAW_RAD + offset;
-        self.yaw_velocity = -offset * INERTIA_DAMPING;
-        self.last_tick_at = Instant::now();
-        self.dirty = true;
+        self.orbit.yaw_rad = DEFAULT_YAW_RAD + offset;
+        self.orbit.yaw_velocity = -offset * INERTIA_DAMPING;
+        self.orbit.last_tick_at = Instant::now();
+        self.render.dirty = true;
         cx.notify();
     }
 
     /// 回收所有已替换的旧 GPU 帧纹理。
     pub(super) fn flush_stale_frames(&mut self, window: &mut Window) {
-        for old_img in self.stale_frames.drain(..) {
+        for old_img in self.render.stale_frames.drain(..) {
             if let Err(err) = window.drop_image(old_img) {
                 tracing::warn!(%err, "failed to drop stale SkinViewport RenderImage");
             }
@@ -224,24 +268,24 @@ impl SkinViewport {
 
     /// 切页离开衣柜时主动调用：立即回收 GPUI GPU 纹理并释放 CPU 帧缓冲。
     pub(crate) fn release(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        self.generation = self.generation.wrapping_add(1);
-        self.is_dragging = false;
-        self.yaw_velocity = 0.0;
-        self.last_submit_at = None;
-        self.dirty = true;
+        self.render.generation = self.render.generation.wrapping_add(1);
+        self.orbit.is_dragging = false;
+        self.orbit.yaw_velocity = 0.0;
+        self.render.last_submit_at = None;
+        self.render.dirty = true;
         self.flush_stale_frames(window);
-        if let Some(old_bg) = self.backdrop_frame.take()
+        if let Some(old_bg) = self.render.backdrop_frame.take()
             && let Err(err) = window.drop_image(old_bg)
         {
             tracing::warn!(%err, "failed to drop SkinViewport backdrop RenderImage on page leave");
         }
-        self.backdrop_key = None;
-        if let Some(old_img) = self.current_frame.take()
+        self.render.backdrop_key = None;
+        if let Some(old_img) = self.render.current_frame.take()
             && let Err(err) = window.drop_image(old_img)
         {
             tracing::warn!(%err, "failed to drop SkinViewport RenderImage on page leave");
         }
-        if let Some(fb) = self.fb.as_mut() {
+        if let Some(fb) = self.render.fb.as_mut() {
             fb.shrink_and_clear();
         }
     }
@@ -250,23 +294,23 @@ impl SkinViewport {
     pub(super) fn step_clock(&mut self) {
         let now = Instant::now();
         let dt = now
-            .saturating_duration_since(self.last_tick_at)
+            .saturating_duration_since(self.orbit.last_tick_at)
             .as_secs_f32()
             .clamp(0.0, 0.1);
         if dt <= 1e-5 {
             return;
         }
-        self.last_tick_at = now;
+        self.orbit.last_tick_at = now;
 
-        if !self.is_dragging && self.yaw_velocity.abs() > INERTIA_STOP_EPS {
-            self.yaw_rad += self.yaw_velocity * dt;
-            self.yaw_velocity *= (-INERTIA_DAMPING * dt).exp();
-            if self.yaw_velocity.abs() <= INERTIA_STOP_EPS {
-                self.yaw_velocity = 0.0;
+        if !self.orbit.is_dragging && self.orbit.yaw_velocity.abs() > INERTIA_STOP_EPS {
+            self.orbit.yaw_rad += self.orbit.yaw_velocity * dt;
+            self.orbit.yaw_velocity *= (-INERTIA_DAMPING * dt).exp();
+            if self.orbit.yaw_velocity.abs() <= INERTIA_STOP_EPS {
+                self.orbit.yaw_velocity = 0.0;
             }
         }
 
-        self.current_pose = self.anim.advance(dt);
-        self.dirty = true;
+        self.assets.current_pose = self.assets.anim.advance(dt);
+        self.render.dirty = true;
     }
 }

@@ -44,11 +44,11 @@ pub mod test_support {
 
         /// 下载中心切片测试导出。
         pub mod downloads {
-            pub use crate::features::downloads::core::actions::format_speed;
-            pub use crate::features::downloads::core::store::DownloadCategory;
-            pub use crate::features::downloads::core::task::{
+            pub use crate::app::downloads::store::DownloadCategory;
+            pub use crate::app::downloads::task::{
                 DownloadTaskItem, DownloadTaskStage, DownloadTaskStatus,
             };
+            pub use crate::features::downloads::core::actions::format_speed;
             pub use crate::features::downloads::loader::{
                 InstallTaskEvent, LoaderCompatNote, LoaderInstallSelection,
             };
@@ -57,7 +57,9 @@ pub mod test_support {
         /// 实例切片测试导出。
         pub mod instances {
             pub use crate::app::widgets::resolve_instance_icon_path;
-            pub use crate::features::instances::core::actions::parse_instance_config_form;
+            pub use crate::features::instances::core::actions::{
+                InstanceConfigFormInput, parse_instance_config_form,
+            };
             pub use crate::features::instances::core::helpers::{
                 build_export_filename, infer_dir_display_name, validate_custom_icon_path,
                 validate_duplicate_name, validate_external_import_form, validate_rename_name,
@@ -100,7 +102,6 @@ pub mod test_support {
             pub use crate::features::community::core::detail::fetch::{
                 CachedSlot, ProjectBundleRequest, fetch_project_bundle,
             };
-            pub use crate::features::community::core::icons::cache::{CachedIcon, IconLruCache};
             pub use crate::features::community::core::install::plan::pick_best_compatible_version;
             pub use crate::features::community::core::installed::InstalledResourcesSnapshot;
             pub use crate::features::community::core::model::facets::{
@@ -128,6 +129,7 @@ pub mod test_support {
             pub use crate::features::community::core::store::{
                 CommunityStoreState, category_to_project_type,
             };
+            pub use crate::ui::icon_cache::{CachedIcon, IconLruCache};
         }
     }
 }

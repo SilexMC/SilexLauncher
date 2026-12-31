@@ -176,7 +176,7 @@ async fn hash_miss_negative_cache_skips_repeat_modrinth_lookup_for_unknown_hashe
     )
     .await?;
     let api = ModrinthClient::with_config(
-        reqwest::Client::new(),
+        reqwest::Client::default(),
         ModrinthClientConfig {
             base_url: format!("{base_url}/v2"),
             ..ModrinthClientConfig::default()

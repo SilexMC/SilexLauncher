@@ -11,18 +11,39 @@ use silex_core::instance::{InstanceConfig, InstanceManager};
 use crate::app::{AppState, ToastKind};
 use crate::infra::runtime::TokioRuntime;
 
+/// 单实例配置表单原始输入字段。
+pub struct InstanceConfigFormInput<'a> {
+    /// 版本隔离覆写策略。
+    pub isolation: InstanceIsolationOverride,
+    /// 自定义 Java 可执行文件路径。
+    pub java_path: Option<PathBuf>,
+    /// 最小内存（MB）原始文本。
+    pub min_mem_raw: &'a str,
+    /// 最大内存（MB）原始文本。
+    pub max_mem_raw: &'a str,
+    /// 窗口宽度原始文本。
+    pub win_w_raw: &'a str,
+    /// 窗口高度原始文本。
+    pub win_h_raw: &'a str,
+    /// 自定义 JVM 参数原始文本。
+    pub jvm_args_raw: &'a str,
+}
+
 /// 表单原始字段解析为合法的 [`InstanceConfig`]。
 ///
 /// 空白字符串代表“未覆写（跟随全局或默认）”；非空数字字段须为正整数且满足 `min <= max`。
 pub fn parse_instance_config_form(
-    isolation: InstanceIsolationOverride,
-    java_path: Option<PathBuf>,
-    min_mem_raw: &str,
-    max_mem_raw: &str,
-    win_w_raw: &str,
-    win_h_raw: &str,
-    jvm_args_raw: &str,
+    input: InstanceConfigFormInput<'_>,
 ) -> Result<InstanceConfig, String> {
+    let InstanceConfigFormInput {
+        isolation,
+        java_path,
+        min_mem_raw,
+        max_mem_raw,
+        win_w_raw,
+        win_h_raw,
+        jvm_args_raw,
+    } = input;
     let parse_opt_u32 = |raw: &str| -> Result<Option<u32>, String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {

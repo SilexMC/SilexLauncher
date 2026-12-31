@@ -19,7 +19,7 @@ use crate::features::settings::SettingsPage;
 use crate::features::wardrobe::WardrobePage;
 use crate::shell::header::render_top_header;
 use crate::ui::theme::{SilexTheme, WindowBackdropMode};
-use crate::ui::widgets::motion::keyed_entrance;
+use crate::ui::widgets::motion::{EntranceMotion, keyed_entrance};
 
 /// 启动器桌面根视图壳层。
 pub(crate) struct LauncherShell {
@@ -123,9 +123,7 @@ impl Render for LauncherShell {
         let (route_opacity, route_offset_y) = keyed_entrance(
             "shell-route-transition",
             active_route,
-            0,
-            8.0,
-            220,
+            EntranceMotion::new(8.0, 220),
             window,
             cx,
         );

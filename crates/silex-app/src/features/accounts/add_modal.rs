@@ -146,10 +146,10 @@ impl Render for AddAccountModal {
             }
             (
                 acct_state.add_tab,
-                acct_state.busy,
+                acct_state.is_busy(),
                 acct_state.last_error.clone(),
-                acct_state.keyring_unavailable,
-                acct_state.pending_yggdrasil.is_some(),
+                acct_state.is_keyring_unavailable(),
+                acct_state.auth_flow.pending_yggdrasil().is_some(),
             )
         };
 
@@ -158,8 +158,8 @@ impl Render for AddAccountModal {
                 let acct_state = acct_entity.read(cx);
                 self.render_microsoft_tab(
                     busy,
-                    acct_state.device_code.as_ref(),
-                    acct_state.pkce_authorize_url.as_deref(),
+                    acct_state.auth_flow.device_code(),
+                    acct_state.auth_flow.pkce_authorize_url(),
                     cx,
                 )
                 .into_any_element()

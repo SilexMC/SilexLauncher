@@ -56,10 +56,11 @@ pub(crate) fn render_account_popover(window: &mut Window, cx: &mut App) -> AnyEl
                 render_switch_view(cx, &accounts_state.accounts).into_any_element()
             }
             (AccountMenuView::Main, Some(acc)) => {
-                render_main_view(cx, acc, accounts_state.keyring_unavailable).into_any_element()
+                render_main_view(cx, acc, accounts_state.is_keyring_unavailable())
+                    .into_any_element()
             }
             (AccountMenuView::Main, None) => {
-                render_empty_view(cx, accounts_state.keyring_unavailable).into_any_element()
+                render_empty_view(cx, accounts_state.is_keyring_unavailable()).into_any_element()
             }
         }
     };

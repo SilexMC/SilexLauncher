@@ -124,8 +124,8 @@ fn render_device_code_card(
                         .on_click(|_, _, cx| {
                             let info = AccountStoreGlobal::entity(cx)
                                 .read(cx)
-                                .device_code
-                                .as_ref()
+                                .auth_flow
+                                .device_code()
                                 .map(|d| (d.user_code.clone(), d.verification_uri.clone()));
                             if let Some((code, uri)) = info {
                                 cx.write_to_clipboard(ClipboardItem::new_string(code));
@@ -171,8 +171,9 @@ fn render_pkce_waiting_card(_url: &str, tokens: ThemeTokens) -> impl IntoElement
                 .on_click(|_, _, cx| {
                     let url = AccountStoreGlobal::entity(cx)
                         .read(cx)
-                        .pkce_authorize_url
-                        .clone();
+                        .auth_flow
+                        .pkce_authorize_url()
+                        .map(str::to_owned);
                     if let Some(url) = url {
                         account_actions::open_url(cx, &url);
                     }

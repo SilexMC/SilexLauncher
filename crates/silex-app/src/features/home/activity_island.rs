@@ -15,7 +15,7 @@ use crate::features::instances::core::LaunchPhase;
 use crate::features::session::{LogStoreGlobal, focus_log_window_or_toast};
 use crate::features::settings::SettingsSection;
 use crate::ui::theme::{LayoutTokens, SilexTheme};
-use crate::ui::widgets::motion::keyed_entrance;
+use crate::ui::widgets::motion::{EntranceMotion, keyed_entrance};
 use gpui_kit::base::{Spring, spring};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -33,8 +33,13 @@ pub(crate) fn render_activity_island(window: &mut Window, cx: &mut App) -> impl 
     let slide = &slides[active_idx];
     let (title, meta) = slide_header(slide);
     let click_target = slide_click_action(slide);
-    let (slide_opacity, slide_offset_y) =
-        keyed_entrance("home-activity-slide", active_idx, 0, 6.0, 200, window, cx);
+    let (slide_opacity, slide_offset_y) = keyed_entrance(
+        "home-activity-slide",
+        active_idx,
+        EntranceMotion::new(6.0, 200),
+        window,
+        cx,
+    );
 
     div()
         .id("home-activity-island")

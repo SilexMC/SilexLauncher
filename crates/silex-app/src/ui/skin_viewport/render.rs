@@ -19,11 +19,11 @@ impl SkinViewport {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_dragging = true;
-        self.drag_moved_px = 0.0;
-        self.yaw_velocity = 0.0;
-        self.last_drag_x = f32::from(event.position.x);
-        self.last_drag_at = Some(Instant::now());
+        self.orbit.is_dragging = true;
+        self.orbit.drag_moved_px = 0.0;
+        self.orbit.yaw_velocity = 0.0;
+        self.orbit.last_drag_x = f32::from(event.position.x);
+        self.orbit.last_drag_at = Some(Instant::now());
         cx.notify();
     }
 
@@ -33,30 +33,30 @@ impl SkinViewport {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_dragging {
+        if !self.orbit.is_dragging {
             return;
         }
         let now = Instant::now();
         let x = f32::from(event.position.x);
-        let dx = x - self.last_drag_x;
-        self.last_drag_x = x;
+        let dx = x - self.orbit.last_drag_x;
+        self.orbit.last_drag_x = x;
         if dx.abs() < 0.01 {
             return;
         }
-        self.drag_moved_px += dx.abs();
+        self.orbit.drag_moved_px += dx.abs();
 
         let delta_yaw = dx * DRAG_RAD_PER_PX;
-        self.yaw_rad += delta_yaw;
+        self.orbit.yaw_rad += delta_yaw;
 
-        if let Some(prev_at) = self.last_drag_at {
+        if let Some(prev_at) = self.orbit.last_drag_at {
             let dt = now.saturating_duration_since(prev_at).as_secs_f32();
             if dt > 0.001 {
                 let inst_vel = (delta_yaw / dt).clamp(-14.0, 14.0);
-                self.yaw_velocity = self.yaw_velocity * 0.35 + inst_vel * 0.65;
+                self.orbit.yaw_velocity = self.orbit.yaw_velocity * 0.35 + inst_vel * 0.65;
             }
         }
-        self.last_drag_at = Some(now);
-        self.dirty = true;
+        self.orbit.last_drag_at = Some(now);
+        self.render.dirty = true;
         cx.notify();
     }
 
@@ -66,20 +66,21 @@ impl SkinViewport {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_dragging {
-            self.is_dragging = false;
-            if self.drag_moved_px < 4.0 {
+        if self.orbit.is_dragging {
+            self.orbit.is_dragging = false;
+            if self.orbit.drag_moved_px < 4.0 {
                 // 轻点角色（未拖动旋转）时触发互动轻跳反馈
-                self.anim.trigger_interact();
-                self.yaw_velocity = 0.0;
+                self.assets.anim.trigger_interact();
+                self.orbit.yaw_velocity = 0.0;
             } else if self
+                .orbit
                 .last_drag_at
                 .is_some_and(|t| t.elapsed() > Duration::from_millis(80))
             {
-                self.yaw_velocity = 0.0;
+                self.orbit.yaw_velocity = 0.0;
             }
-            self.last_drag_at = None;
-            self.dirty = true;
+            self.orbit.last_drag_at = None;
+            self.render.dirty = true;
             cx.notify();
         }
     }
@@ -90,7 +91,7 @@ impl Render for SkinViewport {
         let theme_mode = SilexTheme::tokens(cx).mode;
         self.schedule_rasterize_if_needed(window, theme_mode, cx);
 
-        let cursor_grab = if self.is_dragging {
+        let cursor_grab = if self.orbit.is_dragging {
             div().cursor_grabbing()
         } else {
             div().cursor_grab()
@@ -109,7 +110,7 @@ impl Render for SkinViewport {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .when_some(
-                self.backdrop_frame.as_ref().map(Arc::clone),
+                self.render.backdrop_frame.as_ref().map(Arc::clone),
                 |container, bg_frame| {
                     container.child(
                         div()
@@ -129,7 +130,7 @@ impl Render for SkinViewport {
                 },
             )
             .when_some(
-                self.current_frame.as_ref().map(Arc::clone),
+                self.render.current_frame.as_ref().map(Arc::clone),
                 |container, frame| {
                     container.child(
                         div()

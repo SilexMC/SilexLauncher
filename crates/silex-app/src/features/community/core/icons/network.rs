@@ -10,12 +10,12 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::features::community::core::icons::cache::{CachedIcon, ICON_FAILURE_BACKOFF};
 use crate::features::community::core::icons::loader::{
     ICON_BATCH_CHANNEL_CAPACITY, detect_image_format, release_in_flight_batch,
 };
 use crate::features::community::core::store::CommunityStoreState;
 use crate::infra::runtime::TokioRuntime;
+use crate::ui::icon_cache::{CachedIcon, ICON_FAILURE_BACKOFF};
 
 struct NetworkBatchItem {
     url: String,
