@@ -23,70 +23,184 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  # 变更路径探测：实现按需分层运行，同时保证纯文档 PR 也能秒过汇总门禁 CI Gate
+  # 变更路径探测：同时覆盖 pull_request 与 push 到 main，按工具级与 Crate 级精准分层调度；
+  # 仅在手动触发、新分支首次推送或强推导致基线提交不可用时回退全量检查。
   changes:
     name: Detect Changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.resolve.outputs.code }}
+      fmt: ${{ steps.resolve.outputs.fmt }}
       toml: ${{ steps.resolve.outputs.toml }}
-      docs: ${{ steps.resolve.outputs.docs }}
+      deny: ${{ steps.resolve.outputs.deny }}
+      workflows: ${{ steps.resolve.outputs.workflows }}
+      arch: ${{ steps.resolve.outputs.arch }}
+      core: ${{ steps.resolve.outputs.core }}
       app: ${{ steps.resolve.outputs.app }}
     steps:
-      - name: Filter changed paths on PR
-        if: github.event_name == 'pull_request'
+      - name: Checkout SilexLauncher for push diff
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check push diff baseline
+        if: github.event_name == 'push'
+        id: push_check
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          zero_sha="0000000000000000000000000000000000000000"
+          if [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "${zero_sha}" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "can_diff=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_diff=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Filter changed paths
+        if: github.event_name == 'pull_request' || steps.push_check.outputs.can_diff == 'true'
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            code:
+            fmt:
+              - '**/*.rs'
+              - 'rustfmt.toml'
+              - 'rust-toolchain.toml'
+              - '.github/workflows/ci.yml'
+            toml:
+              - '**/*.toml'
+              - '.github/workflows/ci.yml'
+            deny:
+              - '**/Cargo.toml'
+              - 'Cargo.lock'
+              - 'deny.toml'
+              - '.github/workflows/ci.yml'
+            workflows:
+              - '.github/workflows/**'
+              - '.github/actions/**'
+            arch:
               - 'crates/**'
+              - 'xtask/**'
+              - 'docs/**'
+              - 'AGENTS.md'
+              - 'README.md'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'cliff.toml'
+              - 'release-plz.toml'
+              - 'rust-toolchain.toml'
+              - '.github/workflows/ci.yml'
+            core:
+              - 'crates/silex-core/**'
+              - 'crates/silex-content/**'
+              - 'crates/silex-skin/**'
               - 'xtask/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'rustfmt.toml'
               - 'clippy.toml'
-              - 'deny.toml'
               - '.cargo/**'
               - '.github/workflows/ci.yml'
-            toml:
-              - '**/*.toml'
-            docs:
-              - 'docs/**'
-              - 'AGENTS.md'
-              - 'README.md'
-              - 'crates/silex-app/locales/**'
             app:
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
+              - 'clippy.toml'
+              - '.cargo/**'
               - '.github/workflows/ci.yml'
 
-      - name: Resolve effective flags
+      - name: Resolve effective flags & write decision summary
         id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CAN_DIFF: ${{ steps.push_check.outputs.can_diff }}
+          F_FMT: ${{ steps.filter.outputs.fmt }}
+          F_TOML: ${{ steps.filter.outputs.toml }}
+          F_DENY: ${{ steps.filter.outputs.deny }}
+          F_WORKFLOWS: ${{ steps.filter.outputs.workflows }}
+          F_ARCH: ${{ steps.filter.outputs.arch }}
+          F_CORE: ${{ steps.filter.outputs.core }}
+          F_APP: ${{ steps.filter.outputs.app }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "code=${{ steps.filter.outputs.code }}" >> "$GITHUB_OUTPUT"
-            echo "toml=${{ steps.filter.outputs.toml }}" >> "$GITHUB_OUTPUT"
-            echo "docs=${{ steps.filter.outputs.docs }}" >> "$GITHUB_OUTPUT"
-            echo "app=${{ steps.filter.outputs.app }}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "pull_request" ] || [ "${CAN_DIFF}" = "true" ]; then
+            mode="增量路径检测（${EVENT_NAME}）"
+            fmt="${F_FMT:-false}"
+            toml="${F_TOML:-false}"
+            deny="${F_DENY:-false}"
+            workflows="${F_WORKFLOWS:-false}"
+            arch="${F_ARCH:-false}"
+            core="${F_CORE:-false}"
+            app="${F_APP:-false}"
           else
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "toml=true" >> "$GITHUB_OUTPUT"
-            echo "docs=true" >> "$GITHUB_OUTPUT"
-            echo "app=true" >> "$GITHUB_OUTPUT"
+            mode="全量回退（${EVENT_NAME}）"
+            fmt="true"
+            toml="true"
+            deny="true"
+            workflows="true"
+            arch="true"
+            core="true"
+            app="true"
           fi
 
-  # 第 1 层：秒级零编译检查（格式、TOML 规范、许可证与依赖源合规检查；动态安全公告审计已拆分至独立定时工作流 audit.yml）
+          {
+            echo "fmt=${fmt}"
+            echo "toml=${toml}"
+            echo "deny=${deny}"
+            echo "workflows=${workflows}"
+            echo "arch=${arch}"
+            echo "core=${core}"
+            echo "app=${app}"
+          } >> "$GITHUB_OUTPUT"
+
+          label() {
+            if [ "$1" = "true" ]; then
+              echo "执行"
+            else
+              echo "跳过"
+            fi
+          }
+
+          if [ "${app}" = "true" ] && [ "${core}" = "true" ]; then
+            win_scope="全量 Workspace（--workspace）"
+          elif [ "${app}" = "true" ]; then
+            win_scope="仅桌面端（-p silex-app）"
+          else
+            win_scope="跳过"
+          fi
+
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ### CI 智能调度决策
+
+          - **检测模式**：${mode}
+
+          | 检查维度 | 状态 | 对应动作 |
+          | --- | --- | --- |
+          | Rust 格式（fmt） | $(label "${fmt}") | \`cargo fmt --all -- --check\` |
+          | TOML 规范（toml） | $(label "${toml}") | \`tombi format --check\` / \`tombi lint\` |
+          | 依赖合规（deny） | $(label "${deny}") | \`cargo deny check licenses bans sources\` |
+          | 工作流校验（workflows） | $(label "${workflows}") | \`actionlint\` |
+          | 架构卫生（arch） | $(label "${arch}") | \`cargo xtask arch-check\` |
+          | 核心引擎（core） | $(label "${core}") | Linux 核心 Crate Clippy + 单测 |
+          | 桌面端（app） | $(label "${app}") | Windows 门禁：${win_scope} |
+          EOF
+
+  # 第 1 层：秒级零编译检查（按需安装并执行 rustfmt、tombi、cargo-deny、actionlint；动态安全公告审计见 audit.yml）
   lint-fast:
     name: Lint & Policy (Fast)
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.toml == 'true'
+    if: >-
+      needs.changes.outputs.fmt == 'true' ||
+      needs.changes.outputs.toml == 'true' ||
+      needs.changes.outputs.deny == 'true' ||
+      needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -94,35 +208,65 @@ jobs:
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rustfmt
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.fmt == 'true'
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
 
-      - name: Install tombi & cargo-deny
+      - name: Resolve lightweight lint tools
+        id: tools
+        env:
+          NEED_TOML: ${{ needs.changes.outputs.toml }}
+          NEED_DENY: ${{ needs.changes.outputs.deny }}
+          NEED_WORKFLOWS: ${{ needs.changes.outputs.workflows }}
+        run: |
+          set -euo pipefail
+          tools=""
+          add_tool() {
+            if [ -z "${tools}" ]; then
+              tools="$1"
+            else
+              tools="${tools},$1"
+            fi
+          }
+          if [ "${NEED_TOML}" = "true" ]; then add_tool "tombi"; fi
+          if [ "${NEED_DENY}" = "true" ]; then add_tool "cargo-deny"; fi
+          if [ "${NEED_WORKFLOWS}" = "true" ]; then add_tool "actionlint"; fi
+          echo "list=${tools}" >> "$GITHUB_OUTPUT"
+
+      - name: Install lightweight lint tools
+        if: steps.tools.outputs.list != ''
         uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: tombi,cargo-deny
+          tool: ${{ steps.tools.outputs.list }}
 
       - name: Check Rust formatting
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.fmt == 'true'
         run: cargo fmt --all -- --check
 
       - name: Check TOML formatting & lint
+        if: needs.changes.outputs.toml == 'true'
         run: |
           tombi format --check
           tombi lint
 
       - name: Run cargo-deny policy check
+        if: needs.changes.outputs.deny == 'true'
         run: cargo deny check licenses bans sources
 
-  # 第 2 层：架构卫生门禁 + 无 GPUI 核心引擎跨平台门禁（纯文档 PR 仅跑秒级 arch-check）
+      - name: Lint GitHub Actions workflows
+        if: needs.changes.outputs.workflows == 'true'
+        run: actionlint
+
+  # 第 2 层：架构卫生门禁 + 无 GPUI 核心引擎跨平台门禁（纯文档或纯 silex-app 改动仅跑秒级 arch-check）
   core-gate:
     name: Core Engine & Arch (Linux)
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.docs == 'true'
+    if: needs.changes.outputs.arch == 'true' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -130,11 +274,13 @@ jobs:
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: ${{ needs.changes.outputs.code == 'true' && 'clippy' || '' }}
+          components: ${{ needs.changes.outputs.core == 'true' && 'clippy' || '' }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -142,19 +288,20 @@ jobs:
           key: core-linux
 
       - name: Run xtask arch-check gate
+        if: needs.changes.outputs.arch == 'true'
         run: cargo xtask arch-check
 
       - name: Run Clippy (core crates)
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.core == 'true'
         run: cargo clippy -q -p silex-core -p silex-content -p silex-skin -p xtask --all-targets -- -D warnings
 
       - name: Run tests (core crates)
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.core == 'true'
         run: cargo test -q -p silex-core -p silex-content -p silex-skin -p xtask
 
-  # 第 3 层：完整桌面端门禁（Windows，任意 crates/** 或工程配置改动均触发，防止上游 API 改动漏测 silex-app）
+  # 第 3 层：完整桌面端门禁（Windows；仅改 silex-app 时只校验 silex-app，改动核心库或工程配置时跑全量 Workspace）
   app-windows:
-    name: Full Workspace (Windows)
+    name: Desktop Gate (Windows)
     needs: [changes]
     if: needs.changes.outputs.app == 'true'
     runs-on: windows-latest
@@ -164,6 +311,8 @@ jobs:
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -176,10 +325,20 @@ jobs:
           key: full-windows
 
       - name: Run Clippy (full workspace)
+        if: needs.changes.outputs.core == 'true'
         run: cargo clippy -q --workspace --all-targets -- -D warnings
 
+      - name: Run Clippy (silex-app only)
+        if: needs.changes.outputs.core != 'true'
+        run: cargo clippy -q -p silex-app --all-targets -- -D warnings
+
       - name: Run tests (full workspace)
+        if: needs.changes.outputs.core == 'true'
         run: cargo test -q --workspace
+
+      - name: Run tests (silex-app only)
+        if: needs.changes.outputs.core != 'true'
+        run: cargo test -q -p silex-app
 
   # 第 4 层：Linux 桌面端编译早探针（仅在合入 main、手动触发或 PR 标记 cross-platform 时执行；暂缓 macOS runner 检查）
   app-cross-check:
@@ -205,6 +364,8 @@ jobs:
     steps:
       - name: Checkout SilexLauncher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Linux desktop & GPUI build dependencies
         if: matrix.id == 'linux-x64'
@@ -237,16 +398,28 @@ jobs:
   # 统一汇总门禁（供 main 分支 Ruleset 绑定为单一必填检查）
   ci-gate:
     name: CI Gate
-    needs: [lint-fast, core-gate, app-windows, app-cross-check]
+    needs: [changes, lint-fast, core-gate, app-windows, app-cross-check]
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Verify all required tiers passed or skipped
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_LINT: ${{ needs.lint-fast.result }}
+          RES_CORE: ${{ needs.core-gate.result }}
+          RES_WIN: ${{ needs.app-windows.result }}
+          RES_CROSS: ${{ needs.app-cross-check.result }}
         run: |
-          for res in "${{ needs.lint-fast.result }}" "${{ needs.core-gate.result }}" "${{ needs.app-windows.result }}" "${{ needs.app-cross-check.result }}"; do
-            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
-              echo "CI Gate failed: one or more jobs did not succeed (result=$res)" >&2
+          set -euo pipefail
+          if [ "${RES_CHANGES}" != "success" ]; then
+            echo "CI Gate failed: Detect Changes did not succeed (result=${RES_CHANGES})" >&2
+            exit 1
+          fi
+          for res in "${RES_LINT}" "${RES_CORE}" "${RES_WIN}" "${RES_CROSS}"; do
+            if [ "${res}" != "success" ] && [ "${res}" != "skipped" ]; then
+              echo "CI Gate failed: one or more jobs did not succeed (result=${res})" >&2
               exit 1
             fi
           done

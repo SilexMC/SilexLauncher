@@ -32,7 +32,7 @@
 | `just build-release` | 构建 `silex-app` Release 二进制（启用 fat LTO、`opt-level = "s"`、`panic = "abort"`） |
 | `just changelog-unreleased` | 预览未发布的 `git-cliff` 变更日志 |
 
-> CI 分层与安全审计：`.github/workflows/ci.yml` 按路径分层执行 `lint-fast`、`core-gate`（纯文档 PR 亦跑 `xtask arch-check`）、`app-windows`（任意 `crates/**` 改动均触发，防止上游 API 改动漏测 `silex-app`）与 `app-cross-check`（合入 `main`、手动触发或 PR 标记 `cross-platform` 时执行 Linux `cargo check -p silex-app`，当前暂缓 macOS runner）；漏洞公告审计位于 `.github/workflows/audit.yml`（定时/手动），静态扫描位于 `.github/workflows/codeql.yml`。
+> CI 智能分层与安全审计：`.github/workflows/ci.yml` 在 `pull_request` 与 `push` 到 `main` 均执行增量路径探测（仅在手动触发或基线提交不可用时回退全量），按工具级与 Crate 级精准调度 `lint-fast`（按需安装并运行 `rustfmt`、`tombi`、`cargo-deny`、`actionlint`）、`core-gate`（纯文档、发布配置或纯 `silex-app` 改动仅跑 `xtask arch-check`）、`app-windows`（仅改 `silex-app` 时只校验 `-p silex-app`，改动核心库或工程配置时跑全量 `--workspace`）与 `app-cross-check`（合入 `main`、手动触发或 PR 标记 `cross-platform` 时执行 Linux `cargo check -p silex-app`，当前暂缓 macOS runner），并在运行摘要页输出触发决策表；漏洞公告审计位于 `.github/workflows/audit.yml`（定时/手动），静态扫描位于 `.github/workflows/codeql.yml`。
 
 ## 3. 本地调试与环境变量
 
@@ -53,7 +53,7 @@
 ## 5. 发布与三平台打包
 
 - 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`，自动发版 PR 配置位于 `release-plz.toml`（与 `cliff.toml` 的变更日志解析规则由 `xtask arch-check` 强制校验一致）。
-- **自动化 Release PR（`.github/workflows/release-pr.yml`）**：合并业务代码到 `main` 时通过 `release-plz` 自动维护唯一的 Release PR（纯文档与模板改动通过 `paths-ignore` 降噪跳过；按 Conventional Commits 计算 SemVer，并同步更新 `Cargo.toml`、`Cargo.lock` 与 `CHANGELOG.md`）。
+- **自动化 Release PR（`.github/workflows/release-pr.yml`）**：合并业务代码到 `main` 时通过 `release-plz` 自动维护唯一的 Release PR（纯文档与 `.github/**` 改动通过 `paths-ignore` 降噪跳过；按 Conventional Commits 计算 SemVer，并同步更新 `Cargo.toml`、`Cargo.lock` 与 `CHANGELOG.md`）。
 - **双平台构建与审批发布（`.github/workflows/release.yml`）**：合并 Release PR（或手动推送位于 `main` 历史上的 `v*` 标签）后自动触发（当前暂缓 macOS runner 构建，仅保留 Windows / Linux）：
   1. **秒级意图探测（`detect`）**：浅克隆并直接以 Python `tomllib` + `git ls-remote` 校验版本与远端标签；日常非发版合并到 `main` 时不安装 Rust 工具链，数秒跳过后续阶段。
   2. **门禁校验（`verify`）**：校验标签位于 `main` 历史中，并执行 `fmt`、`tombi`、`cargo-deny`、`cargo xtask arch-check` 与核心引擎 `clippy` / 单测。
