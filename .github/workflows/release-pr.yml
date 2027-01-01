@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -53,3 +54,58 @@ jobs:
           # 若仓库配置了细粒度 PAT / GitHub App Token（RELEASE_TOKEN），则 Release PR 会自动触发 CI Gate；
           # 未配置时回退至默认 github.token，合并后依然会自动触发 release.yml。
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: 清理过期的待批准 Release PR 工作流
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # 获取当前所有打开的 release-plz-* PR 的最新提交 SHA
+          open_prs="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --json headRefName,headRefOid \
+            --jq 'map(select(.headRefName | startswith("release-plz-"))) | map({(.headRefName): .headRefOid}) | add // {}')"
+
+          # 拉取全部处于待批准（action_required）状态的工作流运行
+          pending_runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?status=action_required&per_page=100" \
+            --jq '.workflow_runs[] | select(.head_branch | startswith("release-plz-")) | {id, head_branch, head_sha, workflow_id}' \
+            | jq -s '.')"
+
+          # 找出需要取消的旧运行：
+          # 1. 分支已无打开的 release-plz-* PR
+          # 2. run 的 head_sha 不是该 PR 当前最新提交
+          # 3. 同一分支、同一工作流、同一提交存在多条待批准运行时，仅保留 id 最大（最新）的一条
+          stale_ids="$(jq -nr \
+            --argjson open_prs "$open_prs" \
+            --argjson runs "$pending_runs" '
+              $runs as $all
+              | ($all
+                  | group_by([.head_branch, .head_sha, (.workflow_id | tostring)])
+                  | map(sort_by(.id) | .[:-1] | .[].id)
+                ) as $dup_ids
+              | $all[]
+              | select(
+                  ($open_prs[.head_branch] == null)
+                  or (.head_sha != $open_prs[.head_branch])
+                  or (.id as $rid | $dup_ids | index($rid) != null)
+                )
+              | .id
+            ' | sort -u)"
+
+          if [ -z "$stale_ids" ]; then
+            echo "未发现需要清理的过期 Release PR 待批准工作流。"
+            exit 0
+          fi
+
+          for run_id in $stale_ids; do
+            echo "取消过期的待批准工作流运行: ${run_id}"
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/cancel" >/dev/null 2>&1; then
+              echo "已取消 run ${run_id}"
+            elif gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/force-cancel" >/dev/null 2>&1; then
+              echo "已强制取消 run ${run_id}"
+            else
+              echo "::warning::未能取消待批准工作流运行 ${run_id}，请稍后手动处理。"
+            fi
+          done
