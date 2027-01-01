@@ -222,7 +222,6 @@ jobs:
         env:
           NEED_TOML: ${{ needs.changes.outputs.toml }}
           NEED_DENY: ${{ needs.changes.outputs.deny }}
-          NEED_WORKFLOWS: ${{ needs.changes.outputs.workflows }}
         run: |
           set -euo pipefail
           tools=""
@@ -235,7 +234,6 @@ jobs:
           }
           if [ "${NEED_TOML}" = "true" ]; then add_tool "tombi"; fi
           if [ "${NEED_DENY}" = "true" ]; then add_tool "cargo-deny"; fi
-          if [ "${NEED_WORKFLOWS}" = "true" ]; then add_tool "actionlint"; fi
           echo "list=${tools}" >> "$GITHUB_OUTPUT"
 
       - name: Install lightweight lint tools
@@ -260,7 +258,7 @@ jobs:
 
       - name: Lint GitHub Actions workflows
         if: needs.changes.outputs.workflows == 'true'
-        run: actionlint
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
 
   # 第 2 层：架构卫生门禁 + 无 GPUI 核心引擎跨平台门禁（纯文档或纯 silex-app 改动仅跑秒级 arch-check）
   core-gate:
