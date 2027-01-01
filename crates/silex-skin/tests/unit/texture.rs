@@ -123,6 +123,45 @@ fn compose_armor_applies_leather_tint_overlay_and_trim_palette() -> Result<(), S
     Ok(())
 }
 
+#[test]
+fn compose_armor_skips_trim_mask_when_palette_missing() -> Result<(), SkinError> {
+    let mut base = RgbaImage::from_pixel(64, 32, Rgba([0, 0, 0, 0]));
+    base.put_pixel(4, 2, Rgba([40, 120, 200, 255]));
+
+    let mut trim_mask = RgbaImage::from_pixel(64, 32, Rgba([0, 0, 0, 0]));
+    trim_mask.put_pixel(4, 2, Rgba([240, 240, 240, 255]));
+
+    let mut base_palette = RgbaImage::from_pixel(4, 1, Rgba([0, 0, 0, 0]));
+    base_palette.put_pixel(0, 0, Rgba([240, 240, 240, 255]));
+
+    let base_png = encode_png(&base)?;
+    let trim_mask_png = encode_png(&trim_mask)?;
+    let base_palette_png = encode_png(&base_palette)?;
+
+    // 缺少材料调色板时跳过纹饰叠画，保留原底图像素而非叠加原始灰度遮罩
+    let missing_mat = compose_armor_texture(&ArmorComposeInput {
+        base_png: &base_png,
+        base_tint: None,
+        overlay_png: None,
+        trim_mask_png: Some(&trim_mask_png),
+        trim_base_palette_png: Some(&base_palette_png),
+        trim_material_palette_png: None,
+    })?;
+    assert_eq!(missing_mat.pixel(4, 2), [40, 120, 200, 255]);
+
+    // 缺少基础调色板时同样跳过纹饰叠画
+    let missing_base = compose_armor_texture(&ArmorComposeInput {
+        base_png: &base_png,
+        base_tint: None,
+        overlay_png: None,
+        trim_mask_png: Some(&trim_mask_png),
+        trim_base_palette_png: None,
+        trim_material_palette_png: Some(&base_palette_png),
+    })?;
+    assert_eq!(missing_base.pixel(4, 2), [40, 120, 200, 255]);
+    Ok(())
+}
+
 fn fill_rect(
     raw: &mut [u8],
     width: u32,

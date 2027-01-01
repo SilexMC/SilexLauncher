@@ -137,8 +137,9 @@ pub struct ArmorComposeInput<'a> {
 ///
 /// 1. 解码 `base_png` 并在提供 `base_tint` 时执行乘法染色；
 /// 2. 若提供 `overlay_png`，按最近邻对齐尺寸后以 Source-Over 叠画在底图之上；
-/// 3. 若提供 `trim_mask_png`，当同时提供基础与材料调色板时按调色板映射重着色，
-///    再以 Source-Over 叠画到底图之上。
+/// 3. 仅当同时提供 `trim_mask_png`、基础调色板与材料调色板（且映射表非空）时，
+///    按调色板映射重着色并以 Source-Over 叠画到底图之上；任一调色板缺失时跳过纹饰叠画，
+///    避免把原始灰度遮罩直接叠到盔甲上。
 pub fn compose_armor_texture(input: &ArmorComposeInput<'_>) -> Result<ArmorTexture, SkinError> {
     let base_img = decode_rgba(input.base_png)?;
     let (width, height) = base_img.dimensions();
@@ -160,28 +161,28 @@ pub fn compose_armor_texture(input: &ArmorComposeInput<'_>) -> Result<ArmorTextu
         composite_nearest_over(&mut pixels, width, height, &overlay, |rgba| rgba);
     }
 
-    if let Some(trim_mask_bytes) = input.trim_mask_png {
+    if let (Some(trim_mask_bytes), Some(base_pal_bytes), Some(mat_pal_bytes)) = (
+        input.trim_mask_png,
+        input.trim_base_palette_png,
+        input.trim_material_palette_png,
+    ) {
         let trim_mask = decode_rgba(trim_mask_bytes)?;
-        let palette_map = match (input.trim_base_palette_png, input.trim_material_palette_png) {
-            (Some(base_pal_bytes), Some(mat_pal_bytes)) => {
-                let base_pal = decode_rgba(base_pal_bytes)?;
-                let mat_pal = decode_rgba(mat_pal_bytes)?;
-                Some(build_palette_map(&base_pal, &mat_pal))
-            }
-            _ => None,
-        };
-
-        composite_nearest_over(&mut pixels, width, height, &trim_mask, |rgba| {
-            if rgba[3] == 0 {
-                return rgba;
-            }
-            if let Some(map) = palette_map.as_deref()
-                && let Some([r, g, b]) = lookup_palette_rgb(map, [rgba[0], rgba[1], rgba[2]])
-            {
-                return [r, g, b, rgba[3]];
-            }
-            rgba
-        });
+        let base_pal = decode_rgba(base_pal_bytes)?;
+        let mat_pal = decode_rgba(mat_pal_bytes)?;
+        let palette_map = build_palette_map(&base_pal, &mat_pal);
+        if !palette_map.is_empty() {
+            composite_nearest_over(&mut pixels, width, height, &trim_mask, |rgba| {
+                if rgba[3] == 0 {
+                    return rgba;
+                }
+                if let Some([r, g, b]) =
+                    lookup_palette_rgb(&palette_map, [rgba[0], rgba[1], rgba[2]])
+                {
+                    return [r, g, b, rgba[3]];
+                }
+                rgba
+            });
+        }
     }
 
     ArmorTexture::from_rgba(width, height, pixels)
