@@ -303,7 +303,10 @@ fn extract_tinted_item_icon_if_present(
         silex_skin::DEFAULT_LEATHER_COLOR,
         overlay_bytes.as_deref(),
     )
-    .unwrap_or(base_bytes);
+    .unwrap_or_else(|err| {
+        tracing::debug!(%err, stem, "合成可染色物品图标失败，回退使用原始底图");
+        base_bytes
+    });
     write_bytes_atomic(&dest, &final_bytes)?;
     extracted_items.insert(stem.to_owned());
     Ok(Some(dest))
@@ -326,7 +329,10 @@ fn extract_item_icon_if_present(
     }
     let zip_name = format!("{ITEM_ICON_PREFIX}{stem}.png");
     let raw_bytes = read_zip_entry_bytes(archive, &zip_name)?;
-    let final_bytes = silex_skin::upscale_pixel_icon_png(&raw_bytes, 128).unwrap_or(raw_bytes);
+    let final_bytes = silex_skin::upscale_pixel_icon_png(&raw_bytes, 128).unwrap_or_else(|err| {
+        tracing::debug!(%err, stem, "放大像素物品图标失败，回退使用原始图标");
+        raw_bytes
+    });
     write_bytes_atomic(&dest, &final_bytes)?;
     extracted_items.insert(stem.to_owned());
     Ok(Some(dest))

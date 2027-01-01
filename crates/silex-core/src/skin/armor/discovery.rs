@@ -7,6 +7,17 @@ use std::time::UNIX_EPOCH;
 
 use crate::sys::id::validate_safe_id;
 
+/// 版本标识世代层级（用于防止 `19w34a` 等周快照因首段数字较大而压过 `1.21.x` 正式版）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum VersionTier {
+    /// 无法归类为点分版本或周快照的自定义目录名（最低优先级）。
+    Other = 0,
+    /// 传统周快照（如 `19w34a`、`24w14a`），独立于点分版本排序。
+    WeeklySnapshot = 1,
+    /// 标准点分版本（如 `1.21.4`、`1.21.4-rc1`、`26.1`、`26.1-snapshot-1`）。
+    Dotted = 2,
+}
+
 /// 本地发现的单个版本客户端 `.jar` 候选条目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct JarCandidate {
@@ -18,6 +29,8 @@ pub(super) struct JarCandidate {
     pub(super) file_len: u64,
     /// `.jar` 文件最后修改时间（Unix 秒），用于同分排序与缓存指纹比对。
     pub(super) modified_unix_secs: u64,
+    /// 版本世代层级（点分版本 > 周快照 > 自定义名称）。
+    version_tier: VersionTier,
     /// 解析后的主版本号数字序列（如 `[1, 21, 4]`）。
     version_numbers: Vec<u32>,
     /// 是否为正式版（不含 `-` 预发布/修饰后缀）。
@@ -66,13 +79,14 @@ pub(super) fn discover_jar_candidates(
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
-        let (version_numbers, is_release) = parse_version_key(&version_id);
+        let (version_tier, version_numbers, is_release) = parse_version_key(&version_id);
 
         candidates.push(JarCandidate {
             version_id,
             jar_path,
             file_len: meta.len(),
             modified_unix_secs,
+            version_tier,
             version_numbers,
             is_release,
         });
@@ -128,26 +142,71 @@ fn find_version_jar(version_dir: &Path, version_id: &str) -> Option<PathBuf> {
     None
 }
 
-/// 解析版本标识中的语义数字段与正式版标志。
+/// 解析版本标识的世代层级、语义数字段与正式版标志。
 ///
 /// 示例：
-/// - `"1.21.9"` -> `([1, 21, 9], true)`
-/// - `"1.21.4-rc1"` -> `([1, 21, 4], false)`
-/// - `"24w14a"` -> `([24, 14], false)`
-fn parse_version_key(version_id: &str) -> (Vec<u32>, bool) {
-    let (head, has_suffix) = match version_id.split_once(['-', '+']) {
+/// - `"1.21.9"` -> `(Dotted, [1, 21, 9], true)`
+/// - `"1.21.4-rc1"` -> `(Dotted, [1, 21, 4], false)`
+/// - `"26.1"` -> `(Dotted, [26, 1], true)`
+/// - `"24w14a"` -> `(WeeklySnapshot, [24, 14], false)`
+fn parse_version_key(version_id: &str) -> (VersionTier, Vec<u32>, bool) {
+    let trimmed = version_id.trim();
+    let (head, has_suffix) = match trimmed.split_once(['-', '+']) {
         Some((prefix, _)) => (prefix, true),
-        None => (version_id, false),
+        None => (trimmed, false),
     };
+
+    if is_dotted_version(head) {
+        return (VersionTier::Dotted, extract_u32_segments(head), !has_suffix);
+    }
+
+    if let Some((year, week)) = parse_weekly_snapshot(head) {
+        return (VersionTier::WeeklySnapshot, vec![year, week], false);
+    }
 
     let head_nums = extract_u32_segments(head);
     if !head_nums.is_empty() {
-        let is_pure_dotted_release =
-            !has_suffix && head.chars().all(|ch| ch.is_ascii_digit() || ch == '.');
-        return (head_nums, is_pure_dotted_release);
+        return (VersionTier::Other, head_nums, false);
     }
 
-    (extract_u32_segments(version_id), false)
+    (VersionTier::Other, extract_u32_segments(trimmed), false)
+}
+
+/// 判断版本前缀是否为标准点分数字版本号（如 `"1.21.4"`、`"26.1"`）。
+fn is_dotted_version(head: &str) -> bool {
+    if !head.contains('.') {
+        return false;
+    }
+    let mut segment_count = 0usize;
+    for part in head.split('.') {
+        if part.is_empty() || !part.chars().all(|ch| ch.is_ascii_digit()) {
+            return false;
+        }
+        segment_count += 1;
+    }
+    segment_count >= 2
+}
+
+/// 解析 Mojang 传统周快照格式（`<年份>w<周数><字母后缀>`，如 `"19w34a"`、`"24w14a"`）。
+fn parse_weekly_snapshot(head: &str) -> Option<(u32, u32)> {
+    let (year_part, rest) = head.split_once(['w', 'W'])?;
+    if year_part.is_empty()
+        || year_part.len() > 2
+        || !year_part.chars().all(|ch| ch.is_ascii_digit())
+    {
+        return None;
+    }
+    let week_digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if week_digits_len == 0 || week_digits_len > 2 {
+        return None;
+    }
+    let (week_part, suffix_part) = rest.split_at(week_digits_len);
+    if !suffix_part.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    let year = year_part.parse::<u32>().ok()?;
+    let week = week_part.parse::<u32>().ok()?;
+    Some((year, week))
 }
 
 /// 提取字符串中所有连续十进制数字段。
@@ -191,7 +250,9 @@ fn compare_candidates(
         }
     }
 
-    compare_version_numbers(&b.version_numbers, &a.version_numbers)
+    b.version_tier
+        .cmp(&a.version_tier)
+        .then_with(|| compare_version_numbers(&b.version_numbers, &a.version_numbers))
         .then_with(|| b.is_release.cmp(&a.is_release))
         .then_with(|| b.modified_unix_secs.cmp(&a.modified_unix_secs))
         .then_with(|| b.version_id.cmp(&a.version_id))

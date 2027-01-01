@@ -415,3 +415,41 @@ fn armor_catalog_hits_cache_and_guards_png_reader() -> Result<()> {
     assert!(matches!(err, Err(CoreError::InvalidConfig { .. })));
     Ok(())
 }
+
+#[test]
+fn armor_catalog_prefers_release_over_weekly_snapshots_and_handles_year_versions() -> Result<()> {
+    // 1. 存在老/新周快照（19w34a / 24w14a）与正式版（1.21.4）时，正式版必须排在周快照之前
+    let ws = TempWorkspace::new();
+    let _ = write_test_jar(&ws.paths, "19w34a", &legacy_1_20_4_entries())?;
+    let _ = write_test_jar(&ws.paths, "24w14a", &legacy_1_20_4_entries())?;
+    let _ = write_test_jar(&ws.paths, "1.21.4", &modern_1_21_4_entries())?;
+
+    let Some(picked) = load_or_extract_armor_catalog(&ws.paths, None)? else {
+        return Err(CoreError::InvalidMetadata {
+            detail: "expected 1.21.4 over weekly snapshots".to_owned(),
+        });
+    };
+    assert_eq!(picked.source_version, "1.21.4");
+
+    // 2. 新世代点分年份版本（26.1）高于 1.21.4，且正式版高于同号快照（26.1-snapshot-1）
+    let _ = write_test_jar(&ws.paths, "26.1-snapshot-1", &legacy_1_20_4_entries())?;
+    let _ = write_test_jar(&ws.paths, "26.1", &modern_1_21_4_entries())?;
+    let Some(picked_year) = load_or_extract_armor_catalog(&ws.paths, None)? else {
+        return Err(CoreError::InvalidMetadata {
+            detail: "expected 26.1 over 1.21.4 and 26.1-snapshot-1".to_owned(),
+        });
+    };
+    assert_eq!(picked_year.source_version, "26.1");
+
+    // 3. 仅存在周快照时，按年份与周数降序挑选最新周快照
+    let ws_snap = TempWorkspace::new();
+    let _ = write_test_jar(&ws_snap.paths, "19w34a", &legacy_1_20_4_entries())?;
+    let _ = write_test_jar(&ws_snap.paths, "24w14a", &modern_1_21_4_entries())?;
+    let Some(picked_snap) = load_or_extract_armor_catalog(&ws_snap.paths, None)? else {
+        return Err(CoreError::InvalidMetadata {
+            detail: "expected 24w14a over 19w34a".to_owned(),
+        });
+    };
+    assert_eq!(picked_snap.source_version, "24w14a");
+    Ok(())
+}
