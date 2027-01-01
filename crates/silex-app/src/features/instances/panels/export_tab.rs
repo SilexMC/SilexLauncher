@@ -55,11 +55,13 @@ pub(crate) fn render_export_tab(
     let is_standalone_optifine = inst.manifest.loader.kind == LoaderKind::OptiFine;
 
     div()
+        .flex_1()
+        .min_h_0()
         .w_full()
         .flex()
         .flex_row()
         .items_stretch()
-        .gap(px(18.0))
+        .gap(px(14.0))
         .child(render_left_config_card(
             page,
             is_standalone_optifine,
@@ -92,7 +94,9 @@ fn render_left_config_card(
     div()
         .flex_1()
         .min_w_0()
-        .p(px(16.0))
+        .min_h_0()
+        .overflow_hidden()
+        .p(px(14.0))
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
@@ -104,12 +108,12 @@ fn render_left_config_card(
         // 区块一：导出格式
         .child(
             div()
-                .pb(px(12.0))
+                .pb(px(10.0))
                 .border_b_1()
                 .border_color(tokens.border_subtle)
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .child(section_title(
                     t!("versions.export_format").to_string(),
                     tokens,
@@ -119,12 +123,12 @@ fn render_left_config_card(
         // 区块二：整合包元数据（名称 + 版本 3:1 同行，下方紧凑文本域）
         .child(
             div()
-                .py(px(12.0))
+                .py(px(10.0))
                 .border_b_1()
                 .border_color(tokens.border_subtle)
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
+                .gap(px(8.0))
                 .child(
                     div()
                         .w_full()
@@ -138,10 +142,10 @@ fn render_left_config_card(
                                 .min_w_0()
                                 .flex()
                                 .flex_col()
-                                .gap(px(5.0))
+                                .gap(px(4.0))
                                 .child(field_label(t!("versions.export_name").to_string(), tokens))
                                 .child(
-                                    recessed_input(&page.export_panel.name_input, 34.0, tokens)
+                                    recessed_input(&page.export_panel.name_input, 32.0, tokens)
                                         .w_full(),
                                 ),
                         )
@@ -151,13 +155,13 @@ fn render_left_config_card(
                                 .flex_shrink_0()
                                 .flex()
                                 .flex_col()
-                                .gap(px(5.0))
+                                .gap(px(4.0))
                                 .child(field_label(
                                     t!("versions.export_version").to_string(),
                                     tokens,
                                 ))
                                 .child(
-                                    recessed_input(&page.export_panel.version_input, 34.0, tokens)
+                                    recessed_input(&page.export_panel.version_input, 32.0, tokens)
                                         .w_full(),
                                 ),
                         ),
@@ -166,7 +170,7 @@ fn render_left_config_card(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(5.0))
+                        .gap(px(4.0))
                         .child(field_label(
                             t!("versions.export_summary_label").to_string(),
                             tokens,
@@ -174,9 +178,9 @@ fn render_left_config_card(
                         .child(
                             div()
                                 .w_full()
-                                .h(px(50.0))
+                                .h(px(40.0))
                                 .px(px(10.0))
-                                .py(px(6.0))
+                                .py(px(4.0))
                                 .rounded(LayoutTokens::radius_sm())
                                 .bg(tokens.surface_input)
                                 .border_1()
@@ -193,10 +197,10 @@ fn render_left_config_card(
         // 区块三：高级选项与状态提示
         .child(
             div()
-                .pt(px(12.0))
+                .pt(px(10.0))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .child(
                     div()
                         .flex()
@@ -276,7 +280,7 @@ fn format_card(
 ) -> impl IntoElement {
     div()
         .flex_1()
-        .p(px(10.0))
+        .p(px(8.0))
         .rounded(px(10.0))
         .bg(if active {
             tokens.accent_soft
@@ -292,7 +296,7 @@ fn format_card(
         .when(!active, |card| card.opacity(0.6))
         .flex()
         .flex_col()
-        .gap(px(5.0))
+        .gap(px(3.0))
         .child(
             div()
                 .flex()

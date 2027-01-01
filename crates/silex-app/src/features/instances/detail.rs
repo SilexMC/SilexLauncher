@@ -94,6 +94,7 @@ pub(crate) fn render_instance_detail(
     };
 
     let is_settings = tab == InstanceDetailTab::Settings;
+    let is_no_scroll = matches!(tab, InstanceDetailTab::Settings | InstanceDetailTab::Export);
 
     div()
         .relative()
@@ -108,8 +109,8 @@ pub(crate) fn render_instance_detail(
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .when(is_settings, Styled::overflow_hidden)
-                .when(!is_settings, StatefulInteractiveElement::overflow_y_scroll)
+                .when(is_no_scroll, Styled::overflow_hidden)
+                .when(!is_no_scroll, StatefulInteractiveElement::overflow_y_scroll)
                 .px(px(LayoutTokens::PAGE_PADDING))
                 .pt(px(18.0))
                 .pb(px(16.0))

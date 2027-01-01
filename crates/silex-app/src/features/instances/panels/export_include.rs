@@ -129,7 +129,9 @@ pub(super) fn render_include_card(
     div()
         .w(px(316.0))
         .flex_shrink_0()
-        .p(px(16.0))
+        .min_h_0()
+        .overflow_hidden()
+        .p(px(14.0))
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
@@ -144,7 +146,7 @@ pub(super) fn render_include_card(
                 .flex_col()
                 .child(
                     div()
-                        .pb(px(10.0))
+                        .pb(px(8.0))
                         .border_b_1()
                         .border_color(tokens.border_subtle)
                         .flex()
@@ -172,7 +174,7 @@ pub(super) fn render_include_card(
                                 .child(format!("{enabled_total} / 7")),
                         ),
                 )
-                .child(div().py(px(6.0)).flex().flex_col().gap(px(1.0)).children(
+                .child(div().py(px(4.0)).flex().flex_col().gap(px(1.0)).children(
                     rows.into_iter().map(|row| {
                         let field = row.field;
                         checkbox_row(
@@ -290,7 +292,7 @@ fn checkbox_row(
         .id(id)
         .w_full()
         .px(px(6.0))
-        .py(px(5.0))
+        .py(px(3.5))
         .rounded(LayoutTokens::radius_xs())
         .cursor_pointer()
         .hover(move |s| s.bg(tokens.surface_item))
@@ -310,7 +312,7 @@ fn checkbox_row(
                 .child(checkbox_box(checked, is_empty_unchecked, tokens))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if is_empty_unchecked {
                             tokens.text_muted
