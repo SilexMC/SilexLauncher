@@ -24,12 +24,7 @@ pub(super) fn render_check_card(
     cx: &mut Context<SettingsPage>,
 ) -> impl IntoElement {
     let current_version = format!("v{}", env!("CARGO_PKG_VERSION"));
-    let busy = matches!(
-        page.updater.state,
-        UpdaterUiState::Checking
-            | UpdaterUiState::Downloading { .. }
-            | UpdaterUiState::Applying { .. }
-    );
+    let busy = page.updater.state.is_busy();
 
     section_card_shell(tokens)
         .child(

@@ -3,38 +3,45 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui_kit::Context;
+use gpui_kit::{App, Context, Task};
 use rust_i18n::t;
 use silex_core::updater::{
     UpdateCheckOptions, UpdateCheckResult, UpdateDownloadProgress, apply_downloaded_update,
     check_github_release, download_update_asset,
 };
 use tokio::sync::mpsc;
+use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::settings::SettingsPage;
 use crate::features::settings::update::UpdaterUiState;
+use crate::features::settings::{SettingsPage, UpdaterSettingsState};
 use crate::infra::runtime::TokioRuntime;
 
-/// 仅由用户主动点击触发：从 GitHub Releases 检查是否存在高于当前版本的新发布。
-pub(super) fn trigger_check_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
-    if matches!(
-        page.updater.state,
-        UpdaterUiState::Checking
-            | UpdaterUiState::Downloading { .. }
-            | UpdaterUiState::Applying { .. }
-    ) {
-        return;
+/// 手动检查更新的前置派发结果。
+pub(super) enum CheckStartOutcome {
+    /// 当前处于不可重入忙态，幂等跳过。
+    SkippedBusy,
+    /// `TokioRuntime` 不可用，已优雅转入 `UpdaterUiState::Error`。
+    RuntimeUnavailable,
+    /// 已切换至 `UpdaterUiState::Checking` 并成功派发后台检查任务。
+    Started(Task<Result<silex_core::Result<UpdateCheckResult>, JoinError>>),
+}
+
+/// 校验状态机忙态并尝试派发 GitHub Releases 检查任务。
+pub(super) fn begin_check_update(
+    updater: &mut UpdaterSettingsState,
+    cx: &App,
+) -> CheckStartOutcome {
+    if updater.state.is_busy() {
+        return CheckStartOutcome::SkippedBusy;
     }
-    let include_prerelease = page.updater.include_prerelease;
 
     let client = cx.global::<AppState>().http_client();
-    let options =
-        UpdateCheckOptions::for_current_version(env!("CARGO_PKG_VERSION"), include_prerelease);
-
-    page.updater.state = UpdaterUiState::Checking;
-    cx.notify();
+    let options = UpdateCheckOptions::for_current_version(
+        env!("CARGO_PKG_VERSION"),
+        updater.include_prerelease,
+    );
 
     let Some(task) =
         TokioRuntime::spawn(
@@ -42,42 +49,82 @@ pub(super) fn trigger_check_update(page: &mut SettingsPage, cx: &mut Context<Set
             async move { check_github_release(&client, &options).await },
         )
     else {
-        page.updater.state = UpdaterUiState::Error {
+        updater.state = UpdaterUiState::Error {
             message: t!("settings.update_runtime_unavailable").to_string(),
             release: None,
         };
-        cx.notify();
-        return;
+        return CheckStartOutcome::RuntimeUnavailable;
+    };
+
+    updater.state = UpdaterUiState::Checking;
+    CheckStartOutcome::Started(task)
+}
+
+/// 将检查更新后台任务的执行结果映射至状态机。
+pub(super) fn apply_check_outcome(
+    state: &mut UpdaterUiState,
+    outcome: Result<silex_core::Result<UpdateCheckResult>, JoinError>,
+) {
+    match outcome {
+        Ok(Ok(UpdateCheckResult::UpdateAvailable(release))) => {
+            *state = UpdaterUiState::Available { release };
+        }
+        Ok(Ok(UpdateCheckResult::UpToDate { latest_tag })) => {
+            *state = UpdaterUiState::UpToDate { latest_tag };
+        }
+        Ok(Ok(UpdateCheckResult::NoReleases)) => {
+            *state = UpdaterUiState::NoReleases;
+        }
+        Ok(Err(err)) => {
+            tracing::warn!(%err, "failed to check GitHub releases");
+            *state = UpdaterUiState::Error {
+                message: err.to_string(),
+                release: None,
+            };
+        }
+        Err(err) => {
+            tracing::warn!(%err, "update check task join error");
+            *state = UpdaterUiState::Error {
+                message: err.to_string(),
+                release: None,
+            };
+        }
+    }
+}
+
+/// 取消正在进行的更新包下载，返回状态机是否发生回退变更。
+pub(super) fn cancel_download(updater: &mut UpdaterSettingsState) -> bool {
+    if let Some(token) = updater.cancel_token.take() {
+        token.cancel();
+    }
+    if matches!(updater.state, UpdaterUiState::Downloading { .. }) {
+        let prev = std::mem::replace(&mut updater.state, UpdaterUiState::Idle);
+        if let UpdaterUiState::Downloading { release, .. } = prev {
+            updater.state = UpdaterUiState::Available { release };
+            return true;
+        }
+    }
+    false
+}
+
+/// 仅由用户主动点击触发：从 GitHub Releases 检查是否存在高于当前版本的新发布。
+pub(super) fn trigger_check_update(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    let task = match begin_check_update(&mut page.updater, cx) {
+        CheckStartOutcome::SkippedBusy => return,
+        CheckStartOutcome::RuntimeUnavailable => {
+            cx.notify();
+            return;
+        }
+        CheckStartOutcome::Started(task) => {
+            cx.notify();
+            task
+        }
     };
 
     cx.spawn(async move |this, cx| {
         let outcome = task.await;
         if let Err(err) = this.update(cx, |s, cx| {
-            match outcome {
-                Ok(Ok(UpdateCheckResult::UpdateAvailable(release))) => {
-                    s.updater.state = UpdaterUiState::Available { release };
-                }
-                Ok(Ok(UpdateCheckResult::UpToDate { latest_tag })) => {
-                    s.updater.state = UpdaterUiState::UpToDate { latest_tag };
-                }
-                Ok(Ok(UpdateCheckResult::NoReleases)) => {
-                    s.updater.state = UpdaterUiState::NoReleases;
-                }
-                Ok(Err(err)) => {
-                    tracing::warn!(%err, "failed to check GitHub releases");
-                    s.updater.state = UpdaterUiState::Error {
-                        message: err.to_string(),
-                        release: None,
-                    };
-                }
-                Err(err) => {
-                    tracing::warn!(%err, "update check task join error");
-                    s.updater.state = UpdaterUiState::Error {
-                        message: err.to_string(),
-                        release: None,
-                    };
-                }
-            }
+            apply_check_outcome(&mut s.updater.state, outcome);
             cx.notify();
         }) {
             tracing::debug!(%err, "settings page dropped before update check completed");
@@ -88,29 +135,9 @@ pub(super) fn trigger_check_update(page: &mut SettingsPage, cx: &mut Context<Set
 
 /// 取消正在进行的更新包下载。
 pub(super) fn cancel_update_download(page: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
-    if let Some(token) = page.updater.cancel_token.take() {
-        token.cancel();
+    if cancel_download(&mut page.updater) {
+        cx.notify();
     }
-    if matches!(page.updater.state, UpdaterUiState::Downloading { .. }) {
-        let prev = std::mem::replace(&mut page.updater.state, UpdaterUiState::Idle);
-        if let UpdaterUiState::Downloading { release, .. } = prev {
-            page.updater.state = UpdaterUiState::Available { release };
-            cx.notify();
-        }
-    }
-}
-
-/// 将当前状态机中持有的 `ReleaseInfo` 原地移出至 `Error` 状态，避免整块克隆。
-fn transition_to_error(state: &mut UpdaterUiState, message: String) {
-    let prev = std::mem::replace(state, UpdaterUiState::Idle);
-    let release = match prev {
-        UpdaterUiState::Available { release }
-        | UpdaterUiState::Downloading { release, .. }
-        | UpdaterUiState::Applying { release } => Some(release),
-        UpdaterUiState::Error { release, .. } => release,
-        _ => None,
-    };
-    *state = UpdaterUiState::Error { message, release };
 }
 
 /// 由用户确认后触发：下载匹配到的 GitHub Release 资产，校验后原地替换并重启启动器。
@@ -195,10 +222,9 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
         .await
     }) else {
         page.updater.cancel_token = None;
-        transition_to_error(
-            &mut page.updater.state,
-            t!("settings.update_runtime_unavailable").to_string(),
-        );
+        page.updater
+            .state
+            .transition_to_error(t!("settings.update_runtime_unavailable").to_string());
         cx.notify();
         return;
     };
@@ -236,7 +262,7 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
                 tracing::warn!(%err, "failed to download launcher update");
                 if let Err(update_err) = this.update(cx, |s, cx| {
                     s.updater.cancel_token = None;
-                    transition_to_error(&mut s.updater.state, err.to_string());
+                    s.updater.state.transition_to_error(err.to_string());
                     cx.notify();
                 }) {
                     tracing::debug!(%update_err, "settings page dropped before download error update");
@@ -247,7 +273,7 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
                 tracing::warn!(%err, "update download task join error");
                 if let Err(update_err) = this.update(cx, |s, cx| {
                     s.updater.cancel_token = None;
-                    transition_to_error(&mut s.updater.state, err.to_string());
+                    s.updater.state.transition_to_error(err.to_string());
                     cx.notify();
                 }) {
                     tracing::debug!(
@@ -279,10 +305,9 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
 
         let Some(apply_task) = apply_handle else {
             if let Err(err) = this.update(cx, |s, cx| {
-                transition_to_error(
-                    &mut s.updater.state,
-                    t!("settings.update_runtime_unavailable").to_string(),
-                );
+                s.updater
+                    .state
+                    .transition_to_error(t!("settings.update_runtime_unavailable").to_string());
                 cx.notify();
             }) {
                 tracing::debug!(%err, "settings page dropped before apply runtime error update");
@@ -299,7 +324,7 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
             Ok(Ok(Err(err))) => {
                 tracing::error!(%err, "failed to apply downloaded launcher update");
                 if let Err(update_err) = this.update(cx, |s, cx| {
-                    transition_to_error(&mut s.updater.state, err.to_string());
+                    s.updater.state.transition_to_error(err.to_string());
                     cx.notify();
                 }) {
                     tracing::debug!(%update_err, "settings page dropped before apply error update");
@@ -308,7 +333,7 @@ pub(super) fn trigger_download_and_apply(page: &mut SettingsPage, cx: &mut Conte
             Ok(Err(err)) | Err(err) => {
                 tracing::error!(%err, "apply update task join error");
                 if let Err(update_err) = this.update(cx, |s, cx| {
-                    transition_to_error(&mut s.updater.state, err.to_string());
+                    s.updater.state.transition_to_error(err.to_string());
                     cx.notify();
                 }) {
                     tracing::debug!(

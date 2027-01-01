@@ -58,6 +58,29 @@ pub(in crate::features::settings) enum UpdaterUiState {
     },
 }
 
+impl UpdaterUiState {
+    /// 判断当前是否处于检查、下载或替换等不可重入忙态。
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Checking | Self::Downloading { .. } | Self::Applying { .. }
+        )
+    }
+
+    /// 将当前状态机中持有的 `ReleaseInfo` 原地移出至 `Error` 状态，避免整块克隆。
+    pub(super) fn transition_to_error(&mut self, message: String) {
+        let prev = std::mem::replace(self, Self::Idle);
+        let release = match prev {
+            Self::Available { release }
+            | Self::Downloading { release, .. }
+            | Self::Applying { release } => Some(release),
+            Self::Error { release, .. } => release,
+            _ => None,
+        };
+        *self = Self::Error { message, release };
+    }
+}
+
 /// 渲染「更新」设置区。
 pub(super) fn render_update_section(
     page: &SettingsPage,
@@ -103,3 +126,7 @@ pub(super) fn format_bytes(bytes: u64) -> String {
         format!("{bytes} B")
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/settings/update.rs"]
+mod tests;
