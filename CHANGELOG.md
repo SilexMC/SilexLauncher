@@ -5,6 +5,12 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.7.3] - 2027-01-01
+
+### 界面与代码风格
+
+- **ui**: 约束实例导出页严格零滚动并收敛双栏高度 ([52ea687](https://github.com/SilexMC/SilexLauncher/commit/52ea687e3787191408ff8d4223c15ae219b46d0a))
+- **ui**: 约束实例设置页严格零滚动并收敛双栏高度 ([70b38da](https://github.com/SilexMC/SilexLauncher/commit/70b38da3f9de5df86da6f4bfe3565a9059b95329))
 ## [1.7.2] - 2027-01-01
 
 ### 问题修复
