@@ -168,7 +168,10 @@ pub(super) fn spawn_sync_account_task(
             && let Some(service) = account_service.as_ref()
         {
             let mut svc = service.lock().await;
-            if let Err(err) = svc.update_account_skin_url(record_id, synced_skin_url.clone()) {
+            if let Err(err) = svc
+                .update_account_skin_url_async(record_id, synced_skin_url.clone())
+                .await
+            {
                 tracing::warn!(
                     %err,
                     account_id = %record_id,
@@ -186,7 +189,10 @@ pub(super) fn spawn_sync_account_task(
             None
         };
 
-        let reloaded_skins = store.load_skins().ok();
+        let reloaded_skins = tokio::task::spawn_blocking(move || store.load_skins())
+            .await
+            .ok()
+            .and_then(Result::ok);
         Ok(RemoteSyncOutcome {
             synced_skin_id,
             synced_skin_url,
@@ -313,7 +319,10 @@ pub(super) fn spawn_upload_skin_task(
         if let (Some(service), Some(skin_url_update)) = (account_service.as_ref(), persist_skin_url)
         {
             let mut svc = service.lock().await;
-            if let Err(err) = svc.update_account_skin_url(record_id, skin_url_update) {
+            if let Err(err) = svc
+                .update_account_skin_url_async(record_id, skin_url_update)
+                .await
+            {
                 tracing::warn!(
                     %err,
                     account_id = %record_id,
@@ -342,7 +351,8 @@ pub(super) fn spawn_set_offline_skin_task(
 ) -> SpawnTask<AccountSnapshot> {
     TokioRuntime::spawn(cx, async move {
         let mut svc = service.lock().await;
-        svc.set_offline_skin(record_id, skin_id, variant)?;
+        svc.set_offline_skin_async(record_id, skin_id, variant)
+            .await?;
         account_actions::snapshot_from_service(&svc)
     })
 }
@@ -439,7 +449,7 @@ async fn prepare_access_token(
         refreshed_snapshot = Some(account_actions::snapshot_from_service(&svc)?);
     }
 
-    let token = read_access_token_from_service(&svc, account.record_id);
+    let token = read_access_token_from_service(&svc, account.record_id).await;
     Ok((token, refreshed_snapshot))
 }
 
@@ -464,6 +474,7 @@ async fn force_refresh_microsoft_token(
     .await?;
     let snapshot = account_actions::snapshot_from_service(&svc)?;
     let token = read_access_token_from_service(&svc, record_id)
+        .await
         .filter(|t| !t.trim().is_empty())
         .ok_or_else(|| CoreError::InvalidConfig {
             detail: "missing refreshed access token".to_string(),
@@ -479,9 +490,9 @@ fn is_unauthorized_error(err: &CoreError) -> bool {
     )
 }
 
-/// 从已加锁的账号服务中读取指定账号的访问令牌明文。
-fn read_access_token_from_service(svc: &AccountService, record_id: Uuid) -> Option<String> {
-    let secrets = svc.load_secrets(record_id).ok().flatten()?;
+/// 从已加锁的账号服务中非阻塞读取指定账号的访问令牌明文。
+async fn read_access_token_from_service(svc: &AccountService, record_id: Uuid) -> Option<String> {
+    let secrets = svc.load_secrets_async(record_id).await.ok().flatten()?;
     secrets
         .access_token
         .map(|token| token.expose_secret().to_string())

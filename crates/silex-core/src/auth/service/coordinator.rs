@@ -158,10 +158,7 @@ impl AccountService {
     }
 
     /// 在异步上下文中非阻塞地读取指定账号的敏感令牌。
-    pub(super) async fn load_secrets_async(
-        &self,
-        record_id: Uuid,
-    ) -> Result<Option<StoredSecrets>> {
+    pub async fn load_secrets_async(&self, record_id: Uuid) -> Result<Option<StoredSecrets>> {
         let vault = Arc::clone(&self.vault);
         spawn_blocking_vault(VaultErrorKind::Read, "load credentials", move || {
             vault.load(record_id)
@@ -227,6 +224,46 @@ impl AccountService {
         Ok(updated)
     }
 
+    /// 在异步上下文中非阻塞地为离线账号绑定或清除本地衣柜皮肤并持久化。
+    pub async fn set_offline_skin_async(
+        &mut self,
+        record_id: Uuid,
+        skin_id: Option<Uuid>,
+        variant: Option<SkinModelVariant>,
+    ) -> Result<AccountSummary> {
+        match self.vault_mode {
+            VaultMode::Persistent => {
+                let store = self.store.clone();
+                spawn_blocking_vault(VaultErrorKind::Write, "set offline skin", move || {
+                    let mut index = store.load()?.index;
+                    let Some(target) = index
+                        .accounts
+                        .iter_mut()
+                        .find(|item| item.record_id == record_id)
+                    else {
+                        return Err(CoreError::InvalidConfig {
+                            detail: format!("account record '{record_id}' not found"),
+                        });
+                    };
+                    if !matches!(target.kind, AccountKind::Offline) {
+                        return Err(CoreError::InvalidConfig {
+                            detail: format!(
+                                "account record '{record_id}' is not an offline account"
+                            ),
+                        });
+                    }
+                    target.offline_skin_id = skin_id;
+                    target.offline_skin_variant = skin_id.and(variant);
+                    let updated = target.clone();
+                    store.save(&index)?;
+                    Ok(updated)
+                })
+                .await
+            }
+            VaultMode::InMemorySession => self.set_offline_skin(record_id, skin_id, variant),
+        }
+    }
+
     /// 更新指定账号的远端皮肤纹理 URL 并持久化至账号索引。
     pub fn update_account_skin_url(
         &mut self,
@@ -247,6 +284,41 @@ impl AccountService {
         let updated = target.clone();
         self.save_index(index)?;
         Ok(updated)
+    }
+
+    /// 在异步上下文中非阻塞地更新指定账号的远端皮肤纹理 URL 并持久化。
+    pub async fn update_account_skin_url_async(
+        &mut self,
+        record_id: Uuid,
+        skin_url: Option<String>,
+    ) -> Result<AccountSummary> {
+        match self.vault_mode {
+            VaultMode::Persistent => {
+                let store = self.store.clone();
+                spawn_blocking_vault(
+                    VaultErrorKind::Write,
+                    "update account skin url",
+                    move || {
+                        let mut index = store.load()?.index;
+                        let Some(target) = index
+                            .accounts
+                            .iter_mut()
+                            .find(|item| item.record_id == record_id)
+                        else {
+                            return Err(CoreError::InvalidConfig {
+                                detail: format!("account record '{record_id}' not found"),
+                            });
+                        };
+                        target.skin_url = skin_url;
+                        let updated = target.clone();
+                        store.save(&index)?;
+                        Ok(updated)
+                    },
+                )
+                .await
+            }
+            VaultMode::InMemorySession => self.update_account_skin_url(record_id, skin_url),
+        }
     }
 
     /// 新增或更新一个账号记录及其敏感令牌。
