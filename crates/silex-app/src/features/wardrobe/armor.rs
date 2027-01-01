@@ -111,6 +111,8 @@ pub(super) enum ArmorPanelTab {
 pub(super) struct WardrobeArmorState {
     /// 左侧饰品工作台是否展开。
     pub(super) panel_open: bool,
+    /// 正版多披风下拉浮层是否展开。
+    pub(super) cape_menu_open: bool,
     /// 当前活跃的盔甲编辑分页（材质 / 纹饰）。
     pub(super) active_tab: ArmorPanelTab,
     /// 当前编辑的目标装备槽位。
@@ -133,6 +135,7 @@ impl Default for WardrobeArmorState {
     fn default() -> Self {
         Self {
             panel_open: false,
+            cape_menu_open: false,
             active_tab: ArmorPanelTab::Material,
             active_slot: ArmorSlot::Helmet,
             content_epoch: 0,

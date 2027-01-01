@@ -18,6 +18,7 @@ impl WardrobePage {
         cx: &mut Context<Self>,
     ) {
         self.armor.panel_open = !self.armor.panel_open;
+        self.armor.cape_menu_open = false;
         if self.armor.panel_open {
             self.armor.active_tab = ArmorPanelTab::Material;
             self.armor.content_epoch = self.armor.content_epoch.wrapping_add(1);
@@ -30,9 +31,24 @@ impl WardrobePage {
 
     /// 关闭左侧外观工作台。
     pub(in crate::features::wardrobe) fn close_armor_panel(&mut self, cx: &mut Context<Self>) {
-        if self.armor.panel_open {
+        if self.armor.panel_open || self.armor.cape_menu_open {
             self.armor.panel_open = false;
+            self.armor.cape_menu_open = false;
             self.armor.hovered_trim_pattern = None;
+            cx.notify();
+        }
+    }
+
+    /// 切换正版多披风下拉浮层的展开状态。
+    pub(in crate::features::wardrobe) fn toggle_cape_menu(&mut self, cx: &mut Context<Self>) {
+        self.armor.cape_menu_open = !self.armor.cape_menu_open;
+        cx.notify();
+    }
+
+    /// 收起正版多披风下拉浮层。
+    pub(in crate::features::wardrobe) fn close_cape_menu(&mut self, cx: &mut Context<Self>) {
+        if self.armor.cape_menu_open {
+            self.armor.cape_menu_open = false;
             cx.notify();
         }
     }
@@ -325,6 +341,7 @@ impl WardrobePage {
 
     /// 一键重置并卸下全部外观（清空 4 槽位盔甲与纹饰，同时关闭披风）。
     pub(in crate::features::wardrobe) fn reset_all_appearance(&mut self, cx: &mut Context<Self>) {
+        self.armor.cape_menu_open = false;
         for slot in &mut self.armor.slots {
             *slot = ArmorSlotSelection::default();
         }

@@ -37,6 +37,7 @@ impl WardrobePage {
         self.account_sync.remote_upload_supported = None;
         self.account_sync.remote_capes.clear();
         self.account_sync.active_cape_id = None;
+        self.armor.cape_menu_open = false;
 
         // 切号时立即关闭外观工作台并清空视口临时盔甲与披风（严禁持久化覆盖旧皮肤穿搭）
         self.close_armor_panel(cx);
@@ -128,6 +129,9 @@ impl WardrobePage {
                             page.library.skins = list;
                         }
                         page.account_sync.remote_capes = outcome.capes;
+                        if page.account_sync.remote_capes.len() < 2 {
+                            page.armor.cape_menu_open = false;
+                        }
                         page.account_sync.active_cape_id = outcome.active_cape_id;
                         page.account_sync.applied_skin_id = outcome.synced_skin_id;
                         page.account_sync.applied_variant =
@@ -440,6 +444,14 @@ impl WardrobePage {
         cape_url: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if self.account_sync.cape_task.is_some() || self.account_sync.syncing {
+            return;
+        }
+        self.armor.cape_menu_open = false;
+        if self.account_sync.active_cape_id == cape_id {
+            cx.notify();
+            return;
+        }
         let Some(ctx) = resolve_online_account(false, cx) else {
             return;
         };
@@ -515,5 +527,6 @@ impl WardrobePage {
             }));
         });
         self.account_sync.cape_task = Some(ui_task);
+        cx.notify();
     }
 }

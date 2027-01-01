@@ -27,8 +27,8 @@ use std::time::Instant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task,
-    Window, div, px,
+    KeyDownEvent, MouseButton, ParentElement, Render, ScrollDelta, ScrollEvent, Styled,
+    Subscription, Task, Window, div, px,
 };
 use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache, SkinStore};
 use tokio::sync::Semaphore;
@@ -202,6 +202,7 @@ impl WardrobePage {
         self.stop_nav_hold(cx);
         self.rename.target_skin_id = None;
         self.armor.panel_open = false;
+        self.armor.cape_menu_open = false;
         self.armor.load_task = None;
         if matches!(
             self.armor.catalog_state,
@@ -273,10 +274,21 @@ impl Render for WardrobePage {
             .flex_col()
             .justify_between()
             .overflow_hidden()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.close_cape_menu(cx);
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                if event.keystroke.key == "escape" && this.armor.panel_open {
-                    this.close_armor_panel(cx);
-                    cx.stop_propagation();
+                if event.keystroke.key == "escape" {
+                    if this.armor.cape_menu_open {
+                        this.close_cape_menu(cx);
+                        cx.stop_propagation();
+                    } else if this.armor.panel_open {
+                        this.close_armor_panel(cx);
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_scroll(cx.listener(Self::handle_scroll_wheel))
