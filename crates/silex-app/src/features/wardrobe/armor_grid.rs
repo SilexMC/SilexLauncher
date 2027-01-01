@@ -35,12 +35,26 @@ const MATERIAL_CARD_HEIGHT: f32 = 54.0;
 const MATERIAL_GRID_GAP: f32 = 6.0;
 /// 皮革染色 16 色标准圆点每行列数（构成 2×8 对称色板）。
 const DYE_GRID_COLS: usize = 8;
-/// 皮革染色圆点直径（像素）。
-const DYE_DOT_SIZE: f32 = 21.0;
-/// 皮革染色圆点行间距（像素）。
-const DYE_ROW_GAP: f32 = 6.0;
+/// 皮革染色圆点直径（像素，取偶数避免半像素取整偏移）。
+const DYE_DOT_SIZE: f32 = 22.0;
+/// 皮革染色圆点行间距（像素，确保两行蓝圈之间保留 2px 清晰间距）。
+const DYE_ROW_GAP: f32 = 8.0;
 /// 皮革染色外圈滑移选中环单边留白（像素）。
 const DYE_RING_PAD: f32 = 3.0;
+
+/// 根据色板可用内容宽度与 `0..16` 染料索引计算滑移选中环的目标几何矩形。
+fn compute_dye_ring_rect(inner_w: f32, idx: usize) -> SelectionRect {
+    let ring_size = DYE_DOT_SIZE + DYE_RING_PAD * 2.0;
+    let col_w = inner_w / DYE_GRID_COLS as f32;
+    let col = idx % DYE_GRID_COLS;
+    let row = idx / DYE_GRID_COLS;
+    SelectionRect {
+        left: col as f32 * col_w + (col_w - ring_size) * 0.5,
+        top: row as f32 * (DYE_DOT_SIZE + DYE_ROW_GAP),
+        width: ring_size,
+        height: ring_size,
+    }
+}
 
 /// 渲染 4 个紧凑装备槽位方块行（带底部物理弹簧滑移指示条）。
 pub(super) fn render_slot_tabs(
@@ -346,24 +360,12 @@ fn render_leather_dye_row(
         cx,
     );
 
-    let ring_size = DYE_DOT_SIZE + DYE_RING_PAD * 2.0;
-    let step_x = ((inner_w - DYE_RING_PAD * 2.0 - DYE_DOT_SIZE) / (DYE_GRID_COLS as f32 - 1.0))
-        .max(DYE_DOT_SIZE);
     let selected_dye_idx = current_color.and_then(|rgb| {
         LEATHER_DYE_PRESETS
             .iter()
             .position(|(_, preset)| *preset == rgb)
     });
-    let ring_target = selected_dye_idx.map(|idx| {
-        let col = idx % DYE_GRID_COLS;
-        let row = idx / DYE_GRID_COLS;
-        SelectionRect {
-            left: col as f32 * step_x,
-            top: row as f32 * (DYE_DOT_SIZE + DYE_ROW_GAP),
-            width: ring_size,
-            height: ring_size,
-        }
-    });
+    let ring_target = selected_dye_idx.map(|idx| compute_dye_ring_rect(inner_w, idx));
     let (ring_rect, ring_opacity) = animate_sliding_selection(
         "wardrobe-dye-sel",
         active_idx as u64,
@@ -411,48 +413,53 @@ fn render_leather_dye_row(
                     a: 1.0,
                 }
             };
+            let dot = div()
+                .id(("wardrobe-armor-dye", idx))
+                .w(px(DYE_DOT_SIZE))
+                .h(px(DYE_DOT_SIZE))
+                .rounded(LayoutTokens::radius_pill())
+                .bg(fill)
+                .border_1()
+                .border_color(tokens.border_card)
+                .cursor_pointer()
+                .hover(move |s| {
+                    if is_selected {
+                        s
+                    } else {
+                        s.border_color(tokens.text_strong)
+                    }
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_armor_leather_color(color, cx);
+                }))
+                .when(check_t > 0.05, |el| {
+                    el.child(
+                        div().opacity(check_t).child(
+                            Icon::new(IconName::Check)
+                                .size(px(6.0 + 4.5 * check_t))
+                                .text_color(check_color),
+                        ),
+                    )
+                });
             dots.push(
                 div()
-                    .id(("wardrobe-armor-dye", idx))
-                    .w(px(DYE_DOT_SIZE))
+                    .flex_1()
                     .h(px(DYE_DOT_SIZE))
-                    .rounded(LayoutTokens::radius_pill())
-                    .bg(fill)
-                    .border_1()
-                    .border_color(tokens.border_card)
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        if is_selected {
-                            s
-                        } else {
-                            s.border_color(tokens.text_strong)
-                        }
-                    })
                     .flex()
                     .items_center()
                     .justify_center()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_armor_leather_color(color, cx);
-                    }))
-                    .when(check_t > 0.05, |el| {
-                        el.child(
-                            div().opacity(check_t).child(
-                                Icon::new(IconName::Check)
-                                    .size(px(6.0 + 4.5 * check_t))
-                                    .text_color(check_color),
-                            ),
-                        )
-                    }),
+                    .child(dot),
             );
         }
         rows.push(
             div()
                 .w_full()
-                .px(px(DYE_RING_PAD))
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .children(dots),
         );
     }
@@ -498,3 +505,7 @@ fn render_leather_dye_row(
         )
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/wardrobe/armor_grid.rs"]
+mod tests;
