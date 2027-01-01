@@ -100,12 +100,11 @@ jobs:
           fi
 
           for run_id in $stale_ids; do
-            echo "取消过期的待批准工作流运行: ${run_id}"
-            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/cancel" >/dev/null 2>&1; then
-              echo "已取消 run ${run_id}"
-            elif gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}/force-cancel" >/dev/null 2>&1; then
-              echo "已强制取消 run ${run_id}"
+            echo "删除过期的待批准工作流运行: ${run_id}"
+            # GitHub API 中 action_required 运行的 status 已是 completed，cancel/force-cancel 会返回 409，需直接删除。
+            if gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/${run_id}" >/dev/null; then
+              echo "已删除 run ${run_id}"
             else
-              echo "::warning::未能取消待批准工作流运行 ${run_id}，请稍后手动处理。"
+              echo "::warning::未能删除待批准工作流运行 ${run_id}，请稍后手动处理。"
             fi
           done
