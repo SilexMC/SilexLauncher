@@ -270,9 +270,8 @@ fn render_download_row(
             let mut btn = Button::new(("set-java-dl-start", major as usize))
                 .label(label)
                 .disabled(any_downloading)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let entity = cx.entity();
-                    trigger_java_download(entity, major, cx);
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    trigger_java_download(this, major, cx);
                 }));
             if is_required || install_status == JavaInstallStatus::NotInstalled {
                 btn = btn.primary();

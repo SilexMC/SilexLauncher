@@ -146,6 +146,12 @@ fn check_src_files(repo_root: &Path, crate_name: &str, src_dir: &Path, report: &
                         "async 上下文禁止直接调用同步阻塞 I/O（请改用 tokio::fs 或包入 tokio::task::spawn_blocking）：{rel} -> {calls:?}"
                     ));
                 }
+                if ast.listener_entity_calls > 0 {
+                    report.push(format!(
+                        "禁止在 .listener(...) 闭包直接作用域内调用 cx.entity()（共 {} 处；请直接使用 listener 提供的 this: &mut Self 与 cx: &mut Context<Self>，避免 GPUI 实体重入 panic）：{rel}",
+                        ast.listener_entity_calls
+                    ));
+                }
                 if crate_name == "silex-app" {
                     if ast.has_std_fs && !APP_STD_FS_ALLOWLIST.contains(&rel.as_str()) {
                         report.push(format!(

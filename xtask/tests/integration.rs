@@ -312,3 +312,46 @@ fn counts_detach_method_calls_in_production_code_only() {
     let report = inspect_rust_source(src, &["features".into()]).expect("valid rust");
     assert_eq!(report.detach_call_count, 2);
 }
+
+#[test]
+fn detects_cx_entity_inside_listener_direct_scope_only() {
+    // 反例：在 .listener(...) 闭包直接作用域内调用 cx.entity()
+    let bad = r#"
+        fn render(cx: &mut Context<Page>) {
+            let _btn = button().on_click(cx.listener(|_, _, _, cx| {
+                let page = cx.entity();
+                trigger_task(page, cx);
+            }));
+            let _btn2 = button().on_click(cx.listener(move |_, _, _, ctx| {
+                if ready {
+                    let entity = ctx.entity();
+                    trigger_task(entity, ctx);
+                }
+            }));
+        }
+    "#;
+    let bad_report = inspect_rust_source(bad, &["features".into()]).expect("valid rust");
+    assert_eq!(bad_report.listener_entity_calls, 2);
+
+    // 正例：listener 外部调用 cx.entity()、listener 内直接使用 this/cx、以及嵌套 async 块/async 闭包内调用均不误报
+    let good = r#"
+        fn render(cx: &mut Context<Page>) {
+            let entity = cx.entity();
+            let _btn = button().on_click(move |_, _, cx| {
+                entity.update(cx, |this, cx| this.on_action(cx));
+            });
+            let _btn2 = button().on_click(cx.listener(|this, _, _, cx| {
+                this.trigger(cx);
+                let _fut = async move {
+                    let _ = cx.entity();
+                };
+                cx.spawn(async move |weak, cx| {
+                    let _ = weak.update(cx, |_, cx| cx.entity());
+                })
+                .detach();
+            }));
+        }
+    "#;
+    let good_report = inspect_rust_source(good, &["features".into()]).expect("valid rust");
+    assert_eq!(good_report.listener_entity_calls, 0);
+}

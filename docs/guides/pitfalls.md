@@ -64,3 +64,7 @@ MC 1.8.9 等早期版本（含缺失 `javaVersion` 字段的旧版清单）强�
 2. **只读句柄 `sync_all()` 报错**：Windows 上 `fs::copy` 会继承只读源文件的只读属性，而对 `File::open`（只读句柄）调用 `sync_all()`（底层 Win32 `FlushFileBuffers`）必然返回 `ERROR_ACCESS_DENIED (os error 5)`。跨卷降级原子复制必须使用 `File::create` 可写句柄配合 `io::copy`、`flush()` 与 `sync_all()` 后再原子重命名。
 3. **盘符路径穿越**：Windows 上 `base.join("C:/...")` 或 `base.join("C:foo")` 会直接忽略 `base` 基准目录，且 `:` 可触发 NTFS Alternate Data Streams（ADS）。所有实例相对路径与单段文件名校验必须使用 `Path::components()` 仅放行 `Component::Normal(_)` 并明确拒绝包含 `:` 的路径。
 4. **Windows GC 外部硬链接限制**：在 `#![forbid(unsafe_code)]` 约束与 Rust 标准库尚未稳定 Windows `number_of_links()` 的前提下，Windows 端 `BlobStore::collect_garbage` 无法查询操作系统级硬链接数，GC 保护完全依赖 `resources/index.db` 的引用记录完整性，执行 GC 前须确保目标实例已完成索引同步。
+
+## 15. GPUI `cx.listener` 闭包内严禁重入当前实体
+
+`cx.listener(|this, event, window, cx| ...)` 回调执行时已处于当前实体的独占更新上下文（`entity.update(...)`）内。若在闭包中调用 `let page = cx.entity();` 并同步传给内部执行 `page.read(cx)` 或 `page.update(cx, ...)` 的函数，GPUI 会立刻触发实体重入借用 panic；在 Release 构建（`panic = "abort"`）下表现为点击按钮瞬间闪退（Windows 异常码 `0xc0000409`）。事件处理与任务入口函数应直接接收 `(&mut Self, &mut Context<Self>)`，同步阶段直接读写 `self` 并调用 `cx.notify()`，异步阶段使用 `cx.spawn(async move |this, cx| ...)` 通过 `WeakEntity` 回写状态。`xtask` 静态门禁已强制拦截 `.listener(...)` 直接作用域内的 `cx.entity()` 调用。

@@ -195,9 +195,8 @@ pub(super) fn render_available_card(
                                     .primary()
                                     .icon(IconName::Download)
                                     .label(t!("settings.update_download_and_install").to_string())
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        let page = cx.entity();
-                                        tasks::trigger_download_and_apply(page, cx);
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        tasks::trigger_download_and_apply(this, cx);
                                     })),
                             )
                         }),
@@ -272,9 +271,8 @@ pub(super) fn render_error_card(
                         Button::new("set-update-retry-btn")
                             .primary()
                             .label(t!("settings.update_retry").to_string())
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                let page = cx.entity();
-                                tasks::trigger_check_update(page, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                tasks::trigger_check_update(this, cx);
                             })),
                     ),
             ),

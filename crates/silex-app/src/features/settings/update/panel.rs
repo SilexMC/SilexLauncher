@@ -104,9 +104,8 @@ pub(super) fn render_check_card(
                                     t!("settings.update_check_now").to_string()
                                 })
                                 .disabled(busy)
-                                .on_click(cx.listener(|_, _, _, cx| {
-                                    let page = cx.entity();
-                                    tasks::trigger_check_update(page, cx);
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    tasks::trigger_check_update(this, cx);
                                 })),
                         ),
                 ),
@@ -325,9 +324,8 @@ fn render_downloading_card(
                     Button::new("set-update-cancel-download")
                         .icon(IconName::X)
                         .label(t!("settings.update_cancel_download").to_string())
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            let page = cx.entity();
-                            tasks::cancel_update_download(&page, cx);
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            tasks::cancel_update_download(this, cx);
                         })),
                 ),
         )

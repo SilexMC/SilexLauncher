@@ -2,7 +2,7 @@
 //!
 //! 基于 `syn` AST 与 `toml` 解析器，对全工作区执行无绕过的静态检查：
 //! - 代码卫生与物理边界：防巨石文件安全阀（<= 1000 行）、零 `mod.rs`、零 `src/` 测试文件、零内联测试块、零 `#[allow]`、白名单外零 `#[expect]`、零 Emoji、`unsafe` 围栏
-//! - 防腐化静态围栏：禁止薄重导出兼容壳、白名单外禁止 `std::os::unix::fs::symlink`、`async` 上下文禁止同步阻塞 I/O（`std::fs` / `rusqlite`）、`silex-app` `std::fs` 访问白名单、`silex-app` `.detach()` 棘轮预算门禁
+//! - 防腐化静态围栏：禁止薄重导出兼容壳、白名单外禁止 `std::os::unix::fs::symlink`、`async` 上下文禁止同步阻塞 I/O（`std::fs` / `rusqlite`）、`silex-app` `std::fs` 访问白名单、`silex-app` `.detach()` 棘轮预算门禁、`.listener(...)` 闭包内禁止 `cx.entity()`（防 GPUI 实体重入 panic）
 //! - 严格架构 DAG：4-Crate 依赖禁令 + 4 个 crate 内部单向分层白名单 + `silex-app/src/features` 切片无环与分层校验
 //! - 国际化一致性：`crates/silex-app/locales/*.yml` 7 语种键集合与 `%{var}` 占位符对齐
 

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::{App, AsyncApp, Entity};
+use gpui_kit::{App, AsyncApp, Context};
 use rust_i18n::t;
 use silex_core::CoreError;
 use silex_core::java::{
@@ -47,11 +47,15 @@ fn stage_detail_for_phase(phase: JavaInstallPhase) -> Option<String> {
 }
 
 /// 触发指定主版本的托管 Java 后台下载任务，并登记至全局共享下载队列。
-pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u32, cx: &mut App) {
+pub(super) fn trigger_java_download(
+    page: &mut SettingsPage,
+    major_version: u32,
+    cx: &mut Context<SettingsPage>,
+) {
     if has_active_java_download(cx) {
         return;
     }
-    let source = page.read(cx).java.java_download_source;
+    let source = page.java.java_download_source;
 
     let (client, mirror, mirror_policy, runtimes_dir, downloads) = {
         let app = cx.global::<AppState>();
@@ -85,7 +89,7 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
     let (tx, mut rx) = mpsc::unbounded_channel::<JavaInstallProgress>();
     let downloads_for_prog = downloads.clone();
     let task_id_for_prog = task_id.clone();
-    cx.spawn(async move |cx: &mut AsyncApp| {
+    cx.spawn(async move |_, cx| {
         while let Some(prog) = rx.recv().await {
             let detail = stage_detail_for_phase(prog.phase);
             cx.update(|cx| {
@@ -144,57 +148,72 @@ pub(super) fn trigger_java_download(page: Entity<SettingsPage>, major_version: u
         return;
     };
 
-    cx.spawn(async move |cx: &mut AsyncApp| {
+    cx.spawn(async move |this, cx| {
         let outcome = task.await;
-        cx.update(|cx| match outcome {
+        match outcome {
             Ok(Ok(_install)) => {
-                downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
-                page.update(cx, |s, cx| {
+                cx.update(|cx| {
+                    downloads.update(cx, |s, cx| s.complete_task(&task_id, cx));
+                });
+                if let Err(err) = this.update(cx, |s, cx| {
                     if s.java.java_highlighted_major == Some(major_version) {
                         s.java.java_highlighted_major = None;
                         cx.notify();
                     }
+                }) {
+                    tracing::debug!(
+                        %err,
+                        "settings page dropped before Java download highlight clear"
+                    );
+                }
+                cx.update(|cx| {
+                    let instances = crate::features::instances::InstanceStoreGlobal::entity(cx);
+                    instances.update(cx, InstanceStoreState::refresh_javas);
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Success,
+                        t!("settings.java_download_success", major = major_version).to_string(),
+                    );
                 });
-                let instances = crate::features::instances::InstanceStoreGlobal::entity(cx);
-                instances.update(cx, InstanceStoreState::refresh_javas);
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Success,
-                    t!("settings.java_download_success", major = major_version).to_string(),
-                );
             }
             Ok(Err(CoreError::Cancelled)) => {
-                downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Info,
-                    t!("settings.java_download_cancelled", major = major_version).to_string(),
-                );
+                cx.update(|cx| {
+                    downloads.update(cx, |s, cx| s.cancel_task(&task_id, cx));
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Info,
+                        t!("settings.java_download_cancelled", major = major_version).to_string(),
+                    );
+                });
             }
             Ok(Err(err)) => {
                 tracing::warn!(major_version, %err, "managed Java download failed");
-                downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Error,
-                    format!(
-                        "{}: {err}",
-                        t!("settings.java_download_failed", major = major_version)
-                    ),
-                );
+                cx.update(|cx| {
+                    downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Error,
+                        format!(
+                            "{}: {err}",
+                            t!("settings.java_download_failed", major = major_version)
+                        ),
+                    );
+                });
             }
             Err(err) => {
-                downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Error,
-                    format!(
-                        "{}: {err}",
-                        t!("settings.java_download_failed", major = major_version)
-                    ),
-                );
+                cx.update(|cx| {
+                    downloads.update(cx, |s, cx| s.fail_task(&task_id, err.to_string(), cx));
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Error,
+                        format!(
+                            "{}: {err}",
+                            t!("settings.java_download_failed", major = major_version)
+                        ),
+                    );
+                });
             }
-        });
+        }
     })
     .detach();
 }

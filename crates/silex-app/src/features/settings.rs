@@ -198,6 +198,9 @@ impl SettingsPage {
                         let changed = entity.update(cx, |this, cx| {
                             if this.section != sec {
                                 this.section = sec;
+                                if sec == SettingsSection::General {
+                                    storage::refresh_remote_cache_stats(this, cx);
+                                }
                                 cx.notify();
                                 true
                             } else {
@@ -206,7 +209,6 @@ impl SettingsPage {
                         });
                         if changed && sec == SettingsSection::General {
                             res_maintenance::refresh_library_stats(cx);
-                            storage::refresh_remote_cache_stats(&entity, cx);
                         }
                     })
             })

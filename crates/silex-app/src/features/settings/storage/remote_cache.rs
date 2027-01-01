@@ -152,9 +152,8 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                 } else {
                     t!("settings.storage_refresh").to_string()
                 },
-                cx.listener(|_, _, _, cx| {
-                    let page = cx.entity();
-                    refresh_remote_cache_stats(&page, cx);
+                cx.listener(|this, _, _, cx| {
+                    refresh_remote_cache_stats(this, cx);
                 }),
             ),
             StorageActionButton::new(
@@ -165,9 +164,8 @@ pub(in crate::features::settings) fn render_remote_cache_card(
                 } else {
                     t!("settings.remote_cache_clear").to_string()
                 },
-                cx.listener(|_, _, _, cx| {
-                    let page = cx.entity();
-                    clear_remote_cache(page, cx);
+                cx.listener(|this, _, _, cx| {
+                    clear_remote_cache(this, cx);
                 }),
             ),
         ))

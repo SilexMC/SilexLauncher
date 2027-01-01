@@ -10,14 +10,15 @@
 //! - `async fn` / `async {}` 异步上下文内直接调用同步阻塞 I/O（`std::fs` / `rusqlite`）检测
 //! - `std::fs` 引用检测（用于 `silex-app` 文件系统白名单）
 //! - `.detach()` 方法调用计数（用于 `silex-app` 棘轮预算门禁）
+//! - `.listener(...)` 闭包直接作用域内调用 `cx.entity()` 检测（防 GPUI 实体重入 panic）
 
 use std::collections::{BTreeSet, HashSet};
 
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, ExprAsync, ExprCall, ExprMethodCall, ExprPath, ExprUnsafe, File as SynFile,
-    ForeignItemFn, ImplItemFn, Item, ItemFn, ItemImpl, ItemMod, ItemTrait, ItemUse, Meta,
-    Path as SynPath, TraitItemFn, TypePath, UseTree, Visibility,
+    Attribute, Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, ExprPath, ExprUnsafe,
+    File as SynFile, ForeignItemFn, ImplItemFn, Item, ItemFn, ItemImpl, ItemMod, ItemTrait,
+    ItemUse, Meta, Path as SynPath, TraitItemFn, TypePath, UseTree, Visibility,
 };
 
 /// 模块顶层项形态摘要（用于识别无自有定义项的薄重导出兼容壳）。
@@ -60,6 +61,8 @@ pub struct AstFileReport {
     pub async_blocking_io: BTreeSet<String>,
     /// 生产代码中 `.detach()` 无参方法调用的总次数。
     pub detach_call_count: usize,
+    /// 在 `.listener(...)` 闭包直接作用域内（不越过嵌套 `async` 块）调用 `.entity()` 的次数。
+    pub listener_entity_calls: usize,
 }
 
 /// 解析单个 Rust 源文件并提取 AST 静态检查信息。
@@ -71,6 +74,7 @@ pub fn inspect_rust_source(
     let mut visitor = AstVisitor {
         module_stack: current_module_path.to_vec(),
         in_async_context: false,
+        in_listener_direct_scope: false,
         std_fs_aliases: HashSet::new(),
         std_fs_items: HashSet::new(),
         rusqlite_aliases: HashSet::new(),
@@ -85,6 +89,7 @@ pub fn inspect_rust_source(
 struct AstVisitor {
     module_stack: Vec<String>,
     in_async_context: bool,
+    in_listener_direct_scope: bool,
     std_fs_aliases: HashSet<String>,
     std_fs_items: HashSet<String>,
     rusqlite_aliases: HashSet<String>,
@@ -351,11 +356,14 @@ impl<'ast> Visit<'ast> for AstVisitor {
             self.report.has_unsafe = true;
         }
         let prev_async = self.in_async_context;
+        let prev_listener = self.in_listener_direct_scope;
         if node.sig.asyncness.is_some() {
             self.in_async_context = true;
         }
+        self.in_listener_direct_scope = false;
         visit::visit_item_fn(self, node);
         self.in_async_context = prev_async;
+        self.in_listener_direct_scope = prev_listener;
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
@@ -366,11 +374,14 @@ impl<'ast> Visit<'ast> for AstVisitor {
             self.report.has_unsafe = true;
         }
         let prev_async = self.in_async_context;
+        let prev_listener = self.in_listener_direct_scope;
         if node.sig.asyncness.is_some() {
             self.in_async_context = true;
         }
+        self.in_listener_direct_scope = false;
         visit::visit_impl_item_fn(self, node);
         self.in_async_context = prev_async;
+        self.in_listener_direct_scope = prev_listener;
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
@@ -381,18 +392,35 @@ impl<'ast> Visit<'ast> for AstVisitor {
             self.report.has_unsafe = true;
         }
         let prev_async = self.in_async_context;
+        let prev_listener = self.in_listener_direct_scope;
         if node.sig.asyncness.is_some() {
             self.in_async_context = true;
         }
+        self.in_listener_direct_scope = false;
         visit::visit_trait_item_fn(self, node);
         self.in_async_context = prev_async;
+        self.in_listener_direct_scope = prev_listener;
     }
 
     fn visit_expr_async(&mut self, node: &'ast ExprAsync) {
         let prev_async = self.in_async_context;
+        let prev_listener = self.in_listener_direct_scope;
         self.in_async_context = true;
+        self.in_listener_direct_scope = false;
         visit::visit_expr_async(self, node);
         self.in_async_context = prev_async;
+        self.in_listener_direct_scope = prev_listener;
+    }
+
+    fn visit_expr_closure(&mut self, node: &'ast ExprClosure) {
+        if node.asyncness.is_some() {
+            let prev_listener = self.in_listener_direct_scope;
+            self.in_listener_direct_scope = false;
+            visit::visit_expr_closure(self, node);
+            self.in_listener_direct_scope = prev_listener;
+        } else {
+            visit::visit_expr_closure(self, node);
+        }
     }
 
     fn visit_expr_call(&mut self, node: &'ast ExprCall) {
@@ -412,14 +440,28 @@ impl<'ast> Visit<'ast> for AstVisitor {
         if node.method == "detach" && node.args.is_empty() {
             self.report.detach_call_count += 1;
         }
+        if self.in_listener_direct_scope && node.method == "entity" && node.args.is_empty() {
+            self.report.listener_entity_calls += 1;
+        }
         let is_spawn_blocking = node.method == "spawn_blocking";
+        let is_listener = node.method == "listener";
         self.visit_expr(&node.receiver);
         let prev_async = self.in_async_context;
         if is_spawn_blocking {
             self.in_async_context = false;
         }
         for arg in &node.args {
-            self.visit_expr(arg);
+            if is_listener
+                && let Expr::Closure(closure) = arg
+                && closure.asyncness.is_none()
+            {
+                let prev_listener = self.in_listener_direct_scope;
+                self.in_listener_direct_scope = true;
+                visit::visit_expr_closure(self, closure);
+                self.in_listener_direct_scope = prev_listener;
+            } else {
+                self.visit_expr(arg);
+            }
         }
         self.in_async_context = prev_async;
     }
@@ -489,8 +531,8 @@ impl<'ast> Visit<'ast> for AstVisitor {
 }
 
 /// 判断调用表达式的目标函数名末段是否为 `spawn_blocking`。
-fn is_spawn_blocking_call(func: &syn::Expr) -> bool {
-    if let syn::Expr::Path(expr_path) = func {
+fn is_spawn_blocking_call(func: &Expr) -> bool {
+    if let Expr::Path(expr_path) = func {
         return expr_path
             .path
             .segments
