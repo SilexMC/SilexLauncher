@@ -42,7 +42,7 @@ jobs:
       - name: Checkout SilexLauncher (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 2
 
       - name: Resolve release intent without Rust toolchain
         id: meta
@@ -51,33 +51,51 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          crate_ver="$(python3 - <<'PY'
+          read -r crate_ver prev_ver <<EOF
+          $(python3 - <<'PY'
           import re
+          import subprocess
 
-          def read_section_version(path: str, section_name: str) -> str | None:
+          def parse_section_version(text: str, section_name: str) -> str | None:
               in_section = False
-              with open(path, "r", encoding="utf-8") as f:
-                  for raw in f:
-                      line = raw.split("#", 1)[0].strip()
-                      if not line:
-                          continue
-                      if line.startswith("[") and line.endswith("]"):
-                          in_section = line[1:-1].strip() == section_name
-                          continue
-                      if in_section:
-                          m = re.match(r'^version\s*=\s*(?:"([^"]+)"|\'([^\']+)\')$', line)
-                          if m:
-                              return m.group(1) or m.group(2)
+              for raw in text.splitlines():
+                  line = raw.split("#", 1)[0].strip()
+                  if not line:
+                      continue
+                  if line.startswith("[") and line.endswith("]"):
+                      in_section = line[1:-1].strip() == section_name
+                      continue
+                  if in_section:
+                      m = re.match(r'^version\s*=\s*(?:"([^"]+)"|\'([^\']+)\')$', line)
+                      if m:
+                          return m.group(1) or m.group(2)
               return None
 
+          def read_file_version(path: str, section_name: str, rev: str | None = None) -> str | None:
+              if rev is None:
+                  try:
+                      with open(path, "r", encoding="utf-8") as f:
+                          text = f.read()
+                  except OSError:
+                      return None
+              else:
+                  res = subprocess.run(
+                      ["git", "show", f"{rev}:{path}"],
+                      capture_output=True,
+                      text=True,
+                  )
+                  if res.returncode != 0:
+                      return None
+                  text = res.stdout
+              return parse_section_version(text, section_name)
+
           # 根 Cargo.toml 含 TOML 1.1 多行内联表，避免 Python 3.12 tomllib（仅 TOML 1.0）解析失败。
-          ver = read_section_version("crates/silex-app/Cargo.toml", "package")
-          if ver is None:
-              ver = read_section_version("Cargo.toml", "workspace.package")
-          if ver:
-              print(ver)
+          cur = read_file_version("crates/silex-app/Cargo.toml", "package") or read_file_version("Cargo.toml", "workspace.package")
+          prev = read_file_version("crates/silex-app/Cargo.toml", "package", "HEAD^1") or read_file_version("Cargo.toml", "workspace.package", "HEAD^1")
+          print(f"{cur or ''} {prev or ''}")
           PY
-          )"
+          )
+          EOF
           if [ -z "$crate_ver" ]; then
             echo "无法从 Cargo.toml 解析 silex-app 版本号" >&2
             exit 1
@@ -88,8 +106,12 @@ jobs:
           release_tag="v${crate_ver}"
 
           if [ "$REF_TYPE" = "branch" ]; then
-            # 合并到 main：通过远端标签探测判断是否已有该版本标签，零历史克隆秒级分流
-            if git ls-remote --exit-code --tags origin "refs/tags/${release_tag}" >/dev/null 2>&1; then
+            # 合并到 main：仅当本次提交实际变更了版本号且对应标签尚不存在时才触发发版，
+            # 避免某次发布失败或待审批期间后续普通 PR 合并反复误触发全量构建。
+            if [ -n "$prev_ver" ] && [ "$crate_ver" = "$prev_ver" ]; then
+              echo "版本号未在本次提交变更（${crate_ver}），跳过后续发版阶段。"
+              should_release="false"
+            elif git ls-remote --exit-code --tags origin "refs/tags/${release_tag}" >/dev/null 2>&1; then
               echo "标签 ${release_tag} 已存在，本次 main 推送非发版提交，跳过后续阶段。"
               should_release="false"
             else
@@ -406,26 +428,6 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Checkout SilexLauncher (for tag creation when triggered by Release PR merge)
-        if: needs.detect.outputs.needs_tag == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Create and push release tag after approval
-        if: needs.detect.outputs.needs_tag == 'true'
-        env:
-          RELEASE_TAG: ${{ needs.detect.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
-            git push origin "refs/tags/${RELEASE_TAG}"
-          fi
-
       - name: Download assembled release bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -443,6 +445,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
           IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
         run: |
           set -euo pipefail
@@ -451,6 +454,8 @@ jobs:
             prerelease_flag+=(--prerelease)
           fi
 
+          # 直接通过 GitHub Releases API 在 TARGET_SHA 上创建标签与 Draft Release，
+          # 避免 GITHUB_TOKEN 使用 git push 创建含 .github/workflows/ 变更历史的标签时触发 workflows 权限拒绝。
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release edit "${RELEASE_TAG}" \
               --title "SilexLauncher ${RELEASE_TAG}" \
@@ -458,6 +463,7 @@ jobs:
               "${prerelease_flag[@]}"
           else
             gh release create "${RELEASE_TAG}" \
+              --target "${TARGET_SHA}" \
               --draft \
               --title "SilexLauncher ${RELEASE_TAG}" \
               --notes-file bundle/release-notes.md \
