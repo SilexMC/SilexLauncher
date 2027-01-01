@@ -444,6 +444,7 @@ jobs:
       - name: Create or update Draft Release, upload assets & publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.detect.outputs.tag }}
           TARGET_SHA: ${{ github.sha }}
           IS_PRERELEASE: ${{ needs.detect.outputs.prerelease }}
