@@ -56,13 +56,17 @@ pub(crate) fn render_java_card(
     };
 
     settings_card(t!("versions.java_section_title").to_string(), tokens)
-        .min_h(px(232.0))
+        .flex_1()
+        .min_h_0()
+        .overflow_hidden()
         .child(
             div()
-                .pt(px(12.0))
+                .pt(px(10.0))
+                .flex_1()
+                .min_h_0()
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
+                .gap(px(8.0))
                 .child(render_java_segmented_control(manual, tokens, cx))
                 .child(body),
         )
@@ -231,22 +235,29 @@ fn render_custom_java_picker(
                 ),
         )
         .when(!java_chips.is_empty(), |col| {
-            col.child(div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
-                java_chips.into_iter().map(|(idx, text, active)| {
-                    preset_chip(("inst-java-pick", idx), text, active, tokens).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            let path = InstanceStoreGlobal::entity(cx)
-                                .read(cx)
-                                .javas
-                                .get(idx)
-                                .map(|j| j.executable.clone());
-                            if let Some(path) = path {
-                                this.settings.draft.java_path = Some(path);
-                                cx.notify();
-                            }
-                        }),
-                    )
-                }),
-            ))
+            col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .overflow_hidden()
+                    .children(java_chips.into_iter().map(|(idx, text, active)| {
+                        preset_chip(("inst-java-pick", idx), text, active, tokens).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let path = InstanceStoreGlobal::entity(cx)
+                                    .read(cx)
+                                    .javas
+                                    .get(idx)
+                                    .map(|j| j.executable.clone());
+                                if let Some(path) = path {
+                                    this.settings.draft.java_path = Some(path);
+                                    cx.notify();
+                                }
+                            }),
+                        )
+                    })),
+            )
         })
 }

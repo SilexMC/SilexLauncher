@@ -32,18 +32,21 @@ pub(crate) fn render_settings_tab(
         == Some(inst.manifest.id.as_str());
 
     div()
+        .flex_1()
+        .min_h_0()
         .w_full()
         .flex()
         .flex_row()
         .items_stretch()
-        .gap(px(16.0))
+        .gap(px(14.0))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
+                .min_h_0()
                 .flex()
                 .flex_col()
-                .gap(px(14.0))
+                .gap(px(12.0))
                 .child(runtime_form::render_java_card(page, cx))
                 .child(manage_card::render_manage_card(page, confirm_delete, cx)),
         )
@@ -51,6 +54,7 @@ pub(crate) fn render_settings_tab(
             div()
                 .w(px(330.0))
                 .flex_shrink_0()
+                .min_h_0()
                 .flex()
                 .flex_col()
                 .child(basic_info_card::render_basic_info_card(page, inst, cx)),
@@ -249,7 +253,7 @@ fn save_all_settings(page: &InstancesPage, cx: &mut Context<InstancesPage>) {
 pub(super) fn settings_card(title: impl Into<String>, tokens: ThemeTokens) -> gpui_kit::Div {
     div()
         .w_full()
-        .p(px(16.0))
+        .p(px(14.0))
         .rounded(LayoutTokens::radius_card())
         .bg(tokens.surface_card)
         .border_1()
@@ -259,7 +263,7 @@ pub(super) fn settings_card(title: impl Into<String>, tokens: ThemeTokens) -> gp
         .flex_col()
         .child(
             div()
-                .pb(px(10.0))
+                .pb(px(8.0))
                 .border_b_1()
                 .border_color(tokens.border_subtle)
                 .text_size(px(13.5))

@@ -93,6 +93,8 @@ pub(crate) fn render_instance_detail(
         }
     };
 
+    let is_settings = tab == InstanceDetailTab::Settings;
+
     div()
         .relative()
         .flex_1()
@@ -106,11 +108,14 @@ pub(crate) fn render_instance_detail(
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .overflow_y_scroll()
-                .p(px(LayoutTokens::PAGE_PADDING))
+                .when(is_settings, Styled::overflow_hidden)
+                .when(!is_settings, StatefulInteractiveElement::overflow_y_scroll)
+                .px(px(LayoutTokens::PAGE_PADDING))
+                .pt(px(18.0))
+                .pb(px(16.0))
                 .flex()
                 .flex_col()
-                .gap(px(16.0))
+                .gap(px(12.0))
                 .child(render_detail_hero(inst, cx))
                 .child(tabs)
                 .child(body),
@@ -118,7 +123,7 @@ pub(crate) fn render_instance_detail(
         .child(content::version_switch_modal::render_version_switch_modal(
             cx,
         ))
-        .when(tab == InstanceDetailTab::Settings, |el| {
+        .when(is_settings, |el| {
             el.child(settings::render_settings_dirty_bar(page, inst, cx))
         })
 }
@@ -128,7 +133,8 @@ fn render_detail_hero(inst: &InstanceRecord, cx: &mut Context<InstancesPage>) ->
 
     div()
         .w_full()
-        .pb(px(16.0))
+        .flex_shrink_0()
+        .pb(px(12.0))
         .border_b_1()
         .border_color(tokens.border_subtle)
         .flex()
@@ -207,7 +213,7 @@ fn render_detail_hero_identity(
         )
         .child(
             div()
-                .size(px(48.0))
+                .size(px(44.0))
                 .rounded(px(10.0))
                 .bg(tokens.surface_item)
                 .border_1()
@@ -216,7 +222,7 @@ fn render_detail_hero_identity(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 44.0, 8.0)),
+                .child(render_instance_avatar(inst, 40.0, 8.0)),
         )
         .child(
             div()

@@ -35,11 +35,11 @@ fn manage_action_row(
         .justify_between()
         .gap(px(14.0));
     let row = if with_bottom_border {
-        row.py(px(12.0))
+        row.py(px(10.0))
             .border_b_1()
             .border_color(tokens.border_subtle)
     } else {
-        row.pt(px(12.0))
+        row.pt(px(10.0))
     };
 
     row.child(
@@ -217,7 +217,7 @@ pub(crate) fn render_manage_card(
     let entity = cx.entity();
 
     settings_card(t!("versions.settings_manage_title").to_string(), tokens)
-        .flex_1()
+        .flex_shrink_0()
         .child(manage_action_row(
             t!("versions.duplicate").to_string(),
             t!("versions.settings_duplicate_desc").to_string(),
