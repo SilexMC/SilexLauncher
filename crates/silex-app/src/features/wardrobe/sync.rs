@@ -449,6 +449,11 @@ impl WardrobePage {
         }
         self.armor.cape_menu_open = false;
         if self.account_sync.active_cape_id == cape_id {
+            if cape_id.is_some() {
+                self.viewport.update(cx, |vp, cx| {
+                    vp.set_cape_enabled(true, cx);
+                });
+            }
             cx.notify();
             return;
         }

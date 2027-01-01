@@ -204,6 +204,7 @@ impl WardrobePage {
         self.armor.panel_open = false;
         self.armor.cape_menu_open = false;
         self.armor.load_task = None;
+        self.armor.compose_task = None;
         if matches!(
             self.armor.catalog_state,
             armor::ArmorCatalogLoadState::Loading

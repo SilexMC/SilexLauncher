@@ -57,10 +57,8 @@ pub(super) fn render_basic_appearance_bar(
     let is_classic = variant == SkinVariant::Classic && has_skin;
     let is_slim = variant == SkinVariant::Slim && has_skin;
     let cape_updating = page.account_sync.cape_task.is_some() || page.account_sync.syncing;
-    let can_reset =
-        page.armor.has_any_equipped() || cape_enabled || page.account_sync.active_cape_id.is_some();
-    let reset_disabled =
-        !has_skin || !can_reset || (cape_updating && !page.armor.has_any_equipped());
+    let can_reset = page.armor.has_any_equipped() || cape_enabled;
+    let reset_disabled = !has_skin || !can_reset;
 
     let model_segmented = div()
         .p(px(2.0))
@@ -153,16 +151,22 @@ fn render_cape_trigger(
             }))
             .into_any_element(),
         CapeControlMode::MicrosoftSingle => {
-            let is_equipped = page.account_sync.active_cape_id.is_some();
+            let is_equipped = page.account_sync.active_cape_id.is_some() && cape_enabled;
             Button::new("wardrobe-toggle-cape")
                 .xsmall()
                 .disabled(!has_skin || cape_updating)
                 .when(is_equipped && has_skin, ButtonVariants::primary)
                 .when(!is_equipped || !has_skin, ButtonVariants::ghost)
                 .label(label)
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     if this.account_sync.active_cape_id.is_some() {
-                        this.select_microsoft_cape(None, None, cx);
+                        if cape_enabled {
+                            this.select_microsoft_cape(None, None, cx);
+                        } else {
+                            this.viewport.update(cx, |vp, cx| {
+                                vp.set_cape_enabled(true, cx);
+                            });
+                        }
                     } else if let Some(only) = this.account_sync.remote_capes.first() {
                         let cape_id = only.id.clone();
                         let cape_url = only.url.clone();

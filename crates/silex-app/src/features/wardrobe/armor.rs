@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::Task;
-use silex_core::skin::{ArmorCatalog, SavedArmorSlot};
+use silex_core::skin::{ArmorCatalog, SavedArmorLoadout, SavedArmorSlot};
 use silex_skin::{ArmorSlot, ArmorTexture};
+use uuid::Uuid;
 
 /// 材质网格中隐藏的特殊盔甲 ID（仅保留 6 种核心材质，统一构成 2×3 对称网格）。
 pub(super) const HIDDEN_ARMOR_MATERIALS: &[&str] = &["chainmail", "turtle"];
@@ -127,6 +128,14 @@ pub(super) struct WardrobeArmorState {
     pub(super) catalog_state: ArmorCatalogLoadState,
     /// 后台资产扫描与提取任务句柄（托管取消，绝不 `.detach()`）。
     pub(super) load_task: Option<Task<()>>,
+    /// 盔甲纹理后台合成代际号（防止快速连续切换时旧合成结果乱序回写）。
+    pub(super) compose_epoch: u64,
+    /// 盔甲纹理后台合成任务句柄（新请求覆盖或切页时自动取消）。
+    pub(super) compose_task: Option<Task<()>>,
+    /// 待落盘的皮肤盔甲穿搭变更队列（按皮肤 ID 去重合并，供防抖后台任务串行写盘）。
+    pub(super) pending_persist: HashMap<Uuid, Option<SavedArmorLoadout>>,
+    /// 盔甲穿搭防抖持久化后台任务句柄（串行落盘且绝不 `.detach()`）。
+    pub(super) persist_task: Option<Task<()>>,
     /// 已合成的盔甲纹理缓存（Key 为合成签名）。
     pub(super) texture_cache: HashMap<String, Arc<ArmorTexture>>,
 }
@@ -143,6 +152,10 @@ impl Default for WardrobeArmorState {
             slots: std::array::from_fn(|_| ArmorSlotSelection::default()),
             catalog_state: ArmorCatalogLoadState::Idle,
             load_task: None,
+            compose_epoch: 0,
+            compose_task: None,
+            pending_persist: HashMap::new(),
+            persist_task: None,
             texture_cache: HashMap::new(),
         }
     }

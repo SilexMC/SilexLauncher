@@ -28,6 +28,9 @@ const INERTIA_DAMPING: f32 = 8.0;
 pub(super) const INERTIA_STOP_EPS: f32 = 0.04;
 /// 附魔流光动画解耦更新间隔（约 24fps，避免高刷屏与交互旋转时高频推进相位）。
 const GLINT_STEP_INTERVAL: Duration = Duration::from_millis(42);
+/// 附魔流光双频相位精确公倍周期（对应 `pipeline.rs` 中的频率系数 `1.4 = 7/5` 与 `0.95 = 19/20`，
+/// `20 * TAU` 恰分别为 `28 * TAU` 与 `19 * TAU`，取模回绕时零相位跳变）。
+const GLINT_PHASE_PERIOD: f32 = 20.0 * std::f32::consts::TAU;
 /// 默认角色初始展示旋转角（轻微侧身展示立体外层与厚度）。
 pub(crate) const DEFAULT_YAW_RAD: f32 = -0.38;
 /// 视口逻辑显示尺寸（宽度，逻辑 px；实际渲染会自动乘以 HiDPI `scale_factor`）。
@@ -378,7 +381,7 @@ impl SkinViewport {
                     if elapsed >= GLINT_STEP_INTERVAL {
                         let glint_dt = elapsed.as_secs_f32().clamp(0.0, 0.25);
                         self.assets.armor.glint_phase =
-                            (self.assets.armor.glint_phase + glint_dt) % 100.0;
+                            (self.assets.armor.glint_phase + glint_dt) % GLINT_PHASE_PERIOD;
                         self.assets.armor.last_glint_at = Some(now);
                     }
                 }

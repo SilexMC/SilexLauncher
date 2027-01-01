@@ -89,7 +89,7 @@ pub(super) fn render_slot_tabs(
             .as_deref()
             .and_then(|mat_id| catalog.materials.iter().find(|m| m.id == mat_id))
             .and_then(|mat| mat.slot_icons[idx].clone());
-        let has_equipped = equipped_icon.is_some();
+        let has_equipped = page.armor.slots[idx].material_id.is_some();
 
         let label = match slot_kind {
             ArmorSlot::Helmet => t!("wardrobe.armor_slot_helmet").to_string(),

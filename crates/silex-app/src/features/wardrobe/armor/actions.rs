@@ -1,10 +1,14 @@
 //! 3D 皮肤衣柜盔甲面板交互动作、资产目录加载与穿搭持久化。
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::{Context, Window};
 use silex_core::skin::{SavedArmorLoadout, SavedArmorSlot, load_or_extract_armor_catalog};
 use silex_skin::ArmorSlot;
+
+/// 连续点选盔甲、染料或纹饰时的磁盘持久化防抖间隔，避免高频写盘拖慢 UI。
+const ARMOR_PERSIST_DEBOUNCE: Duration = Duration::from_millis(120);
 
 use super::{ArmorCatalogLoadState, ArmorPanelTab, ArmorSlotSelection, slot_index};
 use crate::app::AppState;
@@ -80,8 +84,8 @@ impl WardrobePage {
         self.rebuild_armor_overlay(cx);
     }
 
-    /// 将当前 4 槽位盔甲穿搭持久化回内存列表与本地 `skins.json`（全空时存为 `None`）。
-    fn persist_active_armor_loadout(&mut self) {
+    /// 将当前 4 槽位盔甲穿搭立即同步回内存列表，并排队防抖异步落盘至本地 `skins.json`（全空时存为 `None`）。
+    fn persist_active_armor_loadout(&mut self, cx: &mut Context<Self>) {
         let Some(active_id) = self.library.selected_id else {
             return;
         };
@@ -97,11 +101,61 @@ impl WardrobePage {
             skin.armor_loadout = loadout.clone();
         }
 
-        if let Some(store) = self.library.store.as_ref()
-            && let Err(err) = store.set_armor_loadout(active_id, loadout)
-        {
-            tracing::warn!(%active_id, error = %err, "持久化皮肤盔甲穿搭失败");
+        if self.library.store.is_none() {
+            return;
         }
+        self.armor.pending_persist.insert(active_id, loadout);
+
+        if self.armor.persist_task.is_some() {
+            return;
+        }
+
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ARMOR_PERSIST_DEBOUNCE).await;
+
+                let mut batch = Vec::new();
+                let mut store = None;
+                let keep_going = this
+                    .update(cx, |page, _| {
+                        if page.armor.pending_persist.is_empty() {
+                            page.armor.persist_task = None;
+                            return false;
+                        }
+                        store = page.library.store.clone();
+                        batch = page.armor.pending_persist.drain().collect();
+                        true
+                    })
+                    .unwrap_or(false);
+
+                if !keep_going {
+                    break;
+                }
+
+                let Some(store) = store else {
+                    drop(this.update(cx, |page, _| {
+                        page.armor.persist_task = None;
+                    }));
+                    break;
+                };
+
+                cx.background_executor()
+                    .spawn(async move {
+                        for (skin_id, pending_loadout) in batch {
+                            if let Err(err) = store.set_armor_loadout(skin_id, pending_loadout) {
+                                tracing::warn!(
+                                    %skin_id,
+                                    error = %err,
+                                    "后台持久化皮肤盔甲穿搭失败"
+                                );
+                            }
+                        }
+                    })
+                    .await;
+            }
+        });
+
+        self.armor.persist_task = Some(task);
     }
 
     /// 按需在后台扫描本地客户端 `.jar` 并加载或提取盔甲资产目录。
@@ -220,7 +274,7 @@ impl WardrobePage {
             slot.trim_material_id = None;
             slot.leather_color = None;
             slot.enchanted = false;
-            self.persist_active_armor_loadout();
+            self.persist_active_armor_loadout(cx);
             self.rebuild_armor_overlay(cx);
             cx.notify();
             return;
@@ -250,7 +304,7 @@ impl WardrobePage {
             }
         }
 
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
         cx.notify();
     }
@@ -267,7 +321,7 @@ impl WardrobePage {
         } else {
             slot.leather_color = Some(color);
         }
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
         cx.notify();
     }
@@ -297,7 +351,7 @@ impl WardrobePage {
             }
         }
 
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
         cx.notify();
     }
@@ -322,7 +376,7 @@ impl WardrobePage {
         }
         slot.trim_material_id = Some(trim_material_id);
 
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
         cx.notify();
     }
@@ -334,27 +388,23 @@ impl WardrobePage {
             return;
         }
         slot.enchanted = !slot.enchanted;
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
         cx.notify();
     }
 
-    /// 一键重置并卸下全部外观（清空 4 槽位盔甲与纹饰，同时关闭披风）。
+    /// 一键重置本地外观预览（清空 4 槽位盔甲与纹饰并隐藏本地披风预览，不触碰远端正版账号披风）。
     pub(in crate::features::wardrobe) fn reset_all_appearance(&mut self, cx: &mut Context<Self>) {
         self.armor.cape_menu_open = false;
         for slot in &mut self.armor.slots {
             *slot = ArmorSlotSelection::default();
         }
-        self.persist_active_armor_loadout();
+        self.persist_active_armor_loadout(cx);
         self.rebuild_armor_overlay(cx);
 
-        if self.account_sync.active_cape_id.is_some() {
-            self.select_microsoft_cape(None, None, cx);
-        } else {
-            self.viewport.update(cx, |vp, cx| {
-                vp.set_cape_enabled(false, cx);
-            });
-        }
+        self.viewport.update(cx, |vp, cx| {
+            vp.set_cape_enabled(false, cx);
+        });
         cx.notify();
     }
 }
