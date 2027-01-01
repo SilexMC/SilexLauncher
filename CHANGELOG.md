@@ -5,6 +5,23 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.7.2] - 2027-01-01
+
+### 问题修复
+
+- **wardrobe**: 异步化盔甲合成与持久化并修正重置披风与预览细节 ([0140160](https://github.com/SilexMC/SilexLauncher/commit/014016013e3d7e6488fe7a16d157498954cc8b9e))
+- **auth**: 补齐账号服务异步接口并消除衣柜同步阻塞调用 ([7a4e8bc](https://github.com/SilexMC/SilexLauncher/commit/7a4e8bc5a38e726d1acfe2ac6a4a7ecce87dd6cb))
+- **app**: 实现 Windows 单实例互斥与托盘唤醒 ([8a8df0b](https://github.com/SilexMC/SilexLauncher/commit/8a8df0b047c6fc9919a7f1ed4ab4d1bf607bb0c4))
+- **app**: 对齐衣柜皮革染色滑移选中环与色球中心 ([52e0731](https://github.com/SilexMC/SilexLauncher/commit/52e0731d05e5b3590863314cb339dfc67bbee228))
+- **app**: 修复换肤同步后头像缓存未更新与切号盔甲残留 ([ae9d558](https://github.com/SilexMC/SilexLauncher/commit/ae9d55887a17c6b5dd4bbb3d91e57b51a4861bb2))
+
+### 重构优化
+
+- 拆分衣柜外观面板、盔甲索引扫描与下载器测试模块 ([25631b7](https://github.com/SilexMC/SilexLauncher/commit/25631b75c33ae3726eeb75854fc6a2cfd1a91607))
+
+### 界面与代码风格
+
+- **ui**: 统一衣柜外观顶栏披风按钮并收拢正版多披风下拉菜单 ([7b81ec1](https://github.com/SilexMC/SilexLauncher/commit/7b81ec17e62deae068ab2bd65d7b0c6a89e500e3))
 ## [1.7.1] - 2027-01-01
 
 ### 问题修复
