@@ -57,6 +57,10 @@ struct TrayState {
     handle: Option<windows::TrayHandle>,
     #[cfg(target_os = "windows")]
     _listener: Option<Task<()>>,
+    #[cfg(target_os = "windows")]
+    activator: Option<windows::InstanceActivator>,
+    #[cfg(target_os = "windows")]
+    _activator_listener: Option<Task<()>>,
 }
 
 impl Global for TrayState {}
@@ -68,6 +72,24 @@ impl Global for TrayState {}
 /// 保持与桌面端默认体验一致。
 pub(crate) fn init(cx: &mut App) {
     cx.set_global(TrayState::default());
+
+    #[cfg(target_os = "windows")]
+    match windows::InstanceActivator::spawn() {
+        Ok((activator, mut rx)) => {
+            let task = cx.spawn(async move |cx| {
+                while rx.recv().await.is_some() {
+                    cx.update(restore_from_tray);
+                }
+            });
+            cx.update_global::<TrayState, _>(|state, _| {
+                state.activator = Some(activator);
+                state._activator_listener = Some(task);
+            });
+        }
+        Err(err) => {
+            tracing::warn!(%err, "failed to start Windows single-instance activator");
+        }
+    }
 
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() && !is_in_tray(cx) {
@@ -211,10 +233,11 @@ pub(crate) fn hide_to_tray(cx: &mut App) {
     });
 }
 
-/// 从系统托盘恢复并重建主窗口（若已有窗口则直接激活）。
+/// 从系统托盘恢复并重建主窗口（若已有窗口则直接激活至前台）。
 pub(crate) fn restore_from_tray(cx: &mut App) {
     let was_in_tray = cx.try_global::<TrayState>().is_some_and(|s| s.in_tray);
     if !was_in_tray && !cx.windows().is_empty() {
+        activate_existing_windows(cx);
         cx.activate(true);
         return;
     }
@@ -232,11 +255,24 @@ pub(crate) fn restore_from_tray(cx: &mut App) {
 
     if cx.windows().is_empty() {
         open_main_window(cx);
+    } else {
+        activate_existing_windows(cx);
     }
     cx.activate(true);
 }
 
-/// 移除托盘图标并停止后台托盘消息线程（应用退出时调用）。
+/// 将当前所有已打开窗口激活至前台（兼容最小化或后台遮挡态）。
+fn activate_existing_windows(cx: &mut App) {
+    for window in cx.windows() {
+        if let Err(err) = window.update(cx, |_, window, _| {
+            window.activate_window();
+        }) {
+            tracing::warn!(%err, "failed to activate existing window");
+        }
+    }
+}
+
+/// 移除托盘图标并停止后台托盘与单实例唤醒消息线程（应用退出时调用）。
 pub(crate) fn shutdown(cx: &mut App) {
     if cx.has_global::<TrayState>() {
         cx.update_global::<TrayState, _>(|state, _| {
@@ -245,6 +281,8 @@ pub(crate) fn shutdown(cx: &mut App) {
             {
                 state._listener = None;
                 state.handle = None;
+                state._activator_listener = None;
+                state.activator = None;
             }
         });
     }

@@ -38,6 +38,14 @@ pub(crate) fn run() {
             .try_init(),
     );
 
+    #[cfg(target_os = "windows")]
+    let Some(_single_instance) =
+        crate::shell::tray_windows::SingleInstanceGuard::try_acquire_or_activate()
+    else {
+        tracing::info!("another SilexLauncher instance is already running; exiting");
+        return;
+    };
+
     // 静默清理上次自更新后遗留的旧版本可执行文件
     silex_core::updater::cleanup_old_binary();
 
