@@ -37,6 +37,14 @@ impl WardrobePage {
         }
     }
 
+    /// 清空内存中的临时盔甲编辑态并立即移除 3D 视口叠加层（不写入持久化存储，避免覆盖旧皮肤已保存穿搭）。
+    pub(in crate::features::wardrobe) fn clear_transient_armor(&mut self, cx: &mut Context<Self>) {
+        for slot in &mut self.armor.slots {
+            *slot = ArmorSlotSelection::default();
+        }
+        self.rebuild_armor_overlay(cx);
+    }
+
     /// 从当前选中的皮肤记录恢复持久化盔甲穿搭，并同步合成至 3D 视口。
     pub(in crate::features::wardrobe) fn load_armor_for_selected_skin(
         &mut self,

@@ -11,6 +11,7 @@ use silex_core::auth::{
     AccountKind, AccountService, AccountSummary, DEFAULT_TOKEN_REFRESH_LEEWAY, VaultMode,
 };
 use silex_core::net::{HttpClientOptions, build_http_client};
+use silex_core::skin::fetch_remote_profile_skins;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -133,26 +134,29 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
     };
     let http_opts = HttpClientOptions::from_app_config(&cx.global::<AppState>().config);
     let client_id = resolve_microsoft_client_id();
+    let refreshed_id = active.record_id;
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         let mut svc = service.lock().await;
-        match active.kind {
+        match &active.kind {
             AccountKind::Offline => {}
             AccountKind::Microsoft => {
                 let client = build_http_client(&http_opts)?;
                 svc.ensure_microsoft_session_fresh(
                     active.record_id,
-                    client,
+                    client.clone(),
                     MicrosoftAuthConfig::new(client_id),
                     DEFAULT_TOKEN_REFRESH_LEEWAY,
                     |_| {},
                 )
                 .await?;
+                refresh_online_account_skin_url(&mut svc, &active, &client).await;
             }
             AccountKind::Yggdrasil { .. } => {
                 let client = build_http_client(&http_opts)?;
-                svc.ensure_yggdrasil_session_fresh(active.record_id, client)
+                svc.ensure_yggdrasil_session_fresh(active.record_id, client.clone())
                     .await?;
+                refresh_online_account_skin_url(&mut svc, &active, &client).await;
             }
         }
         Ok::<_, CoreError>((active.username, snapshot_from_service(&svc)?))
@@ -162,7 +166,6 @@ pub(crate) fn refresh_active_account(cx: &mut App) {
 
     accounts.update(cx, |state, cx| {
         state.close_menu(cx);
-        let refreshed_id = active.record_id;
         let ui_task = cx.spawn(
             async move |weak: WeakEntity<AccountStoreState>, cx: &mut AsyncApp| match task.await {
                 Ok(Ok((name, (list, active, mode)))) => {
@@ -360,8 +363,79 @@ pub(crate) fn finish_login_result(
     }
 }
 
+/// 主动拉取在线账号最新远端皮肤 URL 并在变化时落盘（失败仅记 debug 日志，不阻断账号刷新）。
+async fn refresh_online_account_skin_url(
+    svc: &mut AccountService,
+    active: &AccountSummary,
+    client: &reqwest::Client,
+) {
+    let access_token = if matches!(active.kind, AccountKind::Microsoft) {
+        match svc.load_secrets(active.record_id) {
+            Ok(Some(secrets)) => secrets
+                .access_token
+                .map(|token| token.expose_secret().to_string()),
+            Ok(None) => None,
+            Err(err) => {
+                tracing::debug!(
+                    %err,
+                    account_id = %active.record_id,
+                    "刷新账号时读取访问令牌失败，跳过远端皮肤 URL 同步"
+                );
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    let profile = match fetch_remote_profile_skins(
+        client,
+        &active.kind,
+        active.profile_uuid,
+        access_token.as_deref(),
+    )
+    .await
+    {
+        Ok(profile) => profile,
+        Err(err) => {
+            tracing::debug!(
+                %err,
+                account_id = %active.record_id,
+                "刷新账号时拉取远端皮肤档案失败，保留现有 skin_url"
+            );
+            return;
+        }
+    };
+
+    let current_skin_url = svc
+        .load_index()
+        .ok()
+        .and_then(|loaded| {
+            loaded
+                .index
+                .accounts
+                .into_iter()
+                .find(|a| a.record_id == active.record_id)
+        })
+        .map_or_else(|| active.skin_url.clone(), |a| a.skin_url);
+
+    if profile.skin_url != current_skin_url
+        && let Err(err) = svc.update_account_skin_url(active.record_id, profile.skin_url)
+    {
+        tracing::debug!(
+            %err,
+            account_id = %active.record_id,
+            "刷新账号时持久化更新后的 skin_url 失败"
+        );
+    }
+}
+
 fn push_error_toast(cx: &mut AsyncApp, msg: String) {
     cx.update(|cx| {
         AppState::push_toast(cx, ToastKind::Error, msg);
     });
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/accounts/actions.rs"]
+mod tests;

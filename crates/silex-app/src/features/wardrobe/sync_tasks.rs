@@ -37,6 +37,8 @@ pub(super) struct OnlineAccountContext {
 /// 远端账号同步任务返回结果。
 pub(super) struct RemoteSyncOutcome {
     pub(super) synced_skin_id: Option<Uuid>,
+    pub(super) synced_skin_url: Option<String>,
+    pub(super) synced_skin_png_bytes: Option<Vec<u8>>,
     pub(super) skin_variant: SkinModelVariant,
     pub(super) uploadable_skin: bool,
     pub(super) reloaded_skins: Option<Vec<SavedSkin>>,
@@ -142,18 +144,39 @@ pub(super) fn spawn_sync_account_task(
         };
 
         let mut synced_skin_id: Option<Uuid> = None;
-        if let Some(skin_url) = profile.skin_url.as_deref() {
+        let mut synced_skin_png_bytes: Option<Vec<u8>> = None;
+        let synced_skin_url = profile.skin_url.clone();
+
+        if let Some(skin_url) = synced_skin_url.as_deref() {
             let png_bytes = download_texture_bytes(&http_client, skin_url).await?;
             let store_clone = store.clone();
             let variant = profile.skin_variant;
-            let outcome = tokio::task::spawn_blocking(move || {
-                store_clone.sync_account_skin_bytes(username, &png_bytes, variant)
+            let (outcome, png_bytes) = tokio::task::spawn_blocking(move || {
+                let outcome = store_clone.sync_account_skin_bytes(username, &png_bytes, variant)?;
+                Ok::<_, CoreError>((outcome, png_bytes))
             })
             .await
             .map_err(|err| CoreError::InvalidMetadata {
                 detail: err.to_string(),
             })??;
             synced_skin_id = Some(outcome.skin.id);
+            synced_skin_png_bytes = Some(png_bytes);
+        }
+
+        if synced_skin_url.is_some()
+            && synced_skin_url != account.skin_url
+            && let Some(service) = account_service.as_ref()
+        {
+            let mut svc = service.lock().await;
+            if let Err(err) = svc.update_account_skin_url(record_id, synced_skin_url.clone()) {
+                tracing::warn!(
+                    %err,
+                    account_id = %record_id,
+                    "同步远端皮肤后持久化账号 skin_url 失败"
+                );
+            } else if let Ok(snapshot) = account_actions::snapshot_from_service(&svc) {
+                account_snapshot = Some(snapshot);
+            }
         }
 
         let active_cape = profile.active_cape().cloned();
@@ -166,6 +189,8 @@ pub(super) fn spawn_sync_account_task(
         let reloaded_skins = store.load_skins().ok();
         Ok(RemoteSyncOutcome {
             synced_skin_id,
+            synced_skin_url,
+            synced_skin_png_bytes,
             skin_variant: profile.skin_variant,
             uploadable_skin: profile.uploadable_skin,
             reloaded_skins,
@@ -223,7 +248,7 @@ pub(super) fn spawn_upload_skin_task(
                     detail: "missing access token, please refresh account".to_string(),
                 })?;
 
-        let new_skin_url = match upload_skin_to_account(
+        let (mut new_skin_url, active_token) = match upload_skin_to_account(
             &http_client,
             &kind,
             profile_uuid,
@@ -233,7 +258,7 @@ pub(super) fn spawn_upload_skin_task(
         )
         .await
         {
-            Ok(url) => url,
+            Ok(url) => (url, token),
             Err(err) if matches!(kind, AccountKind::Microsoft) && is_unauthorized_error(&err) => {
                 let (refreshed_token, snapshot) = force_refresh_microsoft_token(
                     record_id,
@@ -243,7 +268,7 @@ pub(super) fn spawn_upload_skin_task(
                 )
                 .await?;
                 account_snapshot = Some(snapshot);
-                upload_skin_to_account(
+                let url = upload_skin_to_account(
                     &http_client,
                     &kind,
                     profile_uuid,
@@ -251,10 +276,33 @@ pub(super) fn spawn_upload_skin_task(
                     png_bytes.clone(),
                     variant,
                 )
-                .await?
+                .await?;
+                (url, refreshed_token)
             }
             Err(err) => return Err(err),
         };
+
+        if new_skin_url.is_none() {
+            match fetch_remote_profile_skins(
+                &http_client,
+                &kind,
+                profile_uuid,
+                Some(active_token.as_str()),
+            )
+            .await
+            {
+                Ok(profile) => {
+                    new_skin_url = profile.skin_url;
+                }
+                Err(err) => {
+                    tracing::debug!(
+                        %err,
+                        account_id = %record_id,
+                        "上传皮肤后回查远端皮肤档案失败，跳过 skin_url 回填"
+                    );
+                }
+            }
+        }
 
         // 正版拿到新 URL 时立刻持久化；外置账号若未返回新 URL 则清空旧 URL 以便下次重新查询 profile
         let persist_skin_url = match &kind {

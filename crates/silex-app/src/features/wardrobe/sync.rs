@@ -38,31 +38,31 @@ impl WardrobePage {
         self.account_sync.remote_capes.clear();
         self.account_sync.active_cape_id = None;
 
+        // 切号时立即关闭外观工作台并清空视口临时盔甲与披风（严禁持久化覆盖旧皮肤穿搭）
+        self.close_armor_panel(cx);
+        self.clear_transient_armor(cx);
+        self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
+
         if let Some(acc) = active_account_summary(cx) {
             if !matches!(acc.kind, AccountKind::Offline) {
                 self.sync_active_account(false, cx);
-            } else {
-                self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
-                if let Some(bound_id) = acc.offline_skin_id
-                    && let Some(skin_variant) = self
-                        .library
-                        .skins
-                        .iter()
-                        .find(|s| s.id == bound_id)
-                        .map(|s| s.variant)
-                {
-                    let variant = acc.offline_skin_variant.unwrap_or(skin_variant);
-                    self.account_sync.applied_skin_id = Some(bound_id);
-                    self.account_sync.applied_variant = Some(variant);
-                    self.library.selected_id = Some(bound_id);
-                    self.apply_skin_to_viewport(bound_id, cx);
-                    self.viewport.update(cx, |vp, cx| {
-                        vp.set_variant(silex_skin::SkinVariant::from(variant), cx);
-                    });
-                }
+            } else if let Some(bound_id) = acc.offline_skin_id
+                && let Some(skin_variant) = self
+                    .library
+                    .skins
+                    .iter()
+                    .find(|s| s.id == bound_id)
+                    .map(|s| s.variant)
+            {
+                let variant = acc.offline_skin_variant.unwrap_or(skin_variant);
+                self.account_sync.applied_skin_id = Some(bound_id);
+                self.account_sync.applied_variant = Some(variant);
+                self.library.selected_id = Some(bound_id);
+                self.apply_skin_to_viewport(bound_id, cx);
+                self.viewport.update(cx, |vp, cx| {
+                    vp.set_variant(silex_skin::SkinVariant::from(variant), cx);
+                });
             }
-        } else {
-            self.viewport.update(cx, |vp, cx| vp.set_cape(None, cx));
         }
     }
 
@@ -113,6 +113,17 @@ impl WardrobePage {
                                 state.apply_snapshot(list, active, mode, cx);
                             });
                         }
+                        if let Some(png_bytes) = outcome.synced_skin_png_bytes.as_deref()
+                            && !skin_cache::apply_account_skin_bytes(
+                                cx,
+                                req_account_id,
+                                png_bytes,
+                                Some(outcome.synced_skin_url),
+                            )
+                        {
+                            skin_cache::invalidate_account_skin(cx, req_account_id);
+                            skin_cache::prefetch_account_skins(cx);
+                        }
                         if let Some(list) = outcome.reloaded_skins {
                             page.library.skins = list;
                         }
@@ -128,11 +139,17 @@ impl WardrobePage {
                                 vp.set_cape(Some(tex), cx);
                                 vp.set_cape_enabled(true, cx);
                             });
+                        } else {
+                            page.viewport.update(cx, |vp, cx| {
+                                vp.set_cape(None, cx);
+                            });
                         }
 
                         if let Some(id) = outcome.synced_skin_id {
                             page.library.selected_id = Some(id);
                             page.apply_skin_to_viewport(id, cx);
+                        } else {
+                            page.load_armor_for_selected_skin(cx);
                         }
                         page.schedule_missing_previews(cx);
 

@@ -187,7 +187,6 @@ impl WardrobePage {
         if let Some(tex) = active_account_skin {
             page.viewport
                 .update(cx, |vp, cx| vp.set_skin(tex, None, cx));
-            page.load_armor_for_selected_skin(cx);
         } else if let Some(first_id) = selected_id {
             page.apply_skin_to_viewport(first_id, cx);
         }
@@ -294,3 +293,7 @@ impl Render for WardrobePage {
             .child(self.render_bottom_dock(window, cx))
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/features/wardrobe.rs"]
+mod tests;

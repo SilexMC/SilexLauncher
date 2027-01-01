@@ -294,3 +294,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/features/accounts/skin_cache.rs"]
+mod tests;

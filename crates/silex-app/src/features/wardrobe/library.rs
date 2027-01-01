@@ -207,6 +207,8 @@ impl WardrobePage {
     /// 加载指定皮肤纹理并同步至中央 3D 视口。
     pub(super) fn apply_skin_to_viewport(&mut self, skin_id: Uuid, cx: &mut Context<Self>) {
         let Some(skin) = self.library.skins.iter().find(|s| s.id == skin_id) else {
+            self.viewport.update(cx, SkinViewport::clear_skin);
+            self.load_armor_for_selected_skin(cx);
             return;
         };
         let Some(store) = self.library.store.as_ref() else {
