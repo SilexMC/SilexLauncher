@@ -9,7 +9,7 @@ use mc_authkit::SecretToken;
 use crate::auth::AccountKind;
 use crate::config::validate_safe_id;
 use crate::error::{CoreError, Result};
-use crate::minecraft::{RuleContext, VersionType, resolve_libraries};
+use crate::minecraft::{RuleContext, VersionMetadata, VersionType, resolve_libraries};
 
 use super::builder::{LaunchAuthContext, LaunchOptions};
 
@@ -62,12 +62,66 @@ pub(super) fn resolve_access_token(auth: &LaunchAuthContext) -> Result<&str> {
     }
 }
 
-/// 收集去重保序的 Classpath 依赖库并在末尾追加客户端主 JAR，按平台分隔符拼接。
+/// 自行通过 JPMS 模块层装载补丁化客户端 `minecraft` 模块的引导主类列表。
+const BOOTSTRAP_MAIN_CLASSES: &[&str] = &[
+    "cpw.mods.bootstraplauncher.BootstrapLauncher",
+    "net.minecraftforge.bootstrap.ForgeBootstrap",
+];
+
+/// 判断当前版本启动时是否应从 `-cp` 中省略原版客户端主 JAR。
+///
+/// NeoForge 1.20.2+ 与现代 Forge（1.17+ / 1.21+）通过 `BootstrapLauncher` 或 `ForgeBootstrap`
+/// 自行装载补丁客户端模块；若仍将 `<mc_version>.jar` 追加进 `-cp`，JPMS 会将其识别为自动模块并引发分包冲突。
+pub(super) fn should_omit_client_jar(ver: &VersionMetadata, version_jvm: &[String]) -> bool {
+    if BOOTSTRAP_MAIN_CLASSES.contains(&ver.main_class.as_str()) {
+        return true;
+    }
+    version_jvm.iter().any(|arg| {
+        let Some(list) = arg.strip_prefix("-DignoreList=") else {
+            return false;
+        };
+        let version_jar = format!("{}.jar", ver.id);
+        let effective_jar = format!("{}.jar", ver.effective_jar_id());
+        list.split(',').map(str::trim).any(|entry| {
+            entry == "${version_name}.jar" || entry == version_jar || entry == effective_jar
+        })
+    })
+}
+
+/// 对模板展开后的 `-DignoreList=` 参数补齐父版本客户端主 JAR 名称。
+///
+/// 当经 `inheritsFrom` 合并后 `ver.effective_jar_id() != ver.id` 时，若忽略清单中缺失
+/// `<effective_jar_id>.jar`，则追加之作为防模块冲突的兜底防线。
+pub(super) fn normalize_ignore_list_arg(mut arg: String, ver: &VersionMetadata) -> String {
+    let jar_id = ver.effective_jar_id();
+    if jar_id == ver.id {
+        return arg;
+    }
+    let Some(list) = arg.strip_prefix("-DignoreList=") else {
+        return arg;
+    };
+    let jar_name = format!("{jar_id}.jar");
+    if list
+        .split(',')
+        .map(str::trim)
+        .any(|entry| entry == jar_name)
+    {
+        return arg;
+    }
+    if !list.is_empty() && !list.ends_with(',') {
+        arg.push(',');
+    }
+    arg.push_str(&jar_name);
+    arg
+}
+
+/// 收集去重保序的 Classpath 依赖库，按需在末尾追加客户端主 JAR，并按平台分隔符拼接。
 pub(super) fn build_classpath(
     options: &LaunchOptions,
     ctx: &RuleContext,
     libraries_dir: &Path,
     sep: &str,
+    omit_client_jar: bool,
 ) -> Result<String> {
     let resolved = resolve_libraries(&options.version.libraries, ctx, libraries_dir)?;
     let mut seen = HashSet::new();
@@ -85,9 +139,11 @@ pub(super) fn build_classpath(
     for lib in resolved.iter().filter(|l| l.on_classpath) {
         push_unique(&lib.local_path);
     }
-    let jar_id = options.version.effective_jar_id();
-    let client_jar = options.mc_root.join("versions").join(jar_id);
-    push_unique(&client_jar.join(format!("{jar_id}.jar")));
+    if !omit_client_jar {
+        let jar_id = options.version.effective_jar_id();
+        let client_jar = options.mc_root.join("versions").join(jar_id);
+        push_unique(&client_jar.join(format!("{jar_id}.jar")));
+    }
     Ok(out)
 }
 

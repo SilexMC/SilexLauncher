@@ -18,8 +18,8 @@ use crate::minecraft::{OsName, RuleContext, VersionMetadata};
 use crate::sys::sanitizer::LogSanitizer;
 
 use super::template::{
-    build_classpath, build_placeholders, expand_template, quote_cli_arg, resolve_access_token,
-    validate_version_id, validate_world_folder,
+    build_classpath, build_placeholders, expand_template, normalize_ignore_list_arg, quote_cli_arg,
+    resolve_access_token, should_omit_client_jar, validate_version_id, validate_world_folder,
 };
 
 /// 启动器默认标识名称（用于填充 `${launcher_name}` 模板）。
@@ -224,7 +224,9 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         OsName::Windows => ";",
         OsName::Osx | OsName::Linux => ":",
     };
-    let classpath = build_classpath(options, &ctx, &libraries_dir, cp_sep)?;
+    let version_jvm = ver.resolved_jvm_arguments(&ctx);
+    let omit_client_jar = should_omit_client_jar(ver, &version_jvm);
+    let classpath = build_classpath(options, &ctx, &libraries_dir, cp_sep, omit_client_jar)?;
     let vars = build_placeholders(
         options,
         &libraries_dir,
@@ -248,7 +250,6 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
     raw_jvm.push(format!("-Xmx{}m", inst.max_memory_mb));
     raw_jvm.extend(inst.custom_jvm_args.iter().cloned());
 
-    let version_jvm = ver.resolved_jvm_arguments(&ctx);
     if version_jvm.is_empty() {
         if ctx.os_name == OsName::Osx {
             raw_jvm.push("-XstartOnFirstThread".to_owned());
@@ -262,7 +263,10 @@ pub fn build_launch_command(options: &LaunchOptions) -> Result<LaunchCommand> {
         raw_jvm.extend(version_jvm);
     }
 
-    let mut args: Vec<String> = raw_jvm.iter().map(|a| expand_template(a, &vars)).collect();
+    let mut args: Vec<String> = raw_jvm
+        .iter()
+        .map(|a| normalize_ignore_list_arg(expand_template(a, &vars), ver))
+        .collect();
     args.push(ver.main_class.clone());
     let mut game_args: Vec<String> = ver
         .resolved_game_arguments(&ctx)

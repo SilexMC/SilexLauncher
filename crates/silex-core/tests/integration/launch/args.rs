@@ -18,7 +18,8 @@ use silex_core::launch::{
     build_launch_command,
 };
 use silex_core::minecraft::{
-    OsArch, OsName, RuleContext, VersionMetadata, version_supports_quick_play,
+    OsArch, OsName, RuleContext, VersionMetadata, merge_version_metadata,
+    version_supports_quick_play,
 };
 use silex_core::sys::REDACTED_PLACEHOLDER;
 use uuid::Uuid;
@@ -821,5 +822,199 @@ fn for_instance_clamps_memory_bounds_consistently() -> Result<()> {
     assert_eq!(low_opts.instance.min_memory_mb, 256);
     assert_eq!(low_opts.instance.max_memory_mb, 256);
 
+    Ok(())
+}
+
+/// 精简版 1.21.1 原版父元数据，用于验证 NeoForge / Forge / Fabric 继承合并后的 Classpath 行为。
+const FIXTURE_VANILLA_1_21_1: &str = r#"{
+    "id": "1.21.1",
+    "type": "release",
+    "mainClass": "net.minecraft.client.main.Main",
+    "assets": "17",
+    "javaVersion": { "majorVersion": 21 },
+    "arguments": {
+        "game": ["--username", "${auth_player_name}", "--version", "${version_name}"],
+        "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"]
+    },
+    "libraries": [
+        {
+            "name": "com.mojang:brigadier:1.3.10",
+            "downloads": {
+                "artifact": { "path": "com/mojang/brigadier/1.3.10/brigadier-1.3.10.jar" }
+            }
+        }
+    ]
+}"#;
+
+fn loader_launch_options(version: VersionMetadata) -> LaunchOptions {
+    LaunchOptions {
+        mc_root: PathBuf::from("/mc"),
+        version,
+        instance: sample_instance("/mc/instances/loader"),
+        java: sample_java(21, "/usr/bin/java"),
+        auth: LaunchAuthContext {
+            account: AccountSummary {
+                record_id: Uuid::new_v4(),
+                username: "ModPlayer".to_owned(),
+                profile_uuid: Uuid::nil(),
+                kind: AccountKind::Offline,
+                skin_url: None,
+                token_expires_at: None,
+                offline_skin_id: None,
+                offline_skin_variant: None,
+            },
+            access_token: None,
+            authlib_injector: None,
+        },
+        natives_dir: PathBuf::from("/mc/instances/loader/natives"),
+        rule_context: RuleContext::for_platform(OsName::Linux, OsArch::X64),
+        launcher_name: DEFAULT_LAUNCHER_NAME.to_owned(),
+        launcher_version: "0.2.0".to_owned(),
+        quick_play_singleplayer: None,
+        custom_version_type: None,
+        fullscreen: false,
+        extra_game_args: Vec::new(),
+        lock_memory: false,
+    }
+}
+
+#[test]
+fn neoforge_1_21_1_omits_vanilla_jar_and_normalizes_ignore_list() -> Result<()> {
+    let parent = VersionMetadata::from_json_str(FIXTURE_VANILLA_1_21_1)?;
+    let child = VersionMetadata::from_json_str(
+        r#"{
+            "id": "neoforge-21.1.269",
+            "inheritsFrom": "1.21.1",
+            "type": "release",
+            "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            "arguments": {
+                "game": ["--launchTarget", "forgeclient"],
+                "jvm": ["-DignoreList=client-extra,${version_name}.jar"]
+            },
+            "libraries": [
+                {
+                    "name": "cpw.mods:bootstraplauncher:2.0.2",
+                    "downloads": {
+                        "artifact": { "path": "cpw/mods/bootstraplauncher/2.0.2/bootstraplauncher-2.0.2.jar" }
+                    }
+                }
+            ]
+        }"#,
+    )?;
+    let merged = merge_version_metadata(&parent, &child)?;
+    let cmd = build_launch_command(&loader_launch_options(merged))?;
+    let raw = cmd.raw_args();
+
+    let cp = arg_value(raw, "-cp").unwrap_or_default();
+    let entries: Vec<&str> = cp.split(':').collect();
+    assert!(
+        !entries.iter().any(|e| e.ends_with("1.21.1.jar")),
+        "cp={cp}"
+    );
+    assert!(
+        !entries.iter().any(|e| e.ends_with("neoforge-21.1.269.jar")),
+        "cp={cp}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.contains("bootstraplauncher-2.0.2.jar"))
+    );
+    assert!(entries.iter().any(|e| e.contains("brigadier-1.3.10.jar")));
+
+    let ignore_list = raw
+        .iter()
+        .find_map(|a| a.strip_prefix("-DignoreList="))
+        .unwrap_or_default();
+    let ignored: Vec<&str> = ignore_list.split(',').collect();
+    assert!(
+        ignored.contains(&"neoforge-21.1.269.jar"),
+        "ignore={ignore_list}"
+    );
+    assert!(ignored.contains(&"1.21.1.jar"), "ignore={ignore_list}");
+    Ok(())
+}
+
+#[test]
+fn modern_forge_omits_vanilla_jar_and_normalizes_ignore_list() -> Result<()> {
+    let parent = VersionMetadata::from_json_str(FIXTURE_VANILLA_1_21_1)?;
+    for main_class in [
+        "net.minecraftforge.bootstrap.ForgeBootstrap",
+        "cpw.mods.bootstraplauncher.BootstrapLauncher",
+    ] {
+        let child = VersionMetadata::from_json_str(&format!(
+            r#"{{
+                "id": "1.21.1-forge-52.0.1",
+                "inheritsFrom": "1.21.1",
+                "type": "release",
+                "mainClass": "{main_class}",
+                "arguments": {{
+                    "game": ["--launchTarget", "forge_client"],
+                    "jvm": ["-DignoreList=client-extra,${{version_name}}.jar"]
+                }},
+                "libraries": [
+                    {{
+                        "name": "net.minecraftforge:bootstrap:2.1.3",
+                        "downloads": {{
+                            "artifact": {{ "path": "net/minecraftforge/bootstrap/2.1.3/bootstrap-2.1.3.jar" }}
+                        }}
+                    }}
+                ]
+            }}"#
+        ))?;
+        let merged = merge_version_metadata(&parent, &child)?;
+        let cmd = build_launch_command(&loader_launch_options(merged))?;
+        let raw = cmd.raw_args();
+
+        let cp = arg_value(raw, "-cp").unwrap_or_default();
+        let entries: Vec<&str> = cp.split(':').collect();
+        assert!(
+            !entries.iter().any(|e| e.ends_with("1.21.1.jar")),
+            "cp={cp}"
+        );
+        assert!(entries.iter().any(|e| e.contains("bootstrap-2.1.3.jar")));
+        assert!(entries.iter().any(|e| e.contains("brigadier-1.3.10.jar")));
+
+        let ignore_list = raw
+            .iter()
+            .find_map(|a| a.strip_prefix("-DignoreList="))
+            .unwrap_or_default();
+        let ignored: Vec<&str> = ignore_list.split(',').collect();
+        assert!(ignored.contains(&"1.21.1-forge-52.0.1.jar"));
+        assert!(ignored.contains(&"1.21.1.jar"));
+    }
+    Ok(())
+}
+
+#[test]
+fn fabric_1_21_1_keeps_vanilla_client_jar_on_classpath() -> Result<()> {
+    let parent = VersionMetadata::from_json_str(FIXTURE_VANILLA_1_21_1)?;
+    let child = VersionMetadata::from_json_str(
+        r#"{
+            "id": "fabric-loader-0.16.10-1.21.1",
+            "inheritsFrom": "1.21.1",
+            "type": "release",
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries": [
+                {
+                    "name": "net.fabricmc:fabric-loader:0.16.10",
+                    "downloads": {
+                        "artifact": { "path": "net/fabricmc/fabric-loader/0.16.10/fabric-loader-0.16.10.jar" }
+                    }
+                }
+            ]
+        }"#,
+    )?;
+    let merged = merge_version_metadata(&parent, &child)?;
+    let cmd = build_launch_command(&loader_launch_options(merged))?;
+    let cp = arg_value(cmd.raw_args(), "-cp").unwrap_or_default();
+    let entries: Vec<&str> = cp.split(':').collect();
+    assert!(entries.iter().any(|e| e.ends_with("1.21.1.jar")), "cp={cp}");
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.contains("fabric-loader-0.16.10.jar"))
+    );
+    assert!(entries.iter().any(|e| e.contains("brigadier-1.3.10.jar")));
     Ok(())
 }
