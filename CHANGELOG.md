@@ -5,6 +5,15 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.7.1] - 2027-01-01
+
+### 问题修复
+
+- **app**: 修复设置页按钮在 GPUI 监听器内重入实体导致的闪退 ([118688d](https://github.com/SilexMC/SilexLauncher/commit/118688d5fc85a0de84257d659facd28761bbb028))
+
+### 测试相关
+
+- **app**: 补充设置页更新状态机与任务流转白盒单测 ([ee79a7b](https://github.com/SilexMC/SilexLauncher/commit/ee79a7b82134e11bc0d9c86fb2c957d24c447fc2))
 ## [1.7.0] - 2026-12-31
 
 ### 新增功能
