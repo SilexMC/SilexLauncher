@@ -1,11 +1,16 @@
 //! 单人世界存档（`saves/<folder>/level.dat`）扫描与摘要读取。
 
 mod cursor;
+mod import;
 pub mod model;
 pub mod nbt;
 mod parser;
 mod utf8;
 
+pub use import::{
+    WorldImportFailure, WorldImportFailureKind, WorldImportReport, import_world_path,
+    import_world_paths,
+};
 pub use model::{
     LEVEL_DAT_FILE_NAME, ScanWorldsReport, SkippedWorld, WORLD_ICON_FILE_NAME, WorldDifficulty,
     WorldGameMode, WorldSummary, WorldVersionInfo,
