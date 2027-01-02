@@ -25,11 +25,13 @@ pub(crate) fn render_settings_tab(
     inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let confirm_delete = InstanceStoreGlobal::entity(cx)
-        .read(cx)
-        .confirm_delete_id
-        .as_deref()
-        == Some(inst.manifest.id.as_str());
+    let (confirm_delete, duplicating) = {
+        let store = InstanceStoreGlobal::entity(cx).read(cx);
+        (
+            store.confirm_delete_id.as_deref() == Some(inst.manifest.id.as_str()),
+            store.is_duplicating(),
+        )
+    };
 
     div()
         .flex_1()
@@ -48,7 +50,12 @@ pub(crate) fn render_settings_tab(
                 .flex_col()
                 .gap(px(12.0))
                 .child(runtime_form::render_java_card(page, cx))
-                .child(manage_card::render_manage_card(page, confirm_delete, cx)),
+                .child(manage_card::render_manage_card(
+                    page,
+                    confirm_delete,
+                    duplicating,
+                    cx,
+                )),
         )
         .child(
             div()

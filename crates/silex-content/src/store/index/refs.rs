@@ -44,6 +44,52 @@ impl ResourceIndex {
         Ok(())
     }
 
+    /// 在单个 SQLite 事务中批量幂等登记或更新实例与 blob 的引用关联。
+    pub(crate) fn upsert_instance_resources_batch(
+        &self,
+        entries: &[InstanceResourceRef],
+    ) -> Result<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let now = unix_timestamp_secs();
+        {
+            let mut stmt = tx.prepare(
+                r#"
+                INSERT INTO instance_resources (
+                    instance_id, relative_path, blob_sha256, kind, enabled, link_mode, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                ON CONFLICT(instance_id, relative_path) DO UPDATE SET
+                    blob_sha256 = excluded.blob_sha256,
+                    kind = excluded.kind,
+                    enabled = excluded.enabled,
+                    link_mode = excluded.link_mode,
+                    updated_at = excluded.updated_at
+                "#,
+            )?;
+            for entry in entries {
+                let updated_at = if entry.updated_at > 0 {
+                    entry.updated_at
+                } else {
+                    now
+                };
+                stmt.execute(params![
+                    entry.instance_id,
+                    normalize_slashes(&entry.relative_path),
+                    entry.blob_sha256.to_ascii_lowercase(),
+                    entry.kind.as_str(),
+                    i64::from(entry.enabled),
+                    entry.link_mode.as_str(),
+                    updated_at,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 删除单条实例资源引用记录。
     pub(crate) fn remove_instance_resource(
         &self,

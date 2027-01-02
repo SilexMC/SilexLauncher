@@ -104,8 +104,35 @@ impl ResourceManager {
             default_kind,
             existing_ref,
         } = spec;
-        let hashes = compute_hashes_from_file(file_path)?;
         let enabled = !is_disabled_path(file_path);
+
+        // 快速路径：文件已与仓库内只读 blob 建立硬链接且元数据有效时，跳过全量三哈希计算与冗余写库
+        if let Some(prev) = existing_ref
+            && prev.link_mode == LinkMode::HardLink
+            && let Ok(blob_path) = self.blobs.blob_path(&prev.blob_sha256)
+            && blob_path.is_file()
+            && is_already_linked_to_blob(file_path, &blob_path)
+            && let Some(indexed) = self.index.get_blob_by_sha256(&prev.blob_sha256)?
+            && !needs_metadata_reparse(&indexed, Some(default_kind))
+        {
+            let next_kind = effective_kind(indexed.metadata.kind, default_kind);
+            if prev.kind != next_kind || prev.enabled != enabled {
+                let updated = InstanceResourceRef {
+                    instance_id: instance_id.to_owned(),
+                    relative_path: rel_path.to_owned(),
+                    blob_sha256: indexed.hashes.sha256,
+                    kind: next_kind,
+                    enabled,
+                    link_mode: LinkMode::HardLink,
+                    updated_at: 0,
+                };
+                self.index.upsert_instance_resource(&updated)?;
+            }
+            report.already_linked += 1;
+            return Ok(());
+        }
+
+        let hashes = compute_hashes_from_file(file_path)?;
 
         if let Some(prev) = existing_ref
             && prev.blob_sha256 == hashes.sha256
@@ -345,6 +372,8 @@ fn is_already_linked_to_blob(target_path: &Path, blob_path: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        target_meta.len() == blob_meta.len() && target_meta.permissions().readonly()
+        target_meta.len() == blob_meta.len()
+            && target_meta.permissions().readonly()
+            && target_meta.modified().ok() == blob_meta.modified().ok()
     }
 }

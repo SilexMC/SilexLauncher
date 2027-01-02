@@ -101,6 +101,7 @@ versions:
   tab_settings: "Настройки"
   tab_export: "Экспорт"
   duplicate: "Дублировать"
+  duplicating: "Копирование..."
   delete: "Удалить"
   play_now: "Играть"
   filter_all: "Все"

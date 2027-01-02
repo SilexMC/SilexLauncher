@@ -9,6 +9,7 @@ use silex_content::modpack::ExportIncludeOptions;
 use silex_core::instance::{InstanceRecord, LoaderKind};
 
 use crate::features::instances::InstancesPage;
+use crate::features::instances::core::helpers::suggest_unique_duplicate_name;
 
 /// 实例网格与详情各子标签的搜索输入框集合。
 pub(in crate::features::instances) struct SearchInputs {
@@ -115,6 +116,8 @@ pub(in crate::features::instances) struct SettingsFormDraft {
     pub(in crate::features::instances) java_path: Option<PathBuf>,
     /// 硬链接复制实例时是否一并复制 `saves/` 存档。
     pub(in crate::features::instances) duplicate_include_saves: bool,
+    /// 复制实例确认弹窗是否处于展开状态（受控状态）。
+    pub(in crate::features::instances) duplicate_popover_open: bool,
 }
 
 impl InstancesPage {
@@ -131,9 +134,21 @@ impl InstancesPage {
                 return;
             }
             let cfg = &inst.manifest.overrides;
+            let base_default = t!(
+                "versions.duplicate_default_name",
+                name = inst.manifest.name.as_str()
+            )
+            .to_string();
+            let existing_names: Vec<&str> = store
+                .instances
+                .iter()
+                .map(|item| item.manifest.name.as_str())
+                .collect();
+            let dup_default = suggest_unique_duplicate_name(&base_default, &existing_names);
             (
                 inst.manifest.id.clone(),
                 SharedString::new(&inst.manifest.name),
+                dup_default,
                 cfg.java_path.clone(),
                 cfg.min_memory_mb.map(|v| v.to_string()).unwrap_or_default(),
                 cfg.max_memory_mb.map(|v| v.to_string()).unwrap_or_default(),
@@ -143,17 +158,16 @@ impl InstancesPage {
             )
         };
 
-        let (id, inst_name, java_path, min_str, max_str, w_str, h_str, jvm_str) = prepared;
+        let (id, inst_name, dup_default, java_path, min_str, max_str, w_str, h_str, jvm_str) =
+            prepared;
         self.settings.draft = SettingsFormDraft {
             synced_instance_id: Some(id),
             manual_java: java_path.is_some(),
             java_path,
             duplicate_include_saves: false,
+            duplicate_popover_open: false,
         };
         self.export_panel.draft = ExportFormDraft::default();
-
-        let dup_default =
-            t!("versions.duplicate_default_name", name = inst_name.as_ref()).to_string();
 
         self.search
             .content

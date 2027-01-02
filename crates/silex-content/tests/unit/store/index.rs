@@ -168,3 +168,65 @@ fn concurrent_file_based_wal_reads_and_writes_succeed() -> TestResult {
     assert!(primary.list_orphan_blobs()?.is_empty());
     Ok(())
 }
+
+#[test]
+fn upsert_instance_resources_batch_writes_and_updates_atomically() -> TestResult {
+    let index = ResourceIndex::open_in_memory()?;
+
+    // 空切片直接返回且不出错
+    index.upsert_instance_resources_batch(&[])?;
+
+    let blob_a = sample_blob(b"batch-a", ResourceKind::Mod, "BatchA", Some("batch_a"));
+    let blob_b = sample_blob(b"batch-b", ResourceKind::ResourcePack, "BatchB", None);
+    index.upsert_blob(&blob_a)?;
+    index.upsert_blob(&blob_b)?;
+
+    let initial = vec![
+        InstanceResourceRef {
+            instance_id: "inst-batch".to_owned(),
+            relative_path: "mods\\a.jar".to_owned(),
+            blob_sha256: blob_a.hashes.sha256.clone(),
+            kind: ResourceKind::Mod,
+            enabled: true,
+            link_mode: LinkMode::HardLink,
+            updated_at: 1_700_000_001,
+        },
+        InstanceResourceRef {
+            instance_id: "inst-batch".to_owned(),
+            relative_path: "resourcepacks/b.zip".to_owned(),
+            blob_sha256: blob_b.hashes.sha256,
+            kind: ResourceKind::ResourcePack,
+            enabled: false,
+            link_mode: LinkMode::CopiedFallback,
+            updated_at: 0,
+        },
+    ];
+    index.upsert_instance_resources_batch(&initial)?;
+
+    let rows = index.list_instance_resources("inst-batch", None)?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].relative_path, "mods/a.jar");
+    assert!(rows[0].enabled);
+    assert_eq!(rows[0].updated_at, 1_700_000_001);
+    assert_eq!(rows[1].relative_path, "resourcepacks/b.zip");
+    assert!(!rows[1].enabled);
+    assert!(rows[1].updated_at > 0);
+
+    // 冲突记录通过批量接口幂等覆盖更新
+    let updated = vec![InstanceResourceRef {
+        instance_id: "inst-batch".to_owned(),
+        relative_path: "mods/a.jar".to_owned(),
+        blob_sha256: blob_a.hashes.sha256,
+        kind: ResourceKind::Mod,
+        enabled: false,
+        link_mode: LinkMode::HardLink,
+        updated_at: 1_700_000_999,
+    }];
+    index.upsert_instance_resources_batch(&updated)?;
+
+    let after = index.list_instance_resources("inst-batch", Some(ResourceKind::Mod))?;
+    assert_eq!(after.len(), 1);
+    assert!(!after[0].enabled);
+    assert_eq!(after[0].updated_at, 1_700_000_999);
+    Ok(())
+}

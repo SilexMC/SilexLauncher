@@ -54,6 +54,28 @@ pub fn validate_duplicate_name(raw_name: &str) -> Result<String, &'static str> {
     Ok(trimmed.to_owned())
 }
 
+/// 基于默认副本名称与现有实例名称列表，生成首个不重名的默认副本名称。
+///
+/// 若 `base_default`（去首尾空白后）尚不存在，直接返回该名称；
+/// 否则按 `"{base_default} 2"`、`"{base_default} 3"` 依次递增直至唯一。
+pub(in crate::features::instances) fn suggest_unique_duplicate_name(
+    base_default: &str,
+    existing_names: &[&str],
+) -> String {
+    let base = base_default.trim();
+    if !existing_names.iter().any(|name| name.trim() == base) {
+        return base.to_owned();
+    }
+    let mut suffix: usize = 2;
+    loop {
+        let candidate = format!("{base} {suffix}");
+        if !existing_names.iter().any(|name| name.trim() == candidate) {
+            return candidate;
+        }
+        suffix += 1;
+    }
+}
+
 /// 从外部目录路径推断默认实例显示名称。
 pub fn infer_dir_display_name(dir: &Path) -> String {
     dir.file_name()
@@ -124,3 +146,7 @@ fn sanitize_filename_segment(raw: &str, fallback: &str) -> String {
         trimmed.to_owned()
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/features/instances/helpers.rs"]
+mod tests;

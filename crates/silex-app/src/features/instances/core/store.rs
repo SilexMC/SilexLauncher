@@ -139,6 +139,8 @@ pub(crate) struct InstanceStoreState {
     pub(crate) importing_external: bool,
     /// 是否正在导出 `.mrpack` 整合包。
     pub(crate) exporting: bool,
+    /// 当前正在执行硬链接复制的源实例稳定 ID（用于防重入与加载态展示）。
+    pub(crate) duplicating_instance_id: Option<String>,
     /// 最近一次 `.mrpack` 导出报告。
     pub(crate) last_export_report: Option<MrpackExportReport>,
     /// 最近一次扫描或启动错误信息。
@@ -167,6 +169,7 @@ impl InstanceStoreState {
             loading: false,
             importing_external: false,
             exporting: false,
+            duplicating_instance_id: None,
             last_export_report: None,
             last_error: None,
             launch_cancel: None,
@@ -174,6 +177,11 @@ impl InstanceStoreState {
             _java_task: None,
             _launch_task: None,
         }
+    }
+
+    /// 返回当前是否正在执行实例硬链接复制任务。
+    pub(crate) fn is_duplicating(&self) -> bool {
+        self.duplicating_instance_id.is_some()
     }
 
     /// 返回当前活跃实例（未显式选中时回落至首项）。

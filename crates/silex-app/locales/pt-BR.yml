@@ -101,6 +101,7 @@ versions:
   tab_settings: "Ajustes"
   tab_export: "Exportar"
   duplicate: "Duplicar"
+  duplicating: "Duplicando..."
   delete: "Excluir"
   play_now: "Jogar"
   filter_all: "Tudo"

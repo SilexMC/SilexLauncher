@@ -2,6 +2,7 @@
 
 use gpui_kit::Anchor;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -15,7 +16,9 @@ use rust_i18n::t;
 
 use crate::app::{AppState, ToastKind};
 use crate::features::instances::core::actions as version_actions;
-use crate::features::instances::core::helpers::validate_duplicate_name;
+use crate::features::instances::core::helpers::{
+    suggest_unique_duplicate_name, validate_duplicate_name,
+};
 use crate::features::instances::settings_tab::{field_label, settings_card};
 use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
@@ -67,22 +70,80 @@ fn manage_action_row(
 /// 渲染复制实例弹出确认表单。
 fn render_duplicate_popover(
     include_saves: bool,
+    popover_open: bool,
+    duplicating: bool,
     entity: Entity<InstancesPage>,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
+    let entity_open = entity.clone();
+    let trigger_label = if duplicating {
+        t!("versions.duplicating").to_string()
+    } else {
+        t!("versions.duplicate").to_string()
+    };
+
     Popover::new("inst-duplicate-popover")
         .anchor(Anchor::TopRight)
+        .open(popover_open && !duplicating)
+        .on_open_change(move |next_open, window, cx| {
+            let want_open = *next_open;
+            if want_open {
+                let suggested = {
+                    let store = InstanceStoreGlobal::entity(cx).read(cx);
+                    if store.is_duplicating() {
+                        entity_open.update(cx, |this, cx| {
+                            this.settings.draft.duplicate_popover_open = false;
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    store.editing_instance().map(|inst| {
+                        let base_default = t!(
+                            "versions.duplicate_default_name",
+                            name = inst.manifest.name.as_str()
+                        )
+                        .to_string();
+                        let existing_names: Vec<&str> = store
+                            .instances
+                            .iter()
+                            .map(|item| item.manifest.name.as_str())
+                            .collect();
+                        suggest_unique_duplicate_name(&base_default, &existing_names)
+                    })
+                };
+                entity_open.update(cx, |this, cx| {
+                    if let Some(name) = suggested {
+                        this.settings
+                            .duplicate_name_input
+                            .update(cx, |s, cx| s.set_value(name, window, cx));
+                    }
+                    this.settings.draft.duplicate_popover_open = true;
+                    cx.notify();
+                });
+            } else {
+                entity_open.update(cx, |this, cx| {
+                    this.settings.draft.duplicate_popover_open = false;
+                    cx.notify();
+                });
+            }
+        })
         .trigger(
             Button::new("inst-duplicate-trigger")
-                .w(px(108.0))
+                .min_w(px(108.0))
                 .h(px(34.0))
                 .icon(IconName::Copy)
-                .label(t!("versions.duplicate").to_string()),
+                .label(trigger_label)
+                .disabled(duplicating),
         )
         .content(move |_, _, cx| {
             let dup_input = entity.read(cx).settings.duplicate_name_input.clone();
             let entity_toggle = entity.clone();
             let entity_run = entity.clone();
+            let confirm_label = if duplicating {
+                t!("versions.duplicating").to_string()
+            } else {
+                t!("versions.duplicate").to_string()
+            };
             div()
                 .w(px(280.0))
                 .p(px(12.0))
@@ -124,7 +185,8 @@ fn render_duplicate_popover(
                         .w_full()
                         .primary()
                         .icon(IconName::Copy)
-                        .label(t!("versions.duplicate").to_string())
+                        .label(confirm_label)
+                        .disabled(duplicating)
                         .on_click(move |_, _, cx| {
                             let Some(dup_id) = InstanceStoreGlobal::entity(cx)
                                 .read(cx)
@@ -144,9 +206,15 @@ fn render_duplicate_popover(
                                 )
                             });
                             match validate_duplicate_name(&raw) {
-                                Ok(name) => version_actions::duplicate_instance(
-                                    cx, dup_id, name, copy_saves,
-                                ),
+                                Ok(name) => {
+                                    entity_run.update(cx, |this, cx| {
+                                        this.settings.draft.duplicate_popover_open = false;
+                                        cx.notify();
+                                    });
+                                    version_actions::duplicate_instance(
+                                        cx, dup_id, name, copy_saves,
+                                    );
+                                }
                                 Err(key) => {
                                     AppState::push_toast(
                                         cx,
@@ -210,10 +278,12 @@ fn render_delete_button(confirm_delete: bool, tokens: ThemeTokens) -> impl IntoE
 pub(crate) fn render_manage_card(
     page: &InstancesPage,
     confirm_delete: bool,
+    duplicating: bool,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let include_saves = page.settings.draft.duplicate_include_saves;
+    let popover_open = page.settings.draft.duplicate_popover_open;
     let entity = cx.entity();
 
     settings_card(t!("versions.settings_manage_title").to_string(), tokens)
@@ -223,7 +293,7 @@ pub(crate) fn render_manage_card(
             t!("versions.settings_duplicate_desc").to_string(),
             true,
             tokens,
-            render_duplicate_popover(include_saves, entity, tokens),
+            render_duplicate_popover(include_saves, popover_open, duplicating, entity, tokens),
         ))
         .child(manage_action_row(
             t!("versions.delete").to_string(),

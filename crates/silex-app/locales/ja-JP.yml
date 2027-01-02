@@ -101,6 +101,7 @@ versions:
   tab_settings: "設定"
   tab_export: "エクスポート"
   duplicate: "複製"
+  duplicating: "複製中..."
   delete: "削除"
   play_now: "プレイ"
   filter_all: "すべて"

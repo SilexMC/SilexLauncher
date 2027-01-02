@@ -182,6 +182,13 @@ pub(crate) fn duplicate_instance(
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
+    if versions.read(cx).is_duplicating() {
+        return;
+    }
+    versions.update(cx, |s, cx| {
+        s.duplicating_instance_id = Some(source_id.clone());
+        cx.notify();
+    });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
@@ -193,32 +200,47 @@ pub(crate) fn duplicate_instance(
         })
         .await
     }) else {
+        versions.update(cx, |s, cx| {
+            s.duplicating_instance_id = None;
+            cx.notify();
+        });
         return;
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
-        cx.update(|cx| match outcome {
-            Ok(Ok(Ok(report))) => {
-                let new_name = report.instance.manifest.name;
-                let linked = report.linked_resources;
-                let layout = cx.global::<AppState>().config.storage_layout();
-                versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Success,
-                    t!(
-                        "versions.duplicated_toast",
-                        name = new_name,
-                        linked = linked
-                    )
-                    .to_string(),
-                );
+        cx.update(|cx| {
+            versions.update(cx, |s, cx| {
+                s.duplicating_instance_id = None;
+                cx.notify();
+            });
+            match outcome {
+                Ok(Ok(Ok(report))) => {
+                    let new_name = report.instance.manifest.name;
+                    let linked = report.linked_resources;
+                    let layout = cx.global::<AppState>().config.storage_layout();
+                    versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Success,
+                        t!(
+                            "versions.duplicated_toast",
+                            name = new_name,
+                            linked = linked
+                        )
+                        .to_string(),
+                    );
+                }
+                Ok(Ok(Err(err))) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Ok(Err(err)) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Err(err) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
             }
-            Ok(Ok(Err(err))) => {
-                AppState::push_toast(cx, ToastKind::Error, err.to_string());
-            }
-            _ => {}
         });
     })
     .detach();

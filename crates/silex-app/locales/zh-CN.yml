@@ -101,6 +101,7 @@ versions:
   tab_settings: "设置"
   tab_export: "导出"
   duplicate: "复制实例"
+  duplicating: "复制中..."
   delete: "删除实例"
   play_now: "开始游戏"
   filter_all: "全部"

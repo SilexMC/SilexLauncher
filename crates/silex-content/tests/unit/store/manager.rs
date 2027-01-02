@@ -208,6 +208,87 @@ fn duplicate_instance_shares_blobs_and_isolates_exclusive_config() {
 }
 
 #[test]
+fn sync_fast_path_preserves_index_and_batch_duplicate_links_all_resources() {
+    let root = TempDirGuard::new("mgr-fast-dup");
+    let mgr = ResourceManager::from_root(root.path()).expect("open manager");
+
+    let src = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("PackSrc", "1.21.4").with_custom_id("pack-src"))
+        .expect("create src");
+
+    for i in 0..5usize {
+        fs::write(
+            src.instance_dir.join("mods").join(format!("mod-{i}.jar")),
+            sample_fabric_mod_bytes(&format!("mod_{i}"), &format!("Mod {i}"), "1.0.0"),
+        )
+        .expect("write mod");
+    }
+    fs::write(
+        src.instance_dir.join("resourcepacks").join("pack-0.zip"),
+        sample_resource_pack_bytes("Pack 0"),
+    )
+    .expect("write pack");
+
+    // 首次同步全部入库
+    let first = mgr.sync_instance("pack-src").expect("first sync");
+    assert_eq!(first.ingested_new, 6);
+    assert_eq!(first.already_linked, 0);
+
+    // 写入固定 updated_at 哨兵，验证二次同步命中快速路径时不会执行冗余写库
+    let before_refs = mgr
+        .index()
+        .list_instance_resources("pack-src", None)
+        .expect("list before");
+    assert_eq!(before_refs.len(), 6);
+    let pinned: Vec<_> = before_refs
+        .into_iter()
+        .map(|mut r| {
+            r.updated_at = 1_700_000_123;
+            r
+        })
+        .collect();
+    mgr.index()
+        .upsert_instance_resources_batch(&pinned)
+        .expect("pin updated_at");
+
+    let second = mgr.sync_instance("pack-src").expect("second sync");
+    assert_eq!(second.already_linked, 6);
+    assert_eq!(second.ingested_new, 0);
+    assert_eq!(second.deduplicated, 0);
+
+    let after_refs = mgr
+        .index()
+        .list_instance_resources("pack-src", None)
+        .expect("list after");
+    assert!(after_refs.iter().all(|r| r.updated_at == 1_700_000_123));
+
+    // 硬链接复制实例应批量写入全部 6 条索引引用且复用底层 blob
+    let mut dup_req = DuplicateInstanceRequest::new("PackClone").with_saves(false);
+    dup_req.custom_id = Some("pack-clone".to_owned());
+    let dup = mgr
+        .duplicate_instance("pack-src", dup_req)
+        .expect("duplicate");
+    assert_eq!(dup.linked_resources, 6);
+    assert_eq!(dup.copied_fallback_resources, 0);
+
+    let clone_refs = mgr
+        .index()
+        .list_instance_resources("pack-clone", None)
+        .expect("list clone");
+    assert_eq!(clone_refs.len(), 6);
+    for r in &clone_refs {
+        assert_eq!(r.link_mode, LinkMode::HardLink);
+        assert_eq!(
+            mgr.index()
+                .blob_reference_count(&r.blob_sha256)
+                .expect("ref count"),
+            2
+        );
+    }
+}
+
+#[test]
 fn import_external_minecraft_and_gc_closure() {
     let root = TempDirGuard::new("mgr-import");
     let external = TempDirGuard::new("ext-mc");

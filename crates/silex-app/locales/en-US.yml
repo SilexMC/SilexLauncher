@@ -101,6 +101,7 @@ versions:
   tab_settings: "Settings"
   tab_export: "Export"
   duplicate: "Duplicate"
+  duplicating: "Duplicating..."
   delete: "Delete"
   play_now: "Play"
   filter_all: "All"

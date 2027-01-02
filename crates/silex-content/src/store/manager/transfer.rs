@@ -58,6 +58,7 @@ impl ResourceManager {
 
         let mut linked_resources = 0usize;
         let mut copied_fallback_resources = 0usize;
+        let mut new_refs = Vec::with_capacity(source_refs.len());
         for entry in source_refs {
             let Some(blob_path) = self.blobs.get_path(&entry.blob_sha256)? else {
                 continue;
@@ -65,7 +66,7 @@ impl ResourceManager {
             let dest_path = target.instance_dir.join(&entry.relative_path);
             let link_mode = link_blob_to_target(&blob_path, &dest_path)?;
 
-            let new_ref = InstanceResourceRef {
+            new_refs.push(InstanceResourceRef {
                 instance_id: target.manifest.id.clone(),
                 relative_path: entry.relative_path,
                 blob_sha256: entry.blob_sha256,
@@ -73,14 +74,14 @@ impl ResourceManager {
                 enabled: entry.enabled,
                 link_mode,
                 updated_at: 0,
-            };
-            self.index.upsert_instance_resource(&new_ref)?;
+            });
 
             match link_mode {
                 LinkMode::HardLink => linked_resources += 1,
                 LinkMode::CopiedFallback => copied_fallback_resources += 1,
             }
         }
+        self.index.upsert_instance_resources_batch(&new_refs)?;
 
         let copied_exclusive_files = copy_exclusive_content(
             &source.instance_dir,

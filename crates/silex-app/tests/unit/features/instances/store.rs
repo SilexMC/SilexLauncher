@@ -274,3 +274,31 @@ fn active_fallback_detail_navigation_filtering_and_idempotent_notifications(
         assert_eq!(ids, vec!["zebra-1-20"]);
     });
 }
+
+#[gpui_kit::test]
+fn duplicating_instance_id_tracks_in_flight_duplication_state(cx: &mut TestAppContext) {
+    let store = cx.new(|_| InstanceStoreState::new());
+
+    store.read_with(cx, |state, _| {
+        assert!(!state.is_duplicating());
+        assert!(state.duplicating_instance_id.is_none());
+    });
+
+    store.update(cx, |state, cx| {
+        state.duplicating_instance_id = Some("alpha-1-21".to_owned());
+        cx.notify();
+    });
+    store.read_with(cx, |state, _| {
+        assert!(state.is_duplicating());
+        assert_eq!(state.duplicating_instance_id.as_deref(), Some("alpha-1-21"));
+    });
+
+    store.update(cx, |state, cx| {
+        state.duplicating_instance_id = None;
+        cx.notify();
+    });
+    store.read_with(cx, |state, _| {
+        assert!(!state.is_duplicating());
+        assert!(state.duplicating_instance_id.is_none());
+    });
+}
