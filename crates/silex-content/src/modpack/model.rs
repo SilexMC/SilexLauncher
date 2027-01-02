@@ -181,7 +181,7 @@ pub struct MrpackImportOptions {
     pub java_executable: Option<PathBuf>,
     /// 可选覆写原版安装选项（用于测试指向 `wiremock` 清单）。
     pub vanilla_options: Option<InstallOptions>,
-    /// 可选覆写镜像源路由器（用于安装原版与 Loader）。
+    /// 可选覆写镜像源路由器（同时作用于原版、Loader 与整合包远程文件下载）。
     pub mirror: Option<Arc<dyn MirrorProvider>>,
     /// 原版与 Loader 下载器配置。
     pub downloader_config: DownloaderConfig,

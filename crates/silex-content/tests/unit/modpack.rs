@@ -4,3 +4,5 @@
 mod export;
 #[path = "modpack/import.rs"]
 mod import;
+#[path = "modpack/resilience.rs"]
+mod resilience;

@@ -1,11 +1,14 @@
 //! `.mrpack` 远程文件并发下载、多源 URL 回退与 CAS 去重挂载。
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use silex_core::CoreError;
+use silex_core::net::{MirrorProvider, ResourceKind as NetResourceKind};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -20,6 +23,14 @@ use crate::store::{ResourceKind, ResourceManager, remove_file_forcing_writable};
 /// 临时下载目录名（位于 `resources/blobs/.tmp` 下）。
 const TEMP_SUBDIR: &str = ".tmp";
 
+/// 整合包单文件重试退避策略。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PackRetryPolicy {
+    pub(super) max_retries: usize,
+    pub(super) initial_backoff: Duration,
+    pub(super) max_backoff: Duration,
+}
+
 /// 整合包远程文件并发下载上下文。
 pub(super) struct PackDownloadContext<'a> {
     pub(super) files: Vec<MrpackFile>,
@@ -27,6 +38,8 @@ pub(super) struct PackDownloadContext<'a> {
     pub(super) instance_dir: &'a Path,
     pub(super) resources: &'a ResourceManager,
     pub(super) http_client: &'a reqwest::Client,
+    pub(super) mirror: Option<Arc<dyn MirrorProvider>>,
+    pub(super) retry: PackRetryPolicy,
     pub(super) max_concurrency: usize,
     pub(super) cancel: &'a CancellationToken,
 }
@@ -35,6 +48,8 @@ pub(super) struct PackDownloadContext<'a> {
 struct DownloadShared {
     resources: ResourceManager,
     http_client: reqwest::Client,
+    mirror: Option<Arc<dyn MirrorProvider>>,
+    retry: PackRetryPolicy,
     instance_id: String,
     instance_dir: PathBuf,
     semaphore: Arc<Semaphore>,
@@ -73,6 +88,8 @@ where
     let shared = Arc::new(DownloadShared {
         resources: ctx.resources.clone(),
         http_client: ctx.http_client.clone(),
+        mirror: ctx.mirror,
+        retry: ctx.retry,
         instance_id: ctx.instance_id.to_owned(),
         instance_dir: ctx.instance_dir.to_path_buf(),
         semaphore: Arc::new(Semaphore::new(ctx.max_concurrency)),
@@ -91,15 +108,7 @@ where
                 () = task_cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
                 acq = Arc::clone(&shared.semaphore).acquire_owned() => acq.map_err(|_| ContentError::Core(CoreError::Cancelled))?,
             };
-            let is_dedup = process_single_pack_file(
-                &item,
-                &shared.instance_id,
-                &shared.instance_dir,
-                &shared.resources,
-                &shared.http_client,
-                &task_cancel,
-            )
-            .await?;
+            let is_dedup = process_single_pack_file(&item, &shared, &task_cancel).await?;
             Ok((is_dedup, file_size))
         });
     }
@@ -147,12 +156,12 @@ where
 /// 处理单个整合包远程条目：受管资源走 CAS+硬链接，其他路径走实例独占原子落盘。
 async fn process_single_pack_file(
     item: &MrpackFile,
-    instance_id: &str,
-    instance_dir: &Path,
-    resources: &ResourceManager,
-    client: &reqwest::Client,
+    shared: &DownloadShared,
     cancel: &CancellationToken,
 ) -> Result<bool> {
+    let instance_id = shared.instance_id.as_str();
+    let instance_dir = shared.instance_dir.as_path();
+    let resources = &shared.resources;
     let rel_path = validate_mrpack_entry_path(&item.path)?;
     let managed_kind = classify_managed_resource_kind(&rel_path);
     let sha512 = item.hashes.sha512.trim().to_ascii_lowercase();
@@ -195,7 +204,7 @@ async fn process_single_pack_file(
         size: (item.file_size > 0).then_some(item.file_size),
     };
     let temp_path =
-        download_with_url_fallback(client, &item.downloads, &temp_dir, expected, cancel).await?;
+        download_with_url_fallback(shared, &item.downloads, &temp_dir, expected, cancel).await?;
 
     if let Some(kind) = managed_kind {
         let resources_clone = resources.clone();
@@ -237,9 +246,9 @@ async fn process_single_pack_file(
     }
 }
 
-/// 按候选 URL 列表顺序尝试下载并校验哈希与文件大小。
+/// 按镜像路由展开候选 URL 列表，顺序尝试下载并对瞬态网络故障执行指数退避重试。
 async fn download_with_url_fallback(
-    client: &reqwest::Client,
+    shared: &DownloadShared,
     urls: &[String],
     temp_dir: &Path,
     expected: ExpectedDownload<'_>,
@@ -250,17 +259,105 @@ async fn download_with_url_fallback(
             detail: "mrpack file entry has no download urls".to_owned(),
         });
     }
+    let mirror = shared.mirror.as_deref();
     let mut last_err: Option<ContentError> = None;
-    for url in urls {
-        match download_url_to_temp_verified(client, url, temp_dir, expected, cancel).await {
-            Ok(path) => return Ok(path),
-            Err(err) if err.is_cancelled() => return Err(err),
-            Err(err) => last_err = Some(err),
+
+    for attempt in 0..=shared.retry.max_retries {
+        if attempt > 0 {
+            let factor = 1u32 << (attempt - 1).min(16);
+            let delay = shared
+                .retry
+                .initial_backoff
+                .saturating_mul(factor)
+                .min(shared.retry.max_backoff);
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(ContentError::Core(CoreError::Cancelled)),
+                () = tokio::time::sleep(delay) => {}
+            }
+        }
+
+        let candidates = resolve_pack_candidates(urls, mirror);
+        let mut saw_retryable = false;
+
+        for candidate in &candidates {
+            let started = Instant::now();
+            match download_url_to_temp_verified(
+                &shared.http_client,
+                candidate,
+                temp_dir,
+                expected,
+                cancel,
+            )
+            .await
+            {
+                Ok(path) => {
+                    if let Some(m) = mirror {
+                        m.report_success(candidate, started.elapsed());
+                    }
+                    return Ok(path);
+                }
+                Err(err) if err.is_cancelled() => return Err(err),
+                Err(err) => {
+                    if let Some(m) = mirror {
+                        let is_rate_limited = matches!(
+                            err,
+                            ContentError::ModrinthApi {
+                                status: Some(429),
+                                ..
+                            }
+                        );
+                        m.report_failure(candidate, is_rate_limited);
+                    }
+                    if is_retryable_pack_error(&err) {
+                        saw_retryable = true;
+                    }
+                    last_err = Some(err);
+                }
+            }
+        }
+
+        if !saw_retryable {
+            break;
         }
     }
+
     Err(last_err.unwrap_or_else(|| ContentError::Modpack {
         detail: "all mrpack download urls failed".to_owned(),
     }))
+}
+
+/// 经由 `MirrorProvider` 展开并去重整合包远程文件的全部候选下载 URL。
+fn resolve_pack_candidates(urls: &[String], mirror: Option<&dyn MirrorProvider>) -> Vec<String> {
+    let mut out = Vec::with_capacity(urls.len());
+    let mut seen = HashSet::with_capacity(urls.len());
+    for raw in urls {
+        let resolved = mirror
+            .and_then(|m| {
+                m.resolve_candidates(NetResourceKind::CommunityCdn, raw)
+                    .ok()
+            })
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| vec![raw.clone()]);
+        for candidate in resolved {
+            if seen.insert(candidate.clone()) {
+                out.push(candidate);
+            }
+        }
+    }
+    out
+}
+
+/// 判断整合包下载错误是否属于网络断流、超时、限流或服务端瞬态故障。
+fn is_retryable_pack_error(err: &ContentError) -> bool {
+    matches!(
+        err,
+        ContentError::ModrinthApi { status: None, .. }
+            | ContentError::ModrinthApi {
+                status: Some(408 | 429 | 500..=599),
+                ..
+            }
+    )
 }
 
 /// 根据相对路径判断是否为全局资源库受管资源类型。
