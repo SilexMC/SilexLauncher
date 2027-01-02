@@ -43,6 +43,8 @@ pub(in crate::features::settings) fn render_theme_section(
     let tokens = theme.tokens;
     let mono = cx.theme().mono_font_family.clone();
 
+    let follow_system_theme = cx.global::<AppState>().config.theme.follow_system;
+
     div()
         .flex()
         .flex_col()
@@ -56,7 +58,7 @@ pub(in crate::features::settings) fn render_theme_section(
             tokens,
         ))
         .child(render_appearance_card(
-            page.theme.follow_system_theme,
+            follow_system_theme,
             theme.mode,
             theme.accent,
             tokens,
@@ -98,8 +100,7 @@ fn render_appearance_card(
                 .child(
                     Switch::new("set-theme-follow-system")
                         .checked(follow_system)
-                        .on_change(cx.listener(|this, checked: &bool, window, cx| {
-                            this.theme.follow_system_theme = *checked;
+                        .on_change(cx.listener(|_, checked: &bool, window, cx| {
                             AppState::set_follow_system_theme(cx, *checked, window.appearance());
                             cx.notify();
                         })),

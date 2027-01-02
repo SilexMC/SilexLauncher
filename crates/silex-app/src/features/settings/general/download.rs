@@ -166,9 +166,8 @@ fn render_game_resources_card(
                 .child(
                     Checkbox::new("set-dl-auto-select-instance")
                         .label(t!("settings.dl_auto_select_instance").to_string())
-                        .checked(page.download.auto_select_new_instance)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.download.auto_select_new_instance = *checked;
+                        .checked(cx.global::<AppState>().config.auto_select_new_instance)
+                        .on_change(cx.listener(|_, checked: &bool, _, cx| {
                             set_auto_select_new_instance(cx, *checked);
                             cx.notify();
                         })),

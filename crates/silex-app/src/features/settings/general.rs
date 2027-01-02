@@ -35,7 +35,15 @@ pub(super) fn render_general_section(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let (mc_dir, instances_dir, shared_dir, data_dir, close_window_action, show_header_log_button) = {
+    let (
+        mc_dir,
+        instances_dir,
+        shared_dir,
+        data_dir,
+        close_window_action,
+        show_header_log_button,
+        diagnostic_log,
+    ) = {
         let app = cx.global::<AppState>();
         let layout = app.config.storage_layout();
         (
@@ -45,6 +53,7 @@ pub(super) fn render_general_section(
             app.paths.as_ref().map(|p| p.data_dir.clone()),
             app.config.close_window_action,
             app.config.show_header_log_button,
+            app.config.diagnostic_log,
         )
     };
 
@@ -79,7 +88,7 @@ pub(super) fn render_general_section(
         .child(render_logs_card(
             data_dir,
             show_header_log_button,
-            page.general.diagnostic_log,
+            diagnostic_log,
             mono,
             tokens,
             cx,
@@ -366,10 +375,8 @@ fn render_logs_card(
                 .child(
                     Switch::new("set-diagnostic-log-switch")
                         .checked(diagnostic_on)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            let enabled = *checked;
-                            this.general.diagnostic_log = enabled;
-                            set_diagnostic_log(cx, enabled);
+                        .on_change(cx.listener(|_, checked: &bool, _, cx| {
+                            set_diagnostic_log(cx, *checked);
                             cx.notify();
                         })),
                 ),

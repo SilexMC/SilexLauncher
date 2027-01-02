@@ -39,9 +39,8 @@ use crate::ui::widgets::{SidebarNav, SidebarNavGroup, SidebarNavItem};
 
 pub(crate) use crate::app::SettingsSection;
 
-/// 「通用」分区交互状态（诊断日志开关与远程资源缓存统计）。
+/// 「通用」分区交互状态（远程资源缓存统计）。
 struct GeneralSettingsState {
-    diagnostic_log: bool,
     remote_cache_stats: Option<CacheStats>,
     remote_cache_loading: bool,
     remote_cache_clearing: bool,
@@ -53,7 +52,6 @@ struct DownloadSettingsState {
     mirror_fallback_official: bool,
     file_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
     version_list_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
-    auto_select_new_instance: bool,
     community_source_select: Entity<SelectState<SearchableVec<SharedString>>>,
     community_format_select: Entity<SelectState<SearchableVec<SharedString>>>,
     mod_list_style_select: Entity<SelectState<SearchableVec<SharedString>>>,
@@ -104,18 +102,16 @@ struct JavaSettingsState {
     java_highlighted_major: Option<u32>,
 }
 
-/// 「主题」分区交互状态（深浅色跟随、强调色与窗口材质）。
+/// 「主题」分区交互状态（强调色与窗口材质控件）。
 struct ThemeSettingsState {
-    follow_system_theme: bool,
     accent_select: Entity<SelectState<SearchableVec<SharedString>>>,
     backdrop_select: Entity<SelectState<SearchableVec<SharedString>>>,
     backdrop_opacity_slider: Entity<SliderState>,
 }
 
-/// 「更新」分区交互状态（更新状态机、预发布通道开关与取消令牌）。
+/// 「更新」分区交互状态（更新状态机与取消令牌）。
 struct UpdaterSettingsState {
     state: update::UpdaterUiState,
-    include_prerelease: bool,
     cancel_token: Option<CancellationToken>,
 }
 

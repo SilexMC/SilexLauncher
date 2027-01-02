@@ -14,7 +14,7 @@ use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::settings::update::UpdaterUiState;
+use crate::features::settings::update::{UpdaterUiState, effective_include_prerelease};
 use crate::features::settings::{SettingsPage, UpdaterSettingsState};
 use crate::infra::runtime::TokioRuntime;
 
@@ -40,7 +40,7 @@ pub(super) fn begin_check_update(
     let client = cx.global::<AppState>().http_client();
     let options = UpdateCheckOptions::for_current_version(
         env!("CARGO_PKG_VERSION"),
-        updater.include_prerelease,
+        effective_include_prerelease(cx),
     );
 
     let Some(task) =

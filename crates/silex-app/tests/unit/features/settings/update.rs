@@ -42,7 +42,6 @@ fn make_updater_state(
 ) -> UpdaterSettingsState {
     UpdaterSettingsState {
         state,
-        include_prerelease: false,
         cancel_token,
     }
 }

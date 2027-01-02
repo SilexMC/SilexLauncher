@@ -15,7 +15,9 @@ use crate::features::settings::store::set_update_include_prerelease;
 use crate::features::settings::update::release_notes::{
     render_available_section, render_error_section,
 };
-use crate::features::settings::update::{RELEASES_PAGE_URL, UpdaterUiState, format_bytes, tasks};
+use crate::features::settings::update::{
+    RELEASES_PAGE_URL, UpdaterUiState, effective_include_prerelease, format_bytes, tasks,
+};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::progress::{ProgressBar, ProgressTone};
 
@@ -145,12 +147,10 @@ pub(super) fn render_update_card(
                 )
                 .child(
                     Switch::new("set-update-include-prerelease")
-                        .checked(page.updater.include_prerelease)
+                        .checked(effective_include_prerelease(cx))
                         .disabled(busy)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            let include = *checked;
-                            this.updater.include_prerelease = include;
-                            set_update_include_prerelease(cx, include);
+                        .on_change(cx.listener(|_, checked: &bool, _, cx| {
+                            set_update_include_prerelease(cx, *checked);
                             cx.notify();
                         })),
                 ),

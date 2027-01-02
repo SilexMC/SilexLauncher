@@ -76,7 +76,6 @@ impl SettingsPage {
             )
         };
         let launch = &config.launch;
-        let auto_select_new_instance = config.auto_select_new_instance;
 
         let (dl, download_subs) = download_appearance::init_download_controls(&config, window, cx);
         let (accent_select, backdrop_select, backdrop_opacity_slider, appearance_subs) =
@@ -104,7 +103,6 @@ impl SettingsPage {
         Self {
             section: SettingsSection::General,
             general: GeneralSettingsState {
-                diagnostic_log: config.diagnostic_log,
                 remote_cache_stats: None,
                 remote_cache_loading,
                 remote_cache_clearing: false,
@@ -114,7 +112,6 @@ impl SettingsPage {
                 mirror_fallback_official: dl.mirror_fallback_official,
                 file_source_select: dl.file_source_select,
                 version_list_source_select: dl.version_list_source_select,
-                auto_select_new_instance,
                 community_source_select: dl.community_source_select,
                 community_format_select: dl.community_format_select,
                 mod_list_style_select: dl.mod_list_style_select,
@@ -152,17 +149,12 @@ impl SettingsPage {
                 java_highlighted_major: None,
             },
             theme: ThemeSettingsState {
-                follow_system_theme: config.theme.follow_system,
                 accent_select,
                 backdrop_select,
                 backdrop_opacity_slider,
             },
             updater: UpdaterSettingsState {
                 state: crate::features::settings::update::UpdaterUiState::Idle,
-                include_prerelease: config.update_include_prerelease.unwrap_or_else(|| {
-                    silex_core::updater::SemVer::parse(env!("CARGO_PKG_VERSION"))
-                        .is_some_and(|v| v.is_prerelease())
-                }),
                 cancel_token: None,
             },
             last_locale: locale,

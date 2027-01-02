@@ -5,10 +5,11 @@ mod release_notes;
 mod tasks;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{App, Context, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
-use silex_core::updater::ReleaseInfo;
+use silex_core::updater::{ReleaseInfo, SemVer};
 
+use crate::app::AppState;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::section_heading;
 use crate::ui::theme::SilexTheme;
@@ -100,6 +101,16 @@ pub(super) fn render_update_section(
             tokens,
         ))
         .child(panel::render_update_card(page, mono, tokens, cx))
+}
+
+/// 解析当前生效的「检查更新包含预发布版本」开关（从全局配置读取，未显式配置时按当前版本号自动推断）。
+pub(super) fn effective_include_prerelease(cx: &App) -> bool {
+    cx.global::<AppState>()
+        .config
+        .update_include_prerelease
+        .unwrap_or_else(|| {
+            SemVer::parse(env!("CARGO_PKG_VERSION")).is_some_and(|v| v.is_prerelease())
+        })
 }
 
 pub(super) fn format_bytes(bytes: u64) -> String {
