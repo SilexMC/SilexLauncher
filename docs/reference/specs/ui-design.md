@@ -36,4 +36,5 @@
 - **中文 IME**：全部文本输入强制使用 `gpui_kit::component::input::Input`，严禁手写裸 `div` 模拟输入框。
 - **虚拟滚动**：日志与长列表优先使用 `gpui::list`（`FollowMode::Tail` + `splice`）或固定行高视口裁剪，配合 60 ms 节流合流，禁止高频逐条 `cx.notify()`。
 - **原生文件选择器**：优先使用 `cx.prompt_for_paths` / `cx.prompt_for_new_path`（独立 STA 线程不阻塞主线程）并做后置路径与扩展名校验。
+- **外部文件拖放**：实例页（`.mrpack`/`.zip` 整合包）、衣柜页（`.png` 皮肤）、实例详情页「内容」标签（模组/光影/资源包）与「世界」标签（存档文件夹/`.zip`）统一复用 `ui::widgets::DropOverlay`；覆盖层仅在 `cx.has_active_drag()` 为真时挂载并通过 `group_drag_over::<ExternalPaths>` 切换可见态，平时零渲染与事件开销。
 - **防实体重入**：`cx.listener(...)` 闭包内严禁调用 `cx.entity()` 再同步读写当前实体（`xtask` 已静态拦截）；同步阶段直接读写 `self`，异步阶段通过 `cx.spawn` + `WeakEntity` 回写。

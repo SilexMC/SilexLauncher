@@ -1,12 +1,13 @@
 //! 单人世界存档 NBT 元数据状态实体、异步扫描、QuickPlay 快捷启动与展示纯函数。
 
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{App, AsyncApp};
+use gpui_kit::{App, AsyncApp, Task};
 use rust_i18n::t;
-use silex_core::instance::{WorldGameMode, WorldSummary, scan_worlds};
+use silex_core::instance::{WorldGameMode, WorldSummary, import_world_paths, scan_worlds};
 
-use crate::app::{AppState, NavRoute};
+use crate::app::{AppState, NavRoute, ToastKind};
 use crate::infra::runtime::TokioRuntime;
 
 /// 单人世界存档状态实体。
@@ -21,6 +22,8 @@ pub(crate) struct WorldsStoreState {
     pub(crate) loading: bool,
     /// 最近一次扫描错误信息。
     pub(crate) last_error: Option<String>,
+    /// 后台拖放导入世界存档任务句柄（由状态实体托管生命周期，避免新增 `.detach()`）。
+    import_task: Option<Task<()>>,
 }
 
 impl WorldsStoreState {
@@ -32,6 +35,7 @@ impl WorldsStoreState {
             skipped_count: 0,
             loading: false,
             last_error: None,
+            import_task: None,
         }
     }
 }
@@ -78,6 +82,75 @@ pub(crate) fn refresh_instance_worlds(cx: &mut App, instance_id: String) {
         });
     })
     .detach();
+}
+
+/// 异步将外部拖入的存档文件夹或 `.zip` 压缩包导入目标实例的 `saves/` 目录。
+pub(crate) fn import_worlds(cx: &mut App, instance_id: String, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    let (layout, worlds) = {
+        let app = cx.global::<AppState>();
+        (
+            app.config.storage_layout(),
+            crate::features::instances::WorldsStoreGlobal::entity(cx),
+        )
+    };
+    let saves_dir = layout.instance_dir(&instance_id).join("saves");
+    let Some(task) = TokioRuntime::spawn(cx, async move {
+        tokio::task::spawn_blocking(move || import_world_paths(&saves_dir, &paths)).await
+    }) else {
+        return;
+    };
+
+    worlds.update(cx, |s, cx| {
+        let handle = cx.spawn(async move |weak, cx| {
+            let outcome = task.await;
+            cx.update(|cx| {
+                if let Some(entity) = weak.upgrade() {
+                    entity.update(cx, |state, _| {
+                        state.import_task = None;
+                    });
+                }
+                match outcome {
+                    Ok(Ok(report)) => {
+                        let imported_count = report.imported.len();
+                        let failed_count = report.failed.len();
+                        if imported_count > 0 {
+                            refresh_instance_worlds(cx, instance_id);
+                            AppState::push_toast(
+                                cx,
+                                ToastKind::Success,
+                                t!("versions.worlds_imported_toast", count = imported_count)
+                                    .to_string(),
+                            );
+                            if failed_count > 0 {
+                                AppState::push_toast(
+                                    cx,
+                                    ToastKind::Warning,
+                                    t!("versions.worlds_import_failed_toast", count = failed_count)
+                                        .to_string(),
+                                );
+                            }
+                        } else {
+                            AppState::push_toast(
+                                cx,
+                                ToastKind::Warning,
+                                t!("versions.worlds_import_none_toast").to_string(),
+                            );
+                        }
+                    }
+                    Ok(Err(err)) => {
+                        AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                    }
+                    Err(err) => {
+                        AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                    }
+                }
+            });
+        });
+        s.import_task = Some(handle);
+    });
 }
 
 /// 切换至主页并通过 QuickPlay 快捷启动指定实例的单人世界。

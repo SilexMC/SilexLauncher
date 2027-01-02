@@ -6,13 +6,13 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, Context, ExternalPaths, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
 use silex_core::instance::InstanceRecord;
 
-use crate::app::{AppState, NavRoute};
+use crate::app::{AppState, NavRoute, ToastKind};
 use crate::features::instances::core::{
     InstanceSort, InstanceStoreState, actions as version_actions, format_play_time_minutes,
     loader_kind_label,
@@ -21,7 +21,7 @@ use crate::features::instances::panels::import_panel;
 use crate::features::instances::{InstancesPage, render_instance_avatar};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
 use crate::ui::widgets::motion::{accordion_progress, stagger_entrance};
-use crate::ui::widgets::{StatusBadge, Tone};
+use crate::ui::widgets::{DropOverlay, StatusBadge, Tone};
 
 /// 渲染实例库顶栏、可选导入面板与正方形磁贴网格。
 pub(crate) fn render_instance_grid(
@@ -49,14 +49,20 @@ pub(crate) fn render_instance_grid(
         accordion_progress("inst-import-popover-progress", import_open, window, cx);
     let show_import_popover = import_open || import_progress > 0.01;
     let is_empty = tiles.is_empty();
+    let has_active_drag = cx.has_active_drag();
 
     div()
+        .id("versions-grid-dropzone")
+        .group("versions-grid-dropzone")
         .relative()
         .flex_1()
         .min_h_0()
         .w_full()
         .flex()
         .flex_col()
+        .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
+            handle_grid_external_drop(this, external.paths(), cx);
+        }))
         .child(
             div()
                 .id("versions-grid-page")
@@ -89,6 +95,52 @@ pub(crate) fn render_instance_grid(
                 cx,
             ))
         })
+        .when(has_active_drag, |root| {
+            root.child(DropOverlay::new(
+                "versions-grid-dropzone",
+                IconName::Package,
+                t!("versions.drop_mrpack_title").to_string(),
+                t!("versions.drop_mrpack_desc").to_string(),
+                tokens,
+            ))
+        })
+}
+
+/// 处理拖入实例页的外部文件：筛选 `.mrpack` / `.zip` 整合包并直接提交后台全自动导入。
+fn handle_grid_external_drop(
+    page: &mut InstancesPage,
+    paths: &[std::path::PathBuf],
+    cx: &mut Context<InstancesPage>,
+) {
+    let valid_packs: Vec<std::path::PathBuf> = paths
+        .iter()
+        .filter(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mrpack") || ext.eq_ignore_ascii_case("zip")
+                })
+        })
+        .cloned()
+        .collect();
+
+    if valid_packs.is_empty() {
+        AppState::push_toast(
+            cx,
+            ToastKind::Warning,
+            t!("versions.import_mrpack_invalid_ext").to_string(),
+        );
+        return;
+    }
+
+    if page.import_panel.draft.open {
+        page.import_panel.draft.open = false;
+        cx.notify();
+    }
+
+    for pack_path in valid_packs {
+        AppState::import_mrpack(cx, pack_path, None);
+    }
 }
 
 fn render_empty_instances(cx: &mut Context<InstancesPage>) -> impl IntoElement {

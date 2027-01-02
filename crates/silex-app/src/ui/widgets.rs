@@ -4,6 +4,7 @@
 //! 仅消费 `ui::theme::SilexTheme` 与 `gpui_kit`，严禁在此层直接调用 `silex-core` 或状态实体。
 
 pub(crate) mod card;
+pub(crate) mod drop_overlay;
 pub(crate) mod modal;
 pub(crate) mod motion;
 pub(crate) mod pixel_art;
@@ -12,6 +13,7 @@ pub(crate) mod sidebar_nav;
 pub(crate) mod status;
 
 pub(crate) use card::SectionCard;
+pub(crate) use drop_overlay::DropOverlay;
 pub(crate) use modal::ModalDialog;
 pub(crate) use pixel_art::{PixelAvatar, PixelBlock, PixelBlockKind};
 pub(crate) use progress::{MemoryBar, MemorySegments, ProgressBar, ProgressTone};

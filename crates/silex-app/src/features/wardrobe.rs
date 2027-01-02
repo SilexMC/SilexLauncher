@@ -24,12 +24,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, ParentElement, Render, ScrollDelta, ScrollEvent, Styled,
     Subscription, Task, Window, div, px,
 };
+use rust_i18n::t;
 use silex_core::skin::{RemoteCape, SavedSkin, SkinModelVariant, SkinPreviewCache, SkinStore};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -38,7 +41,8 @@ use self::armor::WardrobeArmorState;
 
 use crate::app::AppState;
 use crate::ui::skin_viewport::SkinViewport;
-use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::SilexTheme;
+use crate::ui::widgets::DropOverlay;
 
 /// 后台离线 3D WebP 缩略图渲染最大并发数（防止一次性导入大量皮肤时占满 CPU）。
 const MAX_CONCURRENT_SNAPSHOT_TASKS: usize = 2;
@@ -264,8 +268,12 @@ impl Render for WardrobePage {
             }
         }
 
+        let has_active_drag = cx.has_active_drag();
+
         div()
             .id("wardrobe-stage-dropzone")
+            .group("wardrobe-stage-dropzone")
+            .relative()
             .track_focus(&self.focus_handle)
             .size_full()
             .pt(px(14.0))
@@ -293,14 +301,9 @@ impl Render for WardrobePage {
             }))
             .on_scroll(cx.listener(Self::handle_scroll_wheel))
             .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
+                this.close_cape_menu(cx);
                 this.import_external_paths(external.paths(), cx);
             }))
-            .drag_over::<ExternalPaths>(move |style, _, _, _| {
-                style
-                    .rounded(LayoutTokens::radius_hero())
-                    .border_2()
-                    .border_color(tokens.accent)
-            })
             .child(self.render_stage_carousel(window, cx))
             .child(
                 div()
@@ -308,6 +311,15 @@ impl Render for WardrobePage {
                     .px(px(24.0))
                     .child(self.render_bottom_dock(window, cx)),
             )
+            .when(has_active_drag, |root| {
+                root.child(DropOverlay::new(
+                    "wardrobe-stage-dropzone",
+                    IconName::Image,
+                    t!("wardrobe.drop_overlay_title").to_string(),
+                    t!("wardrobe.drop_overlay_desc").to_string(),
+                    tokens,
+                ))
+            })
     }
 }
 
