@@ -132,6 +132,7 @@ versions:
   java_inherited_auto: "Inheriting global: Auto-detect best Java at launch"
   java_not_selected: "No Java executable selected (javaw.exe / java)"
   confirm_delete: "Confirm Delete"
+  deleting: "Deleting..."
   deleted_toast: "Instance deleted"
   loader_vanilla: "Vanilla"
   play_time_less_than_min: "Played < 1m"

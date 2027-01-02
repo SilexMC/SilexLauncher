@@ -132,6 +132,7 @@ versions:
   java_inherited_auto: "Глобальная: автоподбор лучшей Java при запуске"
   java_not_selected: "Файл Java не выбран (javaw.exe / java)"
   confirm_delete: "Подтвердить удаление"
+  deleting: "Удаление..."
   deleted_toast: "Сборка удалена"
   loader_vanilla: "Ванилла"
   play_time_less_than_min: "В игре < 1 мин"

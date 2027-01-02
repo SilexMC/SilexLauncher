@@ -3,15 +3,11 @@
 use gpui_kit::Anchor;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
-};
+use gpui_kit::{Context, Entity, FontWeight, IntoElement, ParentElement, Styled, div, px};
 use rust_i18n::t;
 
 use crate::app::{AppState, ToastKind};
@@ -21,7 +17,20 @@ use crate::features::instances::core::helpers::{
 };
 use crate::features::instances::settings_tab::{field_label, settings_card};
 use crate::features::instances::{InstanceStoreGlobal, InstancesPage};
-use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
+use crate::ui::theme::{SilexTheme, ThemeTokens};
+
+/// 实例管理卡片的互斥变更交互状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ManageCardState {
+    /// 空闲态，可发起复制或首次点击删除。
+    Idle,
+    /// 当前实例处于待二次确认删除态。
+    ConfirmDelete,
+    /// 正在执行实例复制任务（复制与删除均禁用）。
+    Duplicating,
+    /// 正在执行实例删除任务（复制与删除均禁用）。
+    Deleting,
+}
 
 /// 渲染「实例管理」左文右钮行容器（可选底部分隔线）。
 fn manage_action_row(
@@ -71,11 +80,16 @@ fn manage_action_row(
 fn render_duplicate_popover(
     include_saves: bool,
     popover_open: bool,
-    duplicating: bool,
+    state: ManageCardState,
     entity: Entity<InstancesPage>,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
     let entity_open = entity.clone();
+    let duplicating = matches!(state, ManageCardState::Duplicating);
+    let busy = matches!(
+        state,
+        ManageCardState::Duplicating | ManageCardState::Deleting
+    );
     let trigger_label = if duplicating {
         t!("versions.duplicating").to_string()
     } else {
@@ -84,13 +98,13 @@ fn render_duplicate_popover(
 
     Popover::new("inst-duplicate-popover")
         .anchor(Anchor::TopRight)
-        .open(popover_open && !duplicating)
+        .open(popover_open && !busy)
         .on_open_change(move |next_open, window, cx| {
             let want_open = *next_open;
             if want_open {
                 let suggested = {
                     let store = InstanceStoreGlobal::entity(cx).read(cx);
-                    if store.is_duplicating() {
+                    if store.is_mutating_instance() {
                         entity_open.update(cx, |this, cx| {
                             this.settings.draft.duplicate_popover_open = false;
                             cx.notify();
@@ -133,7 +147,7 @@ fn render_duplicate_popover(
                 .h(px(34.0))
                 .icon(IconName::Copy)
                 .label(trigger_label)
-                .disabled(duplicating),
+                .disabled(busy),
         )
         .content(move |_, _, cx| {
             let dup_input = entity.read(cx).settings.duplicate_name_input.clone();
@@ -186,7 +200,7 @@ fn render_duplicate_popover(
                         .primary()
                         .icon(IconName::Copy)
                         .label(confirm_label)
-                        .disabled(duplicating)
+                        .disabled(busy)
                         .on_click(move |_, _, cx| {
                             let Some(dup_id) = InstanceStoreGlobal::entity(cx)
                                 .read(cx)
@@ -228,28 +242,31 @@ fn render_duplicate_popover(
         })
 }
 
-/// 渲染二段确认删除实例按钮。
-fn render_delete_button(confirm_delete: bool, tokens: ThemeTokens) -> impl IntoElement {
-    div()
-        .id("inst-settings-delete")
-        .flex_shrink_0()
+/// 渲染二段确认删除实例按钮（删除或复制进行中时进入禁用态）。
+fn render_delete_button(state: ManageCardState) -> impl IntoElement {
+    let busy = matches!(
+        state,
+        ManageCardState::Duplicating | ManageCardState::Deleting
+    );
+    let confirm_delete = matches!(state, ManageCardState::ConfirmDelete);
+    let label = match state {
+        ManageCardState::Deleting => t!("versions.deleting").to_string(),
+        ManageCardState::ConfirmDelete => t!("versions.confirm_delete").to_string(),
+        ManageCardState::Idle | ManageCardState::Duplicating => t!("versions.delete").to_string(),
+    };
+
+    Button::new("inst-settings-delete")
+        .danger()
         .min_w(px(108.0))
         .h(px(34.0))
-        .px(px(12.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(tokens.status_danger_solid)
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(px(6.0))
-        .text_size(px(13.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(tokens.accent_fg)
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.88))
+        .icon(IconName::Trash)
+        .label(label)
+        .disabled(busy)
         .on_click(move |_, _, cx| {
             let store = InstanceStoreGlobal::entity(cx);
+            if store.read(cx).is_mutating_instance() {
+                return;
+            }
             let Some(delete_id) = store
                 .read(cx)
                 .editing_instance()
@@ -266,19 +283,12 @@ fn render_delete_button(confirm_delete: bool, tokens: ThemeTokens) -> impl IntoE
                 });
             }
         })
-        .child(Icon::new(IconName::Trash).size(px(14.0)))
-        .child(if confirm_delete {
-            t!("versions.confirm_delete").to_string()
-        } else {
-            t!("versions.delete").to_string()
-        })
 }
 
-/// 左下卡片：「实例管理」（左文右钮列表项：复制实例 + 描边幽灵红删除实例）。
+/// 左下卡片：「实例管理」（左文右钮列表项：复制实例 + 危险删除实例）。
 pub(crate) fn render_manage_card(
     page: &InstancesPage,
-    confirm_delete: bool,
-    duplicating: bool,
+    state: ManageCardState,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -293,13 +303,13 @@ pub(crate) fn render_manage_card(
             t!("versions.settings_duplicate_desc").to_string(),
             true,
             tokens,
-            render_duplicate_popover(include_saves, popover_open, duplicating, entity, tokens),
+            render_duplicate_popover(include_saves, popover_open, state, entity, tokens),
         ))
         .child(manage_action_row(
             t!("versions.delete").to_string(),
             t!("versions.settings_delete_desc").to_string(),
             false,
             tokens,
-            render_delete_button(confirm_delete, tokens),
+            render_delete_button(state),
         ))
 }

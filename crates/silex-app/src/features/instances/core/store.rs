@@ -141,6 +141,8 @@ pub(crate) struct InstanceStoreState {
     pub(crate) exporting: bool,
     /// 当前正在执行硬链接复制的源实例稳定 ID（用于防重入与加载态展示）。
     pub(crate) duplicating_instance_id: Option<String>,
+    /// 当前正在执行删除的实例稳定 ID（用于防重入与删除中禁用态展示）。
+    pub(crate) deleting_instance_id: Option<String>,
     /// 最近一次 `.mrpack` 导出报告。
     pub(crate) last_export_report: Option<MrpackExportReport>,
     /// 最近一次扫描或启动错误信息。
@@ -170,6 +172,7 @@ impl InstanceStoreState {
             importing_external: false,
             exporting: false,
             duplicating_instance_id: None,
+            deleting_instance_id: None,
             last_export_report: None,
             last_error: None,
             launch_cancel: None,
@@ -182,6 +185,16 @@ impl InstanceStoreState {
     /// 返回当前是否正在执行实例硬链接复制任务。
     pub(crate) fn is_duplicating(&self) -> bool {
         self.duplicating_instance_id.is_some()
+    }
+
+    /// 返回当前是否正在执行实例删除任务。
+    pub(crate) fn is_deleting(&self) -> bool {
+        self.deleting_instance_id.is_some()
+    }
+
+    /// 返回当前是否存在正在进行中的实例变更（复制或删除），用于两类操作互斥防重入。
+    pub(crate) fn is_mutating_instance(&self) -> bool {
+        self.is_duplicating() || self.is_deleting()
     }
 
     /// 返回当前活跃实例（未显式选中时回落至首项）。

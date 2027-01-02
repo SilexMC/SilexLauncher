@@ -182,11 +182,12 @@ pub(crate) fn duplicate_instance(
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
-    if versions.read(cx).is_duplicating() {
+    if versions.read(cx).is_mutating_instance() {
         return;
     }
     versions.update(cx, |s, cx| {
         s.duplicating_instance_id = Some(source_id.clone());
+        s.confirm_delete_id = None;
         cx.notify();
     });
 
@@ -255,6 +256,14 @@ pub(crate) fn delete_instance(cx: &mut App, instance_id: String) {
             crate::features::instances::InstanceStoreGlobal::entity(cx),
         )
     };
+    if versions.read(cx).is_mutating_instance() {
+        return;
+    }
+    versions.update(cx, |s, cx| {
+        s.deleting_instance_id = Some(instance_id.clone());
+        s.confirm_delete_id = None;
+        cx.notify();
+    });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || {
@@ -264,28 +273,43 @@ pub(crate) fn delete_instance(cx: &mut App, instance_id: String) {
         })
         .await
     }) else {
+        versions.update(cx, |s, cx| {
+            s.deleting_instance_id = None;
+            cx.notify();
+        });
         return;
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
-        cx.update(|cx| match outcome {
-            Ok(Ok(Ok(instance_id))) => {
-                let layout = cx.global::<AppState>().config.storage_layout();
-                versions.update(cx, |s, cx| {
-                    s.close_detail(cx);
-                    s.refresh_instances(layout, cx);
-                });
-                AppState::push_toast(
-                    cx,
-                    ToastKind::Warning,
-                    format!("{}: {instance_id}", t!("versions.deleted_toast")),
-                );
+        cx.update(|cx| {
+            versions.update(cx, |s, cx| {
+                s.deleting_instance_id = None;
+                cx.notify();
+            });
+            match outcome {
+                Ok(Ok(Ok(instance_id))) => {
+                    let layout = cx.global::<AppState>().config.storage_layout();
+                    versions.update(cx, |s, cx| {
+                        s.close_detail(cx);
+                        s.refresh_instances(layout, cx);
+                    });
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Warning,
+                        format!("{}: {instance_id}", t!("versions.deleted_toast")),
+                    );
+                }
+                Ok(Ok(Err(err))) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Ok(Err(err)) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
+                Err(err) => {
+                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
+                }
             }
-            Ok(Ok(Err(err))) => {
-                AppState::push_toast(cx, ToastKind::Error, err.to_string());
-            }
-            _ => {}
         });
     })
     .detach();

@@ -132,6 +132,7 @@ versions:
   java_inherited_auto: "当前继承全局设置：启动时自动探测并匹配最佳 Java"
   java_not_selected: "尚未选择 Java 可执行文件（javaw.exe / java）"
   confirm_delete: "确认删除该实例"
+  deleting: "删除中..."
   deleted_toast: "已删除实例"
   loader_vanilla: "原版"
   play_time_less_than_min: "游玩不足 1 分钟"

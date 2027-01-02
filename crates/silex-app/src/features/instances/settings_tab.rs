@@ -25,12 +25,17 @@ pub(crate) fn render_settings_tab(
     inst: &InstanceRecord,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
-    let (confirm_delete, duplicating) = {
+    let manage_state = {
         let store = InstanceStoreGlobal::entity(cx).read(cx);
-        (
-            store.confirm_delete_id.as_deref() == Some(inst.manifest.id.as_str()),
-            store.is_duplicating(),
-        )
+        if store.is_deleting() {
+            manage_card::ManageCardState::Deleting
+        } else if store.is_duplicating() {
+            manage_card::ManageCardState::Duplicating
+        } else if store.confirm_delete_id.as_deref() == Some(inst.manifest.id.as_str()) {
+            manage_card::ManageCardState::ConfirmDelete
+        } else {
+            manage_card::ManageCardState::Idle
+        }
     };
 
     div()
@@ -50,12 +55,7 @@ pub(crate) fn render_settings_tab(
                 .flex_col()
                 .gap(px(12.0))
                 .child(runtime_form::render_java_card(page, cx))
-                .child(manage_card::render_manage_card(
-                    page,
-                    confirm_delete,
-                    duplicating,
-                    cx,
-                )),
+                .child(manage_card::render_manage_card(page, manage_state, cx)),
         )
         .child(
             div()

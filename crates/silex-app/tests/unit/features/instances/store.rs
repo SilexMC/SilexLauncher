@@ -281,6 +281,8 @@ fn duplicating_instance_id_tracks_in_flight_duplication_state(cx: &mut TestAppCo
 
     store.read_with(cx, |state, _| {
         assert!(!state.is_duplicating());
+        assert!(!state.is_deleting());
+        assert!(!state.is_mutating_instance());
         assert!(state.duplicating_instance_id.is_none());
     });
 
@@ -290,6 +292,8 @@ fn duplicating_instance_id_tracks_in_flight_duplication_state(cx: &mut TestAppCo
     });
     store.read_with(cx, |state, _| {
         assert!(state.is_duplicating());
+        assert!(!state.is_deleting());
+        assert!(state.is_mutating_instance());
         assert_eq!(state.duplicating_instance_id.as_deref(), Some("alpha-1-21"));
     });
 
@@ -299,6 +303,42 @@ fn duplicating_instance_id_tracks_in_flight_duplication_state(cx: &mut TestAppCo
     });
     store.read_with(cx, |state, _| {
         assert!(!state.is_duplicating());
+        assert!(!state.is_deleting());
+        assert!(!state.is_mutating_instance());
         assert!(state.duplicating_instance_id.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn deleting_instance_id_tracks_in_flight_deletion_and_mutation_mutex(cx: &mut TestAppContext) {
+    let store = cx.new(|_| InstanceStoreState::new());
+
+    store.read_with(cx, |state, _| {
+        assert!(!state.is_deleting());
+        assert!(!state.is_duplicating());
+        assert!(!state.is_mutating_instance());
+        assert!(state.deleting_instance_id.is_none());
+    });
+
+    store.update(cx, |state, cx| {
+        state.deleting_instance_id = Some("alpha-1-21".to_owned());
+        cx.notify();
+    });
+    store.read_with(cx, |state, _| {
+        assert!(state.is_deleting());
+        assert!(!state.is_duplicating());
+        assert!(state.is_mutating_instance());
+        assert_eq!(state.deleting_instance_id.as_deref(), Some("alpha-1-21"));
+    });
+
+    store.update(cx, |state, cx| {
+        state.deleting_instance_id = None;
+        cx.notify();
+    });
+    store.read_with(cx, |state, _| {
+        assert!(!state.is_deleting());
+        assert!(!state.is_duplicating());
+        assert!(!state.is_mutating_instance());
+        assert!(state.deleting_instance_id.is_none());
     });
 }
