@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
+use crate::net::adaptive::AdaptiveConcurrency;
 use crate::net::downloader::attempt::{FallbackDownloadContext, download_with_fallback};
 use crate::net::downloader::progress::{DownloadProgressEvent, ProgressCallback, emit_progress};
 use crate::net::downloader::types::{DownloadOutcome, DownloadTask, DownloaderConfig};
@@ -49,6 +49,18 @@ impl Downloader {
         cancel: CancellationToken,
         progress: Option<ProgressCallback>,
     ) -> Result<DownloadOutcome> {
+        self.download_file_with_adaptive(task, cancel, progress, None)
+            .await
+    }
+
+    /// 内部单文件下载入口，支持传入可选的 AIMD 自适应并发控制器。
+    async fn download_file_with_adaptive(
+        &self,
+        task: &DownloadTask,
+        cancel: CancellationToken,
+        progress: Option<ProgressCallback>,
+        adaptive: Option<&AdaptiveConcurrency>,
+    ) -> Result<DownloadOutcome> {
         if cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
@@ -79,18 +91,6 @@ impl Downloader {
             });
         }
 
-        let candidates = self
-            .mirror
-            .resolve_candidates(task.kind, &task.official_url)?;
-        if candidates.is_empty() {
-            return Err(CoreError::InvalidConfig {
-                detail: format!(
-                    "mirror provider returned no candidates for '{}'",
-                    task.official_url
-                ),
-            });
-        }
-
         download_with_fallback(
             FallbackDownloadContext {
                 client: &self.client,
@@ -98,14 +98,14 @@ impl Downloader {
                 config: &self.config,
                 cancel,
                 progress: progress.as_ref(),
+                adaptive,
             },
             task,
-            &candidates,
         )
         .await
     }
 
-    /// 并发下载一批文件，按 `max_concurrency` 限流并按输入顺序返回结果。
+    /// 并发下载一批文件，按 `max_concurrency` 及 AIMD 策略限流并按输入顺序返回结果。
     ///
     /// 对规范化后指向同一目标路径的任务自动去重并校验摘要/大小兼容性；
     /// 任意单任务失败或外部取消时，会立即取消其余在途任务并等待它们清理 `.part` 临时文件。
@@ -127,26 +127,25 @@ impl Downloader {
             tasks: unique_tasks,
             groups: mut unique_groups,
         } = deduplicate_tasks(tasks)?;
-        let semaphore = Arc::new(Semaphore::new(self.config.max_concurrency));
+        let adaptive = AdaptiveConcurrency::new(self.config.max_concurrency);
         let batch_cancel = cancel.child_token();
         let mut join_set = JoinSet::new();
 
         for (unique_idx, task) in unique_tasks.into_iter().enumerate() {
             let downloader = self.clone();
-            let permit_pool = Arc::clone(&semaphore);
+            let task_adaptive = adaptive.clone();
             let task_cancel = batch_cancel.clone();
             let task_progress = progress.as_ref().map(Arc::clone);
 
             join_set.spawn(async move {
-                let _permit = tokio::select! {
-                    biased;
-                    () = task_cancel.cancelled() => return Err(CoreError::Cancelled),
-                    acquired = permit_pool.acquire_owned() => {
-                        acquired.map_err(|_| CoreError::Cancelled)?
-                    }
-                };
+                let _permit = task_adaptive.acquire(&task_cancel).await?;
                 let outcome = downloader
-                    .download_file(&task, task_cancel, task_progress)
+                    .download_file_with_adaptive(
+                        &task,
+                        task_cancel,
+                        task_progress,
+                        Some(&task_adaptive),
+                    )
                     .await?;
                 Ok::<(usize, DownloadOutcome), CoreError>((unique_idx, outcome))
             });

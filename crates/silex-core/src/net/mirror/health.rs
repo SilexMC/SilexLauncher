@@ -8,7 +8,10 @@ use url::Url;
 /// HTTP 429 限流触发的立即冷却时长。
 pub(super) const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(45);
 
-/// 普通失败第 1 次触发的基础冷却时长。
+/// 普通失败触发熔断冷却的连续失败门槛次数。
+pub(super) const FAILURE_COOLDOWN_THRESHOLD: u32 = 3;
+
+/// 普通失败达到熔断门槛时触发的基础冷却时长。
 pub(super) const BASE_FAILURE_COOLDOWN: Duration = Duration::from_secs(15);
 
 /// 普通连续失败指数退避冷却上限。
@@ -50,8 +53,10 @@ impl HostHealth {
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         let cooldown = if is_rate_limited {
             RATE_LIMIT_COOLDOWN
+        } else if self.consecutive_failures < FAILURE_COOLDOWN_THRESHOLD {
+            return;
         } else {
-            let shift = self.consecutive_failures.saturating_sub(1).min(3);
+            let shift = (self.consecutive_failures - FAILURE_COOLDOWN_THRESHOLD).min(3);
             let factor = 1u32 << shift;
             BASE_FAILURE_COOLDOWN
                 .saturating_mul(factor)

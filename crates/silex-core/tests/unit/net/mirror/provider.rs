@@ -217,45 +217,66 @@ fn consecutive_failures_apply_exponential_cooldown_and_success_resets() -> Resul
     let mirror = format!("{DEFAULT_BMCLAPI_BASE}/mc/game/version_manifest_v2.json");
     let t0 = Instant::now();
 
-    // 第 1 次普通失败：15s 冷却
+    // 第 1、2 次普通瞬态失败未达熔断门槛，不触发冷却
     provider.report_failure_at(&mirror, false, t0);
     assert_eq!(
         provider.resolve_candidates_at(
             ResourceKind::VersionMetadata,
             official,
-            t0 + Duration::from_secs(14),
+            t0 + Duration::from_secs(1),
         )?,
-        vec![official.to_owned(), mirror.clone()]
+        vec![mirror.clone(), official.to_owned()]
     );
+    provider.report_failure_at(&mirror, false, t0 + Duration::from_secs(1));
     assert_eq!(
         provider.resolve_candidates_at(
             ResourceKind::VersionMetadata,
             official,
-            t0 + Duration::from_secs(15),
+            t0 + Duration::from_secs(2),
         )?,
         vec![mirror.clone(), official.to_owned()]
     );
 
-    // 第 2 次连续失败：30s 冷却
-    let t1 = t0 + Duration::from_secs(15);
+    // 第 3 次连续失败达到熔断门槛：15s 冷却
+    let t1 = t0 + Duration::from_secs(2);
     provider.report_failure_at(&mirror, false, t1);
     assert_eq!(
         provider.resolve_candidates_at(
             ResourceKind::VersionMetadata,
             official,
-            t1 + Duration::from_secs(29),
+            t1 + Duration::from_secs(14),
         )?,
         vec![official.to_owned(), mirror.clone()]
     );
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t1 + Duration::from_secs(15),
+        )?,
+        vec![mirror.clone(), official.to_owned()]
+    );
 
-    // 第 3 次连续失败：60s 冷却
-    let t2 = t1 + Duration::from_secs(30);
+    // 第 4 次连续失败：30s 冷却
+    let t2 = t1 + Duration::from_secs(15);
     provider.report_failure_at(&mirror, false, t2);
     assert_eq!(
         provider.resolve_candidates_at(
             ResourceKind::VersionMetadata,
             official,
-            t2 + Duration::from_secs(59),
+            t2 + Duration::from_secs(29),
+        )?,
+        vec![official.to_owned(), mirror.clone()]
+    );
+
+    // 第 5 次连续失败：60s 冷却
+    let t3 = t2 + Duration::from_secs(30);
+    provider.report_failure_at(&mirror, false, t3);
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t3 + Duration::from_secs(59),
         )?,
         vec![official.to_owned(), mirror.clone()]
     );
@@ -266,7 +287,18 @@ fn consecutive_failures_apply_exponential_cooldown_and_success_resets() -> Resul
         provider.resolve_candidates_at(
             ResourceKind::VersionMetadata,
             official,
-            t2 + Duration::from_secs(1),
+            t3 + Duration::from_secs(1),
+        )?,
+        vec![mirror.clone(), official.to_owned()]
+    );
+
+    // 清零后再次出现单次普通失败不会立刻重新触发冷却
+    provider.report_failure_at(&mirror, false, t3 + Duration::from_secs(2));
+    assert_eq!(
+        provider.resolve_candidates_at(
+            ResourceKind::VersionMetadata,
+            official,
+            t3 + Duration::from_secs(3),
         )?,
         vec![mirror, official.to_owned()]
     );

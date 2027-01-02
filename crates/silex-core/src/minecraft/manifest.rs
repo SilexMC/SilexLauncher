@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{CoreError, Result};
-use crate::net::fetch_text_with_mirror;
+use crate::net::fetch::fetch_parsed_text_with_mirror;
 use crate::net::{MirrorProvider, ResourceKind};
 use crate::sys::fs::write_text_atomic;
 
@@ -122,15 +122,6 @@ impl VersionManifest {
     }
 }
 
-/// 包装单一候选 URL 的内部镜像路由器，复用 [`fetch_text_with_mirror`] 的上限与取消保护。
-struct SingleUrlMirror<'a>(&'a str);
-
-impl MirrorProvider for SingleUrlMirror<'_> {
-    fn resolve_candidates(&self, _kind: ResourceKind, _official_url: &str) -> Result<Vec<String>> {
-        Ok(vec![self.0.to_owned()])
-    }
-}
-
 /// 经 [`MirrorProvider`] 按候选源依次抓取远程文本并执行解析，抓取或解析失败时自动回退下一候选源。
 pub(crate) async fn fetch_parsed_with_mirror<T, F>(
     client: &reqwest::Client,
@@ -143,50 +134,7 @@ pub(crate) async fn fetch_parsed_with_mirror<T, F>(
 where
     F: Fn(&str) -> Result<T>,
 {
-    if cancel.is_cancelled() {
-        return Err(CoreError::Cancelled);
-    }
-
-    let candidates = mirror.resolve_candidates(kind, official_url)?;
-    if candidates.is_empty() {
-        return Err(CoreError::Mirror {
-            url: official_url.to_owned(),
-            detail: "mirror provider returned no candidate urls".to_owned(),
-        });
-    }
-
-    let mut last_url = official_url.to_owned();
-    let mut last_detail = String::new();
-
-    for candidate in candidates {
-        if cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
-        let single_mirror = SingleUrlMirror(&candidate);
-        let body =
-            match fetch_text_with_mirror(client, &single_mirror, kind, &candidate, cancel).await {
-                Ok(text) => text,
-                Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
-                Err(err) => {
-                    last_url = candidate;
-                    last_detail = err.to_string();
-                    continue;
-                }
-            };
-
-        match parse(&body) {
-            Ok(value) => return Ok(value),
-            Err(err) => {
-                last_url = candidate;
-                last_detail = err.to_string();
-            }
-        }
-    }
-
-    Err(CoreError::Mirror {
-        url: last_url,
-        detail: last_detail,
-    })
+    fetch_parsed_text_with_mirror(client, mirror, kind, official_url, cancel, parse).await
 }
 
 /// 通过 [`MirrorProvider`] 从 Mojang 官方/镜像源拉取 `version_manifest_v2.json`。

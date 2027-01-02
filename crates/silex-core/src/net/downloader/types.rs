@@ -118,6 +118,9 @@ pub fn part_file_path(destination: &Path) -> PathBuf {
 pub(super) enum AttemptError {
     Cancelled,
     Transport(String),
+    Stalled {
+        bytes_per_sec: u64,
+    },
     HttpStatus {
         status: StatusCode,
         retryable: bool,
@@ -139,7 +142,10 @@ pub(super) enum AttemptError {
 impl AttemptError {
     pub(super) fn is_retryable(&self) -> bool {
         match self {
-            Self::Transport(_) | Self::SizeMismatch { .. } | Self::HashMismatch { .. } => true,
+            Self::Transport(_)
+            | Self::Stalled { .. }
+            | Self::SizeMismatch { .. }
+            | Self::HashMismatch { .. } => true,
             Self::HttpStatus { retryable, .. } => *retryable,
             Self::Cancelled | Self::Io { .. } => false,
         }
@@ -148,15 +154,37 @@ impl AttemptError {
     /// 返回该错误是否应上报给镜像健康追踪器，以及是否命中 HTTP 429 限流。
     ///
     /// - 取消与本地 I/O 失败与远端源无关，不上报；
-    /// - HTTP 404 仅表示单个文件尚未同步，仍会回退至下一候选源，但不触发整主机熔断。
+    /// - HTTP 404 仅表示单个文件尚未同步，HTTP 416 表示断点偏移失效，均不触发整主机熔断。
     pub(super) fn mirror_failure_report(&self) -> Option<bool> {
         match self {
             Self::Cancelled | Self::Io { .. } => None,
-            Self::HttpStatus { status, .. } if *status == StatusCode::NOT_FOUND => None,
-            Self::HttpStatus { status, .. } => Some(*status == StatusCode::TOO_MANY_REQUESTS),
-            Self::Transport(_) | Self::SizeMismatch { .. } | Self::HashMismatch { .. } => {
-                Some(false)
+            Self::HttpStatus { status, .. }
+                if *status == StatusCode::NOT_FOUND
+                    || *status == StatusCode::RANGE_NOT_SATISFIABLE =>
+            {
+                None
             }
+            Self::HttpStatus { status, .. } => Some(*status == StatusCode::TOO_MANY_REQUESTS),
+            Self::Transport(_)
+            | Self::Stalled { .. }
+            | Self::SizeMismatch { .. }
+            | Self::HashMismatch { .. } => Some(false),
+        }
+    }
+
+    /// 返回该错误是否属于网络拥塞信号（用于触发 AIMD 自适应并发乘性回退）。
+    pub(super) fn is_congestion(&self) -> bool {
+        match self {
+            Self::Transport(_) | Self::Stalled { .. } => true,
+            Self::HttpStatus { status, .. } => {
+                *status == StatusCode::REQUEST_TIMEOUT
+                    || *status == StatusCode::TOO_MANY_REQUESTS
+                    || status.is_server_error()
+            }
+            Self::Cancelled
+            | Self::SizeMismatch { .. }
+            | Self::HashMismatch { .. }
+            | Self::Io { .. } => false,
         }
     }
 
@@ -164,6 +192,9 @@ impl AttemptError {
         match self {
             Self::Cancelled => "cancelled".to_owned(),
             Self::Transport(msg) => format!("transport error: {msg}"),
+            Self::Stalled { bytes_per_sec } => {
+                format!("download stalled ({bytes_per_sec} B/s)")
+            }
             Self::HttpStatus { status, .. } => format!("http status {status}"),
             Self::SizeMismatch { expected, actual } => {
                 format!("size mismatch: expected {expected}, actual {actual}")
@@ -193,10 +224,11 @@ impl AttemptError {
     }
 }
 
-/// 判断 HTTP 状态码是否属于可重试 / 自动回退类别（404 / 408 / 429 / 5xx）。
+/// 判断 HTTP 状态码是否属于可重试 / 自动回退类别（404 / 408 / 416 / 429 / 5xx）。
 pub(super) fn is_retryable_status(status: StatusCode) -> bool {
     status == StatusCode::NOT_FOUND
         || status == StatusCode::REQUEST_TIMEOUT
+        || status == StatusCode::RANGE_NOT_SATISFIABLE
         || status == StatusCode::TOO_MANY_REQUESTS
         || status.is_server_error()
 }

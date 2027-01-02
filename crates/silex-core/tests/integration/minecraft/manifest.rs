@@ -125,12 +125,12 @@ async fn writes_cache_on_success_and_falls_back_to_cache_when_offline() -> Resul
     assert!(cache_path.is_file());
     assert_eq!(VersionManifest::load_from_file(&cache_path)?, online);
 
-    // 模拟全部远端返回 503，应自动回退读取本地缓存。
+    // 模拟全部远端返回 503，经多轮重试后应自动回退读取本地缓存。
     let down_server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/mc/game/version_manifest_v2.json"))
         .respond_with(ResponseTemplate::new(503))
-        .expect(1)
+        .expect(3)
         .mount(&down_server)
         .await;
 

@@ -27,9 +27,11 @@
 ## 2. 完整性校验、原子落盘与网络礼仪
 
 1. **已校验秒跳过**：落盘前通过 `net::hash::verify_file` 校验目标长度与 SHA-1（`authlib-injector` 为 SHA-256），命中直接跳过；未提供大小与摘要时不跳过。
-2. **原子写入**：流式下载到 `<target>.<uuid>.part` 并增量计算 `StreamingHasher`，`flush` + `sync_data` 并关闭句柄后校验大小与摘要，通过再原子 `rename`；任何错误或取消立即删除 `.part`。
-3. **自动回退与退避**：超时/传输错误、HTTP 404 / 408 / 429 / 5xx、大小或摘要不匹配在单轮内切换下一候选源；整轮均失败且存在可重试错误时按指数退避（默认初始 200 ms、上限 5 s、最多 3 轮）重试。
-4. **并发与共享客户端**：`DownloaderConfig` 默认最大并发 `32`（`tokio::sync::Semaphore` 限流）；所有请求携带规范 `User-Agent: SilexLauncher/<version>`；共享 `reqwest::Client`（位于 `silex-core/src/net/client.rs`）默认连接超时 `15s`、读取超时 `30s`、空闲池超时 `90s`、每主机最大空闲连接 `16`、TCP Keep-Alive `60s`，代理配置（HTTP / SOCKS5）与 `mc-authkit` 共享。
+2. **原子写入、HTTP `Range` 断点续传与低速假死保护**：单任务内复用同一个 `<target>.<uuid>.part` 临时文件；首轮直下增量计算 `StreamingHasher`，传输断流或触发低速假死检测（`StallGuard`：默认前 15 s 宽限期、10 s 采样窗口低于 4 KiB/s）时刷盘保留 `.part` 偏移，后续重试自动携带 `Range: bytes=<offset>-` 请求续传（`206` 校验 `Content-Range` 后追加写入、`200` 截断重写、`416` 清理并归零重下）；续传完成后全量复核大小与摘要，校验通过再原子 `rename`；哈希/大小不匹配、最终失败或取消时彻底清理 `.part`。
+3. **聪明熔断、自动回退与退避**：
+   - 超时/传输错误、低速假死、HTTP 404 / 408 / 416 / 429 / 5xx、大小或摘要不匹配在单轮内切换下一候选源；整轮均失败且存在可重试错误时按指数退避（默认初始 200 ms、上限 5 s、最多 3 轮）重试，每轮重新向 `MirrorProvider` 解析候选源以即时生效健康度状态；远程纯文本抓取（`fetch_text_with_mirror`）同样具备 3 轮指数退避重试。
+   - **镜像健康追踪（`MirrorHealthTracker`）**：HTTP 429 限流第 1 次立即冷却 `45s`；普通传输/5xx 失败需连续达到 `3` 次门槛后才触发指数退避冷却（`15s -> 30s -> 60s -> 120s`），避免弱网偶发单次抖动误熔断整个镜像站；HTTP 404 与 416 仅回退不计入主机故障；未冷却源按带滞后防抖的 EMA 延迟感知排序。
+4. **AIMD 自适应并发与共享客户端**：批量下载由 `AdaptiveConcurrency` 按 AIMD 拥塞控制动态调节并发（上限为 `DownloaderConfig::max_concurrency`，默认 `32`，下限钳制 `2`；遇拥塞故障在 1 s 防抖窗内乘性减半，连续成功 4 次加性 +1 恢复）；所有请求携带规范 `User-Agent: SilexLauncher/<version>`；共享 `reqwest::Client`（位于 `silex-core/src/net/client.rs`）默认连接超时 `15s`、读取超时 `30s`、空闲池超时 `90s`、每主机最大空闲连接 `16`、TCP Keep-Alive `60s`，代理配置（HTTP / SOCKS5）与 `mc-authkit` 共享。
 5. **取消与节流**：全链路接收 `CancellationToken`，进度事件按最小间隔（默认 50 ms）节流上报。
 
 ## 3. 原版安装与安全边界（`VanillaInstaller`）

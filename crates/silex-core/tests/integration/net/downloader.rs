@@ -1,6 +1,7 @@
 //! 多源并发 SHA1/SHA256 原子下载器集成测试（基于 `wiremock`）。
 
 mod mirror_health;
+mod range_resume;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
