@@ -20,6 +20,11 @@
 
 按优先级识别 6 类格式：`fabric.mod.json`、`META-INF/neoforge.mods.toml`、`META-INF/mods.toml`、`mcmod.info`、`pack.mcmeta`（自动区分资源包与数据包）与 `shaders/` 光影包特征。单个描述文件施加 `2 MiB` 读取上限；任何畸形归档、缺字段或损坏 JSON/TOML 一律安全回退至去后缀文件名，严禁 panic。
 
+### 外部游戏目录自动探测与全量迁入
+
+- **只读布局探测（`probe_external_directory`）**：按优先级识别 MultiMC / Prism Launcher（`mmc-pack.json` + `instance.cfg`）、Modrinth App（`profile.json`）、PCL / HMCL 单版本目录（支持 HMCL `patches[]` 与标准/PCL `inheritsFrom` + `libraries` Maven 坐标提取）以及标准 `.minecraft` 根目录（单版本直接返回，多版本返回候选列表并逐项判定独立隔离目录或根目录）；无法识别的目录返回 `ExternalDirProbe::Unrecognized`，绝不猜测创建坏实例。
+- **全量迁入与运行环境补全**：默认完整迁入 `saves/`、`config/`、`options.txt`、`servers.dat`、`screenshots/`、`schematics/` 等实例独有文件及合法自定义图标（复制为 `icon.<ext>` 并写入 `instance.toml`），跳过 `logs/`、`crash-reports/`、`natives/`、`webcache*`、`assets/`、`libraries/`、`versions/`、`runtimes/` 与外部启动器元数据文件；`mods/`、`resourcepacks/`、`shaderpacks/`（保留 `.disabled` 状态）自动入库全局 CAS 并硬链接挂载，由应用层队列紧接补全缺失的原版 Minecraft 与对应 Loader 运行环境。
+
 ## 2. 远程资源缓存 v3（`cache`）
 
 ### 存储与压缩契约

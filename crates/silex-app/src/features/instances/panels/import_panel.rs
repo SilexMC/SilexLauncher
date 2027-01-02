@@ -14,7 +14,7 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use crate::app::{AppState, ToastKind};
-use crate::features::instances::{ImportMode, InstancesPage};
+use crate::features::instances::{ExternalDirProbeState, ImportMode, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
 /// 渲染「导入实例」按钮正下方浮出的极简竖向小菜单（支持展开与收起双向弹性动画）。
@@ -99,6 +99,8 @@ pub(crate) fn render_import_popover(
                                 if this.import_panel.draft.mode != ImportMode::Mrpack {
                                     this.import_panel.draft.mode = ImportMode::Mrpack;
                                     this.import_panel.draft.source_path = None;
+                                    this.import_panel.draft.probe = ExternalDirProbeState::Idle;
+                                    this.import_panel.probe_task = None;
                                     cx.notify();
                                 }
                             })),
@@ -114,6 +116,8 @@ pub(crate) fn render_import_popover(
                                 if this.import_panel.draft.mode != ImportMode::ExternalDir {
                                     this.import_panel.draft.mode = ImportMode::ExternalDir;
                                     this.import_panel.draft.source_path = None;
+                                    this.import_panel.draft.probe = ExternalDirProbeState::Idle;
+                                    this.import_panel.probe_task = None;
                                     cx.notify();
                                 }
                             })),

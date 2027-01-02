@@ -17,8 +17,8 @@ use crate::infra::i18n::AppLocale;
 
 pub(crate) use self::core::{InstanceStoreState, WorldsStoreState};
 pub(in crate::features::instances) use self::drafts::{
-    ExportFormDraft, ExportPanelState, ImportFormDraft, ImportMode, ImportPanelState, SearchInputs,
-    SettingsFormDraft, SettingsFormState,
+    ExportFormDraft, ExportPanelState, ExternalDirProbeState, ImportFormDraft, ImportMode,
+    ImportPanelState, SearchInputs, SettingsFormDraft, SettingsFormState,
 };
 pub(crate) use self::resources::ResourcesStoreState;
 pub(in crate::features::instances) use crate::app::widgets::render_instance_avatar;

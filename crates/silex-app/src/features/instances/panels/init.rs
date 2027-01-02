@@ -131,6 +131,7 @@ impl InstancesPage {
             import_panel: ImportPanelState {
                 name_input: import_name_input,
                 draft: ImportFormDraft::default(),
+                probe_task: None,
             },
             export_panel: ExportPanelState {
                 name_input: export_name_input,

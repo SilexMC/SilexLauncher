@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{AnyWindowHandle, App, WindowAppearance};
 use silex_content::modrinth::ProjectType;
+use silex_content::store::ImportExternalRequest;
 use silex_core::config::{AppConfig, GlobalLaunchConfig};
 use silex_core::sys::memory::SystemMemoryInfo;
 
@@ -61,6 +62,13 @@ impl AppState {
     pub(crate) fn import_mrpack(cx: &mut App, path: PathBuf, instance_name: Option<String>) {
         if let Some(hooks) = cx.global::<Self>().feature_hooks {
             (hooks.import_mrpack)(cx, path, instance_name);
+        }
+    }
+
+    /// 调用已注册的跨切片钩子，导入外部游戏目录并自动补全运行环境。
+    pub(crate) fn import_external_dir(cx: &mut App, req: ImportExternalRequest) {
+        if let Some(hooks) = cx.global::<Self>().feature_hooks {
+            (hooks.import_external_dir)(cx, req);
         }
     }
 

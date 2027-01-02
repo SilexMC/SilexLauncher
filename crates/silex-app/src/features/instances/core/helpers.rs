@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use silex_content::modpack::ExportFormat;
-use silex_content::store::ImportExternalRequest;
-use silex_core::config::validate_safe_id;
-use silex_core::instance::{LoaderKind, LoaderSpec};
+use silex_content::store::{ExternalLayoutKind, ExternalVersionCandidate, ImportExternalRequest};
+use silex_core::instance::LoaderSpec;
+
+use crate::features::instances::core::store::loader_badge_label;
 
 /// 支持的自定义实例图标文件扩展名（小写）。
 pub(crate) const SUPPORTED_ICON_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
@@ -87,42 +88,31 @@ pub fn infer_dir_display_name(dir: &Path) -> String {
         .to_owned()
 }
 
-/// 校验外部 `.minecraft` / PCL / HMCL 目录导入表单并构造 [`ImportExternalRequest`]。
-pub fn validate_external_import_form(
-    source_dir: Option<&Path>,
-    raw_name: &str,
-    raw_mc_version: &str,
-    loader_kind: LoaderKind,
-    raw_loader_version: &str,
-    include_saves: bool,
-) -> Result<ImportExternalRequest, &'static str> {
-    let dir = source_dir
-        .filter(|p| !p.as_os_str().is_empty())
-        .ok_or("versions.import_dir_required")?;
-
-    let name = raw_name.trim();
-    if name.is_empty() {
-        return Err("versions.import_name_required");
+/// 格式化外部游戏目录探测到的版本与加载器单行摘要（例如 `MC 1.21.1 · Fabric 0.16.10` 或 `MC 1.21.4`）。
+pub fn format_external_probe_summary(mc_version: &str, loader: &LoaderSpec) -> String {
+    match loader_badge_label(loader) {
+        Some(badge) => format!("MC {mc_version} · {badge}"),
+        None => format!("MC {mc_version}"),
     }
+}
 
-    let mc_version = raw_mc_version.trim();
-    if mc_version.is_empty() || validate_safe_id("mc_version", mc_version).is_err() {
-        return Err("versions.import_mc_required");
-    }
-
-    let loader = if loader_kind == LoaderKind::Vanilla {
-        LoaderSpec::vanilla()
+/// 基于外部目录探测候选与用户可选自定义名称构造全量迁入请求（默认包含存档与图标）。
+pub fn build_external_import_request(
+    layout: ExternalLayoutKind,
+    candidate: &ExternalVersionCandidate,
+    custom_name: &str,
+) -> ImportExternalRequest {
+    let trimmed = custom_name.trim();
+    let final_name = if trimmed.is_empty() {
+        candidate.suggested_name.as_str()
     } else {
-        let loader_ver = raw_loader_version.trim();
-        if loader_ver.is_empty() {
-            return Err("versions.import_loader_ver_required");
-        }
-        LoaderSpec::new(loader_kind, loader_ver)
+        trimmed
     };
-
-    Ok(ImportExternalRequest::new(dir, name, mc_version)
-        .with_loader(loader)
-        .with_saves(include_saves))
+    ImportExternalRequest::new(&candidate.game_dir, final_name, &candidate.mc_version)
+        .with_loader(candidate.loader.clone())
+        .with_saves(true)
+        .with_icon_path(candidate.icon_path.clone())
+        .with_detected_layout(layout)
 }
 
 fn sanitize_filename_segment(raw: &str, fallback: &str) -> String {

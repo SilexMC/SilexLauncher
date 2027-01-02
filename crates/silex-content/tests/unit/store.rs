@@ -8,5 +8,7 @@ mod index;
 mod manager;
 #[path = "store/metadata.rs"]
 mod metadata;
+#[path = "store/probe.rs"]
+mod probe;
 #[path = "store/snapshot.rs"]
 mod snapshot;

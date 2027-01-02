@@ -2,12 +2,13 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use silex_core::instance::{CreateInstanceRequest, INSTANCE_MANIFEST_FILE_NAME};
 
 use crate::error::{ContentError, Result};
 use crate::store::link::{is_disabled_path, link_blob_to_target};
+use crate::store::manager::probe::validate_icon_file;
 use crate::store::manager::sync::{effective_kind, is_scannable_resource_file};
 use crate::store::manager::{
     DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
@@ -31,8 +32,16 @@ const SKIPPED_TOP_DIRS: &[&str] = &[
     "webcache2",
 ];
 
-/// 复制或导入时跳过的顶层文件名（实例清单与临时文件）。
-const SKIPPED_TOP_FILES: &[&str] = &[INSTANCE_MANIFEST_FILE_NAME, "launcher_profiles.json"];
+/// 复制或导入时跳过的顶层文件名（实例清单、外部启动器元数据与临时文件）。
+const SKIPPED_TOP_FILES: &[&str] = &[
+    INSTANCE_MANIFEST_FILE_NAME,
+    "launcher_profiles.json",
+    "mmc-pack.json",
+    "instance.cfg",
+    "profile.json",
+    "pcl.ini",
+    "hmclversion.cfg",
+];
 
 impl ResourceManager {
     /// 基于硬链接快速复制一个已有独立实例。
@@ -115,14 +124,28 @@ impl ResourceManager {
             });
         }
 
-        let detected_layout = detect_external_layout(&req.source_dir);
+        let detected_layout = req
+            .detected_layout
+            .unwrap_or_else(|| detect_external_layout(&req.source_dir));
         let mut create_req =
             CreateInstanceRequest::new(req.name, req.mc_version).with_loader(req.loader);
         create_req.custom_id = req.custom_id;
 
-        let target = self.instances.create(create_req)?;
+        let mut target = self.instances.create(create_req)?;
         let copied_exclusive_files =
             copy_exclusive_content(&req.source_dir, &target.instance_dir, req.include_saves)?;
+
+        if let Some(src_icon) = req.icon_path.as_deref()
+            && let Some(ext) = validate_icon_file(src_icon)
+        {
+            let file_name = format!("icon.{ext}");
+            let dest_icon = target.instance_dir.join(&file_name);
+            fs::copy(src_icon, &dest_icon)
+                .map_err(|source| ContentError::io(&dest_icon, source))?;
+            target = self
+                .instances
+                .update_icon(&target.manifest.id, Some(PathBuf::from(file_name)))?;
+        }
 
         let mut ingested_new = 0usize;
         let mut deduplicated = 0usize;
@@ -211,6 +234,10 @@ fn copy_exclusive_content(
     include_saves: bool,
 ) -> Result<usize> {
     let mut copied_files = 0usize;
+    let dir_name = source_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_owned);
     let entries =
         fs::read_dir(source_dir).map_err(|source| ContentError::io(source_dir, source))?;
 
@@ -237,9 +264,15 @@ fn copy_exclusive_content(
             }
             copied_files += copy_dir_recursive(&src_path, &target_dir.join(&name))?;
         } else if file_type.is_file() {
-            if SKIPPED_TOP_FILES.contains(&name.as_str())
+            if SKIPPED_TOP_FILES.contains(&lower.as_str())
                 || name.starts_with(".silex-")
                 || name.ends_with(".tmp")
+            {
+                continue;
+            }
+            // 跳过 PCL / HMCL 版本目录顶层的版本清单与客户端核心 jar，避免冗余拷贝大体积运行文件
+            if let Some(ref dn) = dir_name
+                && (name == format!("{dn}.json") || name == format!("{dn}.jar"))
             {
                 continue;
             }

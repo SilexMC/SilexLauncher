@@ -76,18 +76,60 @@ pub struct DuplicateInstanceReport {
 /// 外部目录结构自动识别结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExternalLayoutKind {
-    /// 标准 `.minecraft` 根目录（含 `versions/` 与 `assets/`）。
+    /// 标准 `.minecraft` 根目录（含 `versions/`）。
     StandardMinecraft,
-    /// PCL / HMCL 风格单版本隔离目录（含 `<ver>.json` 或版本级子目录）。
+    /// PCL / HMCL 风格单版本隔离目录（含 `<dir_name>.json` 或唯一版本 JSON）。
     PclOrHmclVersionDir,
+    /// MultiMC / Prism Launcher 实例目录（含 `mmc-pack.json`）。
+    MultiMcOrPrism,
+    /// Modrinth App 实例目录（含 `profile.json`）。
+    ModrinthApp,
     /// 通用游戏工作目录。
     GenericDirectory,
 }
 
-/// 从外部 `.minecraft` / PCL / HMCL 目录导入为方案 A 独立实例的请求。
+/// 从外部游戏目录探测到的单个可导入版本/实例候选。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalVersionCandidate {
+    /// 候选标识（版本目录名或实例目录名，用于多版本选择与稳定定位）。
+    pub id: String,
+    /// 建议的新实例显示名称。
+    pub suggested_name: String,
+    /// 识别出的 Minecraft 原版版本号（例如 `1.21.1`）。
+    pub mc_version: String,
+    /// 识别出的 Mod Loader 规格（原版为 `LoaderSpec::vanilla()`）。
+    pub loader: LoaderSpec,
+    /// 实际应迁入的游戏数据根目录（含 `mods/`、`saves/`、`config/`、`options.txt` 等）。
+    pub game_dir: PathBuf,
+    /// 探测到的可选自定义图标源文件路径。
+    pub icon_path: Option<PathBuf>,
+}
+
+/// 外部游戏目录只读探测结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExternalDirProbe {
+    /// 唯一可导入目标（单版本目录、MultiMC/Prism、Modrinth App 或仅含 1 个版本的 `.minecraft`）。
+    Single {
+        /// 识别出的外部目录布局类型。
+        layout: ExternalLayoutKind,
+        /// 唯一探测候选。
+        candidate: ExternalVersionCandidate,
+    },
+    /// 标准 `.minecraft` 根目录中包含多个有效版本，需由用户选择其一。
+    MultipleVersions {
+        /// 识别出的外部目录布局类型。
+        layout: ExternalLayoutKind,
+        /// 可导入的版本候选列表（按 `id` 升序排列）。
+        candidates: Vec<ExternalVersionCandidate>,
+    },
+    /// 无法识别为受支持的外部游戏目录或未找到有效版本元数据。
+    Unrecognized,
+}
+
+/// 从外部 `.minecraft` / PCL / HMCL / MultiMC / Prism / Modrinth 目录导入为方案 A 独立实例的请求。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportExternalRequest {
-    /// 外部源目录路径。
+    /// 外部游戏数据源目录路径。
     pub source_dir: PathBuf,
     /// 导入后新实例的显示名称。
     pub name: String,
@@ -99,6 +141,10 @@ pub struct ImportExternalRequest {
     pub custom_id: Option<String>,
     /// 是否一并导入单人存档 `saves/`（默认 `true`）。
     pub include_saves: bool,
+    /// 可选自定义图标源文件路径（迁入时按实例图标规范复制保存）。
+    pub icon_path: Option<PathBuf>,
+    /// 可选预设的外部目录布局类型（由只读探测结果透传）。
+    pub detected_layout: Option<ExternalLayoutKind>,
 }
 
 impl ImportExternalRequest {
@@ -115,6 +161,8 @@ impl ImportExternalRequest {
             loader: LoaderSpec::vanilla(),
             custom_id: None,
             include_saves: true,
+            icon_path: None,
+            detected_layout: None,
         }
     }
 
@@ -127,6 +175,18 @@ impl ImportExternalRequest {
     /// 指定是否导入 `saves/` 存档目录。
     pub fn with_saves(mut self, include_saves: bool) -> Self {
         self.include_saves = include_saves;
+        self
+    }
+
+    /// 指定可选自定义图标源文件路径。
+    pub fn with_icon_path(mut self, icon_path: Option<PathBuf>) -> Self {
+        self.icon_path = icon_path;
+        self
+    }
+
+    /// 指定已识别的外部目录布局类型。
+    pub fn with_detected_layout(mut self, layout: ExternalLayoutKind) -> Self {
+        self.detected_layout = Some(layout);
         self
     }
 }

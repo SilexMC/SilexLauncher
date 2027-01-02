@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::App;
 use silex_content::modrinth::ProjectType;
+use silex_content::store::ImportExternalRequest;
 use silex_core::config::AppConfig;
 
 use crate::app::downloads::DownloadCategory;
@@ -81,6 +82,8 @@ pub(crate) struct FeatureHooks {
     pub(crate) launch_world: fn(&mut App, &str, String),
     /// 导入本地 `.mrpack` 整合包文件为独立实例。
     pub(crate) import_mrpack: fn(&mut App, PathBuf, Option<String>),
+    /// 导入外部游戏目录为独立实例并自动补全原版与加载器运行环境。
+    pub(crate) import_external_dir: fn(&mut App, ImportExternalRequest),
     /// 跳转至下载中心并打开指定 Modrinth 社区项目详情页。
     pub(crate) open_community_project: fn(&mut App, DownloadCategory, ProjectType, String),
     /// 跳转至下载中心并按当前实例预设社区检索筛选条件。

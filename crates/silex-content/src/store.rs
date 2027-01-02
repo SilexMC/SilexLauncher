@@ -22,9 +22,10 @@ pub(crate) use link::{
 pub(crate) use link::{link_blob_to_target, set_readonly, toggle_disabled};
 pub(crate) use manager::validate_file_name;
 pub use manager::{
-    DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, ResourceManager,
-    RollbackReport, SyncInstanceReport,
+    DuplicateInstanceReport, DuplicateInstanceRequest, ExternalDirProbe, ExternalLayoutKind,
+    ExternalVersionCandidate, ImportExternalReport, ImportExternalRequest, InstanceResourceView,
+    LibraryStorageStats, ResourceManager, RollbackReport, SyncInstanceReport,
+    probe_external_directory,
 };
 #[cfg(test)]
 pub(crate) use metadata::{fallback_display_name, parse_metadata_from_bytes};

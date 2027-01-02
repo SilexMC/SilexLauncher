@@ -1,6 +1,7 @@
 //! 实例资源编排、XMCL 式自动纳管、启停/移除、全局复用与 GC 闭环。
 
 mod inspect;
+mod probe;
 mod snapshot;
 mod sync;
 mod transfer;
@@ -24,10 +25,11 @@ use crate::store::model::{
     BlobSearchQuery, GcReport, IndexedBlob, InstanceResourceRef, ResourceKind,
 };
 
+pub use probe::probe_external_directory;
 pub use types::{
-    DuplicateInstanceReport, DuplicateInstanceRequest, ExternalLayoutKind, ImportExternalReport,
-    ImportExternalRequest, InstanceResourceView, LibraryStorageStats, RollbackReport,
-    SyncInstanceReport,
+    DuplicateInstanceReport, DuplicateInstanceRequest, ExternalDirProbe, ExternalLayoutKind,
+    ExternalVersionCandidate, ImportExternalReport, ImportExternalRequest, InstanceResourceView,
+    LibraryStorageStats, RollbackReport, SyncInstanceReport,
 };
 
 /// 参与自动纳管与同步的实例资源目录及对应默认类别。

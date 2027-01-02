@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use silex_content::ContentError;
 use silex_content::modrinth::{
     InstallTarget, ListVersionsQuery, ModrinthClient, ModrinthInstallOptions, ModrinthInstaller,
     VersionType,
 };
-use silex_content::store::{ResourceKind, ResourceManager};
+use silex_content::store::{ImportExternalRequest, ResourceKind, ResourceManager};
 use silex_core::CoreError;
 use silex_core::config::{AppConfig, LauncherPaths, StorageLayout};
 use silex_core::instance::LoaderKind;
@@ -30,6 +31,172 @@ use crate::features::downloads::loader::{
     InstallTaskEvent, LoaderInstallSelection, loader_display_name,
 };
 use crate::infra::runtime::throttle::ThrottledSender;
+
+/// 外部游戏目录全量迁入与运行环境补全请求参数。
+pub(super) struct ExternalDirImportRequest {
+    pub(super) config: AppConfig,
+    pub(super) paths: Option<LauncherPaths>,
+    pub(super) layout: StorageLayout,
+    pub(super) request: ImportExternalRequest,
+}
+
+/// 外部游戏目录全量迁入与运行环境补全的执行结果。
+pub(super) struct ExternalDirImportOutcome {
+    pub(super) instance_id: String,
+    pub(super) instance_name: String,
+    pub(super) resources_count: usize,
+    pub(super) exclusive_files: usize,
+}
+
+/// 迁入外部游戏目录并自动补全缺失的原版 Minecraft 与 Mod Loader 运行环境。
+pub(super) async fn execute_external_dir_import(
+    req: ExternalDirImportRequest,
+    cancel: CancellationToken,
+    tx: ThrottledSender<InstallTaskEvent>,
+) -> silex_core::Result<ExternalDirImportOutcome> {
+    let ExternalDirImportRequest {
+        config,
+        paths,
+        layout,
+        request,
+    } = req;
+    if cancel.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
+
+    let _ = tx.try_send(InstallTaskEvent::Stage(
+        DownloadTaskStage::InstallingContent,
+        Some(request.name.clone()),
+    ));
+
+    let layout_for_import = layout.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        let mgr = ResourceManager::open(layout_for_import)?;
+        mgr.import_external_instance(request)
+    })
+    .await
+    .map_err(|err| CoreError::InvalidConfig {
+        detail: err.to_string(),
+    })?
+    .map_err(content_error_to_core)?;
+
+    let instance_id = report.instance.manifest.id.clone();
+    let instance_name = report.instance.manifest.name.clone();
+    let instance_dir = report.instance.instance_dir.clone();
+    let mc_version = report.instance.manifest.mc_version.clone();
+    let loader = report.instance.manifest.loader.clone();
+    let resources_count = report.ingested_new.saturating_add(report.deduplicated);
+    let exclusive_files = report.copied_exclusive_files;
+
+    let runtime_result = async {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+
+        let client = build_http_client(&HttpClientOptions::from_app_config(&config))?;
+        let mirror: Arc<dyn MirrorProvider> =
+            Arc::new(DefaultMirrorProvider::from_app_config(&config));
+        let dl_cfg = DownloaderConfig {
+            max_concurrency: config.max_concurrent_downloads.max(1),
+            ..DownloaderConfig::default()
+        };
+
+        let vanilla = VanillaInstaller::new(client.clone(), Arc::clone(&mirror), dl_cfg.clone())?;
+        let mut vanilla_opts = InstallOptions::for_storage(layout.clone());
+        vanilla_opts.auto_init_instance = false;
+        if let Some(p) = paths {
+            vanilla_opts =
+                vanilla_opts.with_manifest_cache_path(p.cache_dir.join("version_manifest_v2.json"));
+        }
+        let tx_vanilla = tx.clone();
+        let vanilla_cb = Arc::new(move |event: InstallEvent| {
+            let _ = tx_vanilla.try_send(InstallTaskEvent::Vanilla(event));
+        });
+        vanilla
+            .install_version(&mc_version, &vanilla_opts, cancel.clone(), Some(vanilla_cb))
+            .await?;
+
+        if loader.kind != LoaderKind::Vanilla
+            && let Some(loader_ver) = loader
+                .version
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            let service = LoaderService::new(client, mirror, dl_cfg)?;
+            let exec_ctx = LoaderExecContext {
+                service: &service,
+                layout: &layout,
+                mc_version: &mc_version,
+                cancel: &cancel,
+                tx: &tx,
+            };
+            let detail = format!("{} {loader_ver}", loader_display_name(loader.kind));
+            let _ = tx.try_send(InstallTaskEvent::Stage(
+                DownloadTaskStage::InstallingLoader,
+                Some(detail),
+            ));
+            let binding = InstanceBinding::new(layout.clone(), instance_id.clone());
+
+            if loader.kind == LoaderKind::OptiFine {
+                let mods_dir = instance_dir.join("mods");
+                install_optifine(
+                    &exec_ctx,
+                    OptiFineInstallTarget {
+                        optifine_version: loader_ver,
+                        is_forge_coexist: false,
+                        mods_dir: &mods_dir,
+                        instance_id: &instance_id,
+                        binding: Some(binding),
+                    },
+                )
+                .await?;
+            } else {
+                install_primary_loader(&exec_ctx, loader.kind, loader_ver, binding).await?;
+            }
+        }
+
+        Ok::<(), CoreError>(())
+    }
+    .await;
+
+    if let Err(err) = runtime_result {
+        let cleanup_layout = layout.clone();
+        let cleanup_id = instance_id.clone();
+        drop(
+            tokio::task::spawn_blocking(move || {
+                if let Ok(mgr) = ResourceManager::open(cleanup_layout)
+                    && let Err(cleanup_err) = mgr.remove_instance(&cleanup_id)
+                {
+                    tracing::warn!(
+                        instance_id = %cleanup_id,
+                        error = %cleanup_err,
+                        "外部目录导入运行环境补全失败后清理半成品实例失败"
+                    );
+                }
+            })
+            .await,
+        );
+        return Err(err);
+    }
+
+    let _ = tx.try_send(InstallTaskEvent::Completed);
+    Ok(ExternalDirImportOutcome {
+        instance_id,
+        instance_name,
+        resources_count,
+        exclusive_files,
+    })
+}
+
+fn content_error_to_core(err: ContentError) -> CoreError {
+    match err {
+        ContentError::Core(core_err) => core_err,
+        other => CoreError::InvalidConfig {
+            detail: other.to_string(),
+        },
+    }
+}
 
 /// 联合安装任务的完整请求参数。
 pub(super) struct CombinedInstallRequest {

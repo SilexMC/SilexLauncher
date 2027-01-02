@@ -5,16 +5,16 @@ use std::path::{Path, PathBuf};
 use gpui_kit::ImageFormat;
 use silex_app::test_support::features::instances::{
     InstanceConfigFormInput, ResourceFilterKind, ResourcesStoreState, build_export_filename,
-    count_by_filter, detect_image_format, format_authors_summary, format_last_played_relative,
-    format_play_time_minutes, format_unix_date_utc, infer_dir_display_name, infer_import_kind,
-    loader_badge_label, parse_instance_config_form, resolve_instance_icon_path,
-    resource_display_name, resource_file_name, reusable_global_blobs, suggest_blob_filename,
-    validate_custom_icon_path, validate_duplicate_name, validate_external_import_form,
-    validate_rename_name, world_game_mode_i18n_key,
+    build_external_import_request, count_by_filter, detect_image_format, format_authors_summary,
+    format_external_probe_summary, format_last_played_relative, format_play_time_minutes,
+    format_unix_date_utc, infer_dir_display_name, infer_import_kind, loader_badge_label,
+    parse_instance_config_form, resolve_instance_icon_path, resource_display_name,
+    resource_file_name, reusable_global_blobs, suggest_blob_filename, validate_custom_icon_path,
+    validate_duplicate_name, validate_rename_name, world_game_mode_i18n_key,
 };
 use silex_content::store::{
-    BlobHashes, IndexedBlob, InstanceResourceRef, InstanceResourceView, LinkMode, ResourceKind,
-    ResourceMetadata,
+    BlobHashes, ExternalLayoutKind, ExternalVersionCandidate, IndexedBlob, InstanceResourceRef,
+    InstanceResourceView, LinkMode, ResourceKind, ResourceMetadata,
 };
 use silex_core::config::InstanceIsolationOverride;
 use silex_core::instance::{LoaderKind, LoaderSpec, WorldGameMode};
@@ -212,41 +212,53 @@ fn infer_dir_display_name_handles_normal_and_root_paths() {
 }
 
 #[test]
-fn external_import_form_validation_checks_required_fields() -> Result<(), &'static str> {
-    let dir = Path::new("C:/Games/OldInstance");
-
+fn external_probe_summary_and_request_builder_preserve_detected_metadata() {
     assert_eq!(
-        validate_external_import_form(None, "Demo", "1.21.4", LoaderKind::Vanilla, "", true),
-        Err("versions.import_dir_required")
+        format_external_probe_summary("1.21.4", &LoaderSpec::vanilla()),
+        "MC 1.21.4"
     );
     assert_eq!(
-        validate_external_import_form(Some(dir), "  ", "1.21.4", LoaderKind::Vanilla, "", true),
-        Err("versions.import_name_required")
-    );
-    assert_eq!(
-        validate_external_import_form(Some(dir), "Demo", "../bad", LoaderKind::Vanilla, "", true),
-        Err("versions.import_mc_required")
-    );
-    assert_eq!(
-        validate_external_import_form(Some(dir), "Demo", "1.21.4", LoaderKind::Fabric, "  ", true),
-        Err("versions.import_loader_ver_required")
+        format_external_probe_summary("1.21.1", &LoaderSpec::new(LoaderKind::Fabric, "0.16.10")),
+        "MC 1.21.1 · Fabric 0.16.10"
     );
 
-    let req = validate_external_import_form(
-        Some(dir),
-        "  Migrated Fabric ",
-        " 1.21.4 ",
-        LoaderKind::Fabric,
-        " 0.16.10 ",
-        false,
-    )?;
-    assert_eq!(req.source_dir, dir);
-    assert_eq!(req.name, "Migrated Fabric");
-    assert_eq!(req.mc_version, "1.21.4");
-    assert_eq!(req.loader.kind, LoaderKind::Fabric);
-    assert_eq!(req.loader.version.as_deref(), Some("0.16.10"));
-    assert!(!req.include_saves);
-    Ok(())
+    let candidate = ExternalVersionCandidate {
+        id: "1.21.1-Fabric".to_owned(),
+        suggested_name: "My Fabric Pack".to_owned(),
+        mc_version: "1.21.1".to_owned(),
+        loader: LoaderSpec::new(LoaderKind::Fabric, "0.16.10"),
+        game_dir: PathBuf::from("C:/Games/MyPack/.minecraft"),
+        icon_path: Some(PathBuf::from("C:/Games/MyPack/icon.png")),
+    };
+
+    let req_default =
+        build_external_import_request(ExternalLayoutKind::MultiMcOrPrism, &candidate, "   ");
+    assert_eq!(
+        req_default.source_dir,
+        Path::new("C:/Games/MyPack/.minecraft")
+    );
+    assert_eq!(req_default.name, "My Fabric Pack");
+    assert_eq!(req_default.mc_version, "1.21.1");
+    assert_eq!(
+        req_default.loader,
+        LoaderSpec::new(LoaderKind::Fabric, "0.16.10")
+    );
+    assert!(req_default.include_saves);
+    assert_eq!(
+        req_default.icon_path,
+        Some(PathBuf::from("C:/Games/MyPack/icon.png"))
+    );
+    assert_eq!(
+        req_default.detected_layout,
+        Some(ExternalLayoutKind::MultiMcOrPrism)
+    );
+
+    let req_custom = build_external_import_request(
+        ExternalLayoutKind::MultiMcOrPrism,
+        &candidate,
+        "  Custom Name ",
+    );
+    assert_eq!(req_custom.name, "Custom Name");
 }
 
 #[test]

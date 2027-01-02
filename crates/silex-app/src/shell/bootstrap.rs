@@ -126,6 +126,8 @@ fn init_stores_and_shell(cx: &mut App, initial_locale: i18n::AppLocale) {
         FeatureHooks {
             launch_world: crate::features::session::start_launch_world,
             import_mrpack: community_install::import_mrpack_file,
+            import_external_dir:
+                crate::features::downloads::loader::actions::start_external_dir_import,
             open_community_project,
             browse_instance_community,
         },

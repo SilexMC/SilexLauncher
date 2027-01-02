@@ -61,8 +61,9 @@ pub mod test_support {
                 InstanceConfigFormInput, parse_instance_config_form,
             };
             pub use crate::features::instances::core::helpers::{
-                build_export_filename, infer_dir_display_name, validate_custom_icon_path,
-                validate_duplicate_name, validate_external_import_form, validate_rename_name,
+                build_export_filename, build_external_import_request,
+                format_external_probe_summary, infer_dir_display_name, validate_custom_icon_path,
+                validate_duplicate_name, validate_rename_name,
             };
             pub use crate::features::instances::core::store::{
                 format_play_time_minutes, loader_badge_label,

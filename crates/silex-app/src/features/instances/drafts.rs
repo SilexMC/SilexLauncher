@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{Context, Entity, SharedString, Window};
+use gpui_kit::{Context, Entity, SharedString, Task, Window};
 use rust_i18n::t;
 use silex_content::modpack::{ExportFormat, ExportIncludeOptions};
+use silex_content::store::{ExternalLayoutKind, ExternalVersionCandidate};
 use silex_core::instance::InstanceRecord;
 
 use crate::features::instances::InstancesPage;
@@ -35,6 +36,8 @@ pub(in crate::features::instances) struct SettingsFormState {
 pub(in crate::features::instances) struct ImportPanelState {
     pub(in crate::features::instances) name_input: Entity<InputState>,
     pub(in crate::features::instances) draft: ImportFormDraft,
+    /// 当前在途的外部目录只读探测任务（丢弃即自动取消旧探测）。
+    pub(in crate::features::instances) probe_task: Option<Task<()>>,
 }
 
 /// `.mrpack` 导出标签页的原生输入框与表单草稿组合状态。
@@ -55,6 +58,48 @@ pub(in crate::features::instances) enum ImportMode {
     ExternalDir,
 }
 
+/// 外部游戏目录异步只读探测状态。
+#[derive(Debug, Clone, Default)]
+pub(in crate::features::instances) enum ExternalDirProbeState {
+    /// 尚未选择外部目录。
+    #[default]
+    Idle,
+    /// 正在后台异步探测目录结构与版本元数据。
+    Probing,
+    /// 已识别出唯一可导入目标。
+    Ready {
+        layout: ExternalLayoutKind,
+        candidate: ExternalVersionCandidate,
+    },
+    /// 识别出包含多个有效版本的 `.minecraft` 目录，需从紧凑列表中选择目标版本。
+    MultiVersion {
+        layout: ExternalLayoutKind,
+        candidates: Vec<ExternalVersionCandidate>,
+        selected_index: usize,
+    },
+    /// 目录不包含可识别的外部启动器或 Minecraft 版本元数据。
+    Unrecognized,
+    /// 探测过程发生错误。
+    Error(String),
+}
+
+impl ExternalDirProbeState {
+    /// 返回当前已就绪的选中版本候选及布局类型。
+    pub(in crate::features::instances) fn selected_target(
+        &self,
+    ) -> Option<(ExternalLayoutKind, &ExternalVersionCandidate)> {
+        match self {
+            Self::Ready { layout, candidate } => Some((*layout, candidate)),
+            Self::MultiVersion {
+                layout,
+                candidates,
+                selected_index,
+            } => candidates.get(*selected_index).map(|c| (*layout, c)),
+            _ => None,
+        }
+    }
+}
+
 /// 外部实例导入面板表单草稿。
 #[derive(Debug, Clone, Default)]
 pub(in crate::features::instances) struct ImportFormDraft {
@@ -64,6 +109,8 @@ pub(in crate::features::instances) struct ImportFormDraft {
     pub(in crate::features::instances) mode: ImportMode,
     /// 用户选择的源文件或源目录路径。
     pub(in crate::features::instances) source_path: Option<PathBuf>,
+    /// 外部目录模式的异步探测状态。
+    pub(in crate::features::instances) probe: ExternalDirProbeState,
 }
 
 /// 实例导出整合包表单草稿。
