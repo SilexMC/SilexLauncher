@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_core::config::{
-    AppConfig, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle, SourceMirrorMode,
+    AppConfig, CloseWindowAction, CommunityFileNameFormat, ConfigStore, MirrorPolicy, ModListStyle,
+    SourceMirrorMode,
 };
 use silex_core::java::{JavaRuntimeSource, inspect_java_executable};
 
@@ -148,6 +149,16 @@ pub(crate) fn set_mod_list_style(cx: &mut App, style: ModListStyle) {
 /// 更新诊断日志开关并持久化。
 pub(crate) fn set_diagnostic_log(cx: &mut App, enabled: bool) {
     update_and_persist_config(cx, |cfg| cfg.diagnostic_log = enabled, None);
+}
+
+/// 更新顶栏日志按钮显隐开关并持久化。
+pub(crate) fn set_show_header_log_button(cx: &mut App, enabled: bool) {
+    update_and_persist_config(cx, |cfg| cfg.show_header_log_button = enabled, None);
+}
+
+/// 更新主窗口关闭按钮动作策略并持久化。
+pub(crate) fn set_close_window_action(cx: &mut App, action: CloseWindowAction) {
+    update_and_persist_config(cx, |cfg| cfg.close_window_action = action, None);
 }
 
 /// 更新检查更新时是否包含预发布版本开关并持久化。

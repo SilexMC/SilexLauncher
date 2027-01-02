@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,10 +18,13 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, div, px,
 };
 use rust_i18n::t;
+use silex_core::config::CloseWindowAction;
 
 use crate::app::AppState;
 use crate::features::session::focus_log_window_or_toast;
-use crate::features::settings::store::set_diagnostic_log;
+use crate::features::settings::store::{
+    set_close_window_action, set_diagnostic_log, set_show_header_log_button,
+};
 use crate::features::settings::{SettingsPage, storage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 
@@ -32,7 +35,7 @@ pub(super) fn render_general_section(
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let (mc_dir, instances_dir, shared_dir, data_dir) = {
+    let (mc_dir, instances_dir, shared_dir, data_dir, close_window_action, show_header_log_button) = {
         let app = cx.global::<AppState>();
         let layout = app.config.storage_layout();
         (
@@ -40,6 +43,8 @@ pub(super) fn render_general_section(
             layout.instances_dir(),
             layout.shared_dir(),
             app.paths.as_ref().map(|p| p.data_dir.clone()),
+            app.config.close_window_action,
+            app.config.show_header_log_button,
         )
     };
 
@@ -65,14 +70,82 @@ pub(super) fn render_general_section(
         ))
         .child(storage::render_resource_library_card(cx))
         .child(storage::render_remote_cache_card(page, cx))
+        .child(group_title(
+            t!("settings.window_behavior_group").to_string(),
+            tokens,
+        ))
+        .child(render_window_behavior_card(close_window_action, tokens, cx))
         .child(group_title(t!("settings.logs_group").to_string(), tokens))
         .child(render_logs_card(
             data_dir,
+            show_header_log_button,
             page.general.diagnostic_log,
             mono,
             tokens,
             cx,
         ))
+}
+
+/// 渲染窗口行为子卡片（点击主窗口关闭按钮时的动作策略）。
+fn render_window_behavior_card(
+    cur_action: CloseWindowAction,
+    tokens: ThemeTokens,
+    cx: &mut Context<SettingsPage>,
+) -> impl IntoElement {
+    let options = [
+        (
+            "set-close-action-tray",
+            CloseWindowAction::HideToTray,
+            t!("settings.close_action_tray").to_string(),
+        ),
+        (
+            "set-close-action-minimize",
+            CloseWindowAction::Minimize,
+            t!("settings.close_action_minimize").to_string(),
+        ),
+        (
+            "set-close-action-quit",
+            CloseWindowAction::Quit,
+            t!("settings.close_action_quit").to_string(),
+        ),
+    ];
+
+    section_card_shell(tokens).child(
+        div()
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens.text_primary)
+                    .child(t!("settings.close_window_action").to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .children(options.into_iter().map(|(id, action, label)| {
+                        let btn = Button::new(id).label(label).on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                set_close_window_action(cx, action);
+                                cx.notify();
+                            },
+                        ));
+                        if cur_action == action {
+                            btn.primary()
+                        } else {
+                            btn
+                        }
+                    })),
+            ),
+    )
 }
 
 /// 渲染当前 Minecraft 根目录及常用子目录卡片（对齐 `storage.rs` 视觉层级）。
@@ -203,9 +276,10 @@ fn render_mc_dir_actions(mc_dir_open: PathBuf) -> impl IntoElement {
         })
 }
 
-/// 渲染启动器日志目录与诊断日志开关子卡片。
+/// 渲染启动器日志目录、顶栏日志按钮显隐与诊断日志开关子卡片。
 fn render_logs_card(
     data_dir: Option<PathBuf>,
+    show_header_log_button: bool,
     diagnostic_on: bool,
     mono: SharedString,
     tokens: ThemeTokens,
@@ -242,6 +316,33 @@ fn render_logs_card(
                     Button::new("set-open-logs")
                         .label(t!("settings.open_logs_window").to_string())
                         .on_click(|_, _, cx| focus_log_window_or_toast(cx)),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .pt(px(12.0))
+                .border_t_1()
+                .border_color(tokens.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .child(t!("settings.show_header_log_button").to_string()),
+                )
+                .child(
+                    Switch::new("set-show-header-log-btn-switch")
+                        .checked(show_header_log_button)
+                        .on_change(cx.listener(|_, checked: &bool, _, cx| {
+                            set_show_header_log_button(cx, *checked);
+                            cx.notify();
+                        })),
                 ),
         )
         .child(

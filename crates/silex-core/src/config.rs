@@ -9,9 +9,9 @@ mod store;
 pub use crate::sys::id::validate_safe_id;
 pub use isolation::InstanceIsolationOverride;
 pub use model::{
-    AppConfig, CommunityFileNameFormat, GameLanguageSyncMode, GlobalLaunchConfig,
-    LaunchRuntimeFlags, LauncherVisibility, MirrorPolicy, ModListStyle, ProxyConfig,
-    SourceMirrorMode, WindowSizePreset,
+    AppConfig, CloseWindowAction, CommunityFileNameFormat, GameLanguageSyncMode,
+    GlobalLaunchConfig, LaunchRuntimeFlags, LauncherVisibility, MirrorPolicy, ModListStyle,
+    ProxyConfig, SourceMirrorMode, WindowSizePreset,
 };
 pub use paths::{LauncherPaths, StorageLayout};
 pub use preferences::{

@@ -169,6 +169,7 @@ fn render_right_controls(
     account_pill: AccountPillProps,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
+    let show_log_button = cx.global::<AppState>().config.show_header_log_button;
 
     div()
         .flex()
@@ -176,7 +177,9 @@ fn render_right_controls(
         .items_center()
         .justify_end()
         .gap(px(6.0))
-        .child(render_log_button(cx, log_open, game_running))
+        .when(show_log_button, |el| {
+            el.child(render_log_button(cx, log_open, game_running))
+        })
         .child(render_account_pill(cx, account_pill))
         .child(
             div()

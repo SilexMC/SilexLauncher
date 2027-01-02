@@ -70,16 +70,8 @@ pub(super) fn render_window_controls(cx: &App, is_maximized: bool) -> impl IntoE
                 control_area: WindowControlArea::Close,
             },
             tokens,
-            Some(Box::new(|_: &mut gpui_kit::Window, cx: &mut App| {
-                #[cfg(target_os = "windows")]
-                {
-                    // 推迟到当前窗口点击事件借用结束后再执行，避免重入 window.update 失败。
-                    cx.defer(crate::shell::tray::hide_to_tray);
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    cx.quit();
-                }
+            Some(Box::new(|window: &mut gpui_kit::Window, cx: &mut App| {
+                crate::shell::tray::handle_close_button(window, cx);
             }) as WinBtnHandler),
         ))
 }

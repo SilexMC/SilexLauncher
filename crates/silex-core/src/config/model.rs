@@ -144,6 +144,19 @@ pub enum LauncherVisibility {
     CloseOnLaunch,
 }
 
+/// 点击主窗口关闭按钮时的动作策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseWindowAction {
+    /// 收纳至系统托盘（默认；非 Windows 平台安全回退为最小化）。
+    #[default]
+    HideToTray,
+    /// 最小化至任务栏。
+    Minimize,
+    /// 直接退出启动器。
+    Quit,
+}
+
 /// 全局默认游戏窗口尺寸策略。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
@@ -296,6 +309,12 @@ pub struct AppConfig {
     /// 是否启用诊断日志开关。
     #[serde(default)]
     pub diagnostic_log: bool,
+    /// 是否在顶部导航栏用户胶囊左侧显示日志快捷按钮。
+    #[serde(default = "default_true")]
+    pub show_header_log_button: bool,
+    /// 点击主窗口关闭按钮时的动作策略（默认收纳至系统托盘）。
+    #[serde(default)]
+    pub close_window_action: CloseWindowAction,
     /// 检查更新时是否包含预发布版本（`None` 表示按当前应用版本是否为预发布版自动决定）。
     #[serde(default)]
     pub update_include_prerelease: Option<bool>,
@@ -323,6 +342,8 @@ impl AppConfig {
             theme: ThemeConfig::default(),
             java: JavaSettingsConfig::default(),
             diagnostic_log: false,
+            show_header_log_button: true,
+            close_window_action: CloseWindowAction::HideToTray,
             update_include_prerelease: None,
             launch: GlobalLaunchConfig::default(),
         }

@@ -8,10 +8,14 @@
 #[cfg(target_os = "windows")]
 use gpui_kit::Task;
 use gpui_kit::component::TitleBar;
-use gpui_kit::{App, AppContext, BorrowAppContext, Global, TaskExt, WindowBounds, WindowOptions};
+use gpui_kit::{
+    App, AppContext, BorrowAppContext, Global, TaskExt, Window, WindowBounds, WindowOptions,
+};
 #[cfg(target_os = "windows")]
 use rust_i18n::t;
+use silex_core::config::CloseWindowAction;
 
+use crate::app::AppState;
 use crate::shell::LauncherShell;
 use crate::ui::theme::LayoutTokens;
 
@@ -121,13 +125,29 @@ pub(crate) fn open_main_window(cx: &mut App) {
     };
 
     gpui_kit::open_window(window_options, cx, move |window, cx| {
-        #[cfg(target_os = "windows")]
-        window.on_window_should_close(cx, |_window, cx| {
+        window.on_window_should_close(cx, |window, cx| {
             if is_in_tray(cx) || is_quitting(cx) {
                 return true;
             }
-            cx.defer(hide_to_tray);
-            false
+            let action = cx
+                .try_global::<AppState>()
+                .map(|app| app.config.close_window_action)
+                .unwrap_or_default();
+            match action {
+                CloseWindowAction::HideToTray => {
+                    cx.defer(hide_to_tray);
+                    false
+                }
+                CloseWindowAction::Minimize => {
+                    window.minimize_window();
+                    false
+                }
+                CloseWindowAction::Quit => {
+                    mark_quitting(cx);
+                    shutdown(cx);
+                    true
+                }
+            }
         });
 
         cx.new(|cx| LauncherShell::new(window, cx))
@@ -135,8 +155,29 @@ pub(crate) fn open_main_window(cx: &mut App) {
     .detach_and_log_err(cx);
 }
 
+/// 响应自定义标题栏关闭按钮点击，按全局 `close_window_action` 策略执行对应动作。
+pub(crate) fn handle_close_button(window: &mut Window, cx: &mut App) {
+    let action = cx
+        .try_global::<AppState>()
+        .map(|app| app.config.close_window_action)
+        .unwrap_or_default();
+    match action {
+        CloseWindowAction::HideToTray => {
+            // 推迟到当前窗口点击事件借用结束后再执行，避免重入 window.update 失败。
+            cx.defer(hide_to_tray);
+        }
+        CloseWindowAction::Minimize => {
+            window.minimize_window();
+        }
+        CloseWindowAction::Quit => {
+            mark_quitting(cx);
+            shutdown(cx);
+            cx.quit();
+        }
+    }
+}
+
 /// 返回应用当前是否处于退出流程中。
-#[cfg(target_os = "windows")]
 fn is_quitting(cx: &App) -> bool {
     cx.try_global::<TrayState>()
         .is_some_and(|state| state.quitting)
