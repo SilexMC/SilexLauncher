@@ -148,6 +148,7 @@ impl InstancesPage {
                 summary_input: export_summary_input,
                 draft: ExportFormDraft::default(),
             },
+            last_content_icon_sync: None,
             last_locale: cx.global::<AppState>().locale,
             _subscriptions: subscriptions,
         }

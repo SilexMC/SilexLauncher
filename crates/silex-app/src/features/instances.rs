@@ -89,8 +89,56 @@ pub(crate) struct InstancesPage {
     pub(in crate::features::instances) settings: SettingsFormState,
     pub(in crate::features::instances) import_panel: ImportPanelState,
     pub(in crate::features::instances) export_panel: ExportPanelState,
+    pub(in crate::features::instances) last_content_icon_sync: Option<(String, u64, bool)>,
     pub(in crate::features::instances) last_locale: AppLocale,
     _subscriptions: Vec<Subscription>,
+}
+
+impl InstancesPage {
+    /// 进入实例「内容」标签页或图标缓存代次变化时自动自愈刷新一次缺失图标，兜底任意非标准入页路径。
+    fn sync_content_icons_if_needed(
+        &mut self,
+        inst_id: &str,
+        tab: core::InstanceDetailTab,
+        cx: &mut Context<Self>,
+    ) {
+        if tab != core::InstanceDetailTab::Content {
+            self.last_content_icon_sync = None;
+            return;
+        }
+
+        let action = {
+            let res = ResourcesStoreGlobal::entity(cx).read(cx);
+            if res.active.syncing {
+                None
+            } else if res.active.active_instance_id.as_deref() != Some(inst_id) {
+                Some(None)
+            } else {
+                let key = (
+                    inst_id.to_owned(),
+                    res.library.icon_cache_epoch,
+                    res.library.drawer_open,
+                );
+                if self.last_content_icon_sync.as_ref() != Some(&key) {
+                    Some(Some(key))
+                } else {
+                    None
+                }
+            }
+        };
+
+        match action {
+            Some(None) => {
+                self.last_content_icon_sync = None;
+                resources::actions::sync_and_load_instance(cx, inst_id.to_owned());
+            }
+            Some(Some(key)) => {
+                self.last_content_icon_sync = Some(key);
+                resources::actions::reload_active_icons(cx);
+            }
+            None => {}
+        }
+    }
 }
 
 impl Render for InstancesPage {
@@ -98,15 +146,17 @@ impl Render for InstancesPage {
         self.sync_locale_placeholders(window, cx);
         self.sync_draft_if_needed(window, cx);
 
-        let editing = InstanceStoreGlobal::entity(cx)
-            .read(cx)
-            .editing_instance()
-            .cloned();
+        let (editing, detail_tab) = {
+            let store = InstanceStoreGlobal::entity(cx).read(cx);
+            (store.editing_instance().cloned(), store.detail_tab)
+        };
 
         if let Some(inst) = editing {
+            self.sync_content_icons_if_needed(&inst.manifest.id, detail_tab, cx);
             self.sync_export_defaults_if_needed(&inst, cx);
             detail::render_instance_detail(self, &inst, cx).into_any_element()
         } else {
+            self.last_content_icon_sync = None;
             grid::render_instance_grid(self, window, cx).into_any_element()
         }
     }

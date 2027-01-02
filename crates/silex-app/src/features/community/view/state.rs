@@ -75,6 +75,7 @@ pub(crate) struct CommunityView {
     pub(crate) modpack_name_input: Entity<InputState>,
     filter_synced_project_type: Option<ProjectType>,
     last_community_scroll_key: Option<(ProjectType, u32, u32, u64)>,
+    last_icon_sync_key: Option<(u64, ProjectType, bool, u64)>,
     last_filter_sync_seq: u64,
     last_modpack_project_id: Option<String>,
     last_locale: AppLocale,
@@ -181,6 +182,7 @@ impl CommunityView {
             modpack_name_input,
             filter_synced_project_type: Some(ProjectType::Mod),
             last_community_scroll_key: None,
+            last_icon_sync_key: None,
             last_filter_sync_seq: 0,
             last_modpack_project_id: None,
             last_locale: cx.global::<AppState>().locale,
@@ -299,6 +301,7 @@ impl CommunityView {
             filter_sync_seq,
             synced_mc,
             scroll_key,
+            icon_sync_key,
         ) = {
             let mr = CommunityStoreGlobal::entity(cx).read(cx);
             let ver = InstanceStoreGlobal::entity(cx).read(cx);
@@ -306,6 +309,16 @@ impl CommunityView {
 
             let needs_search =
                 mr.search.loaded_project_type != Some(project_type) && !mr.search.searching;
+            let is_detail = mr.detail.selected_project.is_some();
+            let icon_sync_key =
+                (!needs_search && !mr.search.searching && !mr.detail.loading).then(|| {
+                    let active_seq = if is_detail {
+                        mr.detail.seq
+                    } else {
+                        mr.search.seq
+                    };
+                    (mr.icons.cache_epoch, project_type, is_detail, active_seq)
+                });
             // 仅在整合包选中项实际变更时提取 (id, title)，避免常规帧克隆
             let modpack_sync = if project_type == ProjectType::Modpack {
                 match mr.detail.selected_project.as_ref() {
@@ -356,6 +369,7 @@ impl CommunityView {
                     mr.search.limit,
                     mr.search.seq,
                 ),
+                icon_sync_key,
             )
         };
 
@@ -380,7 +394,13 @@ impl CommunityView {
         }
 
         if needs_search {
+            self.last_icon_sync_key = None;
             modrinth_actions::switch_project_type_and_search(cx, project_type);
+        } else if let Some(key) = icon_sync_key
+            && self.last_icon_sync_key != Some(key)
+        {
+            self.last_icon_sync_key = Some(key);
+            crate::features::community::icons::prefetch_current_community_icons(cx);
         }
         if let Some(next_modpack) = modpack_sync {
             if let Some((pid, title)) = next_modpack {

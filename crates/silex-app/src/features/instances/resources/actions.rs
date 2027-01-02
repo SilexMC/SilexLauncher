@@ -127,9 +127,9 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
     .detach();
 }
 
-/// 切回实例详情页时按当前已加载的 `items`（及展开时的全局资源库列表）异步恢复图标缓存，避免重复扫描磁盘目录。
+/// 切回实例详情页时按当前已加载的 `items`（及展开时的全局资源库列表）异步恢复缺失图标缓存，避免重复扫描磁盘目录。
 pub(crate) fn reload_active_icons(cx: &mut App) {
-    let (layout, resources, remote_cache, image_cache, expected_instance_id, blobs) = {
+    let (layout, resources, remote_cache, image_cache, expected_instance_id, epoch, blobs) = {
         let app = cx.global::<AppState>();
         let Some(editing_id) = crate::features::instances::InstanceStoreGlobal::entity(cx)
             .read(cx)
@@ -138,33 +138,53 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
         else {
             return;
         };
-        let res = crate::features::instances::ResourcesStoreGlobal::entity(cx).read(cx);
+        let resources = crate::features::instances::ResourcesStoreGlobal::entity(cx);
+        let res = resources.read(cx);
         if res.active.syncing
             || res.active.active_instance_id.as_deref() != Some(editing_id.as_str())
         {
+            return;
+        }
+        let epoch = res.library.icon_cache_epoch;
+        if res.library.icon_reload_in_flight_epoch == Some(epoch) {
             return;
         }
         let mut blobs: Vec<IndexedBlob> = res
             .active
             .items
             .iter()
-            .filter_map(|v| v.blob.clone())
+            .filter_map(|v| v.blob.as_ref())
+            .filter(|b| !res.library.icon_cache.contains(&b.hashes.sha256))
+            .cloned()
             .collect();
         if res.library.drawer_open {
-            blobs.extend(res.library.global_blobs.iter().cloned());
+            blobs.extend(
+                res.library
+                    .global_blobs
+                    .iter()
+                    .filter(|b| !res.library.icon_cache.contains(&b.hashes.sha256))
+                    .cloned(),
+            );
         }
         if blobs.is_empty() {
             return;
         }
         (
             app.config.storage_layout(),
-            crate::features::instances::ResourcesStoreGlobal::entity(cx),
+            resources,
             app.remote_cache(),
             app.image_cache(),
             editing_id,
+            epoch,
             blobs,
         )
     };
+
+    resources.update(cx, |s, _| {
+        if s.library.icon_cache_epoch == epoch {
+            s.library.icon_reload_in_flight_epoch = Some(epoch);
+        }
+    });
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
@@ -179,27 +199,37 @@ pub(crate) fn reload_active_icons(cx: &mut App) {
         })
         .await
     }) else {
+        resources.update(cx, |s, _| {
+            if s.library.icon_reload_in_flight_epoch == Some(epoch) {
+                s.library.icon_reload_in_flight_epoch = None;
+            }
+        });
         return;
     };
 
     cx.spawn(async move |cx: &mut AsyncApp| {
         let outcome = task.await;
         cx.update(|cx| {
-            if cx.global::<AppState>().route != crate::app::NavRoute::Instances {
-                return;
-            }
-            if let Ok(Ok(Ok(icons))) = outcome {
-                resources.update(cx, |s, cx| {
-                    if s.active.active_instance_id.as_deref() != Some(expected_instance_id.as_str())
-                    {
-                        return;
-                    }
+            let on_instances = cx.global::<AppState>().route == crate::app::NavRoute::Instances;
+            resources.update(cx, |s, cx| {
+                if s.library.icon_reload_in_flight_epoch == Some(epoch) {
+                    s.library.icon_reload_in_flight_epoch = None;
+                }
+                if !on_instances
+                    || s.library.icon_cache_epoch != epoch
+                    || s.active.active_instance_id.as_deref() != Some(expected_instance_id.as_str())
+                {
+                    return;
+                }
+                if let Ok(Ok(Ok(icons))) = outcome
+                    && !icons.is_empty()
+                {
                     for (sha, icon) in icons {
                         s.library.icon_cache.insert_with_cx(sha, icon, cx);
                     }
                     cx.notify();
-                });
-            }
+                }
+            });
         });
     })
     .detach();

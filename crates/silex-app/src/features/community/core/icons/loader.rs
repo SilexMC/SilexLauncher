@@ -66,12 +66,15 @@ pub(super) fn release_in_flight_batch(
 pub(crate) fn prefetch_current_community_icons(cx: &mut App) {
     let community = CommunityStoreGlobal::entity(cx);
     let batch = community.update(cx, |s, _cx| {
+        let now = Instant::now();
+        s.icons.failed_until.retain(|_, until| *until > now);
         let is_detail = s.detail.selected_project.is_some();
         let needs_fetch = |raw: &str| {
             let trimmed = raw.trim();
             is_http_icon_url(trimmed)
                 && !s.icons.lru.contains(trimmed)
                 && !s.icons.in_flight.contains(trimmed)
+                && !s.icons.failed_until.contains_key(trimmed)
         };
         let mut urls = Vec::new();
         if let Some(detail) = &s.detail.selected_project {

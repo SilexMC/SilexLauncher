@@ -83,6 +83,10 @@ pub(crate) struct ResourceLibraryState {
     pub(in crate::features::instances) global_blobs: Vec<IndexedBlob>,
     /// 归档内嵌图标有界 L1 LRU 缓存（键为 `sha256`，自动维护 GPUI 图片资产引用计数）。
     pub(in crate::features::instances) icon_cache: IconLruCache,
+    /// 图标缓存代次（每次清空缓存递增，供视图入页时检测并自愈重载）。
+    pub(in crate::features::instances) icon_cache_epoch: u64,
+    /// 当前正在异步重载图标的缓存代次（防止同一代次重复派发读盘任务）。
+    pub(in crate::features::instances) icon_reload_in_flight_epoch: Option<u64>,
     /// 是否展开全局资源库一键复用抽屉。
     pub(in crate::features::instances) drawer_open: bool,
     /// 全局资源库抽屉关键词搜索。
@@ -100,6 +104,8 @@ impl Default for ResourceLibraryState {
         Self {
             global_blobs: Vec::new(),
             icon_cache: IconLruCache::new(ICON_LRU_CAPACITY),
+            icon_cache_epoch: 0,
+            icon_reload_in_flight_epoch: None,
             drawer_open: false,
             search_query: String::new(),
             loading: false,
@@ -169,6 +175,8 @@ impl ResourcesStoreState {
     /// 清空实例归档内嵌图标缓存并释放全部已登记 GPUI 图片资产。
     pub(crate) fn clear_icon_cache(&mut self, cx: &mut App) {
         self.library.icon_cache.clear_with_cx(cx);
+        self.library.icon_cache_epoch = self.library.icon_cache_epoch.wrapping_add(1);
+        self.library.icon_reload_in_flight_epoch = None;
     }
 
     /// 关闭「切换版本」弹窗。
