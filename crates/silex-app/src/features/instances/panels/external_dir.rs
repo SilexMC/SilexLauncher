@@ -1,219 +1,78 @@
-//! 外部 `.minecraft` / PCL / HMCL 目录导入表单视图。
+//! 外部 `.minecraft` / PCL / HMCL 目录极简导入视图（面向全量自动迁移设计）。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::{
     Context, IntoElement, ParentElement, PathPromptOptions, StatefulInteractiveElement, Styled,
     div, px,
 };
 use rust_i18n::t;
-use silex_core::instance::LoaderKind;
 
 use crate::app::{AppState, ToastKind};
 use crate::features::instances::InstancesPage;
-use crate::features::instances::core::helpers::{
-    infer_dir_display_name, validate_external_import_form,
-};
-use crate::features::instances::core::transfer as version_transfer;
-use crate::features::instances::panels::import_panel::{form_label, mode_chip};
-use crate::ui::theme::{SilexTheme, ThemeTokens};
+use crate::features::instances::core::helpers::infer_dir_display_name;
+use crate::features::instances::panels::import_panel::render_picker_button;
+use crate::ui::theme::SilexTheme;
 
-/// 渲染外部游戏目录导入表单。
+/// 渲染外部游戏目录极简导入表单（选目录 + 可选实例名称 + 全量迁移入口）。
 pub(super) fn render_external_dir_form(
     page: &InstancesPage,
     importing: bool,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let path_display = page
+    let selected_dir = page
         .import_panel
         .draft
         .source_path
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| t!("versions.import_no_dir").to_string());
-    let cur_loader = page.import_panel.draft.loader_kind;
-    let include_saves = page.import_panel.draft.include_saves;
-    let loaders = [
-        (
-            "inst-imp-ld-vanilla",
-            LoaderKind::Vanilla,
-            t!("versions.loader_vanilla"),
-        ),
-        ("inst-imp-ld-fabric", LoaderKind::Fabric, "Fabric".into()),
-        (
-            "inst-imp-ld-neoforge",
-            LoaderKind::NeoForge,
-            "NeoForge".into(),
-        ),
-        ("inst-imp-ld-forge", LoaderKind::Forge, "Forge".into()),
-    ];
+        .as_deref()
+        .map(infer_dir_display_name);
 
     div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
-        .child(render_dir_picker(&path_display, tokens, cx))
-        .child(render_name_and_mc_fields(page, tokens))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.0))
-                .children(loaders.into_iter().map(|(id, kind, label)| {
-                    mode_chip(id, label.to_string(), cur_loader == kind, tokens).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.import_panel.draft.loader_kind = kind;
-                            cx.notify();
-                        }),
-                    )
-                })),
-        )
-        .child(render_loader_ver_if_needed(page, cur_loader, tokens))
-        .child(render_submit_section(include_saves, importing, tokens, cx))
-}
-
-fn render_dir_picker(
-    path_display: &str,
-    tokens: ThemeTokens,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
         .gap(px(10.0))
         .child(
-            Button::new("inst-import-browse-dir")
-                .icon(IconName::FolderOpen)
-                .label(t!("versions.import_pick_dir").to_string())
-                .on_click(cx.listener(|_, _, window, cx| {
-                    let receiver = cx.prompt_for_paths(PathPromptOptions {
-                        files: false,
-                        directories: true,
-                        multiple: false,
-                        prompt: None,
-                    });
-                    let window_handle = window.window_handle();
-                    cx.spawn(async move |weak, cx| {
-                        if let Ok(Ok(Some(paths))) = receiver.await
-                            && let Some(dir) = paths.into_iter().next()
-                        {
-                            drop(window_handle.update(cx, |_, window, cx| {
-                                drop(weak.update(cx, |this, cx| {
-                                    let cur_name =
-                                        this.import_panel.name_input.read(cx).value().to_string();
-                                    if cur_name.trim().is_empty() {
-                                        let inferred = infer_dir_display_name(&dir);
-                                        this.import_panel.name_input.update(cx, |s, cx| {
-                                            s.set_value(inferred, window, cx);
-                                        });
-                                    }
-                                    this.import_panel.draft.source_path = Some(dir);
-                                    cx.notify();
-                                }));
+            render_picker_button(
+                "inst-import-browse-dir",
+                t!("versions.import_pick_dir").to_string(),
+                selected_dir,
+                tokens,
+            )
+            .on_click(cx.listener(|_, _, window, cx| {
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: None,
+                });
+                let window_handle = window.window_handle();
+                cx.spawn(async move |weak, cx| {
+                    if let Ok(Ok(Some(paths))) = receiver.await
+                        && let Some(dir) = paths.into_iter().next()
+                    {
+                        drop(window_handle.update(cx, |_, window, cx| {
+                            drop(weak.update(cx, |this, cx| {
+                                let cur_name =
+                                    this.import_panel.name_input.read(cx).value().to_string();
+                                if cur_name.trim().is_empty() {
+                                    let inferred = infer_dir_display_name(&dir);
+                                    this.import_panel.name_input.update(cx, |s, cx| {
+                                        s.set_value(inferred, window, cx);
+                                    });
+                                }
+                                this.import_panel.draft.source_path = Some(dir);
+                                cx.notify();
                             }));
-                        }
-                    })
-                    .detach();
-                })),
+                        }));
+                    }
+                })
+                .detach();
+            })),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(12.0))
-                .text_color(tokens.text_secondary)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(path_display.to_owned()),
-        )
-}
-
-fn render_name_and_mc_fields(page: &InstancesPage, tokens: ThemeTokens) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(form_label(
-                    t!("downloads.instance_name").to_string(),
-                    tokens,
-                ))
-                .child(Input::new(&page.import_panel.name_input)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(form_label(
-                    t!("versions.import_mc_version").to_string(),
-                    tokens,
-                ))
-                .child(Input::new(&page.import_panel.mc_input)),
-        )
-}
-
-fn render_loader_ver_if_needed(
-    page: &InstancesPage,
-    cur_loader: LoaderKind,
-    tokens: ThemeTokens,
-) -> impl IntoElement {
-    if cur_loader == LoaderKind::Vanilla {
-        return div();
-    }
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(form_label(
-            t!("versions.import_loader_version").to_string(),
-            tokens,
-        ))
-        .child(Input::new(&page.import_panel.loader_ver_input))
-}
-
-fn render_submit_section(
-    include_saves: bool,
-    importing: bool,
-    tokens: ThemeTokens,
-    cx: &mut Context<InstancesPage>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    Switch::new("inst-import-include-saves")
-                        .checked(include_saves)
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.import_panel.draft.include_saves = *checked;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .text_color(tokens.text_primary)
-                        .child(t!("versions.import_include_saves").to_string()),
-                ),
-        )
+        .child(Input::new(&page.import_panel.name_input))
         .child(
             Button::new("inst-import-dir-submit")
                 .w_full()
@@ -226,32 +85,19 @@ fn render_submit_section(
                     t!("versions.import_external_action").to_string()
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    let raw_name = this.import_panel.name_input.read(cx).value().to_string();
-                    let raw_mc = this.import_panel.mc_input.read(cx).value().to_string();
-                    let raw_ld = this
-                        .import_panel
-                        .loader_ver_input
-                        .read(cx)
-                        .value()
-                        .to_string();
-                    match validate_external_import_form(
-                        this.import_panel.draft.source_path.as_deref(),
-                        &raw_name,
-                        &raw_mc,
-                        this.import_panel.draft.loader_kind,
-                        &raw_ld,
-                        this.import_panel.draft.include_saves,
-                    ) {
-                        Ok(req) => {
-                            version_transfer::import_external_instance(cx, req);
-                            this.import_panel.draft.open = false;
-                            this.import_panel.draft.source_path = None;
-                            cx.notify();
-                        }
-                        Err(key) => {
-                            AppState::push_toast(cx, ToastKind::Warning, t!(key).to_string());
-                        }
+                    if this.import_panel.draft.source_path.is_none() {
+                        AppState::push_toast(
+                            cx,
+                            ToastKind::Warning,
+                            t!("versions.import_dir_required").to_string(),
+                        );
+                        return;
                     }
+                    AppState::push_toast(
+                        cx,
+                        ToastKind::Info,
+                        t!("versions.import_external_pending").to_string(),
+                    );
                 })),
         )
 }

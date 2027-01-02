@@ -7,7 +7,7 @@ use gpui_kit::{App, AsyncApp};
 use rust_i18n::t;
 use silex_content::modpack::{MrpackExportOptions, export_mrpack};
 use silex_content::modrinth::ModrinthClient;
-use silex_content::store::{ImportExternalRequest, ResourceManager};
+use silex_content::store::ResourceManager;
 use silex_core::instance::InstanceManager;
 use tokio_util::sync::CancellationToken;
 
@@ -15,7 +15,6 @@ use crate::app::{AppState, ToastKind};
 use crate::features::instances::core::helpers::{
     SUPPORTED_ICON_EXTENSIONS, validate_custom_icon_path,
 };
-use crate::features::instances::resources::maintenance as res_maintenance;
 use crate::infra::runtime::TokioRuntime;
 use crate::ui::format::format_file_size;
 
@@ -178,74 +177,6 @@ pub(crate) fn clear_instance_icon(cx: &mut App, instance_id: String) {
                 AppState::push_toast(cx, ToastKind::Error, err.to_string());
             }
             _ => {}
-        });
-    })
-    .detach();
-}
-
-/// 导入外部 `.minecraft` / PCL / HMCL 目录为方案 A 独立实例。
-pub(crate) fn import_external_instance(cx: &mut App, req: ImportExternalRequest) {
-    let (layout, versions) = {
-        let app = cx.global::<AppState>();
-        (
-            app.config.storage_layout(),
-            crate::features::instances::InstanceStoreGlobal::entity(cx),
-        )
-    };
-    if versions.read(cx).importing_external {
-        return;
-    }
-    versions.update(cx, |s, cx| {
-        s.importing_external = true;
-        cx.notify();
-    });
-
-    let Some(task) = TokioRuntime::spawn(cx, async move {
-        tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
-            let mgr = ResourceManager::open(layout)?;
-            mgr.import_external_instance(req)
-        })
-        .await
-    }) else {
-        versions.update(cx, |s, cx| {
-            s.importing_external = false;
-            cx.notify();
-        });
-        return;
-    };
-
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let outcome = task.await;
-        cx.update(|cx| {
-            versions.update(cx, |s, cx| {
-                s.importing_external = false;
-                cx.notify();
-            });
-            match outcome {
-                Ok(Ok(Ok(report))) => {
-                    let layout = cx.global::<AppState>().config.storage_layout();
-                    versions.update(cx, |s, cx| s.refresh_instances(layout, cx));
-                    res_maintenance::refresh_library_stats(cx);
-                    AppState::push_toast(
-                        cx,
-                        ToastKind::Success,
-                        t!(
-                            "versions.import_external_done_toast",
-                            name = report.instance.manifest.name,
-                            resources = report.ingested_new + report.deduplicated,
-                            files = report.copied_exclusive_files
-                        )
-                        .to_string(),
-                    );
-                }
-                Ok(Ok(Err(err))) => {
-                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
-                }
-                Err(err) => {
-                    AppState::push_toast(cx, ToastKind::Error, err.to_string());
-                }
-                _ => {}
-            }
         });
     })
     .detach();

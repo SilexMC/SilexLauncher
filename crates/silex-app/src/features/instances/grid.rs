@@ -20,7 +20,7 @@ use crate::features::instances::core::{
 use crate::features::instances::panels::import_panel;
 use crate::features::instances::{InstancesPage, render_instance_avatar};
 use crate::ui::theme::{LayoutTokens, SilexTheme};
-use crate::ui::widgets::motion::stagger_entrance;
+use crate::ui::widgets::motion::{accordion_progress, stagger_entrance};
 use crate::ui::widgets::{StatusBadge, Tone};
 
 /// 渲染实例库顶栏、可选导入面板与正方形磁贴网格。
@@ -45,6 +45,9 @@ pub(crate) fn render_instance_grid(
         (versions.sort, tiles)
     };
     let import_open = page.import_panel.draft.open;
+    let import_progress =
+        accordion_progress("inst-import-popover-progress", import_open, window, cx);
+    let show_import_popover = import_open || import_progress > 0.01;
     let is_empty = tiles.is_empty();
 
     div()
@@ -78,8 +81,13 @@ pub(crate) fn render_instance_grid(
                     ))
                 }),
         )
-        .when(import_open, |root| {
-            root.child(import_panel::render_import_popover(page, window, cx))
+        .when(show_import_popover, |root| {
+            root.child(import_panel::render_import_popover(
+                page,
+                import_open,
+                import_progress,
+                cx,
+            ))
         })
 }
 

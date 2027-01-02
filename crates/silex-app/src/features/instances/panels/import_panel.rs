@@ -1,25 +1,27 @@
-//! 外部实例导入浮出菜单（支持 `.mrpack` 整合包与 `.minecraft` / PCL / HMCL 目录）。
+//! 外部实例导入极简浮出菜单（支持 `.mrpack` 整合包与外部游戏目录）。
 
 use super::external_dir;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    PathPromptOptions, StatefulInteractiveElement, Styled, Window, div, px,
+    PathPromptOptions, StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
 
 use crate::app::{AppState, ToastKind};
 use crate::features::instances::{ImportMode, InstancesPage};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
-use crate::ui::widgets::motion::{EntranceMotion, keyed_entrance};
 
-/// 渲染「导入实例」按钮正下方浮出的竖向小菜单。
+/// 渲染「导入实例」按钮正下方浮出的极简竖向小菜单（支持展开与收起双向弹性动画）。
 pub(crate) fn render_import_popover(
     page: &InstancesPage,
-    window: &mut Window,
+    is_open: bool,
+    progress: f32,
     cx: &mut Context<InstancesPage>,
 ) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
@@ -27,13 +29,7 @@ pub(crate) fn render_import_popover(
     let importing = crate::features::instances::InstanceStoreGlobal::entity(cx)
         .read(cx)
         .importing_external;
-    let (pop_opacity, pop_offset_y) = keyed_entrance(
-        "inst-import-popover-motion",
-        page.import_panel.draft.open,
-        EntranceMotion::new(4.0, 140),
-        window,
-        cx,
-    );
+    let slide_y = px(-10.0 * (1.0 - progress));
 
     div()
         .id("inst-import-popover-backdrop")
@@ -42,39 +38,39 @@ pub(crate) fn render_import_popover(
         .left_0()
         .right_0()
         .bottom_0()
-        .occlude()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.import_panel.draft.open = false;
-                cx.notify();
-            }),
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.import_panel.draft.open = false;
-            cx.notify();
-        }))
+        .when(is_open, |el| {
+            el.occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.import_panel.draft.open = false;
+                        cx.notify();
+                    }),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.import_panel.draft.open = false;
+                    cx.notify();
+                }))
+        })
         .child(
             div()
                 .id("inst-import-popover-card")
                 .absolute()
-                .top(px(4.0) + pop_offset_y)
+                .top(px(4.0) + slide_y)
                 .right(px(28.0))
-                .w(px(340.0))
-                .max_h(px(430.0))
-                .p(px(16.0))
-                .opacity(pop_opacity)
+                .w(px(256.0))
+                .p(px(12.0))
+                .opacity(progress)
                 .rounded(LayoutTokens::radius_card())
                 .bg(tokens.surface_modal)
                 .border_1()
                 .border_color(tokens.border_strong)
                 .shadow(tokens.shadow_popover())
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(14.0))
+                .gap(px(10.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .on_scroll(|_, _, cx| cx.stop_propagation())
@@ -89,7 +85,7 @@ pub(crate) fn render_import_popover(
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(4.0))
+                        .gap(px(3.0))
                         .child(
                             mode_segment_tab(
                                 "inst-import-mode-mrpack",
@@ -140,8 +136,8 @@ fn mode_segment_tab(
     div()
         .id(id)
         .flex_1()
-        .h(px(30.0))
-        .px(px(10.0))
+        .h(px(28.0))
+        .px(px(6.0))
         .rounded(px(6.0))
         .bg(if active {
             tokens.accent_soft
@@ -157,7 +153,7 @@ fn mode_segment_tab(
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(12.5))
+        .text_size(px(12.0))
         .font_weight(if active {
             FontWeight::SEMIBOLD
         } else {
@@ -172,72 +168,121 @@ fn mode_segment_tab(
         .child(label)
 }
 
+/// 极简全宽路径选择按钮：未选时显示动作提示，已选时直接展示文件名或目录名。
+pub(super) fn render_picker_button(
+    id: impl Into<ElementId>,
+    placeholder: String,
+    selected_label: Option<String>,
+    tokens: ThemeTokens,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let has_selected = selected_label.is_some();
+    let display = selected_label.unwrap_or(placeholder);
+
+    div()
+        .id(id)
+        .w_full()
+        .h(px(34.0))
+        .px(px(10.0))
+        .rounded(LayoutTokens::radius_sm())
+        .bg(if has_selected {
+            tokens.accent_soft
+        } else {
+            tokens.surface_item
+        })
+        .border_1()
+        .border_color(if has_selected {
+            tokens.accent
+        } else {
+            tokens.border_card
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(if has_selected {
+                tokens.accent_soft
+            } else {
+                tokens.surface_item_hover
+            })
+            .border_color(if has_selected {
+                tokens.accent
+            } else {
+                tokens.border_strong
+            })
+        })
+        .child(
+            Icon::new(IconName::FolderOpen)
+                .size(px(14.0))
+                .text_color(if has_selected {
+                    tokens.accent
+                } else {
+                    tokens.text_muted
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.5))
+                .font_weight(if has_selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if has_selected {
+                    tokens.text_strong
+                } else {
+                    tokens.text_primary
+                })
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(display),
+        )
+}
+
 fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> impl IntoElement {
     let tokens = SilexTheme::tokens(cx);
-    let path_display = page
+    let selected_file = page
         .import_panel
         .draft
         .source_path
         .as_ref()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| t!("versions.import_no_file").to_string());
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
 
     div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(10.0))
         .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(10.0))
-                .child(
-                    Button::new("inst-import-browse-mrpack")
-                        .icon(IconName::FolderOpen)
-                        .label(t!("versions.import_pick_mrpack").to_string())
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                files: true,
-                                directories: false,
-                                multiple: false,
-                                prompt: None,
-                            });
-                            cx.spawn(async move |weak, cx| {
-                                if let Ok(Ok(Some(paths))) = receiver.await
-                                    && let Some(file) = paths.into_iter().next()
-                                {
-                                    drop(weak.update(cx, |this, cx| {
-                                        this.import_panel.draft.source_path = Some(file);
-                                        cx.notify();
-                                    }));
-                                }
-                            })
-                            .detach();
-                        })),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(12.0))
-                        .text_color(tokens.text_secondary)
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(path_display),
-                ),
+            render_picker_button(
+                "inst-import-browse-mrpack",
+                t!("versions.import_pick_mrpack").to_string(),
+                selected_file,
+                tokens,
+            )
+            .on_click(cx.listener(|_, _, _, cx| {
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: None,
+                });
+                cx.spawn(async move |weak, cx| {
+                    if let Ok(Ok(Some(paths))) = receiver.await
+                        && let Some(file) = paths.into_iter().next()
+                    {
+                        drop(weak.update(cx, |this, cx| {
+                            this.import_panel.draft.source_path = Some(file);
+                            cx.notify();
+                        }));
+                    }
+                })
+                .detach();
+            })),
         )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .child(form_label(
-                    t!("versions.import_name_optional").to_string(),
-                    tokens,
-                ))
-                .child(Input::new(&page.import_panel.name_input)),
-        )
+        .child(Input::new(&page.import_panel.name_input))
         .child(
             Button::new("inst-import-mrpack-submit")
                 .w_full()
@@ -276,53 +321,4 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                     cx.notify();
                 })),
         )
-}
-
-/// 导入面板共用字段标题。
-pub(super) fn form_label(text: String, tokens: ThemeTokens) -> gpui_kit::Div {
-    div()
-        .text_size(px(12.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(tokens.text_strong)
-        .child(text)
-}
-
-/// 导入面板共用选项胶囊。
-pub(super) fn mode_chip(
-    id: impl Into<ElementId>,
-    label: String,
-    active: bool,
-    tokens: ThemeTokens,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .h(px(32.0))
-        .px(px(12.0))
-        .rounded(LayoutTokens::radius_sm())
-        .bg(if active {
-            tokens.accent_soft
-        } else {
-            tokens.surface_item
-        })
-        .border_1()
-        .border_color(if active {
-            tokens.accent
-        } else {
-            tokens.border_card
-        })
-        .flex()
-        .items_center()
-        .text_size(px(12.5))
-        .font_weight(if active {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::MEDIUM
-        })
-        .text_color(if active {
-            tokens.accent
-        } else {
-            tokens.text_primary
-        })
-        .cursor_pointer()
-        .child(label)
 }

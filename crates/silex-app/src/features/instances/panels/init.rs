@@ -55,14 +55,6 @@ impl InstancesPage {
             InputState::new(window, cx)
                 .placeholder(t!("versions.import_name_placeholder").to_string())
         });
-        let import_mc_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("versions.import_mc_placeholder").to_string())
-        });
-        let import_loader_ver_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("versions.import_loader_ver_placeholder").to_string())
-        });
         let export_name_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("versions.export_name").to_string())
         });
@@ -138,8 +130,6 @@ impl InstancesPage {
             },
             import_panel: ImportPanelState {
                 name_input: import_name_input,
-                mc_input: import_mc_input,
-                loader_ver_input: import_loader_ver_input,
                 draft: ImportFormDraft::default(),
             },
             export_panel: ExportPanelState {
@@ -194,14 +184,6 @@ impl InstancesPage {
             (
                 &self.import_panel.name_input,
                 t!("versions.import_name_placeholder").to_string(),
-            ),
-            (
-                &self.import_panel.mc_input,
-                t!("versions.import_mc_placeholder").to_string(),
-            ),
-            (
-                &self.import_panel.loader_ver_input,
-                t!("versions.import_loader_ver_placeholder").to_string(),
             ),
             (
                 &self.export_panel.name_input,

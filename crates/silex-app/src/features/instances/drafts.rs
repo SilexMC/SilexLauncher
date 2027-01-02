@@ -6,7 +6,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{Context, Entity, SharedString, Window};
 use rust_i18n::t;
 use silex_content::modpack::{ExportFormat, ExportIncludeOptions};
-use silex_core::instance::{InstanceRecord, LoaderKind};
+use silex_core::instance::InstanceRecord;
 
 use crate::features::instances::InstancesPage;
 use crate::features::instances::core::helpers::suggest_unique_duplicate_name;
@@ -34,8 +34,6 @@ pub(in crate::features::instances) struct SettingsFormState {
 /// 外部实例导入面板的原生输入框与表单草稿组合状态。
 pub(in crate::features::instances) struct ImportPanelState {
     pub(in crate::features::instances) name_input: Entity<InputState>,
-    pub(in crate::features::instances) mc_input: Entity<InputState>,
-    pub(in crate::features::instances) loader_ver_input: Entity<InputState>,
     pub(in crate::features::instances) draft: ImportFormDraft,
 }
 
@@ -58,7 +56,7 @@ pub(in crate::features::instances) enum ImportMode {
 }
 
 /// 外部实例导入面板表单草稿。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(in crate::features::instances) struct ImportFormDraft {
     /// 是否展开导入面板。
     pub(in crate::features::instances) open: bool,
@@ -66,22 +64,6 @@ pub(in crate::features::instances) struct ImportFormDraft {
     pub(in crate::features::instances) mode: ImportMode,
     /// 用户选择的源文件或源目录路径。
     pub(in crate::features::instances) source_path: Option<PathBuf>,
-    /// 外部目录导入时指定的 Mod Loader 类型。
-    pub(in crate::features::instances) loader_kind: LoaderKind,
-    /// 外部目录导入时是否包含 `saves/` 存档。
-    pub(in crate::features::instances) include_saves: bool,
-}
-
-impl Default for ImportFormDraft {
-    fn default() -> Self {
-        Self {
-            open: false,
-            mode: ImportMode::Mrpack,
-            source_path: None,
-            loader_kind: LoaderKind::Vanilla,
-            include_saves: true,
-        }
-    }
 }
 
 /// 实例导出整合包表单草稿。
