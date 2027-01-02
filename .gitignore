@@ -25,6 +25,7 @@ ehthumbs.db
 !.vscode/extensions.json
 !.vscode/tasks.json
 !.vscode/launch.json
+.zed/
 .idea/
 *.swp
 *.swo
