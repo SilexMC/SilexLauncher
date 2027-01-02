@@ -268,7 +268,6 @@ impl Render for WardrobePage {
             .id("wardrobe-stage-dropzone")
             .track_focus(&self.focus_handle)
             .size_full()
-            .px(px(24.0))
             .pt(px(14.0))
             .pb(px(18.0))
             .flex()
@@ -303,7 +302,12 @@ impl Render for WardrobePage {
                     .border_color(tokens.accent)
             })
             .child(self.render_stage_carousel(window, cx))
-            .child(self.render_bottom_dock(window, cx))
+            .child(
+                div()
+                    .w_full()
+                    .px(px(24.0))
+                    .child(self.render_bottom_dock(window, cx)),
+            )
     }
 }
 

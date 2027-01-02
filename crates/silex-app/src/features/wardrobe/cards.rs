@@ -53,21 +53,36 @@ impl SlotDepth {
         match self {
             Self::HeroEmpty => 1.0,
             Self::Near => 0.98,
-            Self::Far => 0.70,
+            Self::Far => 0.34,
         }
     }
 
-    /// 沿半圆弧舞台后退时的非线性抬升（遵循 `1 - cos θ` 曲线：近景微抬紧贴前缘，远景柔美上弯）。
-    fn horizon_lift(self) -> f32 {
+    /// 相对舞台垂直中心线的偏移量（正值向下沉、负值向上抬，单位像素）。
+    ///
+    /// 在 `items_center()` 容器中按角色脚底实际高度拟合平缓的 U 型圆弧：
+    /// `Hero` 脚底居于弧底最低点，`Near` 向下沉至仅略高于 `Hero`（约 40px）托出圆润弧底，
+    /// `Far` 随之明显向上弯起（高出 `Hero` 约 140px），彻底消除居中对齐导致的尖 V 折角。
+    fn arc_center_offset_y(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.0,
-            Self::Near => 12.0,
-            Self::Far => 38.0,
+            Self::Near => 64.0,
+            Self::Far => -10.0,
         }
     }
 }
 
-/// 渲染侧边配角槽位（复用磁盘 WebP 离线 3D 快照，常态隐去名称，悬停柔和浮现）。
+/// 在 `items_center()` 容器中按 `offset_y`（向下为正）施加等价的垂直居中外边距。
+///
+/// Flexbox 居中对齐 margin-box 时，元素自身中心偏移量为 `(mt - mb) / 2`，因此外边距取 `2 * |offset_y|`。
+fn apply_vertical_arc_offset<E: Styled>(el: E, offset_y: f32) -> E {
+    if offset_y >= 0.0 {
+        el.mt(px(offset_y * 2.0)).mb(px(0.0))
+    } else {
+        el.mt(px(0.0)).mb(px((-offset_y) * 2.0))
+    }
+}
+
+/// 渲染侧边配角槽位（复用磁盘 WebP 离线 3D 快照；近景悬停浮现名称与轻浮，远景静默展示不与边缘按钮冲突）。
 pub(super) fn render_side_skin_slot(
     skin: &SavedSkin,
     depth: SlotDepth,
@@ -83,54 +98,64 @@ pub(super) fn render_side_skin_slot(
     let display_name = skin.name.clone();
     let (img_w, img_h) = depth.image_size();
     let hover_op = depth.hover_opacity();
-    let lift = depth.horizon_lift();
+    let offset_y = depth.arc_center_offset_y();
+    let is_far = depth == SlotDepth::Far;
 
-    div()
-        .id(("wardrobe-stage-slot", elem_key))
-        .group(slot_group.clone())
-        .w(px(depth.slot_width()))
-        .flex_shrink_0()
-        .mb(px(lift))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(4.0))
-        .cursor_pointer()
-        .opacity(depth.base_opacity())
-        .hover(move |s| s.opacity(hover_op).mb(px(lift + 6.0)))
-        .active(move |s| s.mb(px((lift - 2.0).max(0.0))))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.select_skin(skin_id, cx);
-        }))
-        .child(
-            div()
-                .w(px(img_w))
-                .h(px(img_h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(match preview_path {
-                    Some(path) => img(path)
-                        .w(px(img_w))
-                        .h(px(img_h))
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element(),
-                    None => div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(4.0))
-                        .child(
-                            Icon::new(IconName::Sparkles)
-                                .size(px(16.0))
-                                .text_color(tokens.text_muted),
-                        )
-                        .into_any_element(),
-                }),
-        )
-        // 常态完全隐去名称保持展厅纯粹感，鼠标悬停时浮现极简磨砂名称胶囊
-        .child(
+    let mut slot = apply_vertical_arc_offset(
+        div()
+            .id(("wardrobe-stage-slot", elem_key))
+            .group(slot_group.clone())
+            .w(px(depth.slot_width()))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.0))
+            .cursor_pointer()
+            .opacity(depth.base_opacity())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.select_skin(skin_id, cx);
+            })),
+        offset_y,
+    );
+
+    if !is_far {
+        slot = slot
+            .hover(move |s| apply_vertical_arc_offset(s.opacity(hover_op), offset_y - 5.0))
+            .active(move |s| apply_vertical_arc_offset(s, offset_y + 2.0));
+    }
+
+    slot = slot.child(
+        div()
+            .w(px(img_w))
+            .h(px(img_h))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(match preview_path {
+                Some(path) => img(path)
+                    .w(px(img_w))
+                    .h(px(img_h))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        Icon::new(IconName::Sparkles)
+                            .size(px(16.0))
+                            .text_color(tokens.text_muted),
+                    )
+                    .into_any_element(),
+            }),
+    );
+
+    if !is_far {
+        // 近景常态隐去名称保持展厅纯粹感，鼠标悬停时浮现极简磨砂名称胶囊
+        slot = slot.child(
             div()
                 .h(px(22.0))
                 .flex()
@@ -148,16 +173,14 @@ pub(super) fn render_side_skin_slot(
                         .border_1()
                         .border_color(tokens.border_subtle)
                         .truncate()
-                        .text_size(if depth == SlotDepth::Near {
-                            px(11.5)
-                        } else {
-                            px(10.5)
-                        })
+                        .text_size(px(11.5))
                         .text_color(tokens.text_primary)
                         .child(display_name),
                 ),
-        )
-        .into_any_element()
+        );
+    }
+
+    slot.into_any_element()
 }
 
 /// 渲染基岩版风格的 `[+]` Minecraft 人形剪影导入槽位。
@@ -181,9 +204,10 @@ pub(super) fn render_add_silhouette_slot(
     let hover_op = match depth {
         SlotDepth::HeroEmpty => 1.0,
         SlotDepth::Near => 0.90,
-        SlotDepth::Far => 0.62,
+        SlotDepth::Far => 0.24,
     };
-    let lift = depth.horizon_lift();
+    let offset_y = depth.arc_center_offset_y();
+    let is_far = depth == SlotDepth::Far;
 
     // 标准 MC 角色像素比例（单位像素 * scale）
     let head = 56.0 * scale;
@@ -202,152 +226,162 @@ pub(super) fn render_add_silhouette_slot(
     let eye_fill = tokens.bg_base.opacity(0.85);
     let border_col = tokens.border_strong.opacity(0.38);
 
-    div()
-        .id(slot_id)
-        .group(slot_group.clone())
-        .w(px(depth.slot_width()))
-        .flex_shrink_0()
-        .mb(px(lift))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(if depth == SlotDepth::HeroEmpty {
-            14.0
-        } else {
-            6.0
-        }))
-        .cursor_pointer()
-        .opacity(base_op)
-        .hover(move |s| s.opacity(hover_op).mb(px(lift + 6.0)))
-        .active(move |s| s.mb(px((lift - 2.0).max(0.0))))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.open_import_picker(cx);
-        }))
-        .child(
-            // 人形剪影主体（头 + 躯干双臂 + 双腿）
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(seam))
-                // 头部（带极简像素双眼）
-                .child(
-                    div()
-                        .w(px(head))
-                        .h(px(head))
-                        .rounded(px(4.0 * scale))
-                        .bg(body_fill)
-                        .border_1()
-                        .border_color(border_col)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(14.0 * scale))
-                        .pt(px(6.0 * scale))
-                        .child(
-                            div()
-                                .w(px(eye_w))
-                                .h(px(eye_h))
-                                .rounded(px(1.5))
-                                .bg(eye_fill),
-                        )
-                        .child(
-                            div()
-                                .w(px(eye_w))
-                                .h(px(eye_h))
-                                .rounded(px(1.5))
-                                .bg(eye_fill),
-                        ),
-                )
-                // 左臂 + 躯干([+]) + 右臂
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap(px(seam))
-                        .child(
-                            div()
-                                .w(px(arm_w))
-                                .h(px(arm_h))
-                                .rounded(px(3.0 * scale))
-                                .bg(limb_fill)
-                                .border_1()
-                                .border_color(border_col),
-                        )
-                        .child(
-                            div()
-                                .w(px(torso_w))
-                                .h(px(torso_h))
-                                .rounded(px(3.0 * scale))
-                                .bg(body_fill)
-                                .border_1()
-                                .border_color(border_col)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .px(px(6.0 * scale))
-                                        .py(px(4.0 * scale))
-                                        .rounded(LayoutTokens::radius_xs())
-                                        .bg(tokens.bg_base.opacity(0.42))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(
-                                            Icon::new(IconName::Plus)
-                                                .size(px(18.0 * scale))
-                                                .text_color(tokens.text_primary),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .w(px(arm_w))
-                                .h(px(arm_h))
-                                .rounded(px(3.0 * scale))
-                                .bg(limb_fill)
-                                .border_1()
-                                .border_color(border_col),
-                        ),
-                )
-                // 双腿
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap(px(seam))
-                        .child(
-                            div()
-                                .w(px(leg_w))
-                                .h(px(leg_h))
-                                .rounded(px(3.0 * scale))
-                                .bg(limb_fill)
-                                .border_1()
-                                .border_color(border_col),
-                        )
-                        .child(
-                            div()
-                                .w(px(leg_w))
-                                .h(px(leg_h))
-                                .rounded(px(3.0 * scale))
-                                .bg(limb_fill)
-                                .border_1()
-                                .border_color(border_col),
-                        ),
-                ),
-        )
-        .child(if depth == SlotDepth::HeroEmpty {
+    let mut slot = apply_vertical_arc_offset(
+        div()
+            .id(slot_id)
+            .group(slot_group.clone())
+            .w(px(depth.slot_width()))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(if depth == SlotDepth::HeroEmpty {
+                14.0
+            } else {
+                6.0
+            }))
+            .cursor_pointer()
+            .opacity(base_op)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_import_picker(cx);
+            })),
+        offset_y,
+    );
+
+    if !is_far {
+        slot = slot
+            .hover(move |s| apply_vertical_arc_offset(s.opacity(hover_op), offset_y - 5.0))
+            .active(move |s| apply_vertical_arc_offset(s, offset_y + 2.0));
+    }
+
+    slot = slot.child(
+        // 人形剪影主体（头 + 躯干双臂 + 双腿）
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(seam))
+            // 头部（带极简像素双眼）
+            .child(
+                div()
+                    .w(px(head))
+                    .h(px(head))
+                    .rounded(px(4.0 * scale))
+                    .bg(body_fill)
+                    .border_1()
+                    .border_color(border_col)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(14.0 * scale))
+                    .pt(px(6.0 * scale))
+                    .child(
+                        div()
+                            .w(px(eye_w))
+                            .h(px(eye_h))
+                            .rounded(px(1.5))
+                            .bg(eye_fill),
+                    )
+                    .child(
+                        div()
+                            .w(px(eye_w))
+                            .h(px(eye_h))
+                            .rounded(px(1.5))
+                            .bg(eye_fill),
+                    ),
+            )
+            // 左臂 + 躯干([+]) + 右臂
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(seam))
+                    .child(
+                        div()
+                            .w(px(arm_w))
+                            .h(px(arm_h))
+                            .rounded(px(3.0 * scale))
+                            .bg(limb_fill)
+                            .border_1()
+                            .border_color(border_col),
+                    )
+                    .child(
+                        div()
+                            .w(px(torso_w))
+                            .h(px(torso_h))
+                            .rounded(px(3.0 * scale))
+                            .bg(body_fill)
+                            .border_1()
+                            .border_color(border_col)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .px(px(6.0 * scale))
+                                    .py(px(4.0 * scale))
+                                    .rounded(LayoutTokens::radius_xs())
+                                    .bg(tokens.bg_base.opacity(0.42))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        Icon::new(IconName::Plus)
+                                            .size(px(18.0 * scale))
+                                            .text_color(tokens.text_primary),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(arm_w))
+                            .h(px(arm_h))
+                            .rounded(px(3.0 * scale))
+                            .bg(limb_fill)
+                            .border_1()
+                            .border_color(border_col),
+                    ),
+            )
+            // 双腿
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(seam))
+                    .child(
+                        div()
+                            .w(px(leg_w))
+                            .h(px(leg_h))
+                            .rounded(px(3.0 * scale))
+                            .bg(limb_fill)
+                            .border_1()
+                            .border_color(border_col),
+                    )
+                    .child(
+                        div()
+                            .w(px(leg_w))
+                            .h(px(leg_h))
+                            .rounded(px(3.0 * scale))
+                            .bg(limb_fill)
+                            .border_1()
+                            .border_color(border_col),
+                    ),
+            ),
+    );
+
+    if depth == SlotDepth::HeroEmpty {
+        slot = slot.child(
             div()
                 .text_size(px(13.0))
                 .text_color(tokens.text_secondary)
-                .child(t!("wardrobe.drop_hint").to_string())
-                .into_any_element()
-        } else {
+                .child(t!("wardrobe.drop_hint").to_string()),
+        );
+    } else if !is_far {
+        slot = slot.child(
             div()
                 .h(px(22.0))
                 .flex()
@@ -363,15 +397,12 @@ pub(super) fn render_add_silhouette_slot(
                         .bg(tokens.surface_card.opacity(0.84))
                         .border_1()
                         .border_color(tokens.border_subtle)
-                        .text_size(if depth == SlotDepth::Near {
-                            px(11.0)
-                        } else {
-                            px(10.0)
-                        })
+                        .text_size(px(11.0))
                         .text_color(tokens.text_secondary)
                         .child(t!("wardrobe.import_skin").to_string()),
-                )
-                .into_any_element()
-        })
-        .into_any_element()
+                ),
+        );
+    }
+
+    slot.into_any_element()
 }

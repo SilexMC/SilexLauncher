@@ -15,10 +15,8 @@ use super::cards::{self, SlotDepth};
 use crate::ui::theme::SilexTheme;
 use crate::ui::widgets::motion;
 
-/// 舞台主区域水平内边距总和（与 `wardrobe.rs` 的 `px(24.0)` 对应）。
-const STAGE_HORIZONTAL_PADDING: f32 = 48.0;
 /// 启用远景 `±2` 槽位的最小舞台内容宽度（保证常规桌面窗口即可完整展示 5 位纵深阵列）。
-const FAR_SLOTS_MIN_STAGE_WIDTH: f32 = 820.0;
+const FAR_SLOTS_MIN_STAGE_WIDTH: f32 = 860.0;
 
 impl WardrobePage {
     /// 渲染中央影棚舞台与带视差弹簧反馈的五槽位景深轮播队列。
@@ -49,7 +47,7 @@ impl WardrobePage {
             .update(cx, |vp, cx| vp.set_focus_zoom(focus_t, cx));
 
         let viewport_w = f32::from(window.viewport_size().width);
-        let stage_w = (viewport_w - STAGE_HORIZONTAL_PADDING).max(640.0);
+        let stage_w = viewport_w.max(640.0);
         let center_x = stage_w * 0.5;
         let panel_w = (viewport_w * 0.28).clamp(296.0, 328.0);
         let side_opacity = (1.0 - focus_t * 2.0).clamp(0.0, 1.0);
@@ -73,10 +71,10 @@ impl WardrobePage {
         // 在全宽居中容器内施加 `ml(panel_w * focus_t)`，使主角几何中心精确右移至右侧剩余区域中心。
         let hero_shift_x = px(panel_w * focus_t + slide_raw);
 
-        // 半圆弧投影横向轨道间距（主角->近景 0.238，近景->远景 0.160，约 1:0.67 的舒展圆弧透视衰减）
+        // 半圆弧投影横向轨道间距（主角->近景 0.228，近景->远景 0.160；与贴边 32px 竖条按钮保持安全呼吸间隙）
         let show_far_slots = stage_w >= FAR_SLOTS_MIN_STAGE_WIDTH;
-        let near_orbit_x = (stage_w * 0.238).clamp(200.0, 272.0) + 42.0 * focus_t;
-        let far_orbit_x = (stage_w * 0.398).clamp(336.0, 448.0) + 64.0 * focus_t;
+        let near_orbit_x = (stage_w * 0.228).clamp(194.0, 266.0) + 42.0 * focus_t;
+        let far_orbit_x = (stage_w * 0.388).clamp(324.0, 438.0) + 64.0 * focus_t;
 
         let left_far = (show_far_slots && side_interactive)
             .then(|| self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx))
@@ -242,7 +240,7 @@ impl WardrobePage {
         }
     }
 
-    /// 渲染舞台左右边缘的极简圆形浮层翻页按钮（支持点按物理回弹、长按两段加速快翻）。
+    /// 渲染紧贴舞台左右两端的极简竖向长方体翻页按钮（支持点按回弹与长按两段加速快翻）。
     fn render_nav_arrow(&self, dir: i8, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let tokens = SilexTheme::tokens(cx);
         let is_held = self.carousel.nav_hold_dir == Some(dir);
@@ -251,16 +249,18 @@ impl WardrobePage {
             .nav_press_flash
             .is_some_and(|(d, until)| d == dir && Instant::now() < until);
         let is_pressed = is_held || is_flashing;
+        let is_left = dir < 0;
 
-        let id = if dir < 0 {
+        let id = if is_left {
             "wardrobe-nav-prev"
         } else {
             "wardrobe-nav-next"
         };
-        let glyph = if dir < 0 { "‹" } else { "›" };
+        let glyph = if is_left { "‹" } else { "›" };
 
-        let btn_size = if is_pressed { px(34.0) } else { px(38.0) };
-        let nudge_x = if is_pressed {
+        let btn_w = if is_pressed { px(30.0) } else { px(32.0) };
+        let btn_h = if is_pressed { px(98.0) } else { px(108.0) };
+        let glyph_shift = if is_pressed {
             px(3.0 * (dir as f32))
         } else {
             px(0.0)
@@ -268,26 +268,36 @@ impl WardrobePage {
 
         let mut btn = div()
             .id(id)
-            .w(btn_size)
-            .h(btn_size)
-            .ml(nudge_x)
-            .rounded_full()
+            .w(btn_w)
+            .h(btn_h)
+            .flex_shrink_0()
+            .when(is_left, |el| {
+                el.rounded_r(px(14.0))
+                    .border_t_1()
+                    .border_b_1()
+                    .border_r_1()
+            })
+            .when(!is_left, |el| {
+                el.rounded_l(px(14.0))
+                    .border_t_1()
+                    .border_b_1()
+                    .border_l_1()
+            })
             .bg(if is_pressed {
                 tokens.accent_soft
             } else {
-                tokens.surface_card.opacity(0.58)
+                tokens.surface_card.opacity(0.46)
             })
-            .border_1()
             .border_color(if is_pressed {
                 tokens.accent
             } else {
-                tokens.border_subtle.opacity(0.75)
+                tokens.border_subtle.opacity(0.65)
             })
             .when(is_pressed, |el| el.shadow(tokens.shadow_button_glow()))
             .flex()
             .items_center()
             .justify_center()
-            .text_size(if is_pressed { px(19.0) } else { px(21.0) })
+            .text_size(if is_pressed { px(20.0) } else { px(22.0) })
             .font_weight(FontWeight::LIGHT)
             .text_color(if is_pressed {
                 tokens.accent
@@ -300,10 +310,10 @@ impl WardrobePage {
         if enabled {
             btn = btn
                 .cursor_pointer()
-                .opacity(if is_pressed { 1.0 } else { 0.68 })
+                .opacity(if is_pressed { 1.0 } else { 0.72 })
                 .hover(move |s| {
                     s.opacity(1.0)
-                        .bg(tokens.surface_card_hover.opacity(0.88))
+                        .bg(tokens.surface_card_hover.opacity(0.86))
                         .border_color(tokens.border_card)
                         .text_color(tokens.text_strong)
                 })
@@ -329,15 +339,7 @@ impl WardrobePage {
             btn = btn.opacity(0.0);
         }
 
-        // 外层固定 44×44 容器，防止按压缩放或方向轻推时挤动边缘
-        div()
-            .w(px(44.0))
-            .h(px(44.0))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(btn.child(glyph))
+        btn.child(div().ml(glyph_shift).child(glyph))
             .into_any_element()
     }
 }
