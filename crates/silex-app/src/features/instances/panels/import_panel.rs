@@ -58,10 +58,12 @@ pub(crate) fn render_import_popover(
             div()
                 .id("inst-import-popover-card")
                 .absolute()
-                .top(px(4.0) + slide_y)
-                .right(px(28.0))
-                .w(px(256.0))
-                .p(px(12.0))
+                .top(px(12.0) + slide_y)
+                .right(px(64.0))
+                .w(px(248.0))
+                .min_h(px(256.0))
+                .px(px(16.0))
+                .py(px(18.0))
                 .opacity(progress)
                 .rounded(LayoutTokens::radius_card())
                 .bg(tokens.surface_modal)
@@ -70,7 +72,7 @@ pub(crate) fn render_import_popover(
                 .shadow(tokens.shadow_popover())
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
+                .gap(px(16.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .on_scroll(|_, _, cx| cx.stop_propagation())
@@ -181,8 +183,8 @@ pub(super) fn render_picker_button(
     div()
         .id(id)
         .w_full()
-        .h(px(34.0))
-        .px(px(10.0))
+        .h(px(40.0))
+        .px(px(12.0))
         .rounded(LayoutTokens::radius_sm())
         .bg(if has_selected {
             tokens.accent_soft
@@ -252,40 +254,49 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
 
     div()
+        .flex_1()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .justify_between()
+        .gap(px(16.0))
         .child(
-            render_picker_button(
-                "inst-import-browse-mrpack",
-                t!("versions.import_pick_mrpack").to_string(),
-                selected_file,
-                tokens,
-            )
-            .on_click(cx.listener(|_, _, _, cx| {
-                let receiver = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: None,
-                });
-                cx.spawn(async move |weak, cx| {
-                    if let Ok(Ok(Some(paths))) = receiver.await
-                        && let Some(file) = paths.into_iter().next()
-                    {
-                        drop(weak.update(cx, |this, cx| {
-                            this.import_panel.draft.source_path = Some(file);
-                            cx.notify();
-                        }));
-                    }
-                })
-                .detach();
-            })),
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    render_picker_button(
+                        "inst-import-browse-mrpack",
+                        t!("versions.import_pick_mrpack").to_string(),
+                        selected_file,
+                        tokens,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        let receiver = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: None,
+                        });
+                        cx.spawn(async move |weak, cx| {
+                            if let Ok(Ok(Some(paths))) = receiver.await
+                                && let Some(file) = paths.into_iter().next()
+                            {
+                                drop(weak.update(cx, |this, cx| {
+                                    this.import_panel.draft.source_path = Some(file);
+                                    cx.notify();
+                                }));
+                            }
+                        })
+                        .detach();
+                    })),
+                )
+                .child(Input::new(&page.import_panel.name_input)),
         )
-        .child(Input::new(&page.import_panel.name_input))
         .child(
             Button::new("inst-import-mrpack-submit")
                 .w_full()
+                .h(px(36.0))
                 .primary()
                 .icon(IconName::Upload)
                 .label(t!("versions.import_mrpack_action").to_string())

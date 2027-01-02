@@ -31,51 +31,64 @@ pub(super) fn render_external_dir_form(
         .map(infer_dir_display_name);
 
     div()
+        .flex_1()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .justify_between()
+        .gap(px(16.0))
         .child(
-            render_picker_button(
-                "inst-import-browse-dir",
-                t!("versions.import_pick_dir").to_string(),
-                selected_dir,
-                tokens,
-            )
-            .on_click(cx.listener(|_, _, window, cx| {
-                let receiver = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: None,
-                });
-                let window_handle = window.window_handle();
-                cx.spawn(async move |weak, cx| {
-                    if let Ok(Ok(Some(paths))) = receiver.await
-                        && let Some(dir) = paths.into_iter().next()
-                    {
-                        drop(window_handle.update(cx, |_, window, cx| {
-                            drop(weak.update(cx, |this, cx| {
-                                let cur_name =
-                                    this.import_panel.name_input.read(cx).value().to_string();
-                                if cur_name.trim().is_empty() {
-                                    let inferred = infer_dir_display_name(&dir);
-                                    this.import_panel.name_input.update(cx, |s, cx| {
-                                        s.set_value(inferred, window, cx);
-                                    });
-                                }
-                                this.import_panel.draft.source_path = Some(dir);
-                                cx.notify();
-                            }));
-                        }));
-                    }
-                })
-                .detach();
-            })),
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    render_picker_button(
+                        "inst-import-browse-dir",
+                        t!("versions.import_pick_dir").to_string(),
+                        selected_dir,
+                        tokens,
+                    )
+                    .on_click(cx.listener(|_, _, window, cx| {
+                        let receiver = cx.prompt_for_paths(PathPromptOptions {
+                            files: false,
+                            directories: true,
+                            multiple: false,
+                            prompt: None,
+                        });
+                        let window_handle = window.window_handle();
+                        cx.spawn(async move |weak, cx| {
+                            if let Ok(Ok(Some(paths))) = receiver.await
+                                && let Some(dir) = paths.into_iter().next()
+                            {
+                                drop(window_handle.update(cx, |_, window, cx| {
+                                    drop(weak.update(cx, |this, cx| {
+                                        let cur_name = this
+                                            .import_panel
+                                            .name_input
+                                            .read(cx)
+                                            .value()
+                                            .to_string();
+                                        if cur_name.trim().is_empty() {
+                                            let inferred = infer_dir_display_name(&dir);
+                                            this.import_panel.name_input.update(cx, |s, cx| {
+                                                s.set_value(inferred, window, cx);
+                                            });
+                                        }
+                                        this.import_panel.draft.source_path = Some(dir);
+                                        cx.notify();
+                                    }));
+                                }));
+                            }
+                        })
+                        .detach();
+                    })),
+                )
+                .child(Input::new(&page.import_panel.name_input)),
         )
-        .child(Input::new(&page.import_panel.name_input))
         .child(
             Button::new("inst-import-dir-submit")
                 .w_full()
+                .h(px(36.0))
                 .primary()
                 .disabled(importing)
                 .icon(IconName::Upload)
