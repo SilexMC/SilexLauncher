@@ -28,16 +28,16 @@ impl SlotDepth {
     pub(super) fn slot_width(self) -> f32 {
         match self {
             Self::HeroEmpty => 340.0,
-            Self::Near => 196.0,
-            Self::Far => 132.0,
+            Self::Near => 224.0,
+            Self::Far => 140.0,
         }
     }
 
     fn image_size(self) -> (f32, f32) {
         match self {
             Self::HeroEmpty => (260.0, 346.0),
-            Self::Near => (188.0, 266.0),
-            Self::Far => (126.0, 178.0),
+            Self::Near => (216.0, 306.0),
+            Self::Far => (134.0, 190.0),
         }
     }
 
@@ -59,14 +59,14 @@ impl SlotDepth {
 
     /// 相对舞台垂直中心线的偏移量（正值向下沉、负值向上抬，单位像素）。
     ///
-    /// 在 `items_center()` 容器中按角色脚底实际高度拟合平缓的 U 型圆弧：
-    /// `Hero` 脚底居于弧底最低点，`Near` 向下沉至仅略高于 `Hero`（约 40px）托出圆润弧底，
-    /// `Far` 随之明显向上弯起（高出 `Hero` 约 140px），彻底消除居中对齐导致的尖 V 折角。
+    /// 同时满足同一平面透视的两条约束：
+    /// 1. 头顶线由近及远严格递减（`Hero -> Near -> Far` 依次降低，消除远景浮空错觉）；
+    /// 2. 脚底线构成平缓 U 型大圆弧（`Near` 仅高于 `Hero` 约 35px，`Far` 高于 `Hero` 约 101px）。
     fn arc_center_offset_y(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.0,
-            Self::Near => 64.0,
-            Self::Far => -10.0,
+            Self::Near => 38.0,
+            Self::Far => 12.0,
         }
     }
 }
