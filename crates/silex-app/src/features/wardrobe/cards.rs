@@ -29,7 +29,7 @@ impl SlotDepth {
         match self {
             Self::HeroEmpty => 340.0,
             Self::Near => 224.0,
-            Self::Far => 140.0,
+            Self::Far => 132.0,
         }
     }
 
@@ -37,7 +37,7 @@ impl SlotDepth {
         match self {
             Self::HeroEmpty => (260.0, 346.0),
             Self::Near => (216.0, 306.0),
-            Self::Far => (134.0, 190.0),
+            Self::Far => (124.0, 176.0),
         }
     }
 
@@ -59,14 +59,14 @@ impl SlotDepth {
 
     /// 相对舞台垂直中心线的偏移量（正值向下沉、负值向上抬，单位像素）。
     ///
-    /// 同时满足同一平面透视的两条约束：
+    /// 同时满足同一平面透视的两条约束并强化半圆弧曲率：
     /// 1. 头顶线由近及远严格递减（`Hero -> Near -> Far` 依次降低，消除远景浮空错觉）；
-    /// 2. 脚底线构成平缓 U 型大圆弧（`Near` 仅高于 `Hero` 约 35px，`Far` 高于 `Hero` 约 101px）。
+    /// 2. 脚底线构成强包裹感的 U 型大圆弧（`Near` 仅高于 `Hero` 约 29px 托出平缓弧底，`Far` 陡峭弯起高于 `Hero` 约 116px）。
     fn arc_center_offset_y(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.0,
-            Self::Near => 38.0,
-            Self::Far => 12.0,
+            Self::Near => 44.0,
+            Self::Far => 2.0,
         }
     }
 }

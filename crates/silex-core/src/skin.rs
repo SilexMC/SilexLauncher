@@ -18,7 +18,9 @@ pub use model::{
     SKIN_LIBRARY_SCHEMA_VERSION, SavedArmorLoadout, SavedArmorSlot, SavedSkin, SkinLibraryIndex,
     SkinModelVariant,
 };
-pub use preview_cache::{SkinPreviewCache, compute_preview_cache_key};
+pub use preview_cache::{
+    SkinPreviewCache, compute_preview_cache_key, compute_preview_cache_key_with_armor,
+};
 pub use remote::{
     MOJANG_SERVICES_BASE_URL, RemoteCape, RemoteProfileSkins, download_cape_texture,
     download_texture_bytes, fetch_microsoft_profile_skins_from, fetch_remote_profile_skins,

@@ -71,10 +71,22 @@ pub struct SavedSkin {
 }
 
 impl SavedSkin {
-    /// 返回用于离线预览缓存键的稳定组合键。
+    /// 返回用于离线预览缓存键的稳定组合键（含已保存的盔甲与纹饰穿搭哈希）。
     #[must_use]
     pub fn preview_cache_key(&self) -> String {
-        crate::skin::preview_cache::compute_preview_cache_key(&self.sha256, self.variant)
+        crate::skin::preview_cache::compute_preview_cache_key_with_armor(
+            &self.sha256,
+            self.variant,
+            self.armor_loadout.as_ref(),
+        )
+    }
+
+    /// 该皮肤是否配置了至少一件已穿戴的盔甲。
+    #[must_use]
+    pub fn has_armor_loadout(&self) -> bool {
+        self.armor_loadout
+            .as_ref()
+            .is_some_and(|loadout| !loadout.is_empty())
     }
 }
 

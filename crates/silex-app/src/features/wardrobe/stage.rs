@@ -71,10 +71,10 @@ impl WardrobePage {
         // 在全宽居中容器内施加 `ml(panel_w * focus_t)`，使主角几何中心精确右移至右侧剩余区域中心。
         let hero_shift_x = px(panel_w * focus_t + slide_raw);
 
-        // 半圆弧投影横向轨道间距（主角->近景 0.233，近景->远景 0.158；与贴边 32px 竖条按钮保持安全呼吸间隙）
+        // 半圆弧投影横向轨道间距（遵循 sin θ 透视压缩：主角->近景 0.246，近景->远景收紧至 0.142，增强两翼向后弯折包裹感）
         let show_far_slots = stage_w >= FAR_SLOTS_MIN_STAGE_WIDTH;
-        let near_orbit_x = (stage_w * 0.233).clamp(198.0, 272.0) + 42.0 * focus_t;
-        let far_orbit_x = (stage_w * 0.391).clamp(328.0, 444.0) + 64.0 * focus_t;
+        let near_orbit_x = (stage_w * 0.246).clamp(206.0, 286.0) + 42.0 * focus_t;
+        let far_orbit_x = (stage_w * 0.388).clamp(324.0, 440.0) + 64.0 * focus_t;
 
         let left_far = (show_far_slots && side_interactive)
             .then(|| self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx))

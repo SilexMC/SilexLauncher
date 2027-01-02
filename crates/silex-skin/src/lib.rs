@@ -22,7 +22,10 @@ pub use model::{PlayerModel, Pose};
 pub use raster::{
     ArmorOverlay, ArmorSlotRender, FrameBuffer, RenderConfig, Renderer, SkinScene, SpotlightConfig,
 };
-pub use snapshot::{SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_webp};
+pub use snapshot::{
+    SNAPSHOT_RENDERER_VERSION, SnapshotConfig, render_skin_snapshot_webp,
+    render_skin_snapshot_webp_with_armor,
+};
 pub use texture::{
     ArmorComposeInput, ArmorSlot, ArmorTexture, CapeTexture, DEFAULT_LEATHER_COLOR, SkinTexture,
     SkinVariant, compose_armor_texture, compose_tinted_icon_png, upscale_pixel_icon_png,

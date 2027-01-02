@@ -346,3 +346,37 @@ fn skin_store_auto_detect_variant_and_armor_loadout_persistence() -> Result<()> 
     ));
     Ok(())
 }
+
+#[test]
+fn preview_cache_key_tracks_armor_loadout_changes() {
+    let base_key = compute_preview_cache_key("abc123", SkinModelVariant::Classic);
+    assert_eq!(
+        base_key,
+        compute_preview_cache_key_with_armor("abc123", SkinModelVariant::Classic, None)
+    );
+    assert_eq!(
+        base_key,
+        compute_preview_cache_key_with_armor(
+            "abc123",
+            SkinModelVariant::Classic,
+            Some(&SavedArmorLoadout::default()),
+        )
+    );
+
+    let mut loadout = SavedArmorLoadout::default();
+    loadout.slots[0].material_id = Some("netherite".to_string());
+    let armor_key =
+        compute_preview_cache_key_with_armor("abc123", SkinModelVariant::Classic, Some(&loadout));
+    assert_ne!(base_key, armor_key);
+
+    loadout.slots[0].trim_pattern_id = Some("silence".to_string());
+    loadout.slots[0].trim_material_id = Some("amethyst".to_string());
+    let trimmed_key =
+        compute_preview_cache_key_with_armor("abc123", SkinModelVariant::Classic, Some(&loadout));
+    assert_ne!(armor_key, trimmed_key);
+
+    loadout.slots[0].enchanted = true;
+    let enchanted_key =
+        compute_preview_cache_key_with_armor("abc123", SkinModelVariant::Classic, Some(&loadout));
+    assert_ne!(trimmed_key, enchanted_key);
+}

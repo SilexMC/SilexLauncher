@@ -152,6 +152,12 @@ impl WardrobePage {
                         }
                     })
                     .await;
+
+                // 盔甲穿搭变更落盘后，刷新对应带盔甲的离线 3D 预览快照并清理旧缓存
+                drop(this.update(cx, |page, cx| {
+                    page.schedule_missing_previews(cx);
+                    page.cleanup_orphaned_previews_in_background(cx);
+                }));
             }
         });
 
@@ -196,13 +202,16 @@ impl WardrobePage {
                         if page.armor.has_any_equipped() {
                             page.rebuild_armor_overlay(cx);
                         }
+                        page.schedule_missing_previews(cx);
                     }
                     Ok(None) => {
                         page.armor.catalog_state = ArmorCatalogLoadState::Unavailable;
+                        page.schedule_missing_previews(cx);
                     }
                     Err(err) => {
                         tracing::warn!(%err, "加载或提取本地盔甲资产目录失败");
                         page.armor.catalog_state = ArmorCatalogLoadState::Unavailable;
+                        page.schedule_missing_previews(cx);
                     }
                 }
                 cx.notify();

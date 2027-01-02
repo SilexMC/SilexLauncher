@@ -229,6 +229,9 @@ impl WardrobePage {
     }
 
     /// 扫描皮肤列表：已命中磁盘 `.webp` 缓存的立即挂载，未命中的通过限流后台队列异步生成。
+    ///
+    /// 若皮肤保存了盔甲穿搭且本地盔甲资产目录尚未就绪，会先触发后台加载目录，
+    /// 待目录就绪后再按完整盔甲叠加层生成快照，避免误写无盔甲占位图到带盔甲缓存键中。
     pub(super) fn schedule_missing_previews(&mut self, cx: &mut Context<Self>) {
         let (Some(_), Some(cache)) = (
             self.library.store.as_ref(),
@@ -236,6 +239,13 @@ impl WardrobePage {
         ) else {
             return;
         };
+
+        let armor_catalog = self.armor.catalog().cloned();
+        let catalog_unavailable = matches!(
+            self.armor.catalog_state,
+            super::armor::ArmorCatalogLoadState::Unavailable
+        );
+        let mut need_armor_catalog = false;
 
         let mut pending: Vec<SavedSkin> = Vec::new();
         for skin in &self.library.skins {
@@ -247,10 +257,16 @@ impl WardrobePage {
             }
             if let Some(existing_path) = cache.get_cached(skin) {
                 self.library.preview_paths.insert(key, existing_path);
+            } else if skin.has_armor_loadout() && armor_catalog.is_none() && !catalog_unavailable {
+                need_armor_catalog = true;
             } else {
                 self.library.in_flight_keys.insert(key);
                 pending.push(skin.clone());
             }
+        }
+
+        if need_armor_catalog {
+            self.ensure_armor_catalog_loaded(false, cx);
         }
 
         if pending.is_empty() {
@@ -269,6 +285,7 @@ impl WardrobePage {
             let key = skin.preview_cache_key();
             let store = store_ref.clone();
             let cache = cache_ref.clone();
+            let catalog = armor_catalog.clone();
             let semaphore = Arc::clone(&self.library.render_semaphore);
 
             let Some(bg_task) = TokioRuntime::spawn(cx, async move {
@@ -277,7 +294,12 @@ impl WardrobePage {
                 };
                 tokio::task::spawn_blocking(move || {
                     cache
-                        .ensure_preview(&store, &skin, &SnapshotConfig::default())
+                        .ensure_preview_with_catalog(
+                            &store,
+                            &skin,
+                            catalog.as_deref(),
+                            &SnapshotConfig::default(),
+                        )
                         .ok()
                 })
                 .await

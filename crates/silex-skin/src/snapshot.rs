@@ -10,7 +10,7 @@ use image::codecs::webp::WebPEncoder;
 
 use crate::error::SkinError;
 use crate::model::{PlayerModel, Pose};
-use crate::raster::{FrameBuffer, RenderConfig, Renderer, SkinScene};
+use crate::raster::{ArmorOverlay, FrameBuffer, RenderConfig, Renderer, SkinScene};
 use crate::texture::{CapeTexture, SkinTexture, SkinVariant};
 
 /// 快照渲染管线版本号。
@@ -71,6 +71,7 @@ fn render_skin_snapshot_rgba(
     texture: &SkinTexture,
     variant: SkinVariant,
     cape: Option<&CapeTexture>,
+    armor: Option<&ArmorOverlay<'_>>,
     config: &SnapshotConfig,
 ) -> Result<Vec<u8>, SkinError> {
     let model = PlayerModel::build_for_texture(variant, texture);
@@ -84,7 +85,7 @@ fn render_skin_snapshot_rgba(
             model: &model,
             texture,
             cape,
-            armor: None,
+            armor,
             pose: &pose,
             config: &render_cfg,
         },
@@ -93,14 +94,25 @@ fn render_skin_snapshot_rgba(
     Ok(fb.to_rgba_bytes())
 }
 
-/// 离线渲染单张 3D 皮肤静态快照并编码为无损 WebP 字节流。
+/// 离线渲染单张 3D 皮肤静态快照并编码为无损 WebP 字节流（无盔甲叠加层）。
 pub fn render_skin_snapshot_webp(
     texture: &SkinTexture,
     variant: SkinVariant,
     cape: Option<&CapeTexture>,
     config: &SnapshotConfig,
 ) -> Result<Vec<u8>, SkinError> {
-    let rgba = render_skin_snapshot_rgba(texture, variant, cape, config)?;
+    render_skin_snapshot_webp_with_armor(texture, variant, cape, None, config)
+}
+
+/// 离线渲染带可选盔甲与纹饰叠加层的 3D 皮肤静态快照，并编码为无损 WebP 字节流。
+pub fn render_skin_snapshot_webp_with_armor(
+    texture: &SkinTexture,
+    variant: SkinVariant,
+    cape: Option<&CapeTexture>,
+    armor: Option<&ArmorOverlay<'_>>,
+    config: &SnapshotConfig,
+) -> Result<Vec<u8>, SkinError> {
+    let rgba = render_skin_snapshot_rgba(texture, variant, cape, armor, config)?;
     let mut encoded = Cursor::new(Vec::new());
     let encoder = WebPEncoder::new_lossless(&mut encoded);
     encoder.encode(&rgba, config.width, config.height, ExtendedColorType::Rgba8)?;
