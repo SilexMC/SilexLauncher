@@ -10,10 +10,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
 use crate::modpack::model::{
-    ExportIncludeOptions, MrpackExportOptions, MrpackExportReport, MrpackFile, MrpackFileEnv,
-    MrpackHashes, MrpackIndex,
+    ExportFormat, ExportIncludeOptions, MrpackExportOptions, MrpackExportReport, MrpackFile,
+    MrpackFileEnv, MrpackHashes, MrpackIndex, SilexPackManifest,
 };
-use crate::modpack::pack_writer::{collect_exclusive_overrides, write_mrpack_atomically};
+use crate::modpack::pack_writer::{
+    PackWriteSpec, collect_exclusive_overrides, write_mrpack_atomically,
+};
 use crate::modrinth::{HashAlgorithmKind, ModrinthClient, ProjectVersion};
 use crate::store::{InstanceResourceView, ResourceKind, ResourceManager};
 
@@ -122,15 +124,39 @@ pub async fn export_mrpack(
         let index = MrpackIndex {
             format_version: 1,
             game: "minecraft".to_owned(),
-            version_id: options_owned.pack_version,
-            name: pack_name,
-            summary: options_owned.summary,
+            version_id: options_owned.pack_version.clone(),
+            name: pack_name.clone(),
+            summary: options_owned.summary.clone(),
             files: remote_files,
             dependencies,
         };
 
-        let total_override_bytes =
-            write_mrpack_atomically(&output_path_owned, &index, &override_entries)?;
+        let launcher_bundle = match options_owned.format {
+            ExportFormat::SilexZip => options_owned
+                .launcher_executable
+                .as_deref()
+                .map(|exe_path| (bundled_launcher_entry_name(exe_path), exe_path)),
+            ExportFormat::Mrpack => None,
+        };
+        let silex_manifest =
+            (options_owned.format == ExportFormat::SilexZip).then(|| SilexPackManifest {
+                format_version: 1,
+                name: pack_name,
+                version_id: options_owned.pack_version,
+                summary: options_owned.summary,
+                mc_version: inst.manifest.mc_version,
+                loader: inst.manifest.loader,
+                bundled_launcher: launcher_bundle.map(|(name, _)| name.to_owned()),
+                includes_tacz: options_owned.include.include_tacz,
+            });
+
+        let total_override_bytes = write_mrpack_atomically(&PackWriteSpec {
+            output_path: &output_path_owned,
+            index: &index,
+            overrides: &override_entries,
+            silex_manifest: silex_manifest.as_ref(),
+            launcher_bundle,
+        })?;
         let archive_size_bytes = fs::metadata(&output_path_owned)
             .map(|m| m.len())
             .unwrap_or(0);
@@ -141,12 +167,25 @@ pub async fn export_mrpack(
             override_file_count: override_entries.len(),
             total_override_bytes,
             archive_size_bytes,
+            bundled_launcher: launcher_bundle.is_some(),
         })
     })
     .await
     .map_err(|err| ContentError::Modpack {
         detail: format!("blocking mrpack export write task failed: {err}"),
     })?
+}
+
+fn bundled_launcher_entry_name(exe_path: &Path) -> &'static str {
+    let is_exe = exe_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if is_exe {
+        "SilexLauncher.exe"
+    } else {
+        "SilexLauncher"
+    }
 }
 
 fn should_include_resource(view: &InstanceResourceView, include: &ExportIncludeOptions) -> bool {

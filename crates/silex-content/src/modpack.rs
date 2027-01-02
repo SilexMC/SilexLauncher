@@ -15,13 +15,15 @@ pub use export::export_mrpack;
 pub(crate) use import::import_mrpack;
 pub use import::{MrpackImportProgress, import_mrpack_with_progress};
 pub use model::{
-    ExportContentIncludes, ExportIncludeOptions, ExportInstanceIncludes, MrpackExportOptions,
-    MrpackExportReport, MrpackImportOptions, MrpackImportReport,
+    ExportContentIncludes, ExportFormat, ExportIncludeOptions, ExportInstanceIncludes,
+    MrpackExportOptions, MrpackExportReport, MrpackImportOptions, MrpackImportReport,
 };
 #[cfg(test)]
 pub(crate) use model::{
     MRPACK_INDEX_FILE_NAME, MrpackEnvSupport, MrpackFile, MrpackFileEnv, MrpackHashes, MrpackIndex,
+    SILEX_PACK_MANIFEST_FILE_NAME,
 };
+pub use pack_writer::{ExportContentProbe, probe_export_content};
 
 #[cfg(test)]
 #[path = "../tests/unit/modpack.rs"]

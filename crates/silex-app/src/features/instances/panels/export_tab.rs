@@ -7,13 +7,15 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
 use rust_i18n::t;
+use silex_content::modpack::ExportFormat;
 use silex_core::instance::{InstanceRecord, LoaderKind};
 
 use crate::features::instances::core::helpers::build_export_filename;
-use crate::features::instances::resources::ResourceFilterKind;
-use crate::features::instances::resources::helpers::count_by_filter;
 use crate::features::instances::{InstanceStoreGlobal, InstancesPage, ResourcesStoreGlobal};
 use crate::ui::theme::{LayoutTokens, SilexTheme, ThemeTokens};
 use crate::ui::widgets::{InlineHint, Tone, recessed_input};
@@ -28,17 +30,19 @@ pub(crate) fn render_export_tab(
     let counts = {
         let res = ResourcesStoreGlobal::entity(cx).read(cx);
         let items = &res.active.items;
-        include_card::ExportContentCounts {
-            mods: count_by_filter(items, ResourceFilterKind::Mod),
-            disabled_mods: items
+        let count_enabled = |target: silex_content::store::ResourceKind| {
+            items
                 .iter()
-                .filter(|v| {
-                    matches!(v.reference.kind, silex_content::store::ResourceKind::Mod)
-                        && !v.reference.enabled
-                })
-                .count(),
-            resourcepacks: count_by_filter(items, ResourceFilterKind::ResourcePack),
-            shaderpacks: count_by_filter(items, ResourceFilterKind::ShaderPack),
+                .filter(|v| v.reference.kind == target && v.reference.enabled)
+                .count()
+        };
+        include_card::ExportContentCounts {
+            mods: count_enabled(silex_content::store::ResourceKind::Mod),
+            shaderpacks: count_enabled(silex_content::store::ResourceKind::ShaderPack),
+            resourcepacks: count_enabled(silex_content::store::ResourceKind::ResourcePack),
+            tacz: res.active.export_probe.tacz_pack_count,
+            saves: res.active.export_probe.saves_count,
+            has_servers: res.active.export_probe.has_servers_dat,
         }
     };
     let (exporting, last_report_banner) = {
@@ -51,7 +55,11 @@ pub(crate) fn render_export_tab(
         )
     };
     let version_raw = page.export_panel.version_input.read(cx).value();
-    let preview_name = build_export_filename(&inst.manifest.id, &version_raw);
+    let preview_name = build_export_filename(
+        &inst.manifest.id,
+        &version_raw,
+        page.export_panel.draft.format,
+    );
     let is_standalone_optifine = inst.manifest.loader.kind == LoaderKind::OptiFine;
 
     div()
@@ -118,7 +126,12 @@ fn render_left_config_card(
                     t!("versions.export_format").to_string(),
                     tokens,
                 ))
-                .child(render_format_cards(mono, tokens)),
+                .child(render_format_cards(
+                    page.export_panel.draft.format,
+                    mono,
+                    tokens,
+                    cx,
+                )),
         )
         // 区块二：整合包元数据（名称 + 版本 3:1 同行，下方紧凑文本域）
         .child(
@@ -246,42 +259,83 @@ fn render_left_config_card(
         )
 }
 
-fn render_format_cards(mono: gpui_kit::SharedString, tokens: ThemeTokens) -> impl IntoElement {
+struct FormatCardProps {
+    id: &'static str,
+    title: String,
+    ext_badge: &'static str,
+    desc: String,
+    active: bool,
+}
+
+fn render_format_cards(
+    selected: ExportFormat,
+    mono: gpui_kit::SharedString,
+    tokens: ThemeTokens,
+    cx: &mut Context<InstancesPage>,
+) -> impl IntoElement {
     div()
         .w_full()
         .flex()
         .flex_row()
         .gap(px(12.0))
-        .child(format_card(
-            "Modrinth",
-            ".mrpack",
-            t!("versions.export_fmt_mrpack_desc").to_string(),
-            true,
-            mono.clone(),
-            tokens,
-        ))
-        .child(format_card(
-            "CurseForge",
-            ".zip",
-            t!("versions.export_fmt_curseforge_desc").to_string(),
-            false,
-            mono,
-            tokens,
-        ))
+        .child(
+            format_card(
+                FormatCardProps {
+                    id: "inst-export-fmt-silex",
+                    title: t!("versions.export_fmt_silex_title").to_string(),
+                    ext_badge: ".zip",
+                    desc: t!("versions.export_fmt_silex_desc").to_string(),
+                    active: selected == ExportFormat::SilexZip,
+                },
+                mono.clone(),
+                tokens,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.export_panel.draft.format != ExportFormat::SilexZip {
+                    this.export_panel.draft.format = ExportFormat::SilexZip;
+                    cx.notify();
+                }
+            })),
+        )
+        .child(
+            format_card(
+                FormatCardProps {
+                    id: "inst-export-fmt-mrpack",
+                    title: "Modrinth".to_owned(),
+                    ext_badge: ".mrpack",
+                    desc: t!("versions.export_fmt_mrpack_desc").to_string(),
+                    active: selected == ExportFormat::Mrpack,
+                },
+                mono,
+                tokens,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.export_panel.draft.format != ExportFormat::Mrpack {
+                    this.export_panel.draft.format = ExportFormat::Mrpack;
+                    cx.notify();
+                }
+            })),
+        )
 }
 
 fn format_card(
-    title: &'static str,
-    ext_badge: &'static str,
-    desc: String,
-    active: bool,
+    props: FormatCardProps,
     mono: gpui_kit::SharedString,
     tokens: ThemeTokens,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let FormatCardProps {
+        id,
+        title,
+        ext_badge,
+        desc,
+        active,
+    } = props;
     div()
+        .id(id)
         .flex_1()
         .p(px(8.0))
         .rounded(px(10.0))
+        .cursor_pointer()
         .bg(if active {
             tokens.accent_soft
         } else {
@@ -293,7 +347,9 @@ fn format_card(
         } else {
             tokens.border_subtle
         })
-        .when(!active, |card| card.opacity(0.6))
+        .when(!active, |card| {
+            card.hover(move |s| s.bg(tokens.surface_item).border_color(tokens.border_strong))
+        })
         .flex()
         .flex_col()
         .gap(px(3.0))

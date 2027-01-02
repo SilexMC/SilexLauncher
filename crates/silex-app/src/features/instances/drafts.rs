@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{Context, Entity, SharedString, Window};
 use rust_i18n::t;
-use silex_content::modpack::ExportIncludeOptions;
+use silex_content::modpack::{ExportFormat, ExportIncludeOptions};
 use silex_core::instance::{InstanceRecord, LoaderKind};
 
 use crate::features::instances::InstancesPage;
@@ -84,11 +84,15 @@ impl Default for ImportFormDraft {
     }
 }
 
-/// 实例导出 `.mrpack` 表单草稿。
+/// 实例导出整合包表单草稿。
 #[derive(Debug, Clone)]
 pub(in crate::features::instances) struct ExportFormDraft {
+    /// 目标导出格式（默认 Silex 整合包 `.zip`）。
+    pub(in crate::features::instances) format: ExportFormat,
     /// 导出包含内容开关。
     pub(in crate::features::instances) include: ExportIncludeOptions,
+    /// 是否将当前启动器单份可执行文件一并打包进 Silex 整合包（仅 Silex 格式生效）。
+    pub(in crate::features::instances) bundle_launcher: bool,
     /// 是否联网通过 Modrinth SHA-512 批量反查自动瘦身。
     pub(in crate::features::instances) resolve_modrinth_online: bool,
     /// 已根据实例实际资源数量应用过默认勾选状态的实例 ID。
@@ -98,7 +102,9 @@ pub(in crate::features::instances) struct ExportFormDraft {
 impl Default for ExportFormDraft {
     fn default() -> Self {
         Self {
+            format: ExportFormat::SilexZip,
             include: ExportIncludeOptions::default(),
+            bundle_launcher: true,
             resolve_modrinth_online: true,
             counts_synced_instance_id: None,
         }
@@ -271,40 +277,23 @@ impl InstancesPage {
             return;
         }
         let items = &res.active.items;
-        let mods = items
-            .iter()
-            .filter(|v| matches!(v.reference.kind, silex_content::store::ResourceKind::Mod))
-            .count();
-        let disabled_mods = items
-            .iter()
-            .filter(|v| {
-                matches!(v.reference.kind, silex_content::store::ResourceKind::Mod)
-                    && !v.reference.enabled
-            })
-            .count();
-        let resourcepacks = items
-            .iter()
-            .filter(|v| {
-                matches!(
-                    v.reference.kind,
-                    silex_content::store::ResourceKind::ResourcePack
-                )
-            })
-            .count();
-        let shaderpacks = items
-            .iter()
-            .filter(|v| {
-                matches!(
-                    v.reference.kind,
-                    silex_content::store::ResourceKind::ShaderPack
-                )
-            })
-            .count();
+        let count_enabled = |target: silex_content::store::ResourceKind| {
+            items
+                .iter()
+                .filter(|v| v.reference.kind == target && v.reference.enabled)
+                .count()
+        };
+        let mods = count_enabled(silex_content::store::ResourceKind::Mod);
+        let resourcepacks = count_enabled(silex_content::store::ResourceKind::ResourcePack);
+        let shaderpacks = count_enabled(silex_content::store::ResourceKind::ShaderPack);
+        let tacz = res.active.export_probe.tacz_pack_count;
 
         self.export_panel.draft.include.content.mods = mods > 0;
-        self.export_panel.draft.include.include_disabled = disabled_mods > 0;
+        self.export_panel.draft.include.include_disabled = false;
+        self.export_panel.draft.include.include_servers = false;
         self.export_panel.draft.include.content.resourcepacks = resourcepacks > 0;
         self.export_panel.draft.include.content.shaderpacks = shaderpacks > 0;
+        self.export_panel.draft.include.include_tacz = tacz > 0;
         self.export_panel.draft.counts_synced_instance_id = Some(inst.manifest.id.clone());
     }
 }

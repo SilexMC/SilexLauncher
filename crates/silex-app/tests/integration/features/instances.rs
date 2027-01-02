@@ -156,15 +156,24 @@ fn custom_icon_validation_and_resolution_work() {
 
 #[test]
 fn export_filename_sanitizes_unsafe_chars_and_uses_defaults() {
+    use silex_content::modpack::ExportFormat;
+
     assert_eq!(
-        build_export_filename("survival-1-21-4", "1.2.0"),
+        build_export_filename("survival-1-21-4", "1.2.0", ExportFormat::SilexZip),
+        "survival-1-21-4-1.2.0.zip"
+    );
+    assert_eq!(
+        build_export_filename("survival-1-21-4", "1.2.0", ExportFormat::Mrpack),
         "survival-1-21-4-1.2.0.mrpack"
     );
     assert_eq!(
-        build_export_filename("  my pack/dev:*?  ", "  v2 0 beta  "),
+        build_export_filename("  my pack/dev:*?  ", "  v2 0 beta  ", ExportFormat::Mrpack),
         "my-pack-dev-v2-0-beta.mrpack"
     );
-    assert_eq!(build_export_filename("///", "..."), "instance-1.0.0.mrpack");
+    assert_eq!(
+        build_export_filename("///", "...", ExportFormat::SilexZip),
+        "instance-1.0.0.zip"
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! 实例内容与 XMCL 式全局资源库状态实体。
 
 use gpui_kit::{App, Context};
+use silex_content::modpack::ExportContentProbe;
 use silex_content::modrinth::{ProjectVersion, ResourceUpdateCandidate, UpdateDependencyPlan};
 use silex_content::store::{
     GcReport, IndexedBlob, InstanceResourceView, InstanceSnapshot, LibraryStorageStats,
@@ -67,6 +68,8 @@ pub struct InstanceResourcesState {
     pub(crate) active_instance_id: Option<String>,
     /// 当前实例已纳管的资源视图列表。
     pub items: Vec<InstanceResourceView>,
+    /// 当前实例导出附加内容探测结果（TaCZ 枪包数、`servers.dat` 存在性）。
+    pub(crate) export_probe: ExportContentProbe,
     /// 内容分类筛选。
     pub filter: ResourceFilterKind,
     /// 内容关键词搜索。

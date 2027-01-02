@@ -11,6 +11,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rust_i18n::t;
+use silex_content::modpack::ExportFormat;
 
 use super::export_footer::render_export_footer;
 use crate::features::instances::InstancesPage;
@@ -19,9 +20,11 @@ use crate::ui::theme::{LayoutTokens, ThemeTokens};
 /// 实例当前各类型内容数量统计，用于右侧「包含内容」徽章展示。
 pub(super) struct ExportContentCounts {
     pub(super) mods: usize,
-    pub(super) disabled_mods: usize,
-    pub(super) resourcepacks: usize,
     pub(super) shaderpacks: usize,
+    pub(super) resourcepacks: usize,
+    pub(super) tacz: usize,
+    pub(super) saves: usize,
+    pub(super) has_servers: bool,
 }
 
 enum CheckboxRowMeta {
@@ -40,14 +43,21 @@ pub(super) struct ExportIncludeCardCtx {
 
 #[derive(Clone, Copy)]
 enum IncludeField {
+    BundleLauncher,
+    Servers,
+    Saves,
     Mods,
-    DisabledMods,
-    ResourcePacks,
     ShaderPacks,
+    ResourcePacks,
+    Tacz,
     Config,
     OptionsTxt,
-    Saves,
 }
+
+#[cfg(target_os = "windows")]
+const LAUNCHER_BIN_BADGE: &str = "SilexLauncher.exe";
+#[cfg(not(target_os = "windows"))]
+const LAUNCHER_BIN_BADGE: &str = "SilexLauncher";
 
 /// 单条导出包含项复选框行属性。
 struct ExportIncludeRowProps {
@@ -55,6 +65,7 @@ struct ExportIncludeRowProps {
     label: String,
     meta: CheckboxRowMeta,
     checked: bool,
+    disabled: bool,
     field: IncludeField,
 }
 
@@ -72,41 +83,74 @@ pub(super) fn render_include_card(
         tokens,
     } = ctx;
     let mono = cx.theme().mono_font_family.clone();
-    let inc = &page.export_panel.draft.include;
-    let rows = [
+    let draft = &page.export_panel.draft;
+    let inc = &draft.include;
+    let mut rows = Vec::with_capacity(9);
+    if draft.format == ExportFormat::SilexZip {
+        rows.push(ExportIncludeRowProps {
+            id: "exp-inc-launcher",
+            label: t!("versions.export_inc_launcher").to_string(),
+            meta: CheckboxRowMeta::Path(LAUNCHER_BIN_BADGE),
+            checked: draft.bundle_launcher,
+            disabled: false,
+            field: IncludeField::BundleLauncher,
+        });
+    }
+    rows.extend([
+        ExportIncludeRowProps {
+            id: "exp-inc-servers",
+            label: t!("versions.export_inc_servers").to_string(),
+            meta: CheckboxRowMeta::Path("servers.dat"),
+            checked: inc.include_servers && counts.has_servers,
+            disabled: !counts.has_servers,
+            field: IncludeField::Servers,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-saves",
+            label: t!("versions.export_inc_saves").to_string(),
+            meta: CheckboxRowMeta::Count(counts.saves),
+            checked: inc.instance.saves && counts.saves > 0,
+            disabled: counts.saves == 0,
+            field: IncludeField::Saves,
+        },
         ExportIncludeRowProps {
             id: "exp-inc-mods",
             label: t!("versions.filter_mods").to_string(),
             meta: CheckboxRowMeta::Count(counts.mods),
-            checked: inc.content.mods,
+            checked: inc.content.mods && counts.mods > 0,
+            disabled: counts.mods == 0,
             field: IncludeField::Mods,
-        },
-        ExportIncludeRowProps {
-            id: "exp-inc-disabled",
-            label: t!("versions.export_inc_disabled_mods").to_string(),
-            meta: CheckboxRowMeta::Count(counts.disabled_mods),
-            checked: inc.include_disabled,
-            field: IncludeField::DisabledMods,
-        },
-        ExportIncludeRowProps {
-            id: "exp-inc-res",
-            label: t!("versions.filter_resourcepacks").to_string(),
-            meta: CheckboxRowMeta::Count(counts.resourcepacks),
-            checked: inc.content.resourcepacks,
-            field: IncludeField::ResourcePacks,
         },
         ExportIncludeRowProps {
             id: "exp-inc-shd",
             label: t!("versions.filter_shaders").to_string(),
             meta: CheckboxRowMeta::Count(counts.shaderpacks),
-            checked: inc.content.shaderpacks,
+            checked: inc.content.shaderpacks && counts.shaderpacks > 0,
+            disabled: counts.shaderpacks == 0,
             field: IncludeField::ShaderPacks,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-res",
+            label: t!("versions.filter_resourcepacks").to_string(),
+            meta: CheckboxRowMeta::Count(counts.resourcepacks),
+            checked: inc.content.resourcepacks && counts.resourcepacks > 0,
+            disabled: counts.resourcepacks == 0,
+            field: IncludeField::ResourcePacks,
+        },
+        ExportIncludeRowProps {
+            id: "exp-inc-tacz",
+            label: t!("versions.export_inc_tacz").to_string(),
+            meta: CheckboxRowMeta::Count(counts.tacz),
+            checked: inc.include_tacz && counts.tacz > 0,
+            disabled: counts.tacz == 0,
+            field: IncludeField::Tacz,
         },
         ExportIncludeRowProps {
             id: "exp-inc-cfg",
             label: t!("versions.export_inc_config").to_string(),
             meta: CheckboxRowMeta::Path("config"),
             checked: inc.instance.config,
+            disabled: false,
             field: IncludeField::Config,
         },
         ExportIncludeRowProps {
@@ -114,17 +158,12 @@ pub(super) fn render_include_card(
             label: t!("versions.export_inc_options").to_string(),
             meta: CheckboxRowMeta::Path("options.txt"),
             checked: inc.instance.options_txt,
+            disabled: false,
             field: IncludeField::OptionsTxt,
         },
-        ExportIncludeRowProps {
-            id: "exp-inc-saves",
-            label: t!("versions.export_inc_saves").to_string(),
-            meta: CheckboxRowMeta::Path("saves"),
-            checked: inc.instance.saves,
-            field: IncludeField::Saves,
-        },
-    ];
-    let enabled_total = rows.iter().filter(|r| r.checked).count();
+    ]);
+    let total_rows = rows.len();
+    let enabled_total = rows.iter().filter(|r| r.checked && !r.disabled).count();
 
     div()
         .w(px(316.0))
@@ -171,7 +210,7 @@ pub(super) fn render_include_card(
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens.accent)
-                                .child(format!("{enabled_total} / 7")),
+                                .child(format!("{enabled_total} / {total_rows}")),
                         ),
                 )
                 .child(div().py(px(4.0)).flex().flex_col().gap(px(1.0)).children(
@@ -182,25 +221,30 @@ pub(super) fn render_include_card(
                             mono.clone(),
                             tokens,
                             cx.listener(move |this, _, _, cx| {
-                                let inc = &mut this.export_panel.draft.include;
+                                let draft = &mut this.export_panel.draft;
+                                let inc = &mut draft.include;
                                 match field {
+                                    IncludeField::BundleLauncher => {
+                                        draft.bundle_launcher = !draft.bundle_launcher
+                                    }
+                                    IncludeField::Servers => {
+                                        inc.include_servers = !inc.include_servers
+                                    }
+                                    IncludeField::Saves => inc.instance.saves = !inc.instance.saves,
                                     IncludeField::Mods => inc.content.mods = !inc.content.mods,
-                                    IncludeField::DisabledMods => {
-                                        inc.include_disabled = !inc.include_disabled
+                                    IncludeField::ShaderPacks => {
+                                        inc.content.shaderpacks = !inc.content.shaderpacks
                                     }
                                     IncludeField::ResourcePacks => {
                                         inc.content.resourcepacks = !inc.content.resourcepacks
                                     }
-                                    IncludeField::ShaderPacks => {
-                                        inc.content.shaderpacks = !inc.content.shaderpacks
-                                    }
+                                    IncludeField::Tacz => inc.include_tacz = !inc.include_tacz,
                                     IncludeField::Config => {
                                         inc.instance.config = !inc.instance.config
                                     }
                                     IncludeField::OptionsTxt => {
                                         inc.instance.options_txt = !inc.instance.options_txt
                                     }
-                                    IncludeField::Saves => inc.instance.saves = !inc.instance.saves,
                                 }
                                 cx.notify();
                             }),
@@ -260,9 +304,10 @@ fn checkbox_row(
         label,
         meta,
         checked,
+        disabled,
         field: _,
     } = props;
-    let is_empty_unchecked = matches!(meta, CheckboxRowMeta::Count(0)) && !checked;
+    let effective_checked = checked && !disabled;
     let badge = match meta {
         CheckboxRowMeta::Count(count) => div()
             .px(px(7.0))
@@ -284,7 +329,11 @@ fn checkbox_row(
         CheckboxRowMeta::Path(path_tag) => div()
             .font_family(mono)
             .text_size(px(11.0))
-            .text_color(tokens.text_muted)
+            .text_color(if disabled {
+                tokens.text_subtle
+            } else {
+                tokens.text_muted
+            })
             .child(path_tag),
     };
 
@@ -294,10 +343,12 @@ fn checkbox_row(
         .px(px(6.0))
         .py(px(3.5))
         .rounded(LayoutTokens::radius_xs())
-        .cursor_pointer()
-        .hover(move |s| s.bg(tokens.surface_item))
-        .on_click(on_toggle)
-        .when(is_empty_unchecked, |el| el.opacity(0.55))
+        .when(!disabled, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(tokens.surface_item))
+                .on_click(on_toggle)
+        })
+        .when(disabled, |el| el.opacity(0.5))
         .flex()
         .flex_row()
         .items_center()
@@ -309,12 +360,12 @@ fn checkbox_row(
                 .flex_row()
                 .items_center()
                 .gap(px(9.0))
-                .child(checkbox_box(checked, is_empty_unchecked, tokens))
+                .child(checkbox_box(effective_checked, disabled, tokens))
                 .child(
                     div()
                         .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(if is_empty_unchecked {
+                        .text_color(if disabled {
                             tokens.text_muted
                         } else {
                             tokens.text_primary

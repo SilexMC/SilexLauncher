@@ -176,11 +176,13 @@ fn render_mrpack_form(page: &InstancesPage, cx: &mut Context<InstancesPage>) -> 
                             );
                             return;
                         };
-                        let is_mrpack = path_ref
+                        let is_supported_pack = path_ref
                             .extension()
                             .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case("mrpack"));
-                        if !is_mrpack {
+                            .is_some_and(|e| {
+                                e.eq_ignore_ascii_case("mrpack") || e.eq_ignore_ascii_case("zip")
+                            });
+                        if !is_supported_pack {
                             AppState::push_toast(
                                 cx,
                                 ToastKind::Warning,

@@ -12,18 +12,95 @@ use zip::write::SimpleFileOptions;
 
 use crate::error::{ContentError, Result};
 use crate::modpack::archive::validate_mrpack_entry_path;
-use crate::modpack::model::{ExportIncludeOptions, MRPACK_INDEX_FILE_NAME, MrpackIndex};
+use crate::modpack::model::{
+    ExportIncludeOptions, MRPACK_INDEX_FILE_NAME, MrpackIndex, SILEX_PACK_MANIFEST_FILE_NAME,
+    SilexPackManifest,
+};
 use crate::store::remove_file_forcing_writable;
 
 /// 导出时始终跳过的顶层运行态/临时目录。
 const EXCLUDED_DIRS: &[&str] = &["logs", "natives", "crash-reports", "webcache", "webcache2"];
 
-/// 收集 `config/`、`options.txt`、`saves/` 及用户指定的额外 `overrides/` 路径。
+/// 归档原子写入所需的清单与载荷描述。
+pub(super) struct PackWriteSpec<'a> {
+    pub(super) output_path: &'a Path,
+    pub(super) index: &'a MrpackIndex,
+    pub(super) overrides: &'a [(String, PathBuf)],
+    pub(super) silex_manifest: Option<&'a SilexPackManifest>,
+    pub(super) launcher_bundle: Option<(&'a str, &'a Path)>,
+}
+
+/// 实例导出附加内容存在性与数量探测结果。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExportContentProbe {
+    /// 实例 `tacz/` 目录下的有效枪包条目数。
+    pub tacz_pack_count: usize,
+    /// 实例 `saves/` 目录下的有效世界存档数量（含 `level.dat` 的子目录）。
+    pub saves_count: usize,
+    /// 实例根目录下是否存在 `servers.dat` 服务器列表文件。
+    pub has_servers_dat: bool,
+}
+
+/// 探测实例导出附加内容（`tacz/` 枪包数、`saves/` 有效存档数与 `servers.dat` 存在性）。
+pub fn probe_export_content(instance_dir: &Path) -> ExportContentProbe {
+    let tacz_dir = instance_dir.join("tacz");
+    let tacz_pack_count = fs::read_dir(&tacz_dir).map_or(0, |entries| {
+        entries
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| {
+                let Ok(ft) = entry.file_type() else {
+                    return false;
+                };
+                if ft.is_symlink() || (!ft.is_file() && !ft.is_dir()) {
+                    return false;
+                }
+                entry.file_name().to_str().is_some_and(|name| {
+                    !name.is_empty()
+                        && !name.starts_with('.')
+                        && !name.ends_with(".tmp")
+                        && !name.ends_with(".part")
+                })
+            })
+            .count()
+    });
+    let saves_dir = instance_dir.join("saves");
+    let saves_count = fs::read_dir(&saves_dir).map_or(0, |entries| {
+        entries
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| {
+                let Ok(ft) = entry.file_type() else {
+                    return false;
+                };
+                ft.is_dir() && entry.path().join("level.dat").is_file()
+            })
+            .count()
+    });
+    let has_servers_dat = instance_dir.join("servers.dat").is_file();
+    ExportContentProbe {
+        tacz_pack_count,
+        saves_count,
+        has_servers_dat,
+    }
+}
+
+/// 收集 `servers.dat`、`tacz/`、`config/`、`options.txt`、`saves/` 及用户指定的额外 `overrides/` 路径。
 pub(super) fn collect_exclusive_overrides(
     instance_dir: &Path,
     include: &ExportIncludeOptions,
     out: &mut Vec<(String, PathBuf)>,
 ) -> Result<()> {
+    if include.include_servers {
+        let servers_file = instance_dir.join("servers.dat");
+        if servers_file.is_file() {
+            out.push(("servers.dat".to_owned(), servers_file));
+        }
+    }
+    if include.include_tacz {
+        let tacz_dir = instance_dir.join("tacz");
+        if tacz_dir.is_dir() {
+            collect_dir_recursive(&tacz_dir, instance_dir, out)?;
+        }
+    }
     if include.instance.config {
         let cfg_dir = instance_dir.join("config");
         if cfg_dir.is_dir() {
@@ -104,12 +181,9 @@ fn collect_dir_recursive(
     Ok(())
 }
 
-/// 将 `modrinth.index.json` 与全部 `overrides/` 条目原子写入目标 `.mrpack` 文件。
-pub(super) fn write_mrpack_atomically(
-    output_path: &Path,
-    index: &MrpackIndex,
-    overrides: &[(String, PathBuf)],
-) -> Result<u64> {
+/// 将清单、可选 Silex 元数据/启动器本体与全部 `overrides/` 条目原子写入目标归档文件。
+pub(super) fn write_mrpack_atomically(spec: &PackWriteSpec<'_>) -> Result<u64> {
+    let output_path = spec.output_path;
     let parent = output_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -130,7 +204,7 @@ pub(super) fn write_mrpack_atomically(
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         let index_bytes =
-            serde_json::to_vec_pretty(index).map_err(|err| ContentError::Modpack {
+            serde_json::to_vec_pretty(spec.index).map_err(|err| ContentError::Modpack {
                 detail: format!("failed to serialize {MRPACK_INDEX_FILE_NAME}: {err}"),
             })?;
         zip.start_file(MRPACK_INDEX_FILE_NAME, zip_opts)
@@ -143,9 +217,41 @@ pub(super) fn write_mrpack_atomically(
                 source,
             })?;
 
+        if let Some(manifest) = spec.silex_manifest {
+            let manifest_bytes =
+                serde_json::to_vec_pretty(manifest).map_err(|err| ContentError::Modpack {
+                    detail: format!("failed to serialize {SILEX_PACK_MANIFEST_FILE_NAME}: {err}"),
+                })?;
+            zip.start_file(SILEX_PACK_MANIFEST_FILE_NAME, zip_opts)
+                .map_err(|err| ContentError::Modpack {
+                    detail: format!("zip write error for '{SILEX_PACK_MANIFEST_FILE_NAME}': {err}"),
+                })?;
+            zip.write_all(&manifest_bytes)
+                .map_err(|source| ContentError::Io {
+                    path: temp_path.clone(),
+                    source,
+                })?;
+        }
+
+        if let Some((entry_name, exe_path)) = spec.launcher_bundle {
+            let exe_opts = zip_opts.unix_permissions(0o755);
+            zip.start_file(entry_name, exe_opts)
+                .map_err(|err| ContentError::Modpack {
+                    detail: format!("zip write error for '{entry_name}': {err}"),
+                })?;
+            let mut src = File::open(exe_path).map_err(|source| ContentError::Io {
+                path: exe_path.to_path_buf(),
+                source,
+            })?;
+            io::copy(&mut src, &mut zip).map_err(|source| ContentError::Io {
+                path: temp_path.clone(),
+                source,
+            })?;
+        }
+
         let mut total_bytes = 0u64;
         let mut seen = HashSet::new();
-        for (rel, abs) in overrides {
+        for (rel, abs) in spec.overrides {
             if !seen.insert(rel.as_str()) {
                 continue;
             }

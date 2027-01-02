@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 use rust_i18n::t;
-use silex_content::modpack::{MrpackExportOptions, MrpackExportReport};
+use silex_content::modpack::{ExportFormat, MrpackExportOptions, MrpackExportReport};
 
 use crate::app::AppState;
 use crate::features::instances::core::helpers::build_export_filename;
@@ -64,18 +64,27 @@ fn trigger_mrpack_export(page: &InstancesPage, cx: &mut Context<InstancesPage>) 
     let pack_name = page.export_panel.name_input.read(cx).value();
     let ver_raw = page.export_panel.version_input.read(cx).value();
     let summary_raw = page.export_panel.summary_input.read(cx).value();
-    let file_name = build_export_filename(&export_id, &ver_raw);
+    let format = page.export_panel.draft.format;
+    let file_name = build_export_filename(&export_id, &ver_raw, format);
     let pack_version = if ver_raw.trim().is_empty() {
         "1.0.0".to_owned()
     } else {
         ver_raw.trim().to_owned()
     };
+    let launcher_executable =
+        if format == ExportFormat::SilexZip && page.export_panel.draft.bundle_launcher {
+            std::env::current_exe().ok()
+        } else {
+            None
+        };
     let options = MrpackExportOptions {
+        format,
         pack_name: Some(pack_name.trim().to_owned()).filter(|s| !s.is_empty()),
         pack_version,
         summary: Some(summary_raw.trim().to_owned()).filter(|s| !s.is_empty()),
         include: page.export_panel.draft.include.clone(),
         resolve_modrinth_online: page.export_panel.draft.resolve_modrinth_online,
+        launcher_executable,
     };
     let receiver = cx.prompt_for_paths(PathPromptOptions {
         files: false,

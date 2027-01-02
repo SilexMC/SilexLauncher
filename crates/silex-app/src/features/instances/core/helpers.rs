@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use silex_content::modpack::ExportFormat;
 use silex_content::store::ImportExternalRequest;
 use silex_core::config::validate_safe_id;
 use silex_core::instance::{LoaderKind, LoaderSpec};
@@ -23,11 +24,11 @@ pub fn validate_custom_icon_path(path: &Path) -> Result<&'static str, &'static s
         .ok_or("versions.icon_invalid_format")
 }
 
-/// 根据实例 ID 与导出版本号生成安全的 `.mrpack` 文件名预览。
-pub fn build_export_filename(instance_id: &str, version_raw: &str) -> String {
+/// 根据实例 ID、导出版本号与格式生成安全的整合包文件名预览。
+pub fn build_export_filename(instance_id: &str, version_raw: &str, format: ExportFormat) -> String {
     let id = sanitize_filename_segment(instance_id, "instance");
     let ver = sanitize_filename_segment(version_raw, "1.0.0");
-    format!("{id}-{ver}.mrpack")
+    format!("{id}-{ver}.{}", format.extension())
 }
 
 /// 校验实例改名输入；返回去首尾空白后的新名称或 i18n 错误键。

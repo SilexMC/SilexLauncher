@@ -47,4 +47,4 @@
 
 - **Modrinth v2（`modrinth`）**：支持 5 类资源检索、批量 SHA-512 反查与更新检测、多候选源对冲与 `429`/`5xx` 退避重试，响应体限制 `16 MiB`；安装器支持传递 `required` 依赖解析（防环、菱形去重、跳过已存在）与写时复制更新（不污染共享同一 blob 的其他实例）。
 - **MCMOD（`mcmod`）**：离线紧凑 Arena + Protobuf Varint 解码索引，用于中文译名补充与百科直达链接构造。
-- **`.mrpack` 整合包（`modpack`）**：导入全程执行防 Zip Slip / Zip Bomb 校验，自动编排原版与 Fabric / NeoForge / Forge 安装及多源并发下载；导出支持按哈希反查 Modrinth 自动瘦身并原子写入 ZIP。
+- **整合包（`modpack`）**：支持 Silex 原生整合包（`.zip`，含 `silex.pack.json`、兼容 `modrinth.index.json`、可选根目录打包启动器可执行文件与 `tacz/` 枪包目录）与标准 `.mrpack` 两种导出格式；导入全程执行防 Zip Slip / Zip Bomb 校验，自动编排原版与 Fabric / NeoForge / Forge 安装及多源并发下载；导出支持按哈希反查 Modrinth 自动瘦身并原子写入归档。

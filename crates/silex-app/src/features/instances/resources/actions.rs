@@ -51,6 +51,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
             s.maintenance.snapshots_drawer_open = false;
             s.updates.updating_single_path = None;
             s.clear_icon_cache(cx);
+            s.active.export_probe = silex_content::modpack::ExportContentProbe::default();
             s.active.active_instance_id = Some(instance_id.clone());
         }
         s.active.syncing = true;
@@ -60,6 +61,8 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
 
     let Some(task) = TokioRuntime::spawn(cx, async move {
         tokio::task::spawn_blocking(move || -> silex_content::Result<_> {
+            let export_probe =
+                silex_content::modpack::probe_export_content(&layout.instance_dir(&instance_id));
             let mgr = ResourceManager::open(layout)?;
             let report = mgr.sync_instance(&instance_id)?;
             let items = mgr.list_instance_resources(&instance_id, None)?;
@@ -81,7 +84,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                     );
                 }
             }
-            Ok((instance_id, report, items, icons, snapshots))
+            Ok((instance_id, report, items, export_probe, icons, snapshots))
         })
         .await
     }) else {
@@ -93,7 +96,14 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
         cx.update(|cx| {
             resources.update(cx, |s, cx| {
                 match outcome {
-                    Ok(Ok(Ok((expected_instance_id, report, items, icons, snapshots)))) => {
+                    Ok(Ok(Ok((
+                        expected_instance_id,
+                        report,
+                        items,
+                        export_probe,
+                        icons,
+                        snapshots,
+                    )))) => {
                         if s.active.active_instance_id.as_deref()
                             != Some(expected_instance_id.as_str())
                         {
@@ -102,6 +112,7 @@ pub(crate) fn sync_and_load_instance(cx: &mut App, instance_id: String) {
                         s.active.syncing = false;
                         s.active.last_sync_report = Some(report);
                         s.active.items = items;
+                        s.active.export_probe = export_probe;
                         s.maintenance.snapshots = snapshots;
                         for (sha, icon) in icons {
                             s.library.icon_cache.insert_with_cx(sha, icon, cx);

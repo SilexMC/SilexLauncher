@@ -14,6 +14,54 @@ use crate::error::{ContentError, Result};
 /// `.mrpack` 根清单 `modrinth.index.json` 标准文件名。
 pub(crate) const MRPACK_INDEX_FILE_NAME: &str = "modrinth.index.json";
 
+/// Silex 原生整合包根清单 `silex.pack.json` 标准文件名。
+pub(crate) const SILEX_PACK_MANIFEST_FILE_NAME: &str = "silex.pack.json";
+
+/// 整合包导出格式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExportFormat {
+    /// Silex 一等公民整合包（`.zip`，兼容标准清单并支持内置启动器与扩展元数据）。
+    #[default]
+    SilexZip,
+    /// 标准 Modrinth 整合包（`.mrpack`）。
+    Mrpack,
+}
+
+impl ExportFormat {
+    /// 返回当前导出格式对应的标准文件扩展名（不含点号）。
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::SilexZip => "zip",
+            Self::Mrpack => "mrpack",
+        }
+    }
+}
+
+/// Silex 一等公民整合包扩展清单（`silex.pack.json`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SilexPackManifest {
+    /// Silex 清单格式版本（当前为 `1`）。
+    pub(crate) format_version: u32,
+    /// 整合包显示名称。
+    pub(crate) name: String,
+    /// 整合包版本号。
+    pub(crate) version_id: String,
+    /// 可选整合包简介。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) summary: Option<String>,
+    /// 目标 Minecraft 原版版本号。
+    pub(crate) mc_version: String,
+    /// 目标 Mod Loader 规格。
+    pub(crate) loader: LoaderSpec,
+    /// 若内置了启动器单份可执行文件，则记录其在压缩包根目录下的文件名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bundled_launcher: Option<String>,
+    /// 是否包含 TaCZ 枪包目录（`tacz/`）。
+    #[serde(default)]
+    pub(crate) includes_tacz: bool,
+}
+
 /// 默认允许从 `overrides/` 与 `client-overrides/` 累计解压的最大字节数（512 MiB）。
 pub(crate) const DEFAULT_MAX_OVERRIDE_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -276,7 +324,7 @@ impl Default for ExportInstanceIncludes {
     }
 }
 
-/// 导出 `.mrpack` 时包含内容开关。
+/// 导出整合包时包含内容开关。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExportIncludeOptions {
     /// 托管内容目录开关（模组、资源包、光影包）。
@@ -285,13 +333,19 @@ pub struct ExportIncludeOptions {
     pub instance: ExportInstanceIncludes,
     /// 是否包含 `.disabled` 禁用的资源文件（默认 `false`）。
     pub include_disabled: bool,
+    /// 是否包含多人服务器列表文件（`servers.dat`，默认 `false`）。
+    pub include_servers: bool,
+    /// 是否包含 TaCZ 枪包目录（`tacz/`，默认 `false`）。
+    pub include_tacz: bool,
     /// 额外要打包进 `overrides/` 的实例相对文件或目录路径。
     pub extra_paths: Vec<String>,
 }
 
-/// `.mrpack` 导出选项。
+/// 整合包导出选项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MrpackExportOptions {
+    /// 目标导出格式（默认 `SilexZip`）。
+    pub format: ExportFormat,
     /// 整合包名称（为空时回退使用实例显示名）。
     pub pack_name: Option<String>,
     /// 整合包版本号（默认 `"1.0.0"`）。
@@ -302,24 +356,28 @@ pub struct MrpackExportOptions {
     pub include: ExportIncludeOptions,
     /// 是否通过 Modrinth SHA-512 批量反查自动瘦身远程文件（默认 `true`）。
     pub resolve_modrinth_online: bool,
+    /// 可选内置打包的启动器可执行文件路径（仅在 [`ExportFormat::SilexZip`] 下生效）。
+    pub launcher_executable: Option<PathBuf>,
 }
 
 impl Default for MrpackExportOptions {
     fn default() -> Self {
         Self {
+            format: ExportFormat::SilexZip,
             pack_name: None,
             pack_version: "1.0.0".to_owned(),
             summary: None,
             include: ExportIncludeOptions::default(),
             resolve_modrinth_online: true,
+            launcher_executable: None,
         }
     }
 }
 
-/// `.mrpack` 导出执行报告。
+/// 整合包导出执行报告。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MrpackExportReport {
-    /// 最终生成的 `.mrpack` 文件路径。
+    /// 最终生成的整合包文件路径。
     pub output_path: PathBuf,
     /// 写入 `modrinth.index.json` 的远程瘦身文件数量。
     pub remote_file_count: usize,
@@ -327,6 +385,8 @@ pub struct MrpackExportReport {
     pub override_file_count: usize,
     /// 打包进 `overrides/` 的原始字节总量。
     pub total_override_bytes: u64,
-    /// 输出 `.mrpack` 归档文件大小（字节）。
+    /// 输出归档文件大小（字节）。
     pub archive_size_bytes: u64,
+    /// 是否已在压缩包根目录内置启动器可执行文件。
+    pub bundled_launcher: bool,
 }
