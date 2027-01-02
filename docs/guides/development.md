@@ -52,9 +52,9 @@
 
 - 打包元数据位于 `packaging/linux/silex-launcher.desktop` 与 `packaging/macos/Info.plist.in`，自动发版 PR 配置位于 `release-plz.toml`（与 `cliff.toml` 的规则一致性由 `xtask arch-check` 强制校验）。
 - **自动化 Release PR（`.github/workflows/release-pr.yml`）**：合并业务代码到 `main` 时通过 `release-plz` 自动维护唯一 Release PR（纯文档与 `.github/**` 改动通过 `paths-ignore` 跳过；按 Conventional Commits 计算 SemVer 并同步更新 `Cargo.toml`、`Cargo.lock`、`CHANGELOG.md`）。
-- **双平台构建与审批发布（`.github/workflows/release.yml`）**：合并 Release PR 或推送位于 `main` 历史上的 `v*` 标签后触发（Windows x64 与 Linux x64 `.AppImage`，暂缓 macOS runner）：
-  1. `detect`：浅克隆并通过 Python `tomllib` + `git ls-remote` 秒级判断是否发版；
+- **双平台构建与审批发布（`.github/workflows/release.yml`）**：合并 Release PR 或推送位于 `main` 历史上的 `v*` 标签后触发（Windows x64 同时产出 `.exe` 与 `.zip`，Linux x64 产出 `.AppImage`，暂缓 macOS runner；Windows 内置自更新器优先拉取 `.zip` 以节省弱网流量，无 `.zip` 时回退 `.exe`，Linux 仍优先 `.AppImage`）：
+  1. `detect`：浅克隆并通过 Python 轻量解析与 `git ls-remote` 秒级判断是否发版；
   2. `verify`：校验标签在 `main` 历史中并执行 `fmt`、`tombi`、`cargo-deny`、`arch-check` 与核心引擎校验；
-  3. `build`：Windows MSVC 构建与 Ubuntu 22.04 构建 `.AppImage`（钉死版本并校验 SHA-256 的 `appimagetool`）；
+  3. `build`：Windows MSVC 构建（同时产出 `.exe` 与 Optimal 压缩的 `.zip`）与 Ubuntu 22.04 构建 `.AppImage`（钉死版本并校验 SHA-256 的 `appimagetool`）；
   4. `package`：汇总产物、生成 `SHA256SUMS.txt` 与 `git-cliff` 发布说明；
   5. `publish`：经 `release` 环境人工审批后打标、附加 GitHub SLSA Build Provenance 出处证明并执行幂等 `Draft -> Upload -> Publish`。

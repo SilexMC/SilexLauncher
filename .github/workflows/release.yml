@@ -217,7 +217,7 @@ jobs:
           - id: windows-x64
             label: Windows x64
             os: windows-latest
-            artifact_pattern: dist/SilexLauncher-*-windows-x64.exe
+            artifact_pattern: dist/SilexLauncher-*-windows-x64.*
           - id: linux-x64
             label: Linux x64 AppImage
             os: ubuntu-22.04
@@ -259,16 +259,18 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked -p silex-app
 
-      - name: Stage Windows release binary
+      - name: Stage Windows release binary & ZIP archive
         if: matrix.id == 'windows-x64'
         shell: pwsh
         env:
           RELEASE_TAG: ${{ needs.detect.outputs.tag }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $outName = "SilexLauncher-$env:RELEASE_TAG-windows-x64.exe"
-          Copy-Item -Path "target/release/silex-app.exe" -Destination "dist/$outName" -Force
-          Get-Item "dist/$outName" | Select-Object Name, Length
+          $exeName = "SilexLauncher-$env:RELEASE_TAG-windows-x64.exe"
+          $zipName = "SilexLauncher-$env:RELEASE_TAG-windows-x64.zip"
+          Copy-Item -Path "target/release/silex-app.exe" -Destination "dist/$exeName" -Force
+          Compress-Archive -Path "dist/$exeName" -DestinationPath "dist/$zipName" -CompressionLevel Optimal -Force
+          Get-Item "dist/$exeName", "dist/$zipName" | Select-Object Name, Length
 
       - name: Package Linux AppImage (pinned appimagetool 1.9.1)
         if: matrix.id == 'linux-x64'
@@ -388,7 +390,7 @@ jobs:
 
           ### 平台说明与校验
 
-          - **Windows (x64)**：下载 `.exe` 直接双击运行，数据默认存放在同级 `Silex/` 目录。
+          - **Windows (x64)**：提供 `.zip`（体积减半，推荐弱网下载，解压后双击运行）与 `.exe`（下载后直接双击运行）两种格式；数据默认存放在同级 `Silex/` 目录，内置自更新器会自动优先下载 `.zip`。
           - **Linux (x64)**：下载 `.AppImage`，执行 `chmod +x SilexLauncher-*.AppImage` 后直接运行，数据默认存放在 `.AppImage` 同级 `Silex/` 目录。
           - **macOS**：当前暂缓提供 CI 自动构建产物。
           - **完整性校验**：全部产物均提供 `SHA256SUMS.txt` 与 GitHub SLSA Build Provenance 构建出处证明，内置自更新器亦会自动校验 SHA-256 摘要。

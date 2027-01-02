@@ -303,15 +303,16 @@ fn score_asset_for_platform(name: &str, target_os: &str, target_arch: &str) -> O
             if lower.contains("linux") || lower.contains("macos") || lower.contains("darwin") {
                 return None;
             }
-            if lower.ends_with(".exe") {
-                // 优先直接单文件绿色版 .exe，略低于普通 exe 的是安装程序 setup/installer
+            if lower.ends_with(".zip") {
+                // 优先下载 .zip 压缩包以节省弱网下载流量（apply_downloaded_update 原生支持安全解包与魔数校验）
+                score += 100;
+            } else if lower.ends_with(".exe") {
+                // 兼容仅提供裸 .exe 的 Release，绿色版优先于安装程序 setup/installer
                 score += if lower.contains("setup") || lower.contains("installer") {
                     60
                 } else {
-                    100
+                    90
                 };
-            } else if lower.ends_with(".zip") {
-                score += 80;
             } else {
                 return None;
             }

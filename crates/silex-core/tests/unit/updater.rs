@@ -39,7 +39,36 @@ fn selects_best_windows_x64_asset() {
     ];
 
     let picked = select_platform_asset(&assets, "windows", "x86_64").unwrap();
-    assert_eq!(picked.name, "silex-app-windows-x64.exe");
+    assert_eq!(picked.name, "silex-app-windows-x64.zip");
+
+    // 仅存在裸 .exe 时应正确回退至 .exe
+    let exe_only: Vec<_> = assets
+        .into_iter()
+        .filter(|a| !a.name.ends_with(".zip"))
+        .collect();
+    let fallback = select_platform_asset(&exe_only, "windows", "x86_64").unwrap();
+    assert_eq!(fallback.name, "silex-app-windows-x64.exe");
+}
+
+#[test]
+fn prefers_appimage_over_zip_on_linux_x64() {
+    let assets = vec![
+        ReleaseAsset {
+            name: "SilexLauncher-v1.8.0-linux-x64.zip".to_owned(),
+            download_url: "https://example.invalid/linux.zip".to_owned(),
+            size: 100,
+            sha256: None,
+        },
+        ReleaseAsset {
+            name: "SilexLauncher-v1.8.0-linux-x64.AppImage".to_owned(),
+            download_url: "https://example.invalid/linux.appimage".to_owned(),
+            size: 100,
+            sha256: None,
+        },
+    ];
+
+    let picked = select_platform_asset(&assets, "linux", "x86_64").unwrap();
+    assert_eq!(picked.name, "SilexLauncher-v1.8.0-linux-x64.AppImage");
 }
 
 #[test]
