@@ -34,7 +34,7 @@ pub(crate) fn render_import_popover(
     div()
         .id("inst-import-popover-backdrop")
         .absolute()
-        .top(px(100.0))
+        .top(px(88.0))
         .left_0()
         .right_0()
         .bottom_0()

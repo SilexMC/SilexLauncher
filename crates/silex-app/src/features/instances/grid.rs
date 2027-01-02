@@ -74,18 +74,18 @@ pub(crate) fn render_instance_grid(
                 .w_full()
                 .overflow_y_scroll()
                 .px(px(28.0))
-                .py(px(22.0))
+                .py(px(16.0))
                 .flex()
                 .flex_col()
-                .gap(px(16.0))
+                .gap(px(12.0))
                 .child(render_grid_header(page, sort, cx))
                 .when(is_empty, |col| col.child(render_empty_instances(cx)))
                 .when(!is_empty, |col| {
-                    col.child(div().flex().flex_row().flex_wrap().gap(px(16.0)).children(
+                    col.child(div().flex().flex_row().flex_wrap().gap(px(12.0)).children(
                         tiles.into_iter().enumerate().map(|(idx, tile)| {
                             let (opacity, offset_y) =
                                 stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
-                            div().opacity(opacity).mt(offset_y).child(tile)
+                            div().relative().top(offset_y).opacity(opacity).child(tile)
                         }),
                     ))
                 }),
@@ -196,10 +196,10 @@ fn render_grid_header(
     div()
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(10.0))
         .child(
             div()
-                .text_size(px(21.0))
+                .text_size(px(20.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens.text_strong)
                 .child(t!("versions.title").to_string()),
@@ -221,7 +221,7 @@ fn render_grid_header(
                         .child(
                             div()
                                 .w(px(220.0))
-                                .h(px(34.0))
+                                .h(px(32.0))
                                 .px(px(11.0))
                                 .rounded(LayoutTokens::radius_sm())
                                 .bg(tokens.surface_input)
@@ -248,7 +248,7 @@ fn render_grid_header(
                         .child(
                             div()
                                 .id("versions-toggle-sort")
-                                .h(px(34.0))
+                                .h(px(32.0))
                                 .px(px(12.0))
                                 .rounded(LayoutTokens::radius_sm())
                                 .bg(tokens.surface_card)
@@ -284,7 +284,7 @@ fn render_grid_header(
                         .gap(px(8.0))
                         .child(
                             Button::new("versions-import-instance")
-                                .h(px(34.0))
+                                .h(px(32.0))
                                 .icon(IconName::Upload)
                                 .label(t!("versions.import_instance").to_string())
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -295,7 +295,7 @@ fn render_grid_header(
                         .child(
                             Button::new("versions-new-instance")
                                 .primary()
-                                .h(px(34.0))
+                                .h(px(32.0))
                                 .icon(IconName::Plus)
                                 .label(t!("versions.new_instance").to_string())
                                 .on_click(|_, _, cx| AppState::set_route(cx, NavRoute::Downloads)),
@@ -324,9 +324,9 @@ fn render_instance_tile(
 
     div()
         .id(("inst-tile", idx))
-        .w(px(174.0))
-        .p(px(12.0))
-        .rounded(px(14.0))
+        .w(px(160.0))
+        .p(px(10.0))
+        .rounded(px(12.0))
         .bg(if is_active {
             tokens.surface_card_elevated
         } else {
@@ -341,7 +341,7 @@ fn render_instance_tile(
         .shadow(tokens.shadow_card())
         .flex()
         .flex_col()
-        .gap(px(11.0))
+        .gap(px(8.0))
         .cursor_pointer()
         .hover(move |s| {
             s.bg(tokens.surface_card_hover).border_color(if is_active {
@@ -356,21 +356,21 @@ fn render_instance_tile(
         .child(
             div()
                 .w_full()
-                .h(px(142.0))
+                .h(px(102.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_instance_avatar(inst, 132.0, 14.0)),
+                .child(render_instance_avatar(inst, 96.0, 12.0)),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(px(3.0))
                 .px(px(2.0))
                 .child(
                     div()
-                        .text_size(px(14.0))
+                        .text_size(px(13.5))
                         .font_weight(FontWeight::BOLD)
                         .text_color(tokens.text_strong)
                         .overflow_hidden()
@@ -386,7 +386,7 @@ fn render_instance_tile(
                         .gap(px(6.0))
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(11.5))
                                 .text_color(tokens.text_muted)
                                 .child(meta_text),
                         )
