@@ -109,22 +109,22 @@ impl Pose {
         }
     }
 
-    /// 展厅陈列用自然休闲站姿（轻歪头注视、柔和侧身、双臂舒展错落、双腿自然微迈步）。
+    /// 展厅陈列用安静放松站姿（端正平视、双臂自然微离身侧、双腿自然微松）。
     ///
-    /// 角度针对缩略图尺寸调校，确保在侧边景深槽位中依然一眼可见松弛生动的体态。
+    /// 避免立正铁板感的同时杜绝迈步或歪头带来的僵硬定格感，适合多角色静态阵列展示。
     #[must_use]
     pub fn studio_showcase() -> Self {
         let rot = |yaw: f32, pitch: f32, roll: f32| {
             Mat4::from_quat(Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll))
         };
         Self {
-            body: rot(0.11, 0.03, 0.035),
-            head: rot(-0.22, -0.055, -0.085),
-            right_arm: rot(0.0, -0.25, -0.14),
-            left_arm: rot(0.0, 0.22, 0.13),
-            right_leg: rot(-0.07, 0.17, -0.035),
-            left_leg: rot(0.06, -0.15, 0.035),
-            cape: rot(0.0, 0.24, 0.03),
+            body: rot(0.03, 0.01, 0.0),
+            head: rot(-0.07, -0.015, 0.0),
+            right_arm: rot(0.0, -0.03, -0.085),
+            left_arm: rot(0.0, 0.03, 0.085),
+            right_leg: rot(-0.03, 0.02, -0.025),
+            left_leg: rot(0.03, -0.02, 0.025),
+            cape: rot(0.0, 0.18, 0.0),
         }
     }
 
