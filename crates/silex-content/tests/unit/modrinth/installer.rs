@@ -1,16 +1,24 @@
 //! Modrinth 安装器、传递前置依赖解析、循环检测、数据包与 CoW 更新测试。
 
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::error::ContentError;
-use crate::modrinth::{InstallTarget, ModrinthInstallOptions, ModrinthInstallReport};
-use crate::store::{ResourceKind, compute_hashes_from_bytes};
+use crate::modrinth::{
+    InstallTarget, ModrinthClient, ModrinthClientConfig, ModrinthInstallOptions,
+    ModrinthInstallReport, ModrinthInstaller,
+};
+use crate::store::{ResourceKind, ResourceManager, compute_hashes_from_bytes};
 use silex_core::CoreError;
 use silex_core::instance::CreateInstanceRequest;
+use silex_core::net::{
+    HttpClientOptions, MirrorProvider, ResourceKind as NetResourceKind, build_http_client,
+};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use crate::test_common::{
     TempDirGuard, build_zip, make_modrinth_installer, make_project_version, required_dep,
@@ -808,4 +816,125 @@ impl ReportKindExt for ModrinthInstallReport {
     fn reference_kind(&self) -> ResourceKind {
         self.root.reference.kind
     }
+}
+
+struct InstallerTestMirror {
+    base_url: String,
+    success_reports: Arc<AtomicUsize>,
+    failure_reports: Arc<AtomicUsize>,
+}
+
+impl MirrorProvider for InstallerTestMirror {
+    fn resolve_candidates(
+        &self,
+        kind: NetResourceKind,
+        official_url: &str,
+    ) -> silex_core::Result<Vec<String>> {
+        if kind == NetResourceKind::CommunityCdn
+            && let Some(rest) = official_url.strip_prefix("https://cdn.modrinth.com/")
+        {
+            return Ok(vec![
+                format!("{}/mcim-mirror/{rest}", self.base_url),
+                format!("{}/official-fallback/{rest}", self.base_url),
+            ]);
+        }
+        Ok(vec![official_url.to_owned()])
+    }
+
+    fn report_success(&self, _candidate_url: &str, _latency: Duration) {
+        self.success_reports.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn report_failure(&self, _candidate_url: &str, _is_rate_limited: bool) {
+        self.failure_reports.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct FlakyDownloadResponder {
+    fail_times: usize,
+    hits: Arc<AtomicUsize>,
+    body: Vec<u8>,
+}
+
+impl Respond for FlakyDownloadResponder {
+    fn respond(&self, _request: &Request) -> ResponseTemplate {
+        let current = self.hits.fetch_add(1, Ordering::SeqCst);
+        if current < self.fail_times {
+            ResponseTemplate::new(503)
+        } else {
+            ResponseTemplate::new(200).set_body_bytes(self.body.clone())
+        }
+    }
+}
+
+#[tokio::test]
+async fn single_file_download_retries_transient_errors_and_reports_mirror_health() {
+    let server = MockServer::start().await;
+    let temp = TempDirGuard::new("mr-retry-mirror");
+    let http = build_http_client(&HttpClientOptions::default()).unwrap();
+
+    let success_reports = Arc::new(AtomicUsize::new(0));
+    let failure_reports = Arc::new(AtomicUsize::new(0));
+    let mirror = Arc::new(InstallerTestMirror {
+        base_url: server.uri(),
+        success_reports: Arc::clone(&success_reports),
+        failure_reports: Arc::clone(&failure_reports),
+    });
+
+    let client = ModrinthClient::with_config(
+        http,
+        ModrinthClientConfig {
+            base_url: server.uri(),
+            ..ModrinthClientConfig::default()
+        },
+    )
+    .with_mirror_provider(mirror);
+    let mgr = ResourceManager::from_root(temp.path()).unwrap();
+    let installer = ModrinthInstaller::new(client, mgr);
+
+    let payload = b"transient-recovered-single-mod-jar";
+    let ver = make_project_version(
+        ("v-retry", "proj-retry"),
+        "retry-mod.jar",
+        "https://cdn.modrinth.com/data/retry/retry-mod.jar".to_owned(),
+        payload,
+        vec![],
+        "1.21.1",
+    );
+
+    // 镜像持续 502，官方源首轮 503、第二轮恢复 200
+    Mock::given(method("GET"))
+        .and(path("/mcim-mirror/data/retry/retry-mod.jar"))
+        .respond_with(ResponseTemplate::new(502))
+        .mount(&server)
+        .await;
+    let official_hits = Arc::new(AtomicUsize::new(0));
+    Mock::given(method("GET"))
+        .and(path("/official-fallback/data/retry/retry-mod.jar"))
+        .respond_with(FlakyDownloadResponder {
+            fail_times: 1,
+            hits: Arc::clone(&official_hits),
+            body: payload.to_vec(),
+        })
+        .mount(&server)
+        .await;
+
+    let (blob, dedup) = installer
+        .download_file_to_blob(
+            ver.primary_file().unwrap(),
+            ResourceKind::Mod,
+            Some(("proj-retry", "v-retry")),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert!(!dedup);
+    assert_eq!(
+        blob.hashes.sha512,
+        compute_hashes_from_bytes(payload).sha512
+    );
+    assert_eq!(official_hits.load(Ordering::SeqCst), 2);
+    assert!(failure_reports.load(Ordering::Relaxed) >= 2);
+    assert_eq!(success_reports.load(Ordering::Relaxed), 1);
 }

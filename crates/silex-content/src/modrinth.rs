@@ -5,12 +5,15 @@ mod installer;
 mod model;
 
 pub use client::{CacheValidators, ConditionalResponse, ModrinthClient, ModrinthClientConfig};
+pub(crate) use installer::{
+    CandidateDownloadRequest, DownloadRetryPolicy, ExpectedDownload,
+    download_candidates_to_temp_verified, short_error_summary,
+};
 pub use installer::{
     DependencyPlan, InstallTarget, InstalledModrinthItem, ModrinthInstallOptions,
     ModrinthInstallProgress, ModrinthInstallReport, ModrinthInstaller, ResourceUpdateCandidate,
     UpdateDependencyPlan, UpdateDependencyRequirement, UpdatedResourceItem,
 };
-pub(crate) use installer::{ExpectedDownload, download_url_to_temp_verified};
 #[cfg(test)]
 pub(crate) use model::LatestVersionsRequest;
 pub use model::{

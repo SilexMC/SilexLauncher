@@ -16,7 +16,8 @@ use crate::error::{ContentError, Result};
 use crate::modrinth::client::ModrinthClient;
 use crate::modrinth::installer::deps::{ResolvedDependencies, resolve_required_dependencies};
 pub(crate) use crate::modrinth::installer::download::{
-    ExpectedDownload, download_url_to_temp_verified,
+    CandidateDownloadRequest, DownloadRetryPolicy, ExpectedDownload,
+    download_candidates_to_temp_verified, short_error_summary,
 };
 use crate::modrinth::model::{HashAlgorithmKind, ProjectVersion};
 use crate::store::{InstanceResourceView, ResourceKind, ResourceManager, unlink_resource};
