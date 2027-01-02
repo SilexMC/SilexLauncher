@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Icon};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div, px};
 use rust_i18n::t;
 use silex_core::updater::ReleaseInfo;
@@ -11,13 +12,15 @@ use silex_core::updater::ReleaseInfo;
 use crate::features::settings::SettingsPage;
 use crate::features::settings::general::section_card_shell;
 use crate::features::settings::store::set_update_include_prerelease;
-use crate::features::settings::update::release_notes::{render_available_card, render_error_card};
+use crate::features::settings::update::release_notes::{
+    render_available_section, render_error_section,
+};
 use crate::features::settings::update::{RELEASES_PAGE_URL, UpdaterUiState, format_bytes, tasks};
 use crate::ui::theme::{LayoutTokens, ThemeTokens};
 use crate::ui::widgets::progress::{ProgressBar, ProgressTone};
 
-/// 渲染「当前版本与手动检查」卡片。
-pub(super) fn render_check_card(
+/// 渲染合并后的「更新」主卡片：顶部为版本与检查操作，底部按状态机直接在原卡片上拓展。
+pub(super) fn render_update_card(
     page: &SettingsPage,
     mono: SharedString,
     tokens: ThemeTokens,
@@ -25,11 +28,14 @@ pub(super) fn render_check_card(
 ) -> impl IntoElement {
     let current_version = format!("v{}", env!("CARGO_PKG_VERSION"));
     let busy = page.updater.state.is_busy();
+    let expands_release_notes = matches!(page.updater.state, UpdaterUiState::Available { .. });
 
     section_card_shell(tokens)
+        .when(expands_release_notes, |card| card.flex_1().min_h_0())
         .child(
             div()
                 .w_full()
+                .flex_shrink_0()
                 .flex()
                 .flex_row()
                 .items_center()
@@ -62,7 +68,7 @@ pub(super) fn render_check_card(
                                         .bg(tokens.surface_item_hover)
                                         .border_1()
                                         .border_color(tokens.border_subtle)
-                                        .font_family(mono)
+                                        .font_family(mono.clone())
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(tokens.accent)
@@ -108,6 +114,7 @@ pub(super) fn render_check_card(
         .child(
             div()
                 .w_full()
+                .flex_shrink_0()
                 .pt(px(12.0))
                 .border_t_1()
                 .border_color(tokens.border_subtle)
@@ -148,10 +155,11 @@ pub(super) fn render_check_card(
                         })),
                 ),
         )
+        .child(render_status_section(page, mono, tokens, cx))
 }
 
-/// 根据当前更新状态机渲染结果或进度卡片。
-pub(super) fn render_status_card(
+/// 根据当前更新状态机渲染卡片底部拓展区。
+fn render_status_section(
     page: &SettingsPage,
     mono: SharedString,
     tokens: ThemeTokens,
@@ -195,14 +203,14 @@ pub(super) fn render_status_card(
         .into_any_element(),
 
         UpdaterUiState::Available { release } => {
-            render_available_card(release, mono, tokens, cx).into_any_element()
+            render_available_section(release, mono, tokens, cx).into_any_element()
         }
 
         UpdaterUiState::Downloading {
             release,
             downloaded,
             total,
-        } => render_downloading_card(release, *downloaded, *total, mono, tokens, cx)
+        } => render_downloading_section(release, *downloaded, *total, mono, tokens, cx)
             .into_any_element(),
 
         UpdaterUiState::Applying { release } => render_simple_status(
@@ -215,7 +223,7 @@ pub(super) fn render_status_card(
         .into_any_element(),
 
         UpdaterUiState::Error { message, release } => {
-            render_error_card(message, release.as_deref(), tokens, cx).into_any_element()
+            render_error_section(message, release.as_deref(), tokens, cx).into_any_element()
         }
     }
 }
@@ -227,38 +235,40 @@ fn render_simple_status(
     desc: String,
     tokens: ThemeTokens,
 ) -> impl IntoElement {
-    section_card_shell(tokens).child(
-        div()
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(12.0))
-            .child(Icon::new(icon).size(px(18.0)).text_color(icon_color))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.0))
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens.text_primary)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(tokens.text_muted)
-                            .child(desc),
-                    ),
-            ),
-    )
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .pt(px(12.0))
+        .border_t_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .child(Icon::new(icon).size(px(18.0)).text_color(icon_color))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_primary)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(tokens.text_muted)
+                        .child(desc),
+                ),
+        )
 }
 
-fn render_downloading_card(
+fn render_downloading_section(
     release: &ReleaseInfo,
     downloaded: u64,
     total: Option<u64>,
@@ -279,7 +289,15 @@ fn render_downloading_card(
         _ => format_bytes(downloaded),
     };
 
-    section_card_shell(tokens)
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .pt(px(12.0))
+        .border_t_1()
+        .border_color(tokens.border_subtle)
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
         .child(
             div()
                 .w_full()

@@ -544,8 +544,6 @@ settings:
   about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "特別銘謝 · 本專案的介面設計參考了 PCL Community Edition"
   about_credit_modrinth: "特別銘謝 · 本專案的介面設計參考了 Modrinth App"
-  update_current_group: "目前版本"
-  update_status_group: "更新狀態"
   update_manual_hint: "僅手動檢查更新，不會在背景自動抓取 · 來源 GitHub Releases"
   update_open_github: "發布頁"
   update_check_now: "檢查更新"

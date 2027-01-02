@@ -10,7 +10,7 @@ use rust_i18n::t;
 use silex_core::updater::ReleaseInfo;
 
 use crate::features::settings::SettingsPage;
-use crate::features::settings::general::{group_title, section_heading};
+use crate::features::settings::general::section_heading;
 use crate::ui::theme::SilexTheme;
 
 pub(super) const RELEASES_PAGE_URL: &str = "https://github.com/SilexMC/SilexLauncher/releases";
@@ -94,21 +94,12 @@ pub(super) fn render_update_section(
         .min_h_0()
         .flex()
         .flex_col()
-        .gap(px(14.0))
+        .gap(px(12.0))
         .child(section_heading(
             t!("settings.cat_update").to_string(),
             tokens,
         ))
-        .child(group_title(
-            t!("settings.update_current_group").to_string(),
-            tokens,
-        ))
-        .child(panel::render_check_card(page, mono.clone(), tokens, cx))
-        .child(group_title(
-            t!("settings.update_status_group").to_string(),
-            tokens,
-        ))
-        .child(panel::render_status_card(page, mono, tokens, cx))
+        .child(panel::render_update_card(page, mono, tokens, cx))
 }
 
 pub(super) fn format_bytes(bytes: u64) -> String {

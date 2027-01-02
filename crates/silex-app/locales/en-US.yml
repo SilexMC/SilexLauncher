@@ -544,8 +544,6 @@ settings:
   about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "Special thanks · UI design of this project references PCL Community Edition"
   about_credit_modrinth: "Special thanks · UI design of this project references Modrinth App"
-  update_current_group: "Current Version"
-  update_status_group: "Update Status"
   update_manual_hint: "Manual check only, no background auto-update · Source: GitHub Releases"
   update_open_github: "Releases"
   update_check_now: "Check for Updates"

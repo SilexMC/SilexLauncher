@@ -544,8 +544,6 @@ settings:
   about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "Agradecimiento especial · El diseño de la interfaz se inspira en PCL Community Edition"
   about_credit_modrinth: "Agradecimiento especial · El diseño de la interfaz se inspira en Modrinth App"
-  update_current_group: "Versión actual"
-  update_status_group: "Estado de actualización"
   update_manual_hint: "Solo comprobación manual, sin actualizaciones automáticas · Fuente: GitHub Releases"
   update_open_github: "Versiones"
   update_check_now: "Buscar actualizaciones"

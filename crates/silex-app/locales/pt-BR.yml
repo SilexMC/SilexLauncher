@@ -544,8 +544,6 @@ settings:
   about_disclaimer_desc: "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   about_credit_pcl: "Agradecimento especial · A interface deste projeto referencia o PCL Community Edition"
   about_credit_modrinth: "Agradecimento especial · A interface deste projeto referencia o Modrinth App"
-  update_current_group: "Versão atual"
-  update_status_group: "Status da atualização"
   update_manual_hint: "Verificação apenas manual, sem atualização automática · Fonte: GitHub Releases"
   update_open_github: "Lançamentos"
   update_check_now: "Verificar atualizações"
