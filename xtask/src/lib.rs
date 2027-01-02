@@ -10,6 +10,7 @@
 
 mod ast_check;
 mod dag;
+mod doc_links;
 mod doc_sync;
 mod fs_walk;
 mod i18n;
@@ -19,6 +20,7 @@ mod rules;
 use std::path::Path;
 
 pub use ast_check::{AstFileReport, ModuleShape, inspect_rust_source};
+pub use doc_links::extract_markdown_links;
 pub use doc_sync::{DocSyncHint, run_doc_sync, suggest_doc_updates};
 pub use layout::check_commit_message;
 
@@ -47,12 +49,13 @@ impl CheckReport {
     }
 }
 
-/// 运行完整架构与代码卫生静态门禁（代码卫生 + AST 检查 + DAG 架构边界 + i18n 一致性）。
+/// 运行完整架构与代码卫生静态门禁（代码卫生 + AST 检查 + DAG 架构边界 + i18n 一致性 + 文档断链）。
 pub fn run_arch_check(repo_root: &Path) -> CheckReport {
     let mut report = CheckReport::default();
     report.merge(layout::check_layout_and_hygiene(repo_root));
     report.merge(dag::check_workspace_and_module_dags(repo_root));
     report.merge(i18n::check_locales(repo_root));
+    report.merge(doc_links::check_doc_links(repo_root));
     report
 }
 

@@ -45,10 +45,12 @@
 
 | 任务涉及领域 | 按需读取入口 |
 | --- | --- |
-| 确认功能进度、模块边界或架构决策 | [docs/status.md](docs/status.md) / [docs/reference/architecture.md](docs/reference/architecture.md) / [docs/decisions/adr.md](docs/decisions/adr.md) |
+| 确认能力总览、模块边界或架构决策 | [docs/README.md](docs/README.md) / [docs/reference/architecture.md](docs/reference/architecture.md) / [docs/decisions/adr.md](docs/decisions/adr.md) |
 | 账号、Keyring 或 `client_id` | [docs/reference/specs/auth-and-keyring.md](docs/reference/specs/auth-and-keyring.md) |
 | 下载、镜像源或 Loader 安装 | [docs/reference/specs/download-and-mirrors.md](docs/reference/specs/download-and-mirrors.md) |
 | 实例隔离、Java 探测、启动注入或脱敏 | [docs/reference/specs/launch-and-isolation.md](docs/reference/specs/launch-and-isolation.md) |
+| CAS 硬链接库、缓存 v3、Modrinth / `.mrpack` | [docs/reference/specs/content-and-cache.md](docs/reference/specs/content-and-cache.md) |
+| 3D 皮肤软光栅、盔甲纹饰或离线皮肤服务 | [docs/reference/specs/skin-and-wardrobe.md](docs/reference/specs/skin-and-wardrobe.md) |
 | GPUI 视觉、布局壳层或多窗口 | [docs/reference/specs/ui-design.md](docs/reference/specs/ui-design.md) |
 | 排查平台、GPUI 或协议疑难坑点 | [docs/guides/pitfalls.md](docs/guides/pitfalls.md) |
 

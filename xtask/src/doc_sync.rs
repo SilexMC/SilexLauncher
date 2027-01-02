@@ -51,6 +51,22 @@ const DOC_TRIGGERS: &[DocTrigger] = &[
         ],
     },
     DocTrigger {
+        doc_path: "docs/reference/specs/content-and-cache.md",
+        reason: "CAS 硬链接存储、远程缓存、Modrinth、MCMOD 或整合包域发生变更",
+        prefixes: &["crates/silex-content/src/"],
+    },
+    DocTrigger {
+        doc_path: "docs/reference/specs/skin-and-wardrobe.md",
+        reason: "3D 皮肤软光栅、盔甲资产、离线皮肤服务或衣柜域发生变更",
+        prefixes: &[
+            "crates/silex-skin/src/",
+            "crates/silex-core/src/skin/",
+            "crates/silex-core/src/launch/offline_skin/",
+            "crates/silex-app/src/ui/skin_viewport/",
+            "crates/silex-app/src/features/wardrobe/",
+        ],
+    },
+    DocTrigger {
         doc_path: "docs/reference/specs/ui-design.md",
         reason: "GPUI 视觉组件、壳层或窗口策略发生变更",
         prefixes: &["crates/silex-app/src/ui/", "crates/silex-app/src/shell/"],

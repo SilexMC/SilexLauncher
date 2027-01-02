@@ -355,3 +355,37 @@ fn detects_cx_entity_inside_listener_direct_scope_only() {
     let good_report = inspect_rust_source(good, &["features".into()]).expect("valid rust");
     assert_eq!(good_report.listener_entity_calls, 0);
 }
+
+#[test]
+fn suggests_doc_updates_for_content_and_skin_domains() {
+    let hints = xtask::suggest_doc_updates(&[
+        "crates/silex-content/src/cache/policy.rs",
+        "crates/silex-skin/src/raster/pipeline.rs",
+    ]);
+
+    let docs: Vec<&str> = hints.iter().map(|h| h.doc_path).collect();
+    assert!(docs.contains(&"docs/reference/specs/content-and-cache.md"));
+    assert!(docs.contains(&"docs/reference/specs/skin-and-wardrobe.md"));
+}
+
+#[test]
+fn extracts_markdown_links_and_skips_code_blocks() {
+    let md = r#"
+见 [架构](reference/architecture.md) 与 [外部](https://example.com)。
+忽略行内代码 `[假链接](missing.md)`。
+```markdown
+[围栏内链接](also-missing.md)
+```
+见 [带锚点](specs/ui-design.md#section-1)。
+"#;
+
+    let links = xtask::extract_markdown_links(md);
+    assert_eq!(
+        links,
+        vec![
+            (2, "reference/architecture.md".to_owned()),
+            (2, "https://example.com".to_owned()),
+            (7, "specs/ui-design.md#section-1".to_owned()),
+        ]
+    );
+}
