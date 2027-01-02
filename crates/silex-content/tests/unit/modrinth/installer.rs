@@ -1,6 +1,7 @@
 //! Modrinth 安装器、传递前置依赖解析、循环检测、数据包与 CoW 更新测试。
 
 use std::fs;
+use std::time::Duration;
 
 use crate::error::ContentError;
 use crate::modrinth::{InstallTarget, ModrinthInstallOptions, ModrinthInstallReport};
@@ -12,7 +13,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::test_common::{
-    TempDirGuard, make_modrinth_installer, make_project_version, required_dep,
+    TempDirGuard, build_zip, make_modrinth_installer, make_project_version, required_dep,
 };
 
 #[tokio::test]
@@ -442,6 +443,361 @@ async fn tampered_download_returns_hash_mismatch_and_cleans_part() {
     let tmp_dir = mgr.blobs().blobs_dir().join(".tmp");
     let leftover = fs::read_dir(&tmp_dir).map(Iterator::count).unwrap_or(0);
     assert_eq!(leftover, 0);
+}
+
+#[tokio::test]
+async fn concurrent_installs_sharing_dependency_keep_single_version() {
+    let server = MockServer::start().await;
+    let temp = TempDirGuard::new("mr-concurrent-dep");
+    let (installer_a, mgr) = make_modrinth_installer(&server.uri(), temp.path());
+    let (installer_b, _) = make_modrinth_installer(&server.uri(), temp.path());
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("Concurrent", "1.21.1"))
+        .unwrap();
+
+    let cloth_128_bytes = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"cloth-config","version":"15.0.128","name":"Cloth Config"}"#,
+    )]);
+    let cloth_130_bytes = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"cloth-config","version":"15.0.130","name":"Cloth Config"}"#,
+    )]);
+    let mod_a_bytes = b"mod-a-payload";
+    let mod_b_bytes = b"mod-b-payload";
+
+    let ver_cloth_128 = make_project_version(
+        ("vc-128", "proj-cloth"),
+        "cloth-config-15.0.128-fabric.jar",
+        format!("{}/dl/cloth-config-15.0.128-fabric.jar", server.uri()),
+        &cloth_128_bytes,
+        vec![],
+        "1.21.1",
+    );
+    let ver_cloth_130 = make_project_version(
+        ("vc-130", "proj-cloth"),
+        "cloth-config-15.0.130-fabric.jar",
+        format!("{}/dl/cloth-config-15.0.130-fabric.jar", server.uri()),
+        &cloth_130_bytes,
+        vec![],
+        "1.21.1",
+    );
+    let ver_a = make_project_version(
+        ("va", "proj-mod-a"),
+        "mod-a.jar",
+        format!("{}/dl/mod-a.jar", server.uri()),
+        mod_a_bytes,
+        vec![required_dep("proj-cloth", Some("vc-128"))],
+        "1.21.1",
+    );
+    let ver_b = make_project_version(
+        ("vb", "proj-mod-b"),
+        "mod-b.jar",
+        format!("{}/dl/mod-b.jar", server.uri()),
+        mod_b_bytes,
+        vec![required_dep("proj-cloth", Some("vc-130"))],
+        "1.21.1",
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/version/vc-128"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(50))
+                .set_body_json(&ver_cloth_128),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/version/vc-130"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(50))
+                .set_body_json(&ver_cloth_130),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/cloth-config-15.0.128-fabric.jar"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(50))
+                .set_body_bytes(cloth_128_bytes.as_slice()),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/cloth-config-15.0.130-fabric.jar"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(50))
+                .set_body_bytes(cloth_130_bytes.as_slice()),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/mod-a.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(mod_a_bytes.as_slice()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/mod-b.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(mod_b_bytes.as_slice()))
+        .mount(&server)
+        .await;
+
+    let target_a = InstallTarget::InstanceDir {
+        instance_id: inst.manifest.id.clone(),
+        kind: ResourceKind::Mod,
+    };
+    let target_b = target_a.clone();
+    let opts = ModrinthInstallOptions {
+        game_version: Some("1.21.1".to_owned()),
+        loader: Some("fabric".to_owned()),
+        lookup_existing_hashes_online: false,
+        ..ModrinthInstallOptions::default()
+    };
+
+    let (res_a, res_b) = tokio::join!(
+        installer_a.install_version(&ver_a, &target_a, &opts, CancellationToken::new()),
+        installer_b.install_version(&ver_b, &target_b, &opts, CancellationToken::new()),
+    );
+    let report_a = res_a.unwrap();
+    let report_b = res_b.unwrap();
+
+    let total_installed_deps = report_a.dependencies.len() + report_b.dependencies.len();
+    assert_eq!(total_installed_deps, 1);
+    assert_eq!(
+        report_a.skipped_existing_projects.len() + report_b.skipped_existing_projects.len(),
+        1
+    );
+
+    let mut files: Vec<String> = fs::read_dir(inst.mods_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    let cloth_files: Vec<&String> = files
+        .iter()
+        .filter(|name| name.starts_with("cloth-config-"))
+        .collect();
+    assert_eq!(cloth_files.len(), 1);
+    assert_eq!(files.len(), 3);
+    assert!(inst.mods_dir().join("mod-a.jar").is_file());
+    assert!(inst.mods_dir().join("mod-b.jar").is_file());
+
+    let indexed_views = mgr
+        .list_instance_resources(&inst.manifest.id, Some(ResourceKind::Mod))
+        .unwrap();
+    assert_eq!(indexed_views.len(), 3);
+}
+
+#[tokio::test]
+async fn reinstalling_project_version_replaces_old_version_and_disabled_file() {
+    let server = MockServer::start().await;
+    let temp = TempDirGuard::new("mr-replace-old");
+    let (installer, mgr) = make_modrinth_installer(&server.uri(), temp.path());
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("ReplaceOld", "1.21.1"))
+        .unwrap();
+
+    let v1_bytes = b"mymod-v1-content";
+    let v2_bytes = b"mymod-v2-content";
+    let v3_bytes = b"mymod-v3-content";
+
+    let ver_1 = make_project_version(
+        ("v1", "proj-mymod"),
+        "mymod-1.0.jar",
+        format!("{}/dl/mymod-1.0.jar", server.uri()),
+        v1_bytes,
+        vec![],
+        "1.21.1",
+    );
+    let ver_2 = make_project_version(
+        ("v2", "proj-mymod"),
+        "mymod-2.0.jar",
+        format!("{}/dl/mymod-2.0.jar", server.uri()),
+        v2_bytes,
+        vec![],
+        "1.21.1",
+    );
+    let ver_3 = make_project_version(
+        ("v3", "proj-mymod"),
+        "mymod-3.0.jar",
+        format!("{}/dl/mymod-3.0.jar", server.uri()),
+        v3_bytes,
+        vec![],
+        "1.21.1",
+    );
+
+    for (name, bytes) in [
+        ("mymod-1.0.jar", v1_bytes.as_slice()),
+        ("mymod-2.0.jar", v2_bytes.as_slice()),
+        ("mymod-3.0.jar", v3_bytes.as_slice()),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/dl/{name}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes))
+            .mount(&server)
+            .await;
+    }
+
+    let target = InstallTarget::InstanceDir {
+        instance_id: inst.manifest.id.clone(),
+        kind: ResourceKind::Mod,
+    };
+    let opts = ModrinthInstallOptions {
+        lookup_existing_hashes_online: false,
+        ..ModrinthInstallOptions::default()
+    };
+
+    installer
+        .install_version(&ver_1, &target, &opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(inst.mods_dir().join("mymod-1.0.jar").is_file());
+
+    installer
+        .install_version(&ver_2, &target, &opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(!inst.mods_dir().join("mymod-1.0.jar").exists());
+    assert!(inst.mods_dir().join("mymod-2.0.jar").is_file());
+
+    let views_after_v2 = mgr
+        .list_instance_resources(&inst.manifest.id, Some(ResourceKind::Mod))
+        .unwrap();
+    assert_eq!(views_after_v2.len(), 1);
+    assert_eq!(
+        views_after_v2[0].reference.relative_path,
+        "mods/mymod-2.0.jar"
+    );
+
+    // 禁用旧版本后再次安装新版本，旧的 .disabled 文件与索引也应一并清理
+    mgr.set_resource_enabled(&inst.manifest.id, "mods/mymod-2.0.jar", false)
+        .unwrap();
+    assert!(inst.mods_dir().join("mymod-2.0.jar.disabled").is_file());
+
+    installer
+        .install_version(&ver_3, &target, &opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(!inst.mods_dir().join("mymod-2.0.jar.disabled").exists());
+    assert!(inst.mods_dir().join("mymod-3.0.jar").is_file());
+
+    let views_after_v3 = mgr
+        .list_instance_resources(&inst.manifest.id, Some(ResourceKind::Mod))
+        .unwrap();
+    assert_eq!(views_after_v3.len(), 1);
+    assert_eq!(
+        views_after_v3[0].reference.relative_path,
+        "mods/mymod-3.0.jar"
+    );
+    assert!(views_after_v3[0].reference.enabled);
+}
+
+#[tokio::test]
+async fn dependency_install_skips_when_local_unindexed_mod_with_same_mod_id_exists() {
+    let server = MockServer::start().await;
+    let temp = TempDirGuard::new("mr-modid-dep");
+    let (installer, mgr) = make_modrinth_installer(&server.uri(), temp.path());
+    let inst = mgr
+        .instances()
+        .create(CreateInstanceRequest::new("ModIdDedup", "1.21.1"))
+        .unwrap();
+
+    // 手动放入 mods/ 目录（未提前调用 sync_instance，且无 modrinth_project_id）
+    let local_cloth_bytes = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"cloth-config","version":"15.0.128","name":"Cloth Config"}"#,
+    )]);
+    fs::create_dir_all(inst.mods_dir()).unwrap();
+    fs::write(
+        inst.mods_dir().join("cloth-config-local.jar"),
+        &local_cloth_bytes,
+    )
+    .unwrap();
+
+    let remote_cloth_bytes = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"cloth-config","version":"15.0.130","name":"Cloth Config"}"#,
+    )]);
+    let main_bytes = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"my-main-mod","version":"1.0.0","name":"My Main Mod"}"#,
+    )]);
+
+    let ver_cloth = make_project_version(
+        ("vc-130", "proj-cloth"),
+        "cloth-config-15.0.130-fabric.jar",
+        format!("{}/dl/cloth-config-15.0.130-fabric.jar", server.uri()),
+        &remote_cloth_bytes,
+        vec![],
+        "1.21.1",
+    );
+    let ver_main = make_project_version(
+        ("vm", "proj-main"),
+        "main-mod.jar",
+        format!("{}/dl/main-mod.jar", server.uri()),
+        &main_bytes,
+        vec![required_dep("proj-cloth", Some("vc-130"))],
+        "1.21.1",
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/version/vc-130"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&ver_cloth))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/cloth-config-15.0.130-fabric.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(remote_cloth_bytes.as_slice()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/dl/main-mod.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(main_bytes.as_slice()))
+        .mount(&server)
+        .await;
+
+    let report = installer
+        .install_version(
+            &ver_main,
+            &InstallTarget::InstanceDir {
+                instance_id: inst.manifest.id.clone(),
+                kind: ResourceKind::Mod,
+            },
+            &ModrinthInstallOptions {
+                game_version: Some("1.21.1".to_owned()),
+                loader: Some("fabric".to_owned()),
+                lookup_existing_hashes_online: false,
+                ..ModrinthInstallOptions::default()
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert!(report.dependencies.is_empty());
+    assert_eq!(
+        report.skipped_existing_projects,
+        vec!["proj-cloth".to_owned()]
+    );
+    assert!(inst.mods_dir().join("cloth-config-local.jar").is_file());
+    assert!(
+        !inst
+            .mods_dir()
+            .join("cloth-config-15.0.130-fabric.jar")
+            .exists()
+    );
+    assert!(inst.mods_dir().join("main-mod.jar").is_file());
+
+    let views = mgr
+        .list_instance_resources(&inst.manifest.id, Some(ResourceKind::Mod))
+        .unwrap();
+    assert_eq!(views.len(), 2);
 }
 
 trait ReportKindExt {

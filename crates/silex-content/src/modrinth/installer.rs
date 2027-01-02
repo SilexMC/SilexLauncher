@@ -6,7 +6,10 @@ mod types;
 mod update;
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ContentError, Result};
@@ -16,7 +19,7 @@ pub(crate) use crate::modrinth::installer::download::{
     ExpectedDownload, download_url_to_temp_verified,
 };
 use crate::modrinth::model::{HashAlgorithmKind, ProjectVersion};
-use crate::store::{ResourceKind, ResourceManager};
+use crate::store::{InstanceResourceView, ResourceKind, ResourceManager, unlink_resource};
 
 pub use types::{
     DependencyPlan, InstallTarget, InstalledModrinthItem, ModrinthInstallOptions,
@@ -24,10 +27,82 @@ pub use types::{
     UpdateDependencyRequirement, UpdatedResourceItem,
 };
 
+type InstanceLockKey = (PathBuf, String);
+
+/// 进程级按 `(存储根目录, 实例 ID)` 维度的异步互斥锁表，防止同一实例并发安装产生竞态。
+static INSTANCE_INSTALL_LOCKS: OnceLock<Mutex<HashMap<InstanceLockKey, Weak<AsyncMutex<()>>>>> =
+    OnceLock::new();
+
+/// 获取（或按需创建）指定实例的异步互斥锁句柄，并顺带回收已释放的弱引用条目。
+fn acquire_instance_lock_handle(root_dir: &Path, instance_id: &str) -> Arc<AsyncMutex<()>> {
+    let locks = INSTANCE_INSTALL_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (root_dir.to_path_buf(), instance_id.to_owned());
+    let mut guard = match locks.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.retain(|_, weak| weak.strong_count() > 0);
+    if let Some(existing) = guard.get(&key).and_then(Weak::upgrade) {
+        return existing;
+    }
+    let created = Arc::new(AsyncMutex::new(()));
+    guard.insert(key, Arc::downgrade(&created));
+    created
+}
+
+/// 提取规范实例相对路径的父目录部分（例如 `"mods/a.jar"` -> `Some("mods")`）。
+fn parent_dir_of(rel_path: &str) -> Option<&str> {
+    rel_path.rsplit_once('/').map(|(dir, _)| dir)
+}
+
+/// 判断实例内已有资源是否与待安装资源属于同一项目或同一模组 ID。
+fn matches_existing_resource(
+    view: &InstanceResourceView,
+    target_parent: Option<&str>,
+    kind: ResourceKind,
+    project_id: &str,
+    new_mod_id: Option<&str>,
+) -> bool {
+    if parent_dir_of(&view.reference.relative_path) != target_parent {
+        return false;
+    }
+    let Some(blob) = view.blob.as_ref() else {
+        return false;
+    };
+    if !project_id.is_empty()
+        && blob
+            .modrinth_project_id
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|pid| pid == project_id)
+    {
+        return true;
+    }
+    if kind == ResourceKind::Mod
+        && let Some(target_mod_id) = new_mod_id
+        && blob
+            .metadata
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_some_and(|existing_id| existing_id.eq_ignore_ascii_case(target_mod_id))
+    {
+        return true;
+    }
+    false
+}
+
 /// 单版本安装的附加选项。
 pub(super) struct SingleVersionInstallOptions<'a> {
     pub override_file_name: Option<&'a str>,
     pub is_dependency: bool,
+}
+
+/// 单版本安装内部结果，区分是否直接复用了实例中已有的同项目/同模组文件。
+pub(super) struct SingleVersionInstallOutcome {
+    pub item: InstalledModrinthItem,
+    pub reused_existing: bool,
 }
 
 /// Modrinth 资源安装与更新编排器。
@@ -41,6 +116,23 @@ impl ModrinthInstaller {
     /// 使用 Modrinth API 客户端与全局资源管理器构造安装器。
     pub fn new(client: ModrinthClient, resources: ResourceManager) -> Self {
         Self { client, resources }
+    }
+
+    /// 获取目标实例维度的跨异步互斥锁，避免同一实例并发安装或更新发生竞态。
+    pub(super) async fn lock_instance(
+        &self,
+        instance_id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<OwnedMutexGuard<()>> {
+        if cancel.is_cancelled() {
+            return Err(ContentError::Core(silex_core::CoreError::Cancelled));
+        }
+        let lock = acquire_instance_lock_handle(self.resources.layout().root(), instance_id);
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(ContentError::Core(silex_core::CoreError::Cancelled)),
+            guard = lock.lock_owned() => Ok(guard),
+        }
     }
 
     /// 预解析指定版本所需的 `required` 前置依赖（不执行下载与落盘）。
@@ -97,6 +189,8 @@ impl ModrinthInstaller {
             .unwrap_or(&root_file.filename);
         target.relative_path_for_file(root_target_name)?;
 
+        let _instance_guard = self.lock_instance(target.instance_id(), &cancel).await?;
+
         on_progress(ModrinthInstallProgress::ResolvingDependencies);
         let plan = self
             .plan_dependencies(version, target, options, &cancel)
@@ -113,9 +207,10 @@ impl ModrinthInstaller {
             total_bytes,
         });
 
+        let mut skipped_existing_projects = plan.skipped_existing_projects;
         let mut installed_deps = Vec::with_capacity(plan.dependencies.len());
         for dep_ver in &plan.dependencies {
-            let item = self
+            let outcome = self
                 .install_single_version(
                     dep_ver,
                     target,
@@ -127,10 +222,17 @@ impl ModrinthInstaller {
                     &on_progress,
                 )
                 .await?;
-            installed_deps.push(item);
+            if outcome.reused_existing {
+                let dep_pid = dep_ver.project_id.trim();
+                if !dep_pid.is_empty() && !skipped_existing_projects.iter().any(|p| p == dep_pid) {
+                    skipped_existing_projects.push(dep_pid.to_owned());
+                }
+            } else {
+                installed_deps.push(outcome.item);
+            }
         }
 
-        let root_item = self
+        let root_outcome = self
             .install_single_version(
                 version,
                 target,
@@ -144,9 +246,9 @@ impl ModrinthInstaller {
             .await?;
 
         Ok(ModrinthInstallReport {
-            root: root_item,
+            root: root_outcome.item,
             dependencies: installed_deps,
-            skipped_existing_projects: plan.skipped_existing_projects,
+            skipped_existing_projects,
         })
     }
 
@@ -157,7 +259,7 @@ impl ModrinthInstaller {
         opts: SingleVersionInstallOptions<'_>,
         cancel: &CancellationToken,
         on_progress: &F,
-    ) -> Result<InstalledModrinthItem>
+    ) -> Result<SingleVersionInstallOutcome>
     where
         F: Fn(ModrinthInstallProgress) + Send + Sync,
     {
@@ -204,32 +306,107 @@ impl ModrinthInstaller {
         let instance_id = target.instance_id().to_owned();
         let blob_sha256 = indexed.hashes.sha256.clone();
         let kind = target.resource_kind();
-        let reference = tokio::task::spawn_blocking(move || {
-            resources.link_blob_to_relative_path(&instance_id, &blob_sha256, &rel_path, kind)
+        let project_id = version.project_id.trim().to_owned();
+        let new_mod_id = (kind == ResourceKind::Mod)
+            .then(|| {
+                indexed
+                    .metadata
+                    .id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .flatten();
+        let (reference, reused_existing) = tokio::task::spawn_blocking(move || {
+            let target_parent = parent_dir_of(&rel_path);
+            let existing_views = resources.list_instance_resources(&instance_id, Some(kind))?;
+            let matched: Vec<InstanceResourceView> = existing_views
+                .into_iter()
+                .filter(|view| {
+                    matches_existing_resource(
+                        view,
+                        target_parent,
+                        kind,
+                        &project_id,
+                        new_mod_id.as_deref(),
+                    )
+                })
+                .collect();
+
+            if is_dependency && !matched.is_empty() {
+                let chosen = matched
+                    .iter()
+                    .find(|view| view.reference.enabled)
+                    .or_else(|| matched.first());
+                if let Some(existing) = chosen {
+                    return Ok::<_, ContentError>((existing.reference.clone(), true));
+                }
+            }
+
+            if !is_dependency && !matched.is_empty() {
+                let inst = resources.instances().get(&instance_id)?;
+                for old_view in &matched {
+                    let old_rel = old_view.reference.relative_path.as_str();
+                    if old_rel == rel_path {
+                        continue;
+                    }
+                    let old_abs = inst.instance_dir.join(old_rel);
+                    let old_blob_path = resources
+                        .blobs()
+                        .get_path(&old_view.reference.blob_sha256)?;
+                    unlink_resource(&old_abs, old_blob_path.as_deref())?;
+                    resources
+                        .index()
+                        .remove_instance_resource(&instance_id, old_rel)?;
+                }
+            }
+
+            let reference = resources.link_blob_to_relative_path(
+                &instance_id,
+                &blob_sha256,
+                &rel_path,
+                kind,
+            )?;
+            Ok((reference, false))
         })
         .await
         .map_err(|err| ContentError::InvalidMetadata {
             detail: format!("blocking link blob task failed: {err}"),
         })??;
 
+        let effective_deduplicated = deduplicated || reused_existing;
+        let effective_file_name = if reused_existing {
+            reference
+                .relative_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(target_file_name)
+                .to_owned()
+        } else {
+            target_file_name.to_owned()
+        };
         let bytes = if file.size > 0 {
             file.size
         } else {
             indexed.hashes.size
         };
         on_progress(ModrinthInstallProgress::FileCompleted {
-            file_name: target_file_name.to_owned(),
+            file_name: effective_file_name.clone(),
             bytes,
-            deduplicated,
+            deduplicated: effective_deduplicated,
         });
 
-        Ok(InstalledModrinthItem {
-            project_id: version.project_id.clone(),
-            version_id: version.id.clone(),
-            file_name: target_file_name.to_owned(),
-            reference,
-            deduplicated,
-            is_dependency,
+        Ok(SingleVersionInstallOutcome {
+            item: InstalledModrinthItem {
+                project_id: version.project_id.clone(),
+                version_id: version.id.clone(),
+                file_name: effective_file_name,
+                reference,
+                deduplicated: effective_deduplicated,
+                is_dependency,
+            },
+            reused_existing,
         })
     }
 
@@ -264,6 +441,13 @@ impl ModrinthInstaller {
         let resources = self.resources.clone();
         let instance_id_owned = instance_id.to_owned();
         let views = tokio::task::spawn_blocking(move || {
+            if let Err(err) = resources.sync_instance(&instance_id_owned) {
+                tracing::warn!(
+                    instance_id = %instance_id_owned,
+                    error = %err,
+                    "依赖检查前同步实例资源目录失败，继续基于已有索引检查"
+                );
+            }
             resources.list_instance_resources(&instance_id_owned, kind_filter)
         })
         .await

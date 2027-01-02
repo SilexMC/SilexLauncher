@@ -102,6 +102,7 @@ impl ModrinthInstaller {
 
         let old_rel = candidate.reference.relative_path.as_str();
         let instance_id = candidate.reference.instance_id.as_str();
+        let _instance_guard = self.lock_instance(instance_id, &cancel).await?;
         let kind = candidate.reference.kind;
         let was_disabled = !candidate.reference.enabled || is_disabled_path(old_rel.as_ref());
 
@@ -279,6 +280,26 @@ impl ModrinthInstaller {
         plan: &UpdateDependencyPlan,
         cancel: CancellationToken,
     ) -> Result<Vec<InstalledModrinthItem>> {
+        if plan.missing_dependencies.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _instance_guard = self.lock_instance(instance_id, &cancel).await?;
+        let resources = self.resources.clone();
+        let instance_id_owned = instance_id.to_owned();
+        if let Err(err) = tokio::task::spawn_blocking(move || {
+            if let Err(sync_err) = resources.sync_instance(&instance_id_owned) {
+                tracing::warn!(
+                    instance_id = %instance_id_owned,
+                    error = %sync_err,
+                    "补装更新前置依赖前同步实例目录失败，继续基于已有索引检查"
+                );
+            }
+        })
+        .await
+        {
+            tracing::warn!(error = %err, "后台同步实例目录任务失败");
+        }
+
         let mut installed = Vec::with_capacity(plan.missing_dependencies.len());
         let noop = |_| {};
         for req in &plan.missing_dependencies {
@@ -291,7 +312,7 @@ impl ModrinthInstaller {
                 instance_id: instance_id.to_owned(),
                 kind,
             };
-            let item = self
+            let outcome = self
                 .install_single_version(
                     &req.version,
                     &target,
@@ -303,7 +324,9 @@ impl ModrinthInstaller {
                     &noop,
                 )
                 .await?;
-            installed.push(item);
+            if !outcome.reused_existing {
+                installed.push(outcome.item);
+            }
         }
         Ok(installed)
     }

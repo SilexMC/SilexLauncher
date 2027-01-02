@@ -107,6 +107,15 @@ pub(crate) fn install_project_version(
     version: ProjectVersion,
     target: InstallTarget,
 ) {
+    if !version.project_id.is_empty()
+        && CommunityStoreGlobal::entity(cx)
+            .read(cx)
+            .install
+            .installing_project_ids
+            .contains(&version.project_id)
+    {
+        return;
+    }
     let downloads = DownloadStoreGlobal::entity(cx);
     let project_id = (!version.project_id.is_empty()).then(|| version.project_id.clone());
     let version_id = Some(version.id.clone());
