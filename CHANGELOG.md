@@ -5,6 +5,37 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.8.0] - 2027-01-02
+
+### 新增功能
+
+- **settings**: 在通用设置中新增关闭窗口行为与顶栏日志按钮显隐配置 ([be1ea99](https://github.com/SilexMC/SilexLauncher/commit/be1ea99ecda01626da0b85cdcf9ae426426e606d))
+- **app**: 实现实例页、衣柜页与详情页外部文件拖放导入 ([fe4ec4c](https://github.com/SilexMC/SilexLauncher/commit/fe4ec4c88a8942cc80c36806d762fec28b98c624))
+- **import**: 实现外部游戏目录自动探测、默认全量迁入与运行环境补全 ([8288d95](https://github.com/SilexMC/SilexLauncher/commit/8288d95e0b67da2b910edc3aa1cbe175f05da0aa))
+- **modpack**: 新增 Silex 原生整合包导出并优化包含内容清单 ([e1c0193](https://github.com/SilexMC/SilexLauncher/commit/e1c01939568cd260e06677f49296298fce4bc326))
+- **wardrobe**: 支持带盔甲与纹饰的离线预览快照并增强半圆弧透视 ([721974f](https://github.com/SilexMC/SilexLauncher/commit/721974f20dd4a317339ee1b0c3085e53b1dc7cc8))
+- **wardrobe**: 优化展厅风五槽位景深舞台与自然站姿快照 ([df32403](https://github.com/SilexMC/SilexLauncher/commit/df324037c99179d09dfbf6b2ceeb6365ef3858d5))
+
+### 问题修复
+
+- **app**: 修复外部文件拖入悬停时未触发拖放浮层刷新的问题 ([988563c](https://github.com/SilexMC/SilexLauncher/commit/988563c954dd7352e083bb4af2d861919440b6d3))
+
+### 重构优化
+
+- **settings**: 消除设置页纯配置镜像副本并统一直读全局配置 ([14fc412](https://github.com/SilexMC/SilexLauncher/commit/14fc412137a2c99107b2c0a3ff41133710b506b4))
+
+### 界面与代码风格
+
+- **ui**: 紧凑化实例磁贴与顶栏高度确保两行实例内严格无滚动 ([714e143](https://github.com/SilexMC/SilexLauncher/commit/714e143e5b67d2e4f5fe1dc4ff73f8593509bb03))
+- **ui**: 精简实例导入菜单文件选择与主操作按钮文案 ([72a6d08](https://github.com/SilexMC/SilexLauncher/commit/72a6d081b7d07998a4888cebdba19490d865028a))
+- **ui**: 调整实例导入菜单居中对齐、顶部留白与纵向舒展比例 ([506fbcd](https://github.com/SilexMC/SilexLauncher/commit/506fbcd866684ec85064d4bce41a7b8ce2ac47ec))
+- **ui**: 极简化实例导入浮出菜单并接入双向弹性展开动画 ([914a650](https://github.com/SilexMC/SilexLauncher/commit/914a650a167f8b2078eb578221a0688887abb3d5))
+- **ui**: 将实例导入面板改为右上角竖向浮出菜单并精简提示条 ([25abae1](https://github.com/SilexMC/SilexLauncher/commit/25abae139ff2603650828549dc23aab043654e70))
+- **wardrobe**: 校准展厅头顶与脚底双透视弧线消除远景浮空感 ([795ce96](https://github.com/SilexMC/SilexLauncher/commit/795ce96936a69d11540f77fdc81ab4608479080b))
+- **wardrobe**: 重构展厅 U 型圆弧曲线并改为贴边竖条翻页按钮 ([aa642e3](https://github.com/SilexMC/SilexLauncher/commit/aa642e39f7955afe5cb2946a43f6f8abea3175b8))
+- **wardrobe**: 收敛展厅静态放松站姿并优化五槽位圆弧呼吸间距 ([ea3d20f](https://github.com/SilexMC/SilexLauncher/commit/ea3d20fff61749c1de26e2b3aca6defeff94a999))
+- **wardrobe**: 调整半圆弧景深轨道并增强展厅自然站姿幅度 ([8a83191](https://github.com/SilexMC/SilexLauncher/commit/8a83191d86fa115f35fe97728c165d43dc0b8399))
+- **ui**: 合并更新页版本与状态卡片以扩大更新日志可视空间 ([a3e4083](https://github.com/SilexMC/SilexLauncher/commit/a3e4083362d2d07eba440bbd5bf7e7366a966667))
 ## [1.7.4] - 2027-01-02
 
 ### 问题修复
