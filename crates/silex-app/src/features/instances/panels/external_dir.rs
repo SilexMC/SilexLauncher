@@ -20,7 +20,6 @@ use crate::features::instances::core::helpers::{
 use crate::features::instances::core::transfer as version_transfer;
 use crate::features::instances::panels::import_panel::{form_label, mode_chip};
 use crate::ui::theme::{SilexTheme, ThemeTokens};
-use crate::ui::widgets::{InlineHint, Tone};
 
 /// 渲染外部游戏目录导入表单。
 pub(super) fn render_external_dir_form(
@@ -57,19 +56,15 @@ pub(super) fn render_external_dir_form(
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(InlineHint::new(
-            Tone::Info,
-            t!("versions.import_dir_hint").to_string(),
-        ))
         .child(render_dir_picker(&path_display, tokens, cx))
-        .child(render_name_and_mc_row(page, tokens))
+        .child(render_name_and_mc_fields(page, tokens))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .children(loaders.into_iter().map(|(id, kind, label)| {
                     mode_chip(id, label.to_string(), cur_loader == kind, tokens).on_click(
                         cx.listener(move |this, _, _, cx| {
@@ -80,7 +75,7 @@ pub(super) fn render_external_dir_form(
                 })),
         )
         .child(render_loader_ver_if_needed(page, cur_loader, tokens))
-        .child(render_submit_row(include_saves, importing, tokens, cx))
+        .child(render_submit_section(include_saves, importing, tokens, cx))
 }
 
 fn render_dir_picker(
@@ -135,18 +130,18 @@ fn render_dir_picker(
                 .text_size(px(12.0))
                 .text_color(tokens.text_secondary)
                 .overflow_hidden()
+                .whitespace_nowrap()
                 .child(path_display.to_owned()),
         )
 }
 
-fn render_name_and_mc_row(page: &InstancesPage, tokens: ThemeTokens) -> impl IntoElement {
+fn render_name_and_mc_fields(page: &InstancesPage, tokens: ThemeTokens) -> impl IntoElement {
     div()
         .flex()
-        .flex_row()
-        .gap(px(12.0))
+        .flex_col()
+        .gap(px(10.0))
         .child(
             div()
-                .flex_1()
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
@@ -158,7 +153,6 @@ fn render_name_and_mc_row(page: &InstancesPage, tokens: ThemeTokens) -> impl Int
         )
         .child(
             div()
-                .w(px(180.0))
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
@@ -189,7 +183,7 @@ fn render_loader_ver_if_needed(
         .child(Input::new(&page.import_panel.loader_ver_input))
 }
 
-fn render_submit_row(
+fn render_submit_section(
     include_saves: bool,
     importing: bool,
     tokens: ThemeTokens,
@@ -197,10 +191,8 @@ fn render_submit_row(
 ) -> impl IntoElement {
     div()
         .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(12.0))
+        .flex_col()
+        .gap(px(10.0))
         .child(
             div()
                 .flex()
@@ -224,6 +216,7 @@ fn render_submit_row(
         )
         .child(
             Button::new("inst-import-dir-submit")
+                .w_full()
                 .primary()
                 .disabled(importing)
                 .icon(IconName::Upload)

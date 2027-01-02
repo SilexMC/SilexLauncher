@@ -48,31 +48,38 @@ pub(crate) fn render_instance_grid(
     let is_empty = tiles.is_empty();
 
     div()
-        .id("versions-grid-page")
+        .relative()
         .flex_1()
         .min_h_0()
         .w_full()
-        .overflow_y_scroll()
-        .px(px(28.0))
-        .py(px(22.0))
         .flex()
         .flex_col()
-        .gap(px(16.0))
-        .child(render_grid_header(page, sort, cx))
-        .when(import_open, |col| {
-            col.child(import_panel::render_import_panel(page, cx))
-        })
-        .when(is_empty && !import_open, |col| {
-            col.child(render_empty_instances(cx))
-        })
-        .when(!is_empty, |col| {
-            col.child(div().flex().flex_row().flex_wrap().gap(px(16.0)).children(
-                tiles.into_iter().enumerate().map(|(idx, tile)| {
-                    let (opacity, offset_y) =
-                        stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
-                    div().opacity(opacity).mt(offset_y).child(tile)
+        .child(
+            div()
+                .id("versions-grid-page")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .px(px(28.0))
+                .py(px(22.0))
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .child(render_grid_header(page, sort, cx))
+                .when(is_empty, |col| col.child(render_empty_instances(cx)))
+                .when(!is_empty, |col| {
+                    col.child(div().flex().flex_row().flex_wrap().gap(px(16.0)).children(
+                        tiles.into_iter().enumerate().map(|(idx, tile)| {
+                            let (opacity, offset_y) =
+                                stagger_entrance("inst-tile", idx, 38, 10.0, window, cx);
+                            div().opacity(opacity).mt(offset_y).child(tile)
+                        }),
+                    ))
                 }),
-            ))
+        )
+        .when(import_open, |root| {
+            root.child(import_panel::render_import_popover(page, window, cx))
         })
 }
 

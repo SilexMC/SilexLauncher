@@ -15,7 +15,6 @@ use crate::ui::theme::{LayoutTokens, SilexTheme};
 #[derive(IntoElement)]
 pub(crate) struct SectionCard {
     title: Option<SharedString>,
-    subtitle: Option<SharedString>,
     children: Vec<AnyElement>,
 }
 
@@ -24,7 +23,6 @@ impl SectionCard {
     pub(crate) fn new() -> Self {
         Self {
             title: None,
-            subtitle: None,
             children: Vec::new(),
         }
     }
@@ -32,12 +30,6 @@ impl SectionCard {
     /// 设置卡片标题。
     pub(crate) fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
-        self
-    }
-
-    /// 设置卡片简短副标题（面向玩家保持简洁）。
-    pub(crate) fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
-        self.subtitle = Some(subtitle.into());
         self
     }
 
@@ -57,7 +49,6 @@ impl Default for SectionCard {
 impl RenderOnce for SectionCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = SilexTheme::tokens(cx);
-        let has_header = self.title.is_some() || self.subtitle.is_some();
 
         div()
             .flex()
@@ -69,30 +60,14 @@ impl RenderOnce for SectionCard {
             .border_1()
             .border_color(tokens.border_card)
             .rounded(LayoutTokens::radius_card())
-            .when(has_header, |this| {
+            .when_some(self.title, |this, title| {
                 this.child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
                         .min_w_0()
-                        .when_some(self.title, |col, title| {
-                            col.child(
-                                div()
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(tokens.text_strong)
-                                    .child(title),
-                            )
-                        })
-                        .when_some(self.subtitle, |col, subtitle| {
-                            col.child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(tokens.text_secondary)
-                                    .child(subtitle),
-                            )
-                        }),
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.text_strong)
+                        .child(title),
                 )
             })
             .child(
