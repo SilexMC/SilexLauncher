@@ -1,8 +1,11 @@
 //! 统一外部文件拖放视觉覆盖层（燧石极简风格）。
 //!
-//! 配合父容器 `.group(group_name)`、`.relative()` 与 `.on_drop::<ExternalPaths>(...)` 使用；
-//! 仅在 `cx.has_active_drag()` 为真时挂载，平时不进入 DOM 树且零渲染开销，
-//! 鼠标拖着外部文件悬停在对应热区时由 `group_drag_over::<ExternalPaths>` 自动切至可见态。
+//! 配合父容器 `.group(group_name)`、`.relative()`、`.on_drag_move::<ExternalPaths>(|_, window, _| window.refresh())`
+//! 与 `.on_drop::<ExternalPaths>(...)` 使用：
+//! - GPUI 在 `FileDropEvent::Entered` / `Pending` 期间不会自动触发 `window.refresh()`，
+//!   必须通过 `on_drag_move::<ExternalPaths>` 驱动窗口刷新，使 `cx.has_active_drag()` 与 `group_drag_over` 及时生效；
+//! - 覆盖层仅在 `cx.has_active_drag()` 为真时挂载，平时不进入 DOM 树且零渲染开销，
+//!   鼠标拖着外部文件悬停在对应热区时由 `group_drag_over::<ExternalPaths>` 自动切至可见态。
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;

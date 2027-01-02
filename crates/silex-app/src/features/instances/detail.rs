@@ -128,6 +128,9 @@ pub(crate) fn render_instance_detail(
         InstanceDetailTab::Content => root
             .id("inst-content-drop-zone")
             .group("inst-content-drop-zone")
+            .on_drag_move::<ExternalPaths>(|_, window, _| {
+                window.refresh();
+            })
             .on_drop(|external: &ExternalPaths, _, cx| {
                 let target = InstanceStoreGlobal::entity(cx)
                     .read(cx)
@@ -160,6 +163,9 @@ pub(crate) fn render_instance_detail(
         InstanceDetailTab::Worlds => root
             .id("inst-worlds-drop-zone")
             .group("inst-worlds-drop-zone")
+            .on_drag_move::<ExternalPaths>(|_, window, _| {
+                window.refresh();
+            })
             .on_drop(|external: &ExternalPaths, _, cx| {
                 let target = InstanceStoreGlobal::entity(cx)
                     .read(cx)

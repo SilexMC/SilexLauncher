@@ -300,6 +300,9 @@ impl Render for WardrobePage {
                 }
             }))
             .on_scroll(cx.listener(Self::handle_scroll_wheel))
+            .on_drag_move::<ExternalPaths>(|_, window, _| {
+                window.refresh();
+            })
             .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
                 this.close_cape_menu(cx);
                 this.import_external_paths(external.paths(), cx);

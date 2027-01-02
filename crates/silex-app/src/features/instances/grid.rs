@@ -60,6 +60,9 @@ pub(crate) fn render_instance_grid(
         .w_full()
         .flex()
         .flex_col()
+        .on_drag_move::<ExternalPaths>(|_, window, _| {
+            window.refresh();
+        })
         .on_drop(cx.listener(|this, external: &ExternalPaths, _, cx| {
             handle_grid_external_drop(this, external.paths(), cx);
         }))
