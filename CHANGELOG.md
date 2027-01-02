@@ -5,6 +5,14 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 由 [git-cliff](https://git-cliff.org/) 根据 Conventional Commits 提交历史自动生成。
 
+## [1.7.4] - 2027-01-02
+
+### 问题修复
+
+- **app**: 为删除实例补充防重入守卫与删除中禁用态 ([9eb789f](https://github.com/SilexMC/SilexLauncher/commit/9eb789f08c7282383bc458c7beca86db44855887))
+- **app**: 为复制实例补充防重入与加载态并优化同步写盘性能 ([05ce202](https://github.com/SilexMC/SilexLauncher/commit/05ce202c60abba393d3e6c3c93bf0d1bb092dec7))
+- **content**: 修复并发安装前置依赖竞态并替换同项目旧版本 ([e1c46b6](https://github.com/SilexMC/SilexLauncher/commit/e1c46b675a34e6e9facf46b09b7c4d9e47a9bb4f))
+- **ui**: 为实例内容页与社区下载页补齐入页图标自愈刷新机制 ([f0acfc8](https://github.com/SilexMC/SilexLauncher/commit/f0acfc82dd7a2903950216bc74bfdb61d1589121))
 ## [1.7.3] - 2027-01-01
 
 ### 界面与代码风格
