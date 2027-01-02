@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    AnyElement, Context, InteractiveElement, IntoElement, ObjectFit, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, StyledImage as _, div, img, px,
 };
 use rust_i18n::t;
@@ -24,28 +24,28 @@ pub(super) enum SlotDepth {
 }
 
 impl SlotDepth {
-    /// 该景深层级的槽位占位宽度（用于左右对称占位，保持 C 位始终居中）。
+    /// 该景深层级的槽位占位宽度（用于居中定位计算与点击命中区）。
     pub(super) fn slot_width(self) -> f32 {
         match self {
             Self::HeroEmpty => 340.0,
-            Self::Near => 164.0,
-            Self::Far => 114.0,
+            Self::Near => 192.0,
+            Self::Far => 132.0,
         }
     }
 
     fn image_size(self) -> (f32, f32) {
         match self {
             Self::HeroEmpty => (260.0, 346.0),
-            Self::Near => (154.0, 224.0),
-            Self::Far => (108.0, 158.0),
+            Self::Near => (182.0, 256.0),
+            Self::Far => (120.0, 170.0),
         }
     }
 
     fn base_opacity(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.85,
-            Self::Near => 0.78,
-            Self::Far => 0.38,
+            Self::Near => 0.72,
+            Self::Far => 0.30,
         }
     }
 
@@ -53,28 +53,21 @@ impl SlotDepth {
         match self {
             Self::HeroEmpty => 1.0,
             Self::Near => 0.98,
-            Self::Far => 0.72,
+            Self::Far => 0.68,
         }
     }
 
-    fn top_offset(self) -> f32 {
+    /// 符合摄影透视的地平线抬升量（越远的角色脚底越靠近地平线，形成自然纵深）。
+    fn horizon_lift(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.0,
-            Self::Near => 12.0,
-            Self::Far => 24.0,
+            Self::Near => 16.0,
+            Self::Far => 34.0,
         }
     }
 }
 
-/// 渲染空白对称占位槽（超出首尾 `[+]` 剪影之后使用，确保 C 位始终绝对居中）。
-pub(super) fn render_empty_spacer(depth: SlotDepth) -> AnyElement {
-    div()
-        .w(px(depth.slot_width()))
-        .flex_shrink_0()
-        .into_any_element()
-}
-
-/// 渲染侧边配角槽位（复用磁盘 WebP 离线 3D 快照，零实时渲染开销）。
+/// 渲染侧边配角槽位（复用磁盘 WebP 离线 3D 快照，常态隐去名称，悬停柔和浮现）。
 pub(super) fn render_side_skin_slot(
     skin: &SavedSkin,
     depth: SlotDepth,
@@ -84,26 +77,29 @@ pub(super) fn render_side_skin_slot(
     let tokens = SilexTheme::tokens(cx);
     let skin_id = skin.id;
     let elem_key = skin_id.as_u128() as u64;
+    let slot_group = SharedString::from(format!("wardrobe-slot-{elem_key}"));
     let cache_key = skin.preview_cache_key();
     let preview_path = preview_paths.get(&cache_key).cloned();
     let display_name = skin.name.clone();
     let (img_w, img_h) = depth.image_size();
     let hover_op = depth.hover_opacity();
+    let lift = depth.horizon_lift();
 
     div()
         .id(("wardrobe-stage-slot", elem_key))
+        .group(slot_group.clone())
         .w(px(depth.slot_width()))
         .flex_shrink_0()
-        .mt(px(depth.top_offset()))
+        .mb(px(lift))
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(6.0))
+        .gap(px(4.0))
         .cursor_pointer()
         .opacity(depth.base_opacity())
-        .hover(move |s| s.opacity(hover_op).mt(px(depth.top_offset() - 4.0)))
-        .active(move |s| s.mt(px(depth.top_offset() + 2.0)))
+        .hover(move |s| s.opacity(hover_op).mb(px(lift + 6.0)))
+        .active(move |s| s.mb(px((lift - 2.0).max(0.0))))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.select_skin(skin_id, cx);
         }))
@@ -133,17 +129,33 @@ pub(super) fn render_side_skin_slot(
                         .into_any_element(),
                 }),
         )
+        // 常态完全隐去名称保持展厅纯粹感，鼠标悬停时浮现极简磨砂名称胶囊
         .child(
             div()
-                .max_w(px(depth.slot_width() - 12.0))
-                .truncate()
-                .text_size(if depth == SlotDepth::Near {
-                    px(11.5)
-                } else {
-                    px(10.0)
-                })
-                .text_color(tokens.text_muted)
-                .child(display_name),
+                .h(px(22.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(slot_group, |s| s.opacity(1.0))
+                .child(
+                    div()
+                        .max_w(px(depth.slot_width() - 8.0))
+                        .px(px(10.0))
+                        .py(px(2.0))
+                        .rounded(LayoutTokens::radius_pill())
+                        .bg(tokens.surface_card.opacity(0.84))
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .truncate()
+                        .text_size(if depth == SlotDepth::Near {
+                            px(11.5)
+                        } else {
+                            px(10.5)
+                        })
+                        .text_color(tokens.text_primary)
+                        .child(display_name),
+                ),
         )
         .into_any_element()
 }
@@ -155,21 +167,23 @@ pub(super) fn render_add_silhouette_slot(
     cx: &mut Context<WardrobePage>,
 ) -> AnyElement {
     let tokens = SilexTheme::tokens(cx);
+    let slot_group = SharedString::new_static(slot_id);
     let scale = match depth {
         SlotDepth::HeroEmpty => 1.0_f32,
-        SlotDepth::Near => 0.68_f32,
+        SlotDepth::Near => 0.72_f32,
         SlotDepth::Far => 0.48_f32,
     };
     let base_op = match depth {
         SlotDepth::HeroEmpty => 0.82,
-        SlotDepth::Near => 0.56,
-        SlotDepth::Far => 0.30,
+        SlotDepth::Near => 0.48,
+        SlotDepth::Far => 0.24,
     };
     let hover_op = match depth {
         SlotDepth::HeroEmpty => 1.0,
-        SlotDepth::Near => 0.92,
-        SlotDepth::Far => 0.68,
+        SlotDepth::Near => 0.90,
+        SlotDepth::Far => 0.62,
     };
+    let lift = depth.horizon_lift();
 
     // 标准 MC 角色像素比例（单位像素 * scale）
     let head = 56.0 * scale;
@@ -183,16 +197,17 @@ pub(super) fn render_add_silhouette_slot(
     let leg_h = 82.0 * scale;
     let seam = (2.0 * scale).max(1.0);
 
-    let body_fill = tokens.text_muted.opacity(0.28);
-    let limb_fill = tokens.text_muted.opacity(0.22);
+    let body_fill = tokens.text_muted.opacity(0.24);
+    let limb_fill = tokens.text_muted.opacity(0.18);
     let eye_fill = tokens.bg_base.opacity(0.85);
-    let border_col = tokens.border_strong.opacity(0.45);
+    let border_col = tokens.border_strong.opacity(0.38);
 
     div()
         .id(slot_id)
+        .group(slot_group.clone())
         .w(px(depth.slot_width()))
         .flex_shrink_0()
-        .mt(px(depth.top_offset()))
+        .mb(px(lift))
         .flex()
         .flex_col()
         .items_center()
@@ -200,12 +215,12 @@ pub(super) fn render_add_silhouette_slot(
         .gap(px(if depth == SlotDepth::HeroEmpty {
             14.0
         } else {
-            8.0
+            6.0
         }))
         .cursor_pointer()
         .opacity(base_op)
-        .hover(move |s| s.opacity(hover_op).mt(px(depth.top_offset() - 4.0)))
-        .active(move |s| s.mt(px(depth.top_offset() + 2.0)))
+        .hover(move |s| s.opacity(hover_op).mb(px(lift + 6.0)))
+        .active(move |s| s.mb(px((lift - 2.0).max(0.0))))
         .on_click(cx.listener(|this, _, _, cx| {
             this.open_import_picker(cx);
         }))
@@ -326,19 +341,37 @@ pub(super) fn render_add_silhouette_slot(
                         ),
                 ),
         )
-        .child(
+        .child(if depth == SlotDepth::HeroEmpty {
             div()
-                .text_size(match depth {
-                    SlotDepth::HeroEmpty => px(13.0),
-                    SlotDepth::Near => px(11.0),
-                    SlotDepth::Far => px(10.0),
-                })
+                .text_size(px(13.0))
                 .text_color(tokens.text_secondary)
-                .child(if depth == SlotDepth::HeroEmpty {
-                    t!("wardrobe.drop_hint").to_string()
-                } else {
-                    t!("wardrobe.import_skin").to_string()
-                }),
-        )
+                .child(t!("wardrobe.drop_hint").to_string())
+                .into_any_element()
+        } else {
+            div()
+                .h(px(22.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(0.0)
+                .group_hover(slot_group, |s| s.opacity(1.0))
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .py(px(2.0))
+                        .rounded(LayoutTokens::radius_pill())
+                        .bg(tokens.surface_card.opacity(0.84))
+                        .border_1()
+                        .border_color(tokens.border_subtle)
+                        .text_size(if depth == SlotDepth::Near {
+                            px(11.0)
+                        } else {
+                            px(10.0)
+                        })
+                        .text_color(tokens.text_secondary)
+                        .child(t!("wardrobe.import_skin").to_string()),
+                )
+                .into_any_element()
+        })
         .into_any_element()
 }

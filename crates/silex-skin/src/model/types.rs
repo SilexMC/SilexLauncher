@@ -1,6 +1,6 @@
 //! 玩家 3D 模型的核心数据类型与骨骼姿态定义。
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 /// 1 Minecraft 像素对应的世界单位长度（32px = 2.0 单位）。
 pub(super) const PX: f32 = 1.0 / 16.0;
@@ -106,6 +106,25 @@ impl Pose {
             right_leg: Mat4::IDENTITY,
             left_leg: Mat4::IDENTITY,
             cape: Mat4::from_rotation_x(0.18),
+        }
+    }
+
+    /// 展厅陈列用自然休闲站姿（微侧身、微抬头注视、双臂放松微张、双腿自然错步）。
+    ///
+    /// 用于离线静态快照与侧边景深配角，消除立正直站带来的呆板感。
+    #[must_use]
+    pub fn studio_showcase() -> Self {
+        let rot = |yaw: f32, pitch: f32, roll: f32| {
+            Mat4::from_quat(Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll))
+        };
+        Self {
+            body: rot(0.045, 0.015, 0.018),
+            head: rot(-0.085, -0.025, -0.022),
+            right_arm: rot(0.0, -0.065, -0.075),
+            left_arm: rot(0.0, 0.065, 0.075),
+            right_leg: rot(-0.045, 0.045, -0.022),
+            left_leg: rot(0.045, -0.045, 0.022),
+            cape: rot(0.0, 0.18, 0.015),
         }
     }
 

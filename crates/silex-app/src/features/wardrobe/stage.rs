@@ -1,4 +1,4 @@
-//! 3D 皮肤衣柜中央影棚舞台视图（弹性景深轮播队列 + C 位实时 3D 视口 + 触感翻页按钮）。
+//! 3D 皮肤衣柜中央影棚舞台视图（苹果展厅风五槽位景深队列 + C 位实时 3D 视口 + 轻盈浮层导航）。
 
 use std::time::{Duration, Instant};
 
@@ -12,11 +12,16 @@ use gpui_kit::{
 use super::WardrobePage;
 use super::armor_panel;
 use super::cards::{self, SlotDepth};
-use crate::ui::theme::{LayoutTokens, SilexTheme};
+use crate::ui::theme::SilexTheme;
 use crate::ui::widgets::motion;
 
+/// 舞台主区域水平内边距总和（与 `wardrobe.rs` 的 `px(24.0)` 对应）。
+const STAGE_HORIZONTAL_PADDING: f32 = 48.0;
+/// 启用远景 `±2` 槽位的最小舞台内容宽度（保证常规桌面窗口即可完整展示 5 位纵深阵列）。
+const FAR_SLOTS_MIN_STAGE_WIDTH: f32 = 820.0;
+
 impl WardrobePage {
-    /// 渲染中央影棚舞台与带弹簧位移反馈的无限线性轮播队列。
+    /// 渲染中央影棚舞台与带视差弹簧反馈的五槽位景深轮播队列。
     pub(super) fn render_stage_carousel(
         &self,
         window: &mut Window,
@@ -27,7 +32,7 @@ impl WardrobePage {
         let can_prev = active_idx.is_some_and(|idx| idx > 0);
         let can_next = active_idx.is_some_and(|idx| idx + 1 < total);
 
-        // 盔甲聚焦模式统一弹簧进度（0.0 常规轮播 -> 1.0 聚焦试穿，驱动配角退场、主角右移与推镜、工作台滑入）
+        // 盔甲聚焦模式统一弹簧进度（0.0 常规展厅 -> 1.0 聚焦试穿，驱动配角外扩退场、主角右移推镜、工作台滑入）
         let focus_t = spring(
             "wardrobe-armor-focus",
             if self.armor.panel_open {
@@ -44,55 +49,49 @@ impl WardrobePage {
             .update(cx, |vp, cx| vp.set_focus_zoom(focus_t, cx));
 
         let viewport_w = f32::from(window.viewport_size().width);
+        let stage_w = (viewport_w - STAGE_HORIZONTAL_PADDING).max(640.0);
+        let center_x = stage_w * 0.5;
         let panel_w = (viewport_w * 0.28).clamp(296.0, 328.0);
         let side_opacity = (1.0 - focus_t * 2.0).clamp(0.0, 1.0);
         let side_interactive = focus_t <= 0.35;
-        let side_push = px(36.0 * focus_t);
 
-        // 切换皮肤时的方向性弹簧位移（向右翻从右侧滑入，向左翻从左侧滑入）
-        let (slide_progress, slide_offset) =
+        // 切换皮肤时的方向性弹簧位移（远景/近景/主角分层视差滑动，强化空间景深）
+        let (slide_progress, slide_offset_px) =
             if self.carousel.slide_epoch > 0 && self.carousel.slide_dir != 0 {
                 motion::keyed_entrance(
                     "wardrobe-carousel-slide",
                     self.carousel.slide_epoch,
-                    motion::EntranceMotion::new(56.0 * (self.carousel.slide_dir as f32), 240),
+                    motion::EntranceMotion::new(52.0 * (self.carousel.slide_dir as f32), 240),
                     window,
                     cx,
                 )
             } else {
                 (1.0_f32, px(0.0))
             };
+        let slide_raw = f32::from(slide_offset_px);
         let hero_lift = px(10.0 * (1.0 - slide_progress));
-        // 在对称 flex justify_center 行内，对中心主角施加 ml(panel_w * focus_t)
-        // 可令主角几何中心向右精确平移 panel_w * 0.5 * focus_t，严格居中于右侧剩余区域。
-        let hero_shift_x = px(panel_w * focus_t) + slide_offset;
+        // 在全宽居中容器内施加 `ml(panel_w * focus_t)`，使主角几何中心精确右移至右侧剩余区域中心。
+        let hero_shift_x = px(panel_w * focus_t + slide_raw);
 
-        // 仅在宽屏（>= 1220px）下完整展示远侧 ±2 槽位，避免常规窗口下远侧角色被边缘裁切、半露不露
-        let show_far_slots = viewport_w >= 1220.0;
-        let left_far = show_far_slots.then(|| {
-            if side_interactive {
-                self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx)
-            } else {
-                cards::render_empty_spacer(SlotDepth::Far)
-            }
-        });
-        let left_near = if side_interactive {
-            self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx)
-        } else {
-            cards::render_empty_spacer(SlotDepth::Near)
-        };
-        let right_near = if side_interactive {
-            self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx)
-        } else {
-            cards::render_empty_spacer(SlotDepth::Near)
-        };
-        let right_far = show_far_slots.then(|| {
-            if side_interactive {
-                self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx)
-            } else {
-                cards::render_empty_spacer(SlotDepth::Far)
-            }
-        });
+        // 弹性景深轨道间距（常规窗口紧密连贯展示 5 位且与边缘导航钮互不遮挡，宽屏平滑舒展）
+        let show_far_slots = stage_w >= FAR_SLOTS_MIN_STAGE_WIDTH;
+        let near_orbit_x = (stage_w * 0.245).clamp(204.0, 276.0) + 42.0 * focus_t;
+        let far_orbit_x = (stage_w * 0.390).clamp(324.0, 444.0) + 64.0 * focus_t;
+
+        let left_far = (show_far_slots && side_interactive)
+            .then(|| self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx))
+            .flatten();
+        let left_near = side_interactive
+            .then(|| {
+                self.render_offset_slot(active_idx, -1, SlotDepth::Near, "wardrobe-add-l1", cx)
+            })
+            .flatten();
+        let right_near = side_interactive
+            .then(|| self.render_offset_slot(active_idx, 1, SlotDepth::Near, "wardrobe-add-r1", cx))
+            .flatten();
+        let right_far = (show_far_slots && side_interactive)
+            .then(|| self.render_offset_slot(active_idx, 2, SlotDepth::Far, "wardrobe-add-r2", cx))
+            .flatten();
 
         let active_skin = active_idx.and_then(|i| self.library.skins.get(i));
 
@@ -106,7 +105,7 @@ impl WardrobePage {
             .items_center()
             .justify_center()
             .overflow_hidden()
-            // 横向景深轮播主行（常规窗口展示 3 个完整槽位，宽屏自动展开 5 槽位，杜绝边缘半露裁切）
+            // 按由远及近的 Z 序叠放：远景 ±2 -> 近景 ±1 -> C 位主角 -> 边缘轻盈导航按钮
             .child(
                 div()
                     .relative()
@@ -114,28 +113,34 @@ impl WardrobePage {
                     .min_h_0()
                     .w_full()
                     .flex()
-                    .flex_row()
                     .items_center()
                     .justify_center()
-                    .gap(px(14.0))
-                    // 左侧配角与左翻页箭头（对称外扩退场，聚焦时禁用点击）
+                    // 1. 远景层（±2）：最低透明度、最高地平线抬升、最缓视差滑动
+                    .when_some(left_far, |stage, slot| {
+                        let x = center_x - far_orbit_x - SlotDepth::Far.slot_width() * 0.5
+                            + slide_raw * 0.68;
+                        stage.child(render_positioned_side_slot(x, side_opacity, slot))
+                    })
+                    .when_some(right_far, |stage, slot| {
+                        let x = center_x + far_orbit_x - SlotDepth::Far.slot_width() * 0.5
+                            + slide_raw * 0.68;
+                        stage.child(render_positioned_side_slot(x, side_opacity, slot))
+                    })
+                    // 2. 近景层（±1）：中等景深缩放与自然地平线抬升
+                    .when_some(left_near, |stage, slot| {
+                        let x = center_x - near_orbit_x - SlotDepth::Near.slot_width() * 0.5
+                            + slide_raw * 0.88;
+                        stage.child(render_positioned_side_slot(x, side_opacity, slot))
+                    })
+                    .when_some(right_near, |stage, slot| {
+                        let x = center_x + near_orbit_x - SlotDepth::Near.slot_width() * 0.5
+                            + slide_raw * 0.88;
+                        stage.child(render_positioned_side_slot(x, side_opacity, slot))
+                    })
+                    // 3. C 位实时 3D 主角（聚焦时平滑右移至右侧空域绝对中心并推镜拉近）
                     .child(
                         div()
-                            .mr(side_push)
-                            .opacity(side_opacity)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(14.0))
-                            .when_some(left_far, |row, slot| {
-                                row.child(div().ml(slide_offset).child(slot))
-                            })
-                            .child(div().ml(slide_offset).child(left_near))
-                            .child(self.render_nav_arrow(-1, can_prev && side_interactive, cx)),
-                    )
-                    // C 位实时 3D 主角（聚焦时平滑右移至右侧空域绝对中心并推镜拉近）
-                    .child(
-                        div()
+                            .relative()
                             .ml(hero_shift_x)
                             .mt(hero_lift)
                             .h_full()
@@ -144,21 +149,40 @@ impl WardrobePage {
                             .justify_center()
                             .child(self.render_hero_center_slot(active_skin, cx)),
                     )
-                    // 右侧配角与右翻页箭头（与左侧严格等宽对称）
-                    .child(
-                        div()
-                            .ml(side_push)
-                            .opacity(side_opacity)
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(14.0))
-                            .child(self.render_nav_arrow(1, can_next && side_interactive, cx))
-                            .child(div().ml(slide_offset).child(right_near))
-                            .when_some(right_far, |row, slot| {
-                                row.child(div().ml(slide_offset).child(slot))
-                            }),
-                    ),
+                    // 4. 舞台左右边缘轻盈浮层翻页按钮（不打断角色队列空间连贯性）
+                    .when(side_opacity > 0.02 && total > 1, |stage| {
+                        stage
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top_0()
+                                    .bottom_0()
+                                    .opacity(side_opacity)
+                                    .flex()
+                                    .items_center()
+                                    .child(self.render_nav_arrow(
+                                        -1,
+                                        can_prev && side_interactive,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .right_0()
+                                    .top_0()
+                                    .bottom_0()
+                                    .opacity(side_opacity)
+                                    .flex()
+                                    .items_center()
+                                    .child(self.render_nav_arrow(
+                                        1,
+                                        can_next && side_interactive,
+                                        cx,
+                                    )),
+                            )
+                    }),
             )
             // 左侧盔甲与纹饰工作台同步滑入层
             .when(focus_t > 0.01, |stage| {
@@ -190,7 +214,7 @@ impl WardrobePage {
         }
     }
 
-    /// 根据相对偏移量 `offset`（-2, -1, +1, +2）渲染配角快照、右侧末尾 `[+]` 剪影或对称空白占位。
+    /// 根据相对偏移量 `offset`（-2, -1, +1, +2）渲染配角快照或队列最右侧 `[+]` 剪影。
     fn render_offset_slot(
         &self,
         active_idx: Option<usize>,
@@ -198,30 +222,27 @@ impl WardrobePage {
         depth: SlotDepth,
         add_slot_id: &'static str,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(curr) = active_idx else {
-            return cards::render_empty_spacer(depth);
-        };
-
+    ) -> Option<AnyElement> {
+        let curr = active_idx?;
         let target = curr as isize + offset;
         let len = self.library.skins.len() as isize;
 
         if target >= 0 && target < len {
-            cards::render_side_skin_slot(
+            Some(cards::render_side_skin_slot(
                 &self.library.skins[target as usize],
                 depth,
                 &self.library.preview_paths,
                 cx,
-            )
+            ))
         } else if target == len {
             // 仅在队列最右侧尽头自然露出 `[+]` 人形剪影
-            cards::render_add_silhouette_slot(depth, add_slot_id, cx)
+            Some(cards::render_add_silhouette_slot(depth, add_slot_id, cx))
         } else {
-            cards::render_empty_spacer(depth)
+            None
         }
     }
 
-    /// 渲染 C 位两侧的 `<` / `>` 切换按钮（支持点按物理回弹、长按两段加速快翻）。
+    /// 渲染舞台左右边缘的极简圆形浮层翻页按钮（支持点按物理回弹、长按两段加速快翻）。
     fn render_nav_arrow(&self, dir: i8, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let tokens = SilexTheme::tokens(cx);
         let is_held = self.carousel.nav_hold_dir == Some(dir);
@@ -238,7 +259,7 @@ impl WardrobePage {
         };
         let glyph = if dir < 0 { "‹" } else { "›" };
 
-        let btn_size = if is_pressed { px(36.0) } else { px(42.0) };
+        let btn_size = if is_pressed { px(34.0) } else { px(38.0) };
         let nudge_x = if is_pressed {
             px(3.0 * (dir as f32))
         } else {
@@ -250,28 +271,28 @@ impl WardrobePage {
             .w(btn_size)
             .h(btn_size)
             .ml(nudge_x)
-            .rounded(LayoutTokens::radius_card())
+            .rounded_full()
             .bg(if is_pressed {
                 tokens.accent_soft
             } else {
-                tokens.surface_card
+                tokens.surface_card.opacity(0.45)
             })
             .border_1()
             .border_color(if is_pressed {
                 tokens.accent
             } else {
-                tokens.border_card
+                tokens.border_subtle.opacity(0.55)
             })
             .when(is_pressed, |el| el.shadow(tokens.shadow_button_glow()))
             .flex()
             .items_center()
             .justify_center()
-            .text_size(if is_pressed { px(20.0) } else { px(22.0) })
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(if is_pressed { px(19.0) } else { px(21.0) })
+            .font_weight(FontWeight::LIGHT)
             .text_color(if is_pressed {
                 tokens.accent
             } else if enabled {
-                tokens.text_primary
+                tokens.text_secondary
             } else {
                 tokens.text_subtle
             });
@@ -279,9 +300,11 @@ impl WardrobePage {
         if enabled {
             btn = btn
                 .cursor_pointer()
+                .opacity(if is_pressed { 1.0 } else { 0.52 })
                 .hover(move |s| {
-                    s.bg(tokens.surface_card_hover)
-                        .border_color(tokens.accent.opacity(0.65))
+                    s.opacity(1.0)
+                        .bg(tokens.surface_card_hover.opacity(0.88))
+                        .border_color(tokens.border_card)
                         .text_color(tokens.text_strong)
                 })
                 .on_mouse_down(
@@ -303,10 +326,10 @@ impl WardrobePage {
                     }),
                 );
         } else {
-            btn = btn.opacity(0.28);
+            btn = btn.opacity(0.0);
         }
 
-        // 外层固定 44×44 容器，防止按压缩放或方向轻推时挤动旁边元素
+        // 外层固定 44×44 容器，防止按压缩放或方向轻推时挤动边缘
         div()
             .w(px(44.0))
             .h(px(44.0))
@@ -317,4 +340,19 @@ impl WardrobePage {
             .child(btn.child(glyph))
             .into_any_element()
     }
+}
+
+/// 将侧边景深槽位以绝对坐标定位于舞台垂直居中轨道。
+fn render_positioned_side_slot(left_x: f32, opacity: f32, slot: AnyElement) -> AnyElement {
+    div()
+        .absolute()
+        .left(px(left_x))
+        .top_0()
+        .bottom_0()
+        .opacity(opacity)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(slot)
+        .into_any_element()
 }

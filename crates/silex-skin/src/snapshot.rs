@@ -15,8 +15,8 @@ use crate::texture::{CapeTexture, SkinTexture, SkinVariant};
 
 /// 快照渲染管线版本号。
 ///
-/// 每次调整快照构图、光照或体素外观时递增此版本，可让上层磁盘缓存自动失效重建。
-pub const SNAPSHOT_RENDERER_VERSION: &str = "v1";
+/// 每次调整快照构图、姿态、光照或体素外观时递增此版本，可让上层磁盘缓存自动失效重建。
+pub const SNAPSHOT_RENDERER_VERSION: &str = "v2";
 
 /// 离线静态快照渲染配置。
 #[derive(Debug, Clone, Copy)]
@@ -27,9 +27,9 @@ pub struct SnapshotConfig {
     pub height: u32,
     /// 是否启用 2× 超采样抗锯齿（默认 `true`，保证静态缩略图边缘平滑）。
     pub ssaa: bool,
-    /// 水平旋转角（弧度，默认 `-0.40` 呈经典 3/4 侧视角）。
+    /// 水平旋转角（弧度，默认 `-0.38` 呈统一 3/4 展厅侧视角）。
     pub yaw_rad: f32,
-    /// 俯仰角（弧度，默认 `0.15`）。
+    /// 俯仰角（弧度，默认 `0.14`）。
     pub pitch_rad: f32,
     /// 是否绘制脚底柔和接触阴影（默认 `true`）。
     pub ground_shadow: bool,
@@ -41,8 +41,8 @@ impl Default for SnapshotConfig {
             width: 192,
             height: 256,
             ssaa: true,
-            yaw_rad: -0.40,
-            pitch_rad: 0.15,
+            yaw_rad: -0.38,
+            pitch_rad: 0.14,
             ground_shadow: true,
         }
     }
@@ -58,7 +58,7 @@ impl SnapshotConfig {
             ssaa: self.ssaa,
             yaw_rad: self.yaw_rad,
             pitch_rad: self.pitch_rad,
-            camera_distance: 4.35,
+            camera_distance: 4.25,
             camera_target_y: -0.02,
             ground_shadow: self.ground_shadow,
             spotlight: None,
@@ -78,7 +78,7 @@ fn render_skin_snapshot_rgba(
     let mut fb = FrameBuffer::new();
     let render_cfg = config.to_render_config();
 
-    let pose = Pose::identity();
+    let pose = Pose::studio_showcase();
     renderer.render_with_cape(
         &SkinScene {
             model: &model,
