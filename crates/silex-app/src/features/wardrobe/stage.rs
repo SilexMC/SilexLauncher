@@ -73,10 +73,10 @@ impl WardrobePage {
         // 在全宽居中容器内施加 `ml(panel_w * focus_t)`，使主角几何中心精确右移至右侧剩余区域中心。
         let hero_shift_x = px(panel_w * focus_t + slide_raw);
 
-        // 弹性景深轨道间距（常规窗口紧密连贯展示 5 位且与边缘导航钮互不遮挡，宽屏平滑舒展）
+        // 半圆弧投影横向轨道间距（遵循 `sin θ` 规律：外侧 `±2` 相对 `±1` 水平步距明显收窄，呈现绕向后方的圆弧纵深）
         let show_far_slots = stage_w >= FAR_SLOTS_MIN_STAGE_WIDTH;
-        let near_orbit_x = (stage_w * 0.245).clamp(204.0, 276.0) + 42.0 * focus_t;
-        let far_orbit_x = (stage_w * 0.390).clamp(324.0, 444.0) + 64.0 * focus_t;
+        let near_orbit_x = (stage_w * 0.250).clamp(210.0, 286.0) + 42.0 * focus_t;
+        let far_orbit_x = (stage_w * 0.378).clamp(318.0, 428.0) + 64.0 * focus_t;
 
         let left_far = (show_far_slots && side_interactive)
             .then(|| self.render_offset_slot(active_idx, -2, SlotDepth::Far, "wardrobe-add-l2", cx))
@@ -275,13 +275,13 @@ impl WardrobePage {
             .bg(if is_pressed {
                 tokens.accent_soft
             } else {
-                tokens.surface_card.opacity(0.45)
+                tokens.surface_card.opacity(0.58)
             })
             .border_1()
             .border_color(if is_pressed {
                 tokens.accent
             } else {
-                tokens.border_subtle.opacity(0.55)
+                tokens.border_subtle.opacity(0.75)
             })
             .when(is_pressed, |el| el.shadow(tokens.shadow_button_glow()))
             .flex()
@@ -300,7 +300,7 @@ impl WardrobePage {
         if enabled {
             btn = btn
                 .cursor_pointer()
-                .opacity(if is_pressed { 1.0 } else { 0.52 })
+                .opacity(if is_pressed { 1.0 } else { 0.68 })
                 .hover(move |s| {
                     s.opacity(1.0)
                         .bg(tokens.surface_card_hover.opacity(0.88))

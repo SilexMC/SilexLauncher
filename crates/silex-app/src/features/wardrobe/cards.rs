@@ -24,28 +24,28 @@ pub(super) enum SlotDepth {
 }
 
 impl SlotDepth {
-    /// 该景深层级的槽位占位宽度（用于居中定位计算与点击命中区）。
+    /// 该景深层级的槽位占位宽度（用于圆弧定位计算与点击命中区）。
     pub(super) fn slot_width(self) -> f32 {
         match self {
             Self::HeroEmpty => 340.0,
-            Self::Near => 192.0,
-            Self::Far => 132.0,
+            Self::Near => 216.0,
+            Self::Far => 144.0,
         }
     }
 
     fn image_size(self) -> (f32, f32) {
         match self {
             Self::HeroEmpty => (260.0, 346.0),
-            Self::Near => (182.0, 256.0),
-            Self::Far => (120.0, 170.0),
+            Self::Near => (208.0, 294.0),
+            Self::Far => (138.0, 196.0),
         }
     }
 
     fn base_opacity(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.85,
-            Self::Near => 0.72,
-            Self::Far => 0.30,
+            Self::Near => 0.76,
+            Self::Far => 0.36,
         }
     }
 
@@ -53,16 +53,16 @@ impl SlotDepth {
         match self {
             Self::HeroEmpty => 1.0,
             Self::Near => 0.98,
-            Self::Far => 0.68,
+            Self::Far => 0.72,
         }
     }
 
-    /// 符合摄影透视的地平线抬升量（越远的角色脚底越靠近地平线，形成自然纵深）。
+    /// 沿半圆弧舞台后退时的非线性能量抬升（遵循 `1 - cos θ` 曲线：近景微抬紧贴弧线前缘，远景明显绕后上弯）。
     fn horizon_lift(self) -> f32 {
         match self {
             Self::HeroEmpty => 0.0,
-            Self::Near => 16.0,
-            Self::Far => 34.0,
+            Self::Near => 10.0,
+            Self::Far => 44.0,
         }
     }
 }

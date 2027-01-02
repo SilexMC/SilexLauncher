@@ -16,7 +16,7 @@ use crate::texture::{CapeTexture, SkinTexture, SkinVariant};
 /// 快照渲染管线版本号。
 ///
 /// 每次调整快照构图、姿态、光照或体素外观时递增此版本，可让上层磁盘缓存自动失效重建。
-pub const SNAPSHOT_RENDERER_VERSION: &str = "v2";
+pub const SNAPSHOT_RENDERER_VERSION: &str = "v3";
 
 /// 离线静态快照渲染配置。
 #[derive(Debug, Clone, Copy)]
